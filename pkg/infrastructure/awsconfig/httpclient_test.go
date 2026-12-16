@@ -79,6 +79,8 @@ func TestHTTPClientClosedBody(t *testing.T) {
 // TestLoadHTTPClient: the clients built from the configuration send through such a client, so
 // net/http never checks the SDK's body through its WriteTo.
 func TestLoadHTTPClient(t *testing.T) {
+	// with a CA bundle the SDK builds its own client; without, the configuration has none
+	t.Setenv("AWS_CA_BUNDLE", "")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) }))
 	defer srv.Close()
 	cfg, err := awsconfig.FromCredentials(t.Context(), awsconfig.Credentials{Region: "us-east-1", AccessKeyID: "AK", SecretAccessKey: "SK"})
