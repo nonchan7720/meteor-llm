@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,14 @@ type compatCase struct {
 
 // upstreamHeaders are the request headers compared at the upstream.
 var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type"}
+
+// sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
+// credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs
+// choose (botocore signs fewer than the Go SDK; both are valid signatures).
+var (
+	sigV4Volatile      = regexp.MustCompile(`(Credential=[^/]+/|Signature=)[0-9a-f]+`)
+	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
+)
 
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
@@ -67,6 +76,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			if v := r.Header.Get(k); v != "" {
 				if k == "content-type" {
 					v, _, _ = strings.Cut(v, ";")
+				}
+				if k == "authorization" {
+					v = sigV4Volatile.ReplaceAllString(v, "$1<volatile>")
+					v = sigV4SignedHeaders.ReplaceAllString(v, "SignedHeaders=<by SDK>")
 				}
 				h[k] = v
 			}
@@ -250,6 +263,50 @@ func TestProxyEdges(t *testing.T) {
 			name:    "messages/upstream-429",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+		},
+	})
+}
+
+// TestBedrockClaude compares the Messages API sent to Bedrock's InvokeModel for Claude.
+func TestBedrockClaude(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name: "messages/text",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "context-1m-2025-08-07,files-api-2025-04-14"},
+				Body: `{"model":"claude-bedrock","max_tokens":256,"temperature":0.2,"metadata":{"user_id":"u-1"},` +
+					`"system":[{"type":"text","text":"Be brief","cache_control":{"type":"ephemeral","scope":"global"}}],` +
+					`"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
+		{
+			name: "messages/stream",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: anthropicStream}},
+			logs:    1,
+			// LiteLLM's mid-stream fallback wrapper holds lifecycle events back until the first
+			// content delta but sends a ping at once, so the ping overtakes content_block_start
+			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/tool-use",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": `["advanced-tool-use-2025-11-20"]`},
+				Body: `{"model":"claude-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"tool_choice":{"type":"auto"},"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
+			replies: []reply{jsonReply(anthropicToolUse)},
+		},
+		{
+			name: "messages/cache-ttl",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":[{"type":"text","text":"Say hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/upstream-400",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, bedrockError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
 		},
 	})
 }

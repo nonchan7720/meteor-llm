@@ -21,6 +21,8 @@ const (
 	ProviderOpenAI Provider = "openai"
 	// ProviderAnthropic is the Anthropic Messages API.
 	ProviderAnthropic Provider = "anthropic"
+	// ProviderBedrock is Amazon Bedrock: Claude through InvokeModel, in the Messages API's format.
+	ProviderBedrock Provider = "bedrock"
 )
 
 // ProviderOf is the provider whose API a call type is written for, or "" for none. A deployment of
@@ -49,6 +51,56 @@ type Deployment struct {
 	APIKey       string
 	Timeout      time.Duration
 	ExtraHeaders map[string]string
+	// AWS are the AWS settings of a Bedrock deployment.
+	AWS AWS
+}
+
+// AWS are LiteLLM's aws_* parameters of a deployment. Empty fields fall back to the SDK's default
+// chain (environment, shared config, instance role, ...).
+type AWS struct {
+	Region          string
+	AccessKeyID     string
+	SecretAccessKey string
+	SessionToken    string
+	ProfileName     string
+	// RoleName is the ARN of a role to assume.
+	RoleName    string
+	SessionName string
+	ExternalID  string
+	// RuntimeEndpoint replaces https://bedrock-runtime.<region>.amazonaws.com.
+	RuntimeEndpoint string
+}
+
+// API is the API the deployment's requests are written in, "" for one this proxy cannot write. A
+// Bedrock model whose id names Claude takes the Messages API through InvokeModel (LiteLLM's
+// AmazonAnthropicClaudeMessagesConfig); the converse/ route and other models take Converse, and the
+// claude_platform/ and mantle/ routes other APIs.
+func (d Deployment) API() Provider {
+	if d.Provider != ProviderBedrock {
+		return d.Provider
+	}
+	for _, route := range []string{"converse/", "claude_platform/", "mantle/"} {
+		if strings.HasPrefix(d.UpstreamModel, route) {
+			return ""
+		}
+	}
+	if strings.Contains(d.UpstreamModel, "claude") {
+		return ProviderAnthropic
+	}
+	return ""
+}
+
+// Serves reports whether the deployment's provider takes a call of the type (whether a translation
+// to its API exists is the proxy's to say). A Bedrock deployment takes the Messages API alone:
+// LiteLLM sends the Responses API to Bedrock through Converse.
+func (d Deployment) Serves(ct hook.CallType) bool {
+	switch {
+	case d.API() == "":
+		return false
+	case d.Provider == ProviderBedrock:
+		return ct == hook.CallTypeAnthropicMessages
+	}
+	return true
 }
 
 // Deployments are the configured deployments, in config order.

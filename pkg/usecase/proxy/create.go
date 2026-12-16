@@ -122,7 +122,10 @@ func (c *call) parse() error {
 			body["previous_response_id"] = d.ResponseID
 		}
 	}
-	b, ok := bridgeFor(c.in.CallType, dep.Provider)
+	if !dep.Serves(c.in.CallType) {
+		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: this proxy sends Bedrock only the Messages API of Claude (InvokeModel), not what LiteLLM sends through Converse", model, dep.Provider, dep.UpstreamModel))
+	}
+	b, ok := bridgeFor(c.in.CallType, dep.API())
 	if !ok {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
 	}
@@ -178,7 +181,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
-		Header:     forwardHeaders(c.deployment.Provider, c.in.Header),
+		Header:     forwardHeaders(c.deployment.API(), c.in.Header),
 		Body:       body,
 	}
 	moderations := c.moderations()

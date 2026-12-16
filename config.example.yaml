@@ -13,6 +13,10 @@ model_list:
       model: anthropic/claude-sonnet-4-5     # anthropic/... → Anthropic Messages API
       api_key: os.environ/ANTHROPIC_API_KEY
       timeout: 600                           # 秒
+  - model_name: claude-bedrock
+    litellm_params:
+      model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0  # bedrock/<Claude> → InvokeModel（Messages API のみ）
+      aws_region_name: us-east-1             # 認証は SDK の既定（環境変数・共有設定・ロール）か aws_* で指定
 
 general_settings:
   master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可

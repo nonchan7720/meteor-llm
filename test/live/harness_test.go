@@ -30,6 +30,11 @@ const (
 	defaultModel = "kilo/openrouter/free"
 	keyAlias     = "live-e2e"
 	keyUser      = "live-user"
+	// bedrockModelName is a Bedrock deployment of Claude on MiniStack, an AWS emulator whose
+	// bedrock-runtime answers InvokeModel with a canned reply
+	bedrockModelName = "claude-bedrock"
+	bedrockModel     = "anthropic.claude-3-haiku-20240307-v1:0"
+	ministackImage   = "ministackorg/ministack:1.6.0@sha256:002b85c32d9a2ef07d3ee647c04268efdf38dd8967cba6c93d64d78a81de22d5"
 )
 
 var (
@@ -37,6 +42,10 @@ var (
 	meteorURL, poolURL string
 	// poolModel is the model freellmpool is asked for
 	poolModel string
+	// poolStarted is false with METEOR_LIVE_POOL=off: MiniStack alone, no internet
+	poolStarted bool
+	// ministackURL is MiniStack's: METEOR_LIVE_MINISTACK_URL, or a container the tests start
+	ministackURL string
 	// virtualKey is a key made with /key/generate (alias keyAlias, user keyUser)
 	virtualKey string
 	logs       *logSink
@@ -59,8 +68,19 @@ func run(m *testing.M) (int, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	stopPool, err := startPool(dir)
-	defer stopPool()
+	if os.Getenv("METEOR_LIVE_POOL") == "off" {
+		// the tests that need free models skip; meteor-llm's deployment of them points nowhere
+		poolURL = "http://127.0.0.1:9"
+	} else {
+		stopPool, err := startPool(dir)
+		defer stopPool()
+		if err != nil {
+			return 0, err
+		}
+		poolStarted = true
+	}
+	stopMinistack, err := startMinistack()
+	defer stopMinistack()
 	if err != nil {
 		return 0, err
 	}
@@ -109,6 +129,27 @@ func startPool(dir string) (func(), error) {
 	return stop, waitFor(poolURL+"/v1/models", poolKey, time.Minute)
 }
 
+// startMinistack uses the MiniStack of METEOR_LIVE_MINISTACK_URL, or starts one with Docker.
+func startMinistack() (func(), error) {
+	if u := os.Getenv("METEOR_LIVE_MINISTACK_URL"); u != "" {
+		ministackURL = strings.TrimRight(u, "/")
+		return func() {}, waitFor(ministackURL+"/_ministack/health", "", 30*time.Second)
+	}
+	out, err := exec.Command("docker", "run", "-d", "--rm", "-p", "127.0.0.1::4566", ministackImage).Output()
+	if err != nil {
+		return func() {}, fmt.Errorf("start MiniStack with Docker (or set METEOR_LIVE_MINISTACK_URL): %w", err)
+	}
+	id := strings.TrimSpace(string(out))
+	stop := func() { _ = exec.Command("docker", "rm", "-f", id).Run() }
+	port, err := exec.Command("docker", "port", id, "4566/tcp").Output()
+	if err != nil {
+		return stop, fmt.Errorf("docker port: %w", err)
+	}
+	addr, _, _ := strings.Cut(strings.TrimSpace(string(port)), "\n")
+	ministackURL = "http://" + addr
+	return stop, waitFor(ministackURL+"/_ministack/health", "", time.Minute)
+}
+
 func startMeteor(dir, bin string) (func(), error) {
 	port, err := freePort()
 	if err != nil {
@@ -120,12 +161,19 @@ func startMeteor(dir, bin string) (func(), error) {
       model: openai/%s
       api_base: %s/v1
       api_key: %s
+  - model_name: %s
+    litellm_params:
+      model: bedrock/%s
+      aws_bedrock_runtime_endpoint: %s
+      aws_region_name: us-east-1
+      aws_access_key_id: test
+      aws_secret_access_key: test
 general_settings:
   master_key: %s
   database_url: sqlite://%s
 litellm_settings:
   callbacks: ["generic_api"]
-`, modelName, poolModel, poolURL, poolKey, masterKey, filepath.Join(dir, "keys.db"))
+`, modelName, poolModel, poolURL, poolKey, bedrockModelName, bedrockModel, ministackURL, masterKey, filepath.Join(dir, "keys.db"))
 	path := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		return func() {}, err
@@ -288,6 +336,14 @@ func events(r reply) ([]event, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+}
+
+// needPool skips a test that needs freellmpool when it was not started.
+func needPool(t *testing.T) {
+	t.Helper()
+	if !poolStarted {
+		t.Skip("METEOR_LIVE_POOL=off: freellmpool was not started")
 	}
 }
 

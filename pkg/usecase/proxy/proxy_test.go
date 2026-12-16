@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,6 +118,8 @@ var deployments = llm.NewDeployments([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+	{ModelName: "bedrock-claude", ID: "bedrock-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
+	{ModelName: "bedrock-nova", ID: "nova-dep", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
 })
 
 type env struct {
@@ -552,7 +555,50 @@ func TestCountTokens(t *testing.T) {
 func TestModels(t *testing.T) {
 	e := newEnv(t)
 	got := e.svc.Models()
-	if len(got) != 3 || got[0] != "gpt" {
+	if len(got) != 5 || got[0] != "gpt" || got[3] != "bedrock-claude" {
 		t.Errorf("models %v", got)
+	}
+}
+
+// TestBedrock: Claude on Bedrock takes the Messages API as it is (the gateway sends it with
+// InvokeModel); what LiteLLM sends through Converse is refused.
+func TestBedrock(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":3,"output_tokens":1}}`)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-claude","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Deployment.ID != "bedrock-dep" || req.Path != "/v1/messages" || req.Header.Get("Anthropic-Beta") != "b1" || body["model"] != "anthropic.claude-3-haiku-20240307-v1:0" {
+		t.Errorf("upstream %+v %v", req, body)
+	}
+	if got := decode(t, w.Body.Bytes()); got["id"] != "msg_1" {
+		t.Errorf("response %v", got)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 || e.rec.successes[0].Payload.CustomLLMProvider != "bedrock" {
+		t.Errorf("logged %+v", e.rec.successes)
+	}
+
+	n := len(e.gw.reqs)
+	for _, tt := range []struct {
+		ct   hook.CallType
+		body string
+	}{
+		{hook.CallTypeResponses, `{"model":"bedrock-claude","input":"hi"}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		_, err := e.create(t, tt.ct, tt.body)
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(he.Detail), "Converse") {
+			t.Errorf("%s %s: %v", tt.ct, tt.body, err)
+		}
+	}
+	err = e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"bedrock-claude","messages":[]}`)}, httptest.NewRecorder())
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+		t.Errorf("count_tokens: %v", err)
+	}
+	if len(e.gw.reqs) != n {
+		t.Errorf("a refused call reached the provider: %+v", e.gw.reqs[n:])
 	}
 }

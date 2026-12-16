@@ -49,6 +49,14 @@ const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","m
 
 const anthropicError400 = `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 100000 > 64000, which is the maximum allowed number of output tokens for claude-upstream"}}`
 
+// bedrockError400 is Bedrock's refusal of a field it does not take.
+const bedrockError400 = `{"message":"Malformed input request: #: extraneous key [speed] is not permitted, please reformat your input and try again."}`
+
+// bedrockErrorType is the header Bedrock names its error in.
+func bedrockErrorType(code string) map[string]string {
+	return map[string]string{"x-amzn-ErrorType": code + ":http://internal.amazon.com/coral/com.amazon.bedrock/"}
+}
+
 // anthropicStream is a streamed text answer.
 var anthropicStream = sse(
 	`message_start`, `{"type":"message_start","message":{"id":"msg_up_3","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`,

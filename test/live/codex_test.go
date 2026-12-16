@@ -33,6 +33,7 @@ wire_api = "responses"
 
 // TestCodex runs a task that needs Codex's tools (a shell command, a patch) over several turns.
 func TestCodex(t *testing.T) {
+	needPool(t)
 	bin, err := filepath.Abs("codex/node_modules/.bin/codex")
 	if err != nil {
 		t.Fatal(err)

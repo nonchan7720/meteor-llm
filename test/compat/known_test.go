@@ -20,7 +20,7 @@ type knownDiff struct {
 }
 
 // proxyTests are the tests of the LLM routes.
-var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/"}
+var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/"}
 
 var known = []knownDiff{
 	{
@@ -115,6 +115,24 @@ var known = []knownDiff{
 			"user_model_max_budget", "user_role", "user_rpm_limit", "user_spend", "user_tpm_limit",
 		},
 		tests: []string{"TestKeys/"},
+	},
+	{
+		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +
+			"(Claude 4.5 and later); meteor-llm sends the ttl the client asked for and lets Bedrock answer",
+		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl"},
+		tests: []string{"TestBedrockClaude/"},
+	},
+	{
+		reason: "Bedrock: LiteLLM adjusts the betas by model and request (the tool search beta only with " +
+			"deferred tools, interleaved thinking, structured outputs, context management, compaction); " +
+			"meteor-llm maps the client's anthropic-beta through LiteLLM's table alone",
+		paths: []string{"$.upstream[*].body.anthropic_beta"},
+		tests: []string{"TestBedrockClaude/"},
+	},
+	{
+		reason: "Bedrock: LiteLLM re-serializes the usage of message_delta with zero cache token counts",
+		paths:  []string{"$.body[*].data.usage.cache_creation_input_tokens", "$.body[*].data.usage.cache_read_input_tokens"},
+		tests:  []string{"TestBedrockClaude/"},
 	},
 	{
 		reason: "the StandardLoggingPayload differs from LiteLLM's (fields, usage shape, messages, ids, tags)",
