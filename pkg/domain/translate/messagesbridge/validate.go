@@ -7,6 +7,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbBadRequest is LiteLLM's BadRequestError: a 400 whose message carries LiteLLM's prefix.
@@ -59,7 +60,7 @@ func mbMalformedText(messages []any) error {
 		if !ok || m["role"] != "user" {
 			continue
 		}
-		for j, block := range mbList(m["content"]) {
+		for j, block := range pyvalue.List(m["content"]) {
 			if anthropicmsg.NonStringText(block) {
 				return mbBadRequest(fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j))
 			}
@@ -82,9 +83,9 @@ func mbToolResultTextError(block any) string {
 	}
 	label := "tool_result"
 	if id, ok := m["tool_use_id"]; ok {
-		label += " " + mbPyStr(id)
+		label += " " + pyvalue.PyStr(id)
 	}
-	for k, item := range mbList(content) {
+	for k, item := range pyvalue.List(content) {
 		if anthropicmsg.NonStringText(item) {
 			return fmt.Sprintf("%s content.%d.text: Input should be a valid string", label, k)
 		}

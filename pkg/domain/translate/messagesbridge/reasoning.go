@@ -25,7 +25,7 @@ func mbBudgetEffort(thinking map[string]any) (string, error) {
 		budget = 0
 	}
 	if _, isBool := budget.(bool); !isBool {
-		if f, ok := mbNumber(budget); ok {
+		if f, ok := pyvalue.Float(budget); ok {
 			switch {
 			case f >= mbHighThinkingBudget:
 				return "high", nil
@@ -38,7 +38,7 @@ func mbBudgetEffort(thinking map[string]any) (string, error) {
 			}
 		}
 	}
-	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + mbPyTypeName(budget) +
+	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(budget) +
 		". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
 }
 
@@ -49,7 +49,7 @@ func mbBetweenToolCalls(messages []any) bool {
 		if !ok || m["role"] != "user" {
 			return false
 		}
-		for _, block := range mbMaps(m["content"]) {
+		for _, block := range pyvalue.Maps(m["content"]) {
 			if block["type"] == "tool_result" {
 				return true
 			}
@@ -62,7 +62,7 @@ func mbBetweenToolCalls(messages []any) bool {
 func mbRequestedEffort(thinking map[string]any, configured any, between bool) (any, error) {
 	switch thinking["type"] {
 	case "adaptive":
-		if mbTruthy(configured) {
+		if pyvalue.Truthy(configured) {
 			return configured, nil
 		}
 		return mbUnsetEffort, nil
@@ -81,12 +81,12 @@ func mbRequestedEffort(thinking map[string]any, configured any, between bool) (a
 		if !between {
 			return mbReasoningOff, nil
 		}
-		if mbTruthy(configured) {
+		if pyvalue.Truthy(configured) {
 			return configured, nil
 		}
 		return mbUnsetEffort, nil
 	default:
-		if mbTruthy(configured) {
+		if pyvalue.Truthy(configured) {
 			return configured, nil
 		}
 		return nil, nil
@@ -116,15 +116,15 @@ func mbRequestedSummary(thinking map[string]any) any {
 // mbReasoning is the adapter's translate_thinking_to_reasoning with reasoning_auto_summary off (LiteLLM's default):
 // the Responses reasoning param, or nil.
 func mbReasoning(body map[string]any) (map[string]any, error) {
-	thinking := mbMap(body["thinking"])
+	thinking := pyvalue.Map(body["thinking"])
 	if thinking == nil {
 		thinking = map[string]any{}
 	}
 	var configured any
-	if output := mbMap(body["output_config"]); output != nil {
+	if output := pyvalue.Map(body["output_config"]); output != nil {
 		configured = output["effort"]
 	}
-	between := mbBetweenToolCalls(mbList(body["messages"]))
+	between := mbBetweenToolCalls(pyvalue.List(body["messages"]))
 	effort, err := mbRequestedEffort(thinking, configured, between)
 	if err != nil {
 		return nil, err
@@ -133,7 +133,7 @@ func mbReasoning(body map[string]any) (map[string]any, error) {
 		return map[string]any{"effort": mbReasoningOff}, nil
 	}
 	thinkingType := thinking["type"]
-	takesDeploymentEffort := !mbTruthy(configured) && (thinkingType == "adaptive" || (thinkingType == "between_tools" && between))
+	takesDeploymentEffort := !pyvalue.Truthy(configured) && (thinkingType == "adaptive" || (thinkingType == "between_tools" && between))
 	if effort == nil && !takesDeploymentEffort {
 		return nil, nil
 	}
@@ -141,7 +141,7 @@ func mbReasoning(body map[string]any) (map[string]any, error) {
 	if effort != nil {
 		reasoning["effort"] = pyvalue.Clone(effort)
 	}
-	if summary := mbRequestedSummary(thinking); mbTruthy(summary) {
+	if summary := mbRequestedSummary(thinking); pyvalue.Truthy(summary) {
 		reasoning["summary"] = summary
 	}
 	if len(reasoning) == 0 {

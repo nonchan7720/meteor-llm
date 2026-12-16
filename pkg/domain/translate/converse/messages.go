@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -444,7 +445,7 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 	}
 	var blocks []any
 	for _, tb := range cvThinkingInReplayOrder(content, m["thinking_blocks"]) {
-		if toClaude && cvIsEncryptedReasoning(tb) {
+		if toClaude && anthropicmsg.IsEncryptedReasoning(tb) {
 			continue
 		}
 		if dropSigned && pyvalue.Truthy(tb["signature"]) {
@@ -664,23 +665,6 @@ func cvThinkingIdentity(item any) (string, bool) {
 		return "", false
 	}
 	return "unsigned\x00" + kind + "\x00" + text + "\x00" + sig, true
-}
-
-// cvEncryptedReasoningPrefix is ENCRYPTED_REASONING_SIGNATURE_PREFIX.
-const cvEncryptedReasoningPrefix = "litellm_encrypted_reasoning:"
-
-// cvIsEncryptedReasoning is is_encrypted_reasoning_block: a thinking block whose signature, or a
-// redacted block whose data, carries Responses API encrypted reasoning.
-func cvIsEncryptedReasoning(block map[string]any) bool {
-	var field any
-	switch block["type"] {
-	case "thinking":
-		field = block["signature"]
-	case "redacted_thinking":
-		field = block["data"]
-	}
-	s, ok := field.(string)
-	return ok && strings.HasPrefix(s, cvEncryptedReasoningPrefix)
 }
 
 // cvReasoningBlock is _to_reasoning_content_block.

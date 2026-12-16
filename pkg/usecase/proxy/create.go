@@ -232,8 +232,12 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	return nil, unreachable(ctx, c.deployment.Provider, err)
 }
 
-// unreachable is the error of a provider that did not answer.
+// unreachable is the error of a provider that did not answer; a request the gateway refused to send
+// (a *hook.HTTPError) reaches the client as it is.
 func unreachable(ctx context.Context, p llm.Provider, err error) error {
+	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+		return err
+	}
 	switch {
 	case contextCanceled(ctx) && !errors.Is(err, context.DeadlineExceeded):
 		return err

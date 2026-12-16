@@ -129,18 +129,6 @@ var known = []knownDiff{
 		tests: []string{"TestBedrockClaude/"},
 	},
 	{
-		reason: "Bedrock: LiteLLM adjusts the betas by model and request (the tool search beta only with " +
-			"deferred tools, interleaved thinking, structured outputs, context management, compaction); " +
-			"meteor-llm maps the client's anthropic-beta through LiteLLM's table alone",
-		paths: []string{"$.upstream[*].body.anthropic_beta"},
-		tests: []string{"TestBedrockClaude/"},
-	},
-	{
-		reason: "Bedrock: LiteLLM re-serializes the usage of message_delta with zero cache token counts",
-		paths:  []string{"$.body[*].data.usage.cache_creation_input_tokens", "$.body[*].data.usage.cache_read_input_tokens"},
-		tests:  []string{"TestBedrockClaude/"},
-	},
-	{
 		reason: "the StandardLoggingPayload differs from LiteLLM's (fields, usage shape, messages, ids, tags)",
 		paths:  []string{"$.log*"},
 	},

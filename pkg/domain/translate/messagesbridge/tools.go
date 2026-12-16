@@ -16,7 +16,7 @@ type mbTranslation struct {
 
 // mbIsWebSearchTool is LiteLLM's _is_web_search_tool.
 func mbIsWebSearchTool(tool map[string]any) bool {
-	toolType, _ := mbGet(tool, "type", "").(string)
+	toolType, _ := pyvalue.Get(tool, "type", "").(string)
 	return strings.HasPrefix(toolType, "web_search") || tool["name"] == "web_search"
 }
 
@@ -46,7 +46,7 @@ func mbResponsesTool(tool map[string]any) map[string]any {
 	if mbIsWebSearchTool(tool) {
 		return mbWebSearchTool(tool)
 	}
-	out := map[string]any{"type": "function", "name": pyvalue.Clone(mbGet(tool, "name", "")), "strict": mbTruthy(tool["strict"])}
+	out := map[string]any{"type": "function", "name": pyvalue.Clone(pyvalue.Get(tool, "name", "")), "strict": pyvalue.Truthy(tool["strict"])}
 	if description, ok := tool["description"]; ok {
 		out["description"] = pyvalue.Clone(description)
 	}
@@ -64,7 +64,7 @@ func mbAllowedCallersUnsupported(tool map[string]any) []string {
 	if list, ok := callers.([]any); ok && len(list) == 1 && list[0] == "direct" {
 		return nil
 	}
-	return []string{"allowed_callers on tool " + mbPyRepr(tool["name"])}
+	return []string{"allowed_callers on tool " + pyvalue.PyRepr(tool["name"])}
 }
 
 // mbMaxToolCalls is LiteLLM's _max_tool_calls: Responses caps every built-in tool call together, so max_uses maps
@@ -90,7 +90,7 @@ func mbMaxToolCalls(tools []map[string]any, responsesTools []any) mbTranslation 
 	}
 	var unsupported []string
 	for _, tool := range capped {
-		unsupported = append(unsupported, "max_uses on tool "+mbPyRepr(tool["name"])+" next to another built-in tool")
+		unsupported = append(unsupported, "max_uses on tool "+pyvalue.PyRepr(tool["name"])+" next to another built-in tool")
 	}
 	return mbTranslation{unsupported: unsupported}
 }
@@ -117,7 +117,7 @@ func mbLaxBool(v any) (bool, bool) {
 		}
 		return false, false
 	}
-	if f, ok := mbNumber(v); ok {
+	if f, ok := pyvalue.Float(v); ok {
 		switch f {
 		case 1:
 			return true, true
@@ -284,7 +284,7 @@ func mbToolsetAccess(toolset mbMcpToolset) mbMcpAccess {
 	if len(disabled) == 0 {
 		return mbMcpAccess{all: true}
 	}
-	return mbMcpAccess{noEquivalent: "mcp_toolset " + mbPyReprString(toolset.serverName) + " disabling " +
+	return mbMcpAccess{noEquivalent: "mcp_toolset " + pyvalue.PyStrRepr(toolset.serverName) + " disabling " +
 		strings.Join(disabled, ", ") + " while its other tools stay enabled"}
 }
 
@@ -298,7 +298,7 @@ func mbToolsetDeferLoadingUnsupported(toolset mbMcpToolset) []string {
 	if !deferred {
 		return nil
 	}
-	return []string{"defer_loading on mcp_toolset " + mbPyReprString(toolset.serverName)}
+	return []string{"defer_loading on mcp_toolset " + pyvalue.PyStrRepr(toolset.serverName)}
 }
 
 // mbMcpServerTools is the Responses mcp tool of one server and what of its access has no equivalent.
@@ -342,7 +342,7 @@ func mbMcpServerTranslation(requested any, tools []map[string]any) ([]any, []str
 	}
 	parsed, ok := mbParseMcpToolset(toolset)
 	if !ok {
-		return mbMcpServerTools(server, mbMcpAccess{noEquivalent: "the malformed mcp_toolset for " + mbPyReprString(server.name)}, nil)
+		return mbMcpServerTools(server, mbMcpAccess{noEquivalent: "the malformed mcp_toolset for " + pyvalue.PyStrRepr(server.name)}, nil)
 	}
 	return mbMcpServerTools(server, mbToolsetAccess(parsed), mbToolsetDeferLoadingUnsupported(parsed))
 }
@@ -368,7 +368,7 @@ func mbToolsetsNamingNoServer(tools []map[string]any, servers []any) []string {
 		if name, ok := serverName.(string); (ok && names[name]) || (serverName == nil && unnamed) {
 			continue
 		}
-		unsupported = append(unsupported, "mcp_toolset "+mbPyRepr(tool["mcp_server_name"])+" without a matching mcp_servers entry")
+		unsupported = append(unsupported, "mcp_toolset "+pyvalue.PyRepr(tool["mcp_server_name"])+" without a matching mcp_servers entry")
 	}
 	return unsupported
 }
@@ -410,7 +410,7 @@ func mbToolChoice(choice map[string]any) any {
 	case "any":
 		return "required"
 	case "tool":
-		return map[string]any{"type": "function", "name": pyvalue.Clone(mbGet(choice, "name", ""))}
+		return map[string]any{"type": "function", "name": pyvalue.Clone(pyvalue.Get(choice, "name", ""))}
 	case "none":
 		return "none"
 	}
@@ -433,5 +433,5 @@ func mbServiceTier(speed any) mbTranslation {
 	case "fast":
 		return mbTranslation{fields: map[string]any{"service_tier": "priority"}}
 	}
-	return mbTranslation{unsupported: []string{"speed " + mbPyRepr(speed)}}
+	return mbTranslation{unsupported: []string{"speed " + pyvalue.PyRepr(speed)}}
 }

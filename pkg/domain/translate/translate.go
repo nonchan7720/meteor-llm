@@ -2,6 +2,11 @@
 // Messages API (its subpackages) share.
 package translate
 
+import (
+	"bytes"
+	"encoding/json"
+)
+
 // Emit writes one server-sent event of the client's stream: its event name and its data.
 type Emit func(event string, data []byte)
 
@@ -13,4 +18,20 @@ type Stream interface {
 	// Close ends the stream once the provider's stream has ended, emitting what is left (the
 	// closing events of a stream that stopped early, for one).
 	Close(emit Emit) error
+}
+
+// IncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without
+// its terminal event ends with.
+const IncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +
+	"incomplete and any partial content (e.g. tool_use input JSON) may be truncated."
+
+// Marshal is v as JSON without HTML escaping, as LiteLLM's json.dumps leaves <, > and & as they are.
+func Marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }

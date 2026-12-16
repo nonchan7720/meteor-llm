@@ -50,7 +50,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 		return nil, err
 	}
 	var toolChoice map[string]any
-	if mbTruthy(body["tool_choice"]) {
+	if pyvalue.Truthy(body["tool_choice"]) {
 		if toolChoice, ok = body["tool_choice"].(map[string]any); !ok {
 			return nil, mbBadRequest("tool_choice: Input should be a valid dictionary")
 		}
@@ -65,7 +65,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 	}
 	out["input"] = input
 	out["include"] = []any{mbIncludeEncryptedReasoning}
-	if mbTruthy(system) && len(developerParts) == 0 {
+	if pyvalue.Truthy(system) && len(developerParts) == 0 {
 		switch x := system.(type) {
 		case string:
 			out["instructions"] = x
@@ -73,7 +73,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 			out["instructions"] = mbSystemInstructions(x)
 		}
 	}
-	if maxTokens := body["max_tokens"]; mbTruthy(maxTokens) {
+	if maxTokens := body["max_tokens"]; pyvalue.Truthy(maxTokens) {
 		out["max_output_tokens"] = maxTokens
 	}
 	for _, key := range []string{"temperature", "top_p"} {
@@ -87,11 +87,11 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 
 	translations := []mbTranslation{
 		mbTranslateTools(body, tools),
-		mbParallelToolCalls(mbMap(body["tool_choice"])),
+		mbParallelToolCalls(pyvalue.Map(body["tool_choice"])),
 		mbServiceTier(body["speed"]),
 		{fields: mbTextFormatFields(body)},
 	}
-	if mbTruthy(body["stop_sequences"]) {
+	if pyvalue.Truthy(body["stop_sequences"]) {
 		// LiteLLM sends these to Chat Completions instead; the proxy has no such route.
 		translations = append(translations, mbTranslation{unsupported: []string{"stop_sequences"}})
 	}
@@ -127,7 +127,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 	}
 	if metadata, ok := body["metadata"].(map[string]any); ok {
 		if userID, present := metadata["user_id"]; present {
-			out["user"] = mbFirstRunes(mbPyStr(userID), mbMaxPromptCacheKeyLength)
+			out["user"] = pyvalue.FirstRunes(pyvalue.PyStr(userID), mbMaxPromptCacheKeyLength)
 			if key := mbPromptCacheKey(userID); key != "" {
 				out["prompt_cache_key"] = key
 			}
@@ -143,7 +143,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 
 // mbRequestTools is the request's tools, each an object.
 func mbRequestTools(raw any) ([]map[string]any, error) {
-	if !mbTruthy(raw) {
+	if !pyvalue.Truthy(raw) {
 		return nil, nil
 	}
 	list, ok := raw.([]any)
@@ -188,12 +188,12 @@ func mbContextManagement(raw any) ([]any, error) {
 	if !ok {
 		return nil, nil
 	}
-	edits, ok := mbGet(cm, "edits", []any{}).([]any)
+	edits, ok := pyvalue.Get(cm, "edits", []any{}).([]any)
 	if !ok {
 		return nil, nil
 	}
 	var result []any
-	for _, edit := range mbMaps(edits) {
+	for _, edit := range pyvalue.Maps(edits) {
 		if edit["type"] != "compact_20260112" {
 			continue
 		}
@@ -201,7 +201,7 @@ func mbContextManagement(raw any) ([]any, error) {
 		if trigger, ok := edit["trigger"].(map[string]any); ok && trigger["value"] != nil {
 			threshold, ok := mbPyInt(trigger["value"])
 			if !ok {
-				return nil, mbBadRequest("context_management: compact_20260112 trigger value " + mbPyRepr(trigger["value"]) +
+				return nil, mbBadRequest("context_management: compact_20260112 trigger value " + pyvalue.PyRepr(trigger["value"]) +
 					" is not an integer")
 			}
 			entry["compact_threshold"] = threshold
@@ -226,7 +226,7 @@ func mbPyInt(v any) (int64, bool) {
 		i, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(x), "_", ""), 10, 64)
 		return i, err == nil
 	}
-	return mbInt(v)
+	return pyvalue.Trunc(v)
 }
 
 // mbPromptCacheKey is LiteLLM's prompt_cache_key_from_user_id: the session id Claude Code packs into
@@ -244,5 +244,5 @@ func mbPromptCacheKey(userID any) string {
 	if !ok {
 		return ""
 	}
-	return mbFirstRunes(sessionID, mbMaxPromptCacheKeyLength)
+	return pyvalue.FirstRunes(sessionID, mbMaxPromptCacheKeyLength)
 }

@@ -184,7 +184,7 @@ func mbTextFormat(format map[string]any) map[string]any {
 		return nil
 	}
 	schema := format["schema"]
-	if !mbTruthy(schema) {
+	if !pyvalue.Truthy(schema) {
 		return nil
 	}
 	var strictSchema map[string]any

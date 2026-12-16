@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -23,42 +22,13 @@ import (
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/bedrockinvoke"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
-
-// bedrockAnthropicVersion is the version Bedrock's InvokeModel takes for Claude.
-const bedrockAnthropicVersion = "bedrock-2023-05-31"
-
-// bedrockFields are the fields of a Messages request Bedrock's InvokeModel takes for Claude
-// (LiteLLM's AmazonAnthropicClaudeMessagesConfig); the others are dropped.
-var bedrockFields = []string{
-	"anthropic_version", "max_tokens", "messages", "anthropic_beta", "system", "stop_sequences", "temperature",
-	"top_p", "top_k", "tools", "tool_choice", "thinking", "metadata", "output_config", "safeguards",
-	"context_management", "compaction",
-}
-
-// bedrockBetas maps an anthropic-beta of the Anthropic API to the one Bedrock takes, as LiteLLM's
-// anthropic_beta_headers_config.json; a beta not here is one Bedrock does not take, and is dropped.
-var bedrockBetas = map[string]string{
-	"advanced-tool-use-2025-11-20":              "tool-search-tool-2025-10-19",
-	"compact-2026-01-12":                        "compact-2026-01-12",
-	"compact-2026-09-04":                        "compact-2026-09-04",
-	"computer-use-2025-01-24":                   "computer-use-2025-01-24",
-	"computer-use-2025-11-24":                   "computer-use-2025-11-24",
-	"context-1m-2025-08-07":                     "context-1m-2025-08-07",
-	"context-management-2025-06-27":             "context-management-2025-06-27",
-	"dangerous-tool-use-2026-09-03":             "dangerous-tool-use-2026-09-03",
-	"effort-2025-11-24":                         "effort-2025-11-24",
-	"fine-grained-tool-streaming-2025-05-14":    "fine-grained-tool-streaming-2025-05-14",
-	"inline-tools-2026-09-15":                   "inline-tools-2026-09-15",
-	"mid-conversation-output-config-2026-07-01": "mid-conversation-output-config-2026-07-01",
-	"mid-conversation-tool-changes-2026-07-01":  "mid-conversation-tool-changes-2026-07-01",
-	"server-side-fallback-2026-06-01":           "server-side-fallback-2026-06-01",
-	"thinking-binding-controls-2026-08-01":      "thinking-binding-controls-2026-08-01",
-	"thinking-display-updates-2026-08-18":       "thinking-display-updates-2026-08-18",
-	"tool-search-tool-2025-10-19":               "tool-search-tool-2025-10-19",
-}
 
 // bedrockRoutes are LiteLLM's routing prefixes, not part of the model id.
 var bedrockRoutes = []string{"bedrock/", "chat_completions/", "converse/", "invoke/", "openai/", "mantle/", "nova-2/", "nova/"}
@@ -86,87 +56,22 @@ func BedrockModel(model string) (id, region string) {
 	return strings.Replace(model, "invoke/", "", 1), region
 }
 
-// BedrockInvokeBody is the InvokeModel body of a Messages request: the model and stream go, the
-// version and the betas Bedrock takes go in the body, cache_control loses scope (Bedrock refuses
-// it), and the fields Bedrock does not take go.
-//
-// Unlike LiteLLM, which drops a cache_control ttl on models it does not know to take one, the ttl
-// is kept: the client asked for it, and Bedrock is the one to say whether the model takes it.
-func BedrockInvokeBody(body []byte, header http.Header) (out []byte, stream bool, err error) {
+// bedrockInvokeBody is the InvokeModel body of a Messages request, as LiteLLM makes it for the model,
+// and whether the client asked for a stream. A request LiteLLM refuses is a *hook.HTTPError.
+func bedrockInvokeBody(model string, body []byte, header http.Header) (out []byte, stream bool, err error) {
 	var req map[string]any
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
-	if err := dec.Decode(&req); err != nil {
+	if err := dec.Decode(&req); err != nil || req == nil {
+		return nil, false, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "invalid JSON body: the request body must be a JSON object"}
+	}
+	stream = req["stream"] == true
+	invoke, err := bedrockinvoke.InvokeRequest(model, req, header)
+	if err != nil {
 		return nil, false, err
 	}
-	stream, _ = req["stream"].(bool)
-	if _, ok := req["anthropic_version"]; !ok {
-		req["anthropic_version"] = bedrockAnthropicVersion
-	}
-	if betas := bedrockBetaList(header.Values("Anthropic-Beta")); len(betas) > 0 {
-		req["anthropic_beta"] = betas
-	} else {
-		delete(req, "anthropic_beta")
-	}
-	if tools, ok := req["tools"].([]any); ok {
-		dropCacheScope(tools)
-	}
-	if system, ok := req["system"].([]any); ok {
-		dropCacheScope(system)
-	}
-	if messages, ok := req["messages"].([]any); ok {
-		for _, m := range messages {
-			if m, ok := m.(map[string]any); ok {
-				if content, ok := m["content"].([]any); ok {
-					dropCacheScope(content)
-				}
-			}
-		}
-	}
-	for k := range req {
-		if !slices.Contains(bedrockFields, k) {
-			delete(req, k)
-		}
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(req); err != nil {
-		return nil, false, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), stream, nil
-}
-
-// bedrockBetaList reads anthropic-beta headers (comma lists, or JSON arrays as LiteLLM also
-// takes) and maps them to the betas Bedrock takes, sorted.
-func bedrockBetaList(values []string) []string {
-	var names []string
-	for _, v := range values {
-		var list []string
-		if err := json.Unmarshal([]byte(v), &list); err == nil {
-			names = append(names, list...)
-			continue
-		}
-		names = append(names, strings.Split(v, ",")...)
-	}
-	var out []string
-	for _, n := range names {
-		if b, ok := bedrockBetas[strings.TrimSpace(n)]; ok && !slices.Contains(out, b) {
-			out = append(out, b)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func dropCacheScope(blocks []any) {
-	for _, b := range blocks {
-		if b, ok := b.(map[string]any); ok {
-			if cc, ok := b["cache_control"].(map[string]any); ok {
-				delete(cc, "scope")
-			}
-		}
-	}
+	out, err = translate.Marshal(invoke)
+	return out, stream, err
 }
 
 // bedrockClients are the Bedrock runtime clients of the deployments, by bedrockClientKey.
@@ -255,11 +160,11 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if req.Method != http.MethodPost || req.Path != "/v1/messages" {
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
-	body, stream, err := BedrockInvokeBody(req.Body, req.Header)
-	if err != nil {
-		return bedrockError(http.StatusBadRequest, "ValidationException", "the request body is not a JSON object: "+err.Error()), nil
-	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
+	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header)
+	if err != nil {
+		return nil, err
+	}
 	conn, err := g.bedrockConn(ctx, d, modelRegion)
 	if err != nil {
 		return nil, err
@@ -283,7 +188,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return &llm.UpstreamResponse{
 			StatusCode: http.StatusOK,
 			Header:     withContentType(header, cmpOr(aws.ToString(out.ContentType), "application/json")),
-			Body:       io.NopCloser(bytes.NewReader(out.Body)),
+			Body:       io.NopCloser(bytes.NewReader(bedrockResponse(out.Body))),
 		}, nil
 	}
 	out, err := client.InvokeModelWithResponseStream(ctx, &bedrockruntime.InvokeModelWithResponseStreamInput{
@@ -295,23 +200,27 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return apiErrorResponse(err)
 	}
 	events := out.GetStream()
+	// As LiteLLM's proxy, a stream that fails before its first chunk is answered as a JSON error with
+	// the exception's status, not as a 200 stream.
+	first, ok := <-events.Events()
+	if !ok {
+		if ae, isAPI := errors.AsType[smithy.APIError](events.Err()); isAPI {
+			_ = events.Close()
+			cancel()
+			e := bedrockStreamException(ae)
+			msg, _ := e.MessageAndFields()
+			return &llm.UpstreamResponse{
+				StatusCode: e.StatusCode,
+				Header:     withContentType(header, "application/json"),
+				Body:       io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
+			}, nil
+		}
+	}
 	pr, pw := io.Pipe()
 	go func() {
 		defer cancel()
 		defer func() { _ = events.Close() }()
-		for e := range events.Events() {
-			chunk, ok := e.(*types.ResponseStreamMemberChunk)
-			if !ok {
-				continue
-			}
-			if _, err := pw.Write(sse(chunk.Value.Bytes)); err != nil {
-				return
-			}
-		}
-		if err := events.Err(); err != nil {
-			_, _ = pw.Write(sse(streamError(err)))
-		}
-		_ = pw.Close()
+		_ = pw.CloseWithError(relayBedrockStream(first, events.Events(), events.Err, pw))
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
@@ -348,36 +257,109 @@ func withContentType(h http.Header, contentType string) http.Header {
 	return out
 }
 
-// sse is a Messages API event: the event's type names it.
-func sse(data []byte) []byte {
-	var e struct {
-		Type string `json:"type"`
+// bedrockResponse is InvokeModel's reply as LiteLLM returns it; a body that is not a JSON object is
+// returned as Bedrock sent it.
+func bedrockResponse(body []byte) []byte {
+	var resp map[string]any
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if err := dec.Decode(&resp); err != nil || resp == nil {
+		return body
 	}
-	_ = json.Unmarshal(data, &e)
-	return fmt.Appendf(nil, "event: %s\ndata: %s\n\n", e.Type, data)
+	out, err := translate.Marshal(bedrockinvoke.InvokeResponse(resp))
+	if err != nil {
+		return body
+	}
+	return out
 }
 
-// streamError is the Messages API's error event of a Bedrock stream that broke.
-func streamError(err error) []byte {
-	status := http.StatusInternalServerError
-	if ae, ok := errors.AsType[smithy.APIError](err); ok {
-		switch ae.ErrorCode() {
-		case "ThrottlingException", "ModelNotReadyException":
-			status = http.StatusTooManyRequests
-		case "ServiceUnavailableException", "ModelStreamErrorException":
-			status = http.StatusServiceUnavailable
-		case "ValidationException":
-			status = http.StatusBadRequest
+// relayBedrockStream writes the chunks of InvokeModelWithResponseStream to w as the Messages API's
+// server-sent events, as LiteLLM relays them; a broken stream ends with an error event.
+// first is the stream's first event, already received (nil for none).
+func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
+	s := bedrockinvoke.NewInvokeStream()
+	relay := func(e types.ResponseStream) error {
+		chunk, ok := e.(*types.ResponseStreamMemberChunk)
+		if !ok {
+			return nil
+		}
+		var data map[string]any
+		dec := json.NewDecoder(bytes.NewReader(chunk.Value.Bytes))
+		dec.UseNumber()
+		if err := dec.Decode(&data); err != nil || data == nil {
+			return nil
+		}
+		return writeEvents(w, s.Chunk(data))
+	}
+	if first != nil {
+		if err := relay(first); err != nil {
+			return err
 		}
 	}
-	return anthropicError(status, err.Error())
+	for e := range events {
+		if err := relay(e); err != nil {
+			return err
+		}
+	}
+	if err := streamErr(); err != nil {
+		status, msg := http.StatusInternalServerError, err.Error()
+		if ae, ok := errors.AsType[smithy.APIError](err); ok {
+			e := bedrockStreamException(ae)
+			status = e.StatusCode
+			msg, _ = e.MessageAndFields()
+		}
+		_, err := w.Write(sse.Encode("error", anthropicError(status, msg)))
+		return err
+	}
+	return writeEvents(w, s.Close())
 }
 
-// anthropicError is the Messages API's error of a status.
+// bedrockStreamException is an exception of Bedrock's event stream as LiteLLM answers it: the SDK names
+// the exception's type in upper camel case, the event stream's :exception-type in lower.
+func bedrockStreamException(ae smithy.APIError) *hook.HTTPError {
+	code := ae.ErrorCode()
+	if code != "" {
+		code = strings.ToLower(code[:1]) + code[1:]
+	}
+	payload, _ := translate.Marshal(exceptionPayload(ae))
+	return bedrockinvoke.InvokeStreamException(code, payload)
+}
+
+// streamExceptionPayload is the payload of an event stream exception, its fields in Bedrock's order:
+// LiteLLM quotes the payload as Bedrock sent it, and the SDK keeps only these fields of it.
+type streamExceptionPayload struct {
+	Message            string  `json:"message"`
+	OriginalStatusCode *int32  `json:"originalStatusCode,omitempty"`
+	OriginalMessage    *string `json:"originalMessage,omitempty"`
+}
+
+func exceptionPayload(ae smithy.APIError) streamExceptionPayload {
+	p := streamExceptionPayload{Message: ae.ErrorMessage()}
+	if e, ok := ae.(*types.ModelStreamErrorException); ok {
+		p.OriginalStatusCode, p.OriginalMessage = e.OriginalStatusCode, e.OriginalMessage
+	}
+	return p
+}
+
+func writeEvents(w io.Writer, events []bedrockinvoke.MessagesEvent) error {
+	for _, e := range events {
+		data, err := translate.Marshal(e.Data)
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(sse.Encode(e.Name, data)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// anthropicError is the Messages API's error of a status, typed by LiteLLM's ANTHROPIC_ERROR_TYPE_MAP
+// (a status it does not list, 503 and 422 among them, is an api_error).
 func anthropicError(status int, msg string) []byte {
 	typ := "api_error"
 	switch status {
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+	case http.StatusBadRequest:
 		typ = "invalid_request_error"
 	case http.StatusUnauthorized:
 		typ = "authentication_error"
@@ -389,14 +371,11 @@ func anthropicError(status int, msg string) []byte {
 		typ = "request_too_large"
 	case http.StatusTooManyRequests:
 		typ = "rate_limit_error"
-	case http.StatusServiceUnavailable, 529:
+	case 529:
 		typ = "overloaded_error"
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(errorBody{Type: "error", Error: errorDetail{Type: typ, Message: msg}})
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	b, _ := translate.Marshal(errorBody{Type: "error", Error: errorDetail{Type: typ, Message: msg}})
+	return b
 }
 
 type errorBody struct {

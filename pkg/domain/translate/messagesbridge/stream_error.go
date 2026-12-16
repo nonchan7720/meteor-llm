@@ -6,6 +6,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbErrorCodeStatus is LiteLLM's _ERROR_CODE_HTTP_STATUS: the HTTP status of a Responses API error code or type.
@@ -74,20 +76,20 @@ func mbErrorFieldValue(v any) (any, bool) {
 	case bool, nil:
 		return nil, false
 	}
-	return v, mbIsInt(v)
+	return v, pyvalue.IsInt(v)
 }
 
 // mbStreamErrorStatusAndMessage is LiteLLM's stream_error_status_and_message: the HTTP status and message of a
 // Responses API error object.
 func mbStreamErrorStatusAndMessage(errObj any) (int, string) {
-	fields := mbMap(errObj)
+	fields := pyvalue.Map(errObj)
 	message := "Response API in-stream error"
 	if raw := fields["message"]; raw != nil {
-		message = mbPyStr(raw)
+		message = pyvalue.PyStr(raw)
 	}
 	var candidates []string
 	if code, ok := mbErrorFieldValue(fields["code"]); ok {
-		candidates = append(candidates, mbPyStr(code))
+		candidates = append(candidates, pyvalue.PyStr(code))
 	}
 	if errType, ok := fields["type"].(string); ok {
 		candidates = append(candidates, errType)
@@ -171,7 +173,7 @@ func mbIsAnthropicError(body map[string]any) bool {
 // mbErrorBodyMessage is LiteLLM's _extract_message_from_dict: the message of a provider's JSON error body.
 func mbErrorBodyMessage(body map[string]any, rawMessage string) any {
 	if detail, ok := body["detail"].(map[string]any); ok {
-		return mbGet(detail, "message", rawMessage)
+		return pyvalue.Get(detail, "message", rawMessage)
 	}
 	return mbOr(mbOr(body["Message"], body["message"]), rawMessage)
 }
@@ -189,6 +191,6 @@ func mbEmbeddedErrorDetails(rawMessage string) map[string]any {
 	if err := d.Decode(&envelope); err != nil || envelope["type"] != "error" {
 		return nil
 	}
-	details, _ := mbMap(envelope["error"])["details"].(map[string]any)
+	details, _ := pyvalue.Map(envelope["error"])["details"].(map[string]any)
 	return details
 }

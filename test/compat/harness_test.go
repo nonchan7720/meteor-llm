@@ -471,12 +471,26 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 // a chunk for each data line of its body (server-sent events of the Messages API).
 const eventStreamType = "application/vnd.amazon.eventstream"
 
+// An event named "exception:<type>" is an exception of that type, its data the payload.
 func writeEventStream(w http.ResponseWriter, sse string) {
 	enc := eventstream.NewEncoder()
 	flusher, _ := w.(http.Flusher)
+	name := ""
 	for line := range strings.SplitSeq(sse, "\n") {
+		if n, ok := strings.CutPrefix(line, "event: "); ok {
+			name = n
+			continue
+		}
 		data, ok := strings.CutPrefix(line, "data: ")
 		if !ok {
+			continue
+		}
+		if typ, ok := strings.CutPrefix(name, "exception:"); ok {
+			_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("exception")},
+				{Name: ":exception-type", Value: eventstream.StringValue(typ)},
+				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+			}, Payload: []byte(data)})
 			continue
 		}
 		payload, _ := json.Marshal(map[string]string{"bytes": base64.StdEncoding.EncodeToString([]byte(data))})

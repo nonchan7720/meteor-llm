@@ -52,3 +52,20 @@ func IsClaudeCodeBillingHeader(text any) bool {
 	}
 	return fields > 0 && keys["cc_version"] && keys["cc_entrypoint"]
 }
+
+// encryptedReasoningPrefix is LiteLLM's ENCRYPTED_REASONING_SIGNATURE_PREFIX.
+const encryptedReasoningPrefix = "litellm_encrypted_reasoning:"
+
+// IsEncryptedReasoning is LiteLLM's is_encrypted_reasoning_block: a thinking block whose signature, or
+// a redacted_thinking block whose data, carries Responses API encrypted reasoning.
+func IsEncryptedReasoning(block map[string]any) bool {
+	var field any
+	switch block["type"] {
+	case "thinking":
+		field = block["signature"]
+	case "redacted_thinking":
+		field = block["data"]
+	}
+	s, ok := field.(string)
+	return ok && strings.HasPrefix(s, encryptedReasoningPrefix)
+}

@@ -4,10 +4,13 @@ package pyvalue
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are
@@ -28,6 +31,49 @@ func Text(v any) (string, bool) {
 	return s, ok
 }
 
+// Map is v as a JSON object, or nil.
+func Map(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
+// List is v as a JSON array, or nil.
+func List(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+// Maps is the JSON objects of a JSON array, others skipped.
+func Maps(v any) []map[string]any {
+	var out []map[string]any
+	for _, item := range List(v) {
+		if m, ok := item.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Get is Python's mapping.get(key, fallback).
+func Get(m map[string]any, key string, fallback any) any {
+	if v, ok := m[key]; ok {
+		return v
+	}
+	return fallback
+}
+
+// FirstRunes is s[:n] in Python, which counts code points.
+func FirstRunes(s string, n int) string {
+	i := 0
+	for pos := range s {
+		if i == n {
+			return s[:pos]
+		}
+		i++
+	}
+	return s
+}
+
 // TextOr returns v when it is a non-empty string, else def (Python's `v or def` on strings).
 func TextOr(v any, def string) string {
 	if s, ok := v.(string); ok && s != "" {
@@ -36,11 +82,22 @@ func TextOr(v any, def string) string {
 	return def
 }
 
+// Float is v as a float when it is a JSON number (Python int or float, never bool). A literal too
+// large for a float is still a number to Python: it is an infinity here.
 func Float(v any) (float64, bool) {
 	switch n := v.(type) {
 	case json.Number:
 		f, err := n.Float64()
-		return f, err == nil
+		if err != nil {
+			if _, bad := strconv.ParseFloat(string(n), 64); !errors.Is(bad, strconv.ErrRange) {
+				return 0, false
+			}
+			if strings.HasPrefix(string(n), "-") {
+				return math.Inf(-1), true
+			}
+			return math.Inf(1), true
+		}
+		return f, true
 	case float64:
 		return n, true
 	case float32:
@@ -51,8 +108,36 @@ func Float(v any) (float64, bool) {
 		return float64(n), true
 	case int32:
 		return float64(n), true
+	case uint64:
+		return float64(n), true
 	}
 	return 0, false
+}
+
+// IsInt reports whether v is a JSON number Python decodes as an int (written without a fraction or
+// exponent, of any size).
+func IsInt(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		return !strings.ContainsAny(string(x), ".eE")
+	case int, int64, int32, uint64:
+		return true
+	}
+	return false
+}
+
+// Trunc is Python's int(v) for a JSON number: a float is truncated toward zero.
+func Trunc(v any) (int64, bool) {
+	if n, ok := v.(json.Number); ok && IsInt(n) {
+		if i, err := n.Int64(); err == nil {
+			return i, true
+		}
+	}
+	f, ok := Float(v)
+	if !ok || math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 // Integer reads an integral number (Python int).
@@ -146,13 +231,13 @@ func PyTypeName(v any) string {
 	case map[string]any:
 		return "dict"
 	case json.Number:
-		if _, err := x.Int64(); err == nil {
+		if IsInt(x) {
 			return "int"
 		}
 		return "float"
 	case float64, float32:
 		return "float"
-	case int, int64, int32:
+	case int, int64, int32, uint64:
 		return "int"
 	}
 	return "object"
@@ -162,8 +247,8 @@ func PyTypeName(v any) string {
 func PyNumber(v any) string {
 	switch x := v.(type) {
 	case json.Number:
-		if i, err := x.Int64(); err == nil {
-			return strconv.FormatInt(i, 10)
+		if IsInt(x) {
+			return string(x)
 		}
 		f, err := x.Float64()
 		if err != nil {
@@ -269,10 +354,15 @@ func PyStrRepr(s string) string {
 		case r == '\t':
 			b.WriteString(`\t`)
 		case r < 0x20 || r == 0x7f:
-			b.WriteString(`\x`)
-			b.WriteString(strconv.FormatInt(int64(r)+0x100, 16)[1:])
-		default:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r < utf8.RuneSelf || unicode.IsPrint(r):
 			b.WriteRune(r)
+		case r <= 0xff:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case r <= 0xffff:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			fmt.Fprintf(&b, `\U%08x`, r)
 		}
 	}
 	b.WriteByte(quote)
