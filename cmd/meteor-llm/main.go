@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/nonchan7720/meteor-llm/internal/cli"
+	"github.com/nonchan7720/meteor-llm/pkg/presentation/cli"
 )
 
 func main() {

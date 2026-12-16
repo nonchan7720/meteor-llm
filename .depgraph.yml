@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nonchan7720/depgraph/v0.1.17/schema/depgraph.schema.json
+# The layers of meteor-llm (lightweight DDD, layered). Imports point inwards:
+#   presentation -> usecase -> domain, infrastructure -> domain; shared is used by every layer.
+# pkg/presentation/cli and cmd are the composition root: they also build the infrastructure.
+project: meteor-llm
+layers:
+  domain: ["pkg/domain/**"]
+  usecase: ["pkg/usecase/**"]
+  infrastructure: ["pkg/infrastructure/**"]
+  presentation: ["pkg/presentation/**", "!pkg/presentation/cli/**"]
+  composition: ["pkg/presentation/cli/**", "cmd/**"]
+  shared: ["pkg/shared/**"]
+  frameworks: ["ext:*"]
+forbidden:
+  shared: [domain, usecase, infrastructure, presentation, composition, frameworks]
+  domain: [usecase, infrastructure, presentation, composition, frameworks]
+  usecase: [infrastructure, presentation, composition, frameworks]
+  infrastructure: [usecase, presentation, composition]
+  presentation: [infrastructure, composition]
+rules:
+  layer-violation: {severity: error}
