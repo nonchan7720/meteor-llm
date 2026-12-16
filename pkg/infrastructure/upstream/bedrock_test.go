@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
@@ -398,3 +399,31 @@ func TestBedrockHeaders(t *testing.T) {
 		t.Errorf("X-Amzn-Errortype %q", got)
 	}
 }
+
+// TestBedrockRequestBody: the SDK's request body reaches net/http without its WriteTo, which fails
+// once the SDK has closed the body; net/http, still checking the body then, would close the
+// connection of the stream being read (see awsconfig.HTTPClient).
+func TestBedrockRequestBody(t *testing.T) {
+	f := &fakeBedrock{events: []string{`{"type":"message_stop"}`}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	var writerTo atomic.Bool
+	client := srv.Client()
+	inner := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if _, ok := r.Body.(io.WriterTo); ok {
+			writerTo.Store(true)
+		}
+		return inner.RoundTrip(r)
+	})
+	d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+	sendBedrock(t, upstream.New(client), d, nil, `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	sendBedrock(t, upstream.New(client), d, nil, `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	if writerTo.Load() {
+		t.Error("net/http got a request body with WriteTo")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
