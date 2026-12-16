@@ -1,0 +1,2526 @@
+[
+ {
+  "name": "text",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Hello!",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Hello!"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "empty_text",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": ""
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "no_content",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "length",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "cut",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "cut"
+    }
+   ],
+   "stop_reason": "max_tokens",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "content_filter",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "content_filter",
+     "index": 0,
+     "message": {
+      "content": "blocked",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "blocked"
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": null,
+    "explanation": null
+   }
+  }
+ },
+ {
+  "name": "unknown_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "content_filter",
+     "index": 0,
+     "message": {
+      "content": "x",
+      "role": "assistant"
+     },
+     "provider_specific_fields": {
+      "native_finish_reason": "guardrail_intervened"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "x"
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": null,
+    "explanation": null
+   }
+  }
+ },
+ {
+  "name": "tool_calls",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "content": "Checking.",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"city\": \"Paris\"}",
+         "name": "get_weather"
+        },
+        "id": "tooluse_1",
+        "type": "function"
+       },
+       {
+        "function": {
+         "arguments": "",
+         "name": "get_weather"
+        },
+        "id": "tooluse_2",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Checking."
+    },
+    {
+     "type": "tool_use",
+     "id": "tooluse_1",
+     "name": "get_weather",
+     "input": {
+      "city": "Paris"
+     }
+    },
+    {
+     "type": "tool_use",
+     "id": "tooluse_2",
+     "name": "get_weather",
+     "input": {}
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_calls_only",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"city\":\"Rome\",\"days\":[1,2]}",
+         "name": "get_weather"
+        },
+        "id": "tooluse_1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "tooluse_1",
+     "name": "get_weather",
+     "input": {
+      "city": "Rome",
+      "days": [
+       1,
+       2
+      ]
+     }
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_truncated_object",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"a\": [1, {\"b\": 2},",
+         "name": "get_weather"
+        },
+        "id": "tooluse_1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "tooluse_1",
+     "name": "get_weather",
+     "input": {
+      "a": [
+       1,
+       {
+        "b": 2
+       }
+      ]
+     }
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_non_object_args",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "[1, \"x\"]",
+         "name": "get_weather"
+        },
+        "id": "tooluse_1",
+        "type": "function"
+       },
+       {
+        "function": {
+         "arguments": "   ",
+         "name": "get_weather"
+        },
+        "id": "tooluse_2",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "error": {
+    "class": "ValidationError",
+    "status": 500,
+    "detail": "1 validation error for AnthropicResponseContentBlockToolUse\ninput\n  Input should be a valid dictionary [type=dict_type, input_value=[1, 'x'], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.13/v/dict_type"
+   }
+  }
+ },
+ {
+  "name": "tool_call_long_name_restored",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_characters_openai_allows_x",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_cha_2d66af48"
+        },
+        "id": "tooluse_1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "tooluse_1",
+     "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_characters_openai_allows_x",
+     "input": {}
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_thought_signature",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "get_weather"
+        },
+        "id": "call_1__thought__sigabc",
+        "type": "function"
+       },
+       {
+        "provider_specific_fields": {
+         "thought_signature": "sig2"
+        },
+        "function": {
+         "arguments": "{}",
+         "name": "get_weather"
+        },
+        "id": "call_2",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "call_1",
+     "name": "get_weather",
+     "input": {}
+    },
+    {
+     "type": "tool_use",
+     "id": "call_2",
+     "name": "get_weather",
+     "input": {},
+     "provider_specific_fields": {
+      "signature": "sig2"
+     }
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "reasoning_content",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Answer.",
+      "role": "assistant",
+      "reasoning_content": "I thought."
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "I thought.",
+     "signature": ""
+    },
+    {
+     "type": "text",
+     "text": "Answer."
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "thinking_blocks",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Answer.",
+      "role": "assistant",
+      "reasoning_content": "I thought.",
+      "thinking_blocks": [
+       {
+        "type": "thinking",
+        "thinking": "I thought.",
+        "signature": "sig-xyz"
+       },
+       {
+        "type": "redacted_thinking",
+        "data": "abc"
+       },
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": ""
+       },
+       {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "only-sig"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "I thought.",
+     "signature": "sig-xyz"
+    },
+    {
+     "type": "redacted_thinking",
+     "data": "abc"
+    },
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "only-sig"
+    },
+    {
+     "type": "text",
+     "text": "Answer."
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "refusal",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "refusal": "I can't help with that."
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "I can't help with that."
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": null,
+    "explanation": "I can't help with that."
+   }
+  }
+ },
+ {
+  "name": "refusal_length",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "partial",
+      "role": "assistant",
+      "refusal": "No."
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "partial"
+    },
+    {
+     "type": "text",
+     "text": "No."
+    }
+   ],
+   "stop_reason": "max_tokens",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "usage_cache",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 9,
+    "prompt_tokens": 100,
+    "total_tokens": 109,
+    "prompt_tokens_details": {
+     "cached_tokens": 60,
+     "cache_write_tokens": 30,
+     "cache_creation_tokens": 30
+    },
+    "cache_read_input_tokens": 60,
+    "cache_creation_input_tokens": 30
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 10,
+    "output_tokens": 9,
+    "cache_creation_input_tokens": 30,
+    "cache_read_input_tokens": 60
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "usage_cached_details",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 50,
+    "total_tokens": 52,
+    "prompt_tokens_details": {
+     "cached_tokens": 20
+    }
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 30,
+    "output_tokens": 2,
+    "cache_read_input_tokens": 20
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "usage_cache_exceeds_prompt",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 10,
+    "total_tokens": 12,
+    "prompt_tokens_details": {
+     "cached_tokens": 30
+    },
+    "cache_read_input_tokens": 30
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 0,
+    "output_tokens": 2,
+    "cache_read_input_tokens": 30
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "usage_zero",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 0,
+    "prompt_tokens": 0,
+    "total_tokens": 0
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "usage_web_search",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 1,
+    "prompt_tokens": 5,
+    "total_tokens": 6,
+    "server_tool_use": {
+     "web_search_requests": 2
+    }
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 5,
+    "output_tokens": 1,
+    "server_tool_use": {
+     "web_search_requests": 2
+    }
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "claude_model",
+  "model": "bedrock/converse/anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "anthropic.claude-3-7-sonnet-20250219-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "hi",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "hi"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_string_args",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "error": {
+    "class": "ValidationError",
+    "status": 500,
+    "detail": "1 validation error for AnthropicResponseContentBlockToolUse\ninput\n  Input should be a valid dictionary [type=dict_type, input_value='xxxxxxxxxxxxxxxxxxxxxxxx...xxxxxxxxxxxxxxxxxxxxxxx', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/dict_type"
+   }
+  }
+ },
+ {
+  "name": "tool_call_null_args",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "null",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "error": {
+    "class": "ValidationError",
+    "status": 500,
+    "detail": "1 validation error for AnthropicResponseContentBlockToolUse\ninput\n  Input should be a valid dictionary [type=dict_type, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.13/v/dict_type"
+   }
+  }
+ },
+ {
+  "name": "tool_call_number_args",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "1.5",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "error": {
+    "class": "ValidationError",
+    "status": 500,
+    "detail": "1 validation error for AnthropicResponseContentBlockToolUse\ninput\n  Input should be a valid dictionary [type=dict_type, input_value=1.5, input_type=float]\n    For further information visit https://errors.pydantic.dev/2.13/v/dict_type"
+   }
+  }
+ },
+ {
+  "name": "tool_call_long_list_args",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "error": {
+    "class": "ValidationError",
+    "status": 500,
+    "detail": "1 validation error for AnthropicResponseContentBlockToolUse\ninput\n  Input should be a valid dictionary [type=dict_type, input_value=[0, 1, 2, 3, 4, 5, 6, 7, ... 34, 35, 36, 37, 38, 39], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.13/v/dict_type"
+   }
+  }
+ },
+ {
+  "name": "tool_call_no_id",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "get_weather"
+        },
+        "id": "__thought__sig",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "441fc02a-f168-4159-b9e7-d5040ac75b7c",
+     "name": "get_weather",
+     "input": {}
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_nested_repair",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"a\": \"x\\\"}\", \"b\": {\"c\": [1",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "t1",
+     "name": "get_weather",
+     "input": {
+      "a": "x\"}",
+      "b": {
+       "c": [
+        1
+       ]
+      }
+     }
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "tool_call_function_psf_signature",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "get_weather"
+        },
+        "id": "t1",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "t1",
+     "name": "get_weather",
+     "input": {}
+    }
+   ],
+   "stop_reason": "tool_use",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "refusal_in_provider_fields",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "x",
+      "role": "assistant",
+      "provider_specific_fields": {
+       "refusal": "Nope."
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "x"
+    },
+    {
+     "type": "text",
+     "text": "Nope."
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": null,
+    "explanation": "Nope."
+   }
+  }
+ },
+ {
+  "name": "provider_stop_reason_refusal",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "content_filter",
+     "index": 0,
+     "message": {
+      "content": "x",
+      "role": "assistant",
+      "provider_specific_fields": {
+       "stop_reason": "refusal",
+       "stop_details": {
+        "type": "refusal",
+        "category": "cyber",
+        "explanation": "e"
+       }
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "x"
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": "cyber",
+    "explanation": "e"
+   }
+  }
+ },
+ {
+  "name": "provider_stop_reason_pause_turn",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "x",
+      "role": "assistant",
+      "provider_specific_fields": {
+       "stop_reason": "pause_turn"
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "x"
+    }
+   ],
+   "stop_reason": "pause_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "compaction_block",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "",
+      "role": "assistant",
+      "provider_specific_fields": {
+       "compaction_blocks": [
+        {
+         "type": "compaction",
+         "content": "Summary."
+        },
+        {
+         "type": "other"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "compaction",
+     "content": "Summary."
+    }
+   ],
+   "stop_reason": "compaction",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "compaction_only",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "provider_specific_fields": {
+       "compaction_blocks": [
+        {
+         "type": "compaction",
+         "content": "S."
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "compaction",
+     "content": "S."
+    }
+   ],
+   "stop_reason": "compaction",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "no_usage",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-nu",
+   "created": 1700000000,
+   "model": "m",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "hi",
+      "role": "assistant"
+     }
+    }
+   ]
+  },
+  "want": {
+   "error": {
+    "class": "AttributeError",
+    "status": 400,
+    "detail": "Invalid request format: 'ModelResponse' object has no attribute 'usage'"
+   }
+  }
+ },
+ {
+  "name": "no_choices",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-nc",
+   "created": 1700000000,
+   "model": "m",
+   "object": "chat.completion",
+   "choices": [],
+   "usage": {
+    "completion_tokens": 0,
+    "prompt_tokens": 1,
+    "total_tokens": 1
+   }
+  },
+  "want": {
+   "id": "chatcmpl-nc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 1,
+    "output_tokens": 0
+   },
+   "content": [],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ },
+ {
+  "name": "provider_refusal_invalid_stop_details",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "content_filter",
+     "index": 0,
+     "message": {
+      "content": "x",
+      "role": "assistant",
+      "refusal": "No.",
+      "provider_specific_fields": {
+       "stop_reason": "refusal",
+       "stop_details": "bad"
+      }
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 7,
+    "prompt_tokens": 12,
+    "total_tokens": 19
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 12,
+    "output_tokens": 7
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "x"
+    }
+   ],
+   "stop_reason": "refusal",
+   "stop_details": {
+    "type": "refusal",
+    "category": null,
+    "explanation": "No."
+   }
+  }
+ },
+ {
+  "name": "usage_float_tokens",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chat": {
+   "id": "chatcmpl-abc",
+   "created": 1700000000,
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "ok",
+      "role": "assistant"
+     }
+    }
+   ],
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 10,
+    "total_tokens": 12,
+    "prompt_tokens_details": {
+     "cached_tokens": 4,
+     "cache_write_tokens": 3,
+     "cache_creation_tokens": 3
+    }
+   }
+  },
+  "want": {
+   "id": "chatcmpl-abc",
+   "type": "message",
+   "role": "assistant",
+   "model": "client-model",
+   "stop_sequence": null,
+   "usage": {
+    "input_tokens": 3,
+    "output_tokens": 2,
+    "cache_creation_input_tokens": 3,
+    "cache_read_input_tokens": 4
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "ok"
+    }
+   ],
+   "stop_reason": "end_turn",
+   "stop_details": null
+  }
+ }
+]

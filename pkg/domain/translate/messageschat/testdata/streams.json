@@ -1,0 +1,6668 @@
+[
+ {
+  "name": "text",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hel"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "lo"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_a0c31f2f-a301-4328-8a9b-8efbee5d06e0",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "Hel"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "lo"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "text_usage_on_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hi"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 120,
+     "total_tokens": 128,
+     "prompt_tokens_details": {
+      "cached_tokens": 80,
+      "cache_write_tokens": 10,
+      "cache_creation_tokens": 10
+     },
+     "cache_read_input_tokens": 80,
+     "cache_creation_input_tokens": 10
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_e727ad0e-bb3c-4237-ba52-2914888ad993",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "Hi"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 30,
+      "output_tokens": 8,
+      "cache_creation_input_tokens": 10,
+      "cache_read_input_tokens": 80
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "text_usage_choiceless",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hi"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_fc90c374-bb5f-4720-a5df-f1b18c840320",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "Hi"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "text_no_usage",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hi"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_875817b1-7ec1-4896-a313-66b82366fdef",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "Hi"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "combined_content_and_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {
+       "content": "All at once.",
+       "role": "assistant"
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_f6b3e119-2945-4194-ada1-dfe511e01c02",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "All at once."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "length",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "abc"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "length",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_800f0794-c125-4ec1-947e-36c29ec6007d",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "abc"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "max_tokens"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "no_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "abc"
+      }
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_94e79919-b63e-49ff-8154-fc9cad2f2395",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "abc"
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "empty",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_ff4e1a06-b547-4c08-99ed-477b8af7f548",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "only_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_6f60d635-20cc-4c1b-b150-79a17e624db6",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "tool_call",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\": "
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "\"Paris\"}"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_9a4fc125-461f-4001-85ad-231c7ffc834a",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\": "
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "\"Paris\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "text_then_tool_calls",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Let me check."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "{\"city\":\"Paris\"}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_b",
+         "function": {
+          "arguments": "",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\":\"Rome\"}"
+         },
+         "type": "function",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 120,
+     "total_tokens": 128,
+     "prompt_tokens_details": {
+      "cached_tokens": 80,
+      "cache_write_tokens": 10,
+      "cache_creation_tokens": 10
+     },
+     "cache_read_input_tokens": 80,
+     "cache_creation_input_tokens": 10
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_e71bb572-f312-47fa-8f8f-a474df144bcd",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "Let me check."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"Paris\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_b",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"Rome\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 30,
+      "output_tokens": 8,
+      "cache_creation_input_tokens": 10,
+      "cache_read_input_tokens": 80
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "parallel_tool_calls_one_chunk",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "{\"city\":",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        },
+        {
+         "id": "tooluse_b",
+         "function": {
+          "arguments": "{\"city\":",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "\"Paris\"}"
+         },
+         "type": "function",
+         "index": 0
+        },
+        {
+         "function": {
+          "arguments": "\"Rome\"}"
+         },
+         "type": "function",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_663be230-a0a4-48b2-a7d1-fb72106be2ea",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "\"Paris\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_b",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"Rome\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "tool_call_long_name",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_characters_openai_allows_x",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "{}",
+          "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_cha_2d66af48"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_a381baa6-efe8-43a4-8b88-f4023fee2f72",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "a_tool_whose_name_is_far_longer_than_the_sixty_four_characters_openai_allows_x",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "tool_call_without_id",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_7bf8862e-85b4-4064-b850-c0ad5a583740",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "0021a1f0-3725-43c3-86c0-3a460cfb436e",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "reasoning_content_then_text",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "Think",
+       "role": "assistant"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "ing..."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Done."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_13ad7a76-5c59-415b-8972-4872e69780a4",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "Think"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "ing..."
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Done."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "thinking_blocks_signed_at_end",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "Step 1.",
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "Step 1.",
+         "signature": ""
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": " Step 2.",
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": " Step 2.",
+         "signature": ""
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "",
+         "signature": "sig-abc"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Answer."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_2e8bdc8a-b2b2-46e6-a3ea-37f0a6037897",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "Step 1."
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": " Step 2."
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": "sig-abc"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Answer."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "thinking_every_chunk_signed",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "A",
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "A",
+         "signature": "s1"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "B",
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "B",
+         "signature": "s2"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Out."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_c6e9e3b7-293f-44c6-af96-144d1b1cd1e8",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "A"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "B"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": "s2"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Out."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "redacted_thinking",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "redacted_thinking",
+         "data": "opaque-bytes"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Visible."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_90a76e84-9326-4d5a-9faf-9551961369f7",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "redacted_thinking",
+      "data": "opaque-bytes"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Visible."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "reasoning_then_tool_call",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_content": "Need weather."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\":\"Oslo\"}"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_6b8a9276-7b2e-45c6-9e4b-bf5c797cc439",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "Need weather."
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"Oslo\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "combined_reasoning_text_tool_and_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {
+       "reasoning_content": "Hmm.",
+       "content": "Calling.",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "{\"city\":\"Lima\"}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_5073cc33-2786-4db4-ae14-318cdd10db79",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "Hmm."
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Calling."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"Lima\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "empty_deltas_skipped",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": ""
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "x"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": ""
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_c0aa0893-b270-4f71-b6ad-ffdcce99ad27",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "x"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "refusal_delta",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "refusal": "I can't."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_dd53252b-018b-4dac-af7c-b98fea449d74",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "I can't."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "refusal",
+      "stop_details": {
+       "type": "refusal",
+       "category": null,
+       "explanation": "I can't."
+      }
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "content_filter",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "partial"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "content_filter",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_26cecc30-8680-4a03-9283-bb4a43c05fb6",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "partial"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "refusal"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "trailing_chunks_after_usage",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "a"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "late"
+      }
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_49eda91f-654a-49b3-9770-591506fb4323",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "a"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "parallel_tool_calls_across_chunks",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_a",
+         "function": {
+          "arguments": "{\"ci",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        },
+        {
+         "id": "tooluse_b",
+         "function": {
+          "arguments": "{\"ci",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 1
+        },
+        {
+         "id": "tooluse_c",
+         "function": {
+          "arguments": "",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 2
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "ty\":\"A\"}"
+         },
+         "type": "function",
+         "index": 0
+        },
+        {
+         "function": {
+          "arguments": "ty\":\"B\"}"
+         },
+         "type": "function",
+         "index": 1
+        },
+        {
+         "function": {
+          "arguments": "{\"city\":\"C\"}"
+         },
+         "type": "function",
+         "index": 2
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "after"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "tooluse_d",
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 3
+        },
+        {
+         "id": "tooluse_e",
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 4
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_5adbef3a-c94b-40d9-9cdd-99df8eabe9d2",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_a",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"ci"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "ty\":\"A\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_b",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"B\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_c",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\":\"C\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 3,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 3,
+     "delta": {
+      "type": "text_delta",
+      "text": "after"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 3
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 4,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_d",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 4,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 4
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 5,
+     "content_block": {
+      "type": "tool_use",
+      "id": "tooluse_e",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 5,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 5
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "fake_stream_unsigned_thinking_text_tool_finish",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "plan",
+         "signature": ""
+        },
+        {
+         "type": "thinking",
+         "thinking": " more"
+        }
+       ],
+       "content": "Answer.",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "t1",
+         "function": {
+          "arguments": "{\"city\": \"Paris\"}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_0c1ffbe9-4485-4656-a45b-a179c651e8cf",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "plan more"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "Answer."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "tool_use",
+      "id": "t1",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{\"city\": \"Paris\"}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "usage_chunk_with_empty_choice",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "a"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 120,
+     "total_tokens": 128,
+     "prompt_tokens_details": {
+      "cached_tokens": 80,
+      "cache_write_tokens": 10,
+      "cache_creation_tokens": 10
+     },
+     "cache_read_input_tokens": 80,
+     "cache_creation_input_tokens": 10
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_041fe116-47ab-47ba-b5eb-451c4390d010",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "a"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 30,
+      "output_tokens": 8,
+      "cache_creation_input_tokens": 10,
+      "cache_read_input_tokens": 80
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "usage_chunk_with_text_choice",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "a"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "b"
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_37298719-ff94-4098-9611-76b76620e5dc",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "a"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "choiceless_usage_without_held_stop",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "a"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_c1b1e5a2-5323-4c58-9963-1258270276dd",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "a"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "refusal_in_provider_fields",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "ok "
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "provider_specific_fields": {
+        "refusal": "No way."
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 8,
+     "prompt_tokens": 20,
+     "total_tokens": 28
+    }
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_8b7dc09d-d090-4c76-aa13-90c13cd6d600",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "ok "
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "No way."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "refusal",
+      "stop_details": {
+       "type": "refusal",
+       "category": null,
+       "explanation": "No way."
+      }
+     },
+     "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "refusal_then_max_tokens",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "refusal": "No."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "length",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_7c75a908-77bb-481c-82a6-8b5b5cc68fa6",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "No."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "max_tokens"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "provider_stop_reason_pause_turn",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "provider_specific_fields": {
+        "stop_reason": "pause_turn"
+       },
+       "content": "x"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_d3154e58-2d1d-4fda-bf86-dbde91ee705f",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "x"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "pause_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "provider_refusal_stop_details",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "provider_specific_fields": {
+        "stop_reason": "refusal",
+        "stop_details": {
+         "type": "refusal",
+         "category": "bio",
+         "explanation": null
+        }
+       },
+       "content": "x"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "content_filter",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_2bc22211-aacf-435b-b5e3-4c5fbe1eeab7",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "x"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "refusal",
+      "stop_details": {
+       "type": "refusal",
+       "category": "bio",
+       "explanation": null
+      }
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "thinking_block_indexes",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "a",
+         "signature": "",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "",
+         "signature": "s0",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "b",
+         "signature": "",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "",
+         "signature": "s1",
+         "index": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Out."
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_ffa45bb4-6027-47ed-86b5-e809f8d8aeb2",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "a"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": "s0"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "b"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "signature_delta",
+      "signature": "s1"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "text_delta",
+      "text": "Out."
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "two_thinking_blocks_one_chunk",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "x",
+         "signature": "sx"
+        },
+        {
+         "type": "redacted_thinking",
+         "data": "r"
+        }
+       ],
+       "role": "assistant"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "y"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_1fe2ee58-d510-4a3c-91e3-6d363f8cb484",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "x"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": "sx"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "redacted_thinking",
+      "data": "r"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 2,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 2,
+     "delta": {
+      "type": "text_delta",
+      "text": "y"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 2
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "unsigned_thinking_then_text",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "plan"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "z"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_b49d3979-89e4-4c1a-8ce7-2e78281fa65c",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "thinking",
+      "thinking": "",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "thinking_delta",
+      "thinking": "plan"
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "signature_delta",
+      "signature": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "z"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "reasoning_details_only_skipped",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "reasoning_details": [
+        {
+         "type": "reasoning.encrypted",
+         "data": "x"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "z"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_d1b219b3-265d-4cad-ba3c-fd435ec82bd2",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "z"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "multi_choice_chunk",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "m",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "a"
+      }
+     },
+     {
+      "index": 1,
+      "delta": {
+       "content": "b"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "m",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 1,
+      "delta": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_8f3346b5-4132-472f-ad38-8d46492c3d80",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "text_delta",
+      "text": "ab"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "tool_call_thought_signature",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "call_1__thought__sigq",
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_7ed37b75-2fbd-4504-89de-8fd8dabe3559",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "call_1",
+      "name": "get_weather",
+      "input": {},
+      "provider_specific_fields": {
+       "signature": "sigq"
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "tool_use"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ },
+ {
+  "name": "text_after_tool_call",
+  "model": "bedrock/amazon.nova-pro-v1:0",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 1024,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ]
+  },
+  "chunks": [
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "id": "t0",
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "type": "function",
+         "index": 0
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "and text"
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-s1",
+    "created": 1700000000,
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "delta": {}
+     }
+    ]
+   }
+  ],
+  "want": [
+   {
+    "event": "message_start",
+    "data": {
+     "type": "message_start",
+     "message": {
+      "id": "msg_8c8f61f0-2d99-444e-9f1b-9a16f33e3556",
+      "type": "message",
+      "role": "assistant",
+      "content": [],
+      "model": "client-model",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 0,
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0
+      }
+     }
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 0,
+     "content_block": {
+      "type": "tool_use",
+      "id": "t0",
+      "name": "get_weather",
+      "input": {}
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 0,
+     "delta": {
+      "type": "input_json_delta",
+      "partial_json": "{}"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 0
+    }
+   },
+   {
+    "event": "content_block_start",
+    "data": {
+     "type": "content_block_start",
+     "index": 1,
+     "content_block": {
+      "type": "text",
+      "text": ""
+     }
+    }
+   },
+   {
+    "event": "content_block_delta",
+    "data": {
+     "type": "content_block_delta",
+     "index": 1,
+     "delta": {
+      "type": "text_delta",
+      "text": "and text"
+     }
+    }
+   },
+   {
+    "event": "content_block_stop",
+    "data": {
+     "type": "content_block_stop",
+     "index": 1
+    }
+   },
+   {
+    "event": "message_delta",
+    "data": {
+     "type": "message_delta",
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+     }
+    }
+   },
+   {
+    "event": "message_stop",
+    "data": {
+     "type": "message_stop"
+    }
+   }
+  ]
+ }
+]
