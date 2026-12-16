@@ -28,7 +28,9 @@ type PayloadInput struct {
 	Provider      string
 	APIBase       string
 	UpstreamModel string
-	RequesterIP   string
+	// ModelID identifies the deployment.
+	ModelID     string
+	RequesterIP string
 }
 
 // contentKeys are the request fields that are the conversation or the proxy's own, not model
@@ -57,6 +59,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndTime:            seconds(in.EndTime),
 		Model:              in.UpstreamModel,
 		ModelGroup:         req.Model,
+		ModelID:            in.ModelID,
 		APIBase:            in.APIBase,
 		RequestTags:        tags(req.Metadata),
 		EndUser:            req.Auth.EndUserID,
@@ -77,7 +80,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			RequesterMetadata:      req.Metadata,
 			AppliedGuardrails:      req.AppliedGuardrails,
 		},
-		HiddenParams: HiddenParams{APIBase: in.APIBase, LiteLLMModelName: in.UpstreamModel},
+		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: in.APIBase, LiteLLMModelName: in.UpstreamModel},
 	}
 	if p.Model == "" {
 		p.Model = req.Model

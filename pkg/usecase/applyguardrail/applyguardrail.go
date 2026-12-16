@@ -43,15 +43,15 @@ type Input struct {
 	RequesterIP string
 }
 
-// Service applies the configured guardrails.
-type Service struct {
+// Applier applies the configured guardrails.
+type Applier struct {
 	guardrails map[string]guardrail.Guardrail
 	callbacks  *callback.Manager
 }
 
-// New returns a Service of the guardrails; each call is logged to callbacks.
-func New(gs []guardrail.Guardrail, callbacks *callback.Manager) *Service {
-	s := &Service{guardrails: map[string]guardrail.Guardrail{}, callbacks: callbacks}
+// New returns an Applier of the guardrails; each call is logged to callbacks.
+func New(gs []guardrail.Guardrail, callbacks *callback.Manager) *Applier {
+	s := &Applier{guardrails: map[string]guardrail.Guardrail{}, callbacks: callbacks}
 	for _, g := range gs {
 		s.guardrails[g.Base().Name] = g
 	}
@@ -61,7 +61,7 @@ func New(gs []guardrail.Guardrail, callbacks *callback.Manager) *Service {
 // Apply runs the guardrail and returns the response body: {"response_text": ...} in the standard
 // format, the guardrail's own findings in the native one. A block is returned as the guardrail's
 // error; a bad request as a *hook.HTTPError.
-func (s *Service) Apply(ctx context.Context, in Input) (any, error) {
+func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 	start := time.Now()
 	req := &hook.Request{
 		CallType:  CallType,
@@ -119,7 +119,7 @@ func validate(in *Input) error {
 }
 
 // apply returns the response body, and the response as it is logged.
-func (s *Service) apply(ctx context.Context, req *hook.Request, in *Input) (any, map[string]any, error) {
+func (s *Applier) apply(ctx context.Context, req *hook.Request, in *Input) (any, map[string]any, error) {
 	if err := validate(in); err != nil {
 		return nil, nil, err
 	}

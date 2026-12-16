@@ -17,11 +17,11 @@ const maxBody = 32 << 20
 // ApplyGuardrail serves LiteLLM's POST /guardrails/apply_guardrail.
 type ApplyGuardrail struct {
 	auth    *auth.Authenticator
-	service *applyguardrail.Service
+	service *applyguardrail.Applier
 }
 
 // NewApplyGuardrail returns the handler of the guardrail service.
-func NewApplyGuardrail(a *auth.Authenticator, s *applyguardrail.Service) *ApplyGuardrail {
+func NewApplyGuardrail(a *auth.Authenticator, s *applyguardrail.Applier) *ApplyGuardrail {
 	return &ApplyGuardrail{auth: a, service: s}
 }
 

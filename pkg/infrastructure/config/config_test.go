@@ -6,6 +6,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
@@ -169,11 +172,24 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, ok := cfg.Deployment("claude")
-	if !ok || d.Provider() != "anthropic" || d.UpstreamModel() != "claude-sonnet-4-5" {
-		t.Errorf("deployment: %+v", d)
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := cfg.Deployment("nope"); ok {
-		t.Error("unknown model found")
+	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
+		t.Errorf("deployments: %+v", ds)
+	}
+	if ds[0].ExtraHeaders["x-team"] != "a" || ds[0].APIBase != "https://api.openai.com/v1" {
+		t.Errorf("openai deployment: %+v", ds[0])
+	}
+
+	cfg, err = config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: azure/gpt}}\n  - {model_name: b, litellm_params: {model: openai/x}, model_info: {id: dep-b}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err = cfg.Deployments()
+	if err == nil || !strings.Contains(err.Error(), "azure/gpt") || len(ds) != 1 || ds[0].ID != "dep-b" {
+		t.Errorf("deployments %+v, err %v", ds, err)
 	}
 }

@@ -8,10 +8,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
-	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
-	"github.com/nonchan7720/meteor-llm/pkg/usecase/applyguardrail"
-	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 )
 
 func newGuardrailCommand() *cobra.Command {
@@ -51,16 +47,9 @@ func newGuardrailServeCommand() *cobra.Command {
 
 // guardrailHandler builds the guardrail server of cfg.
 func guardrailHandler(cfg *config.Config, logger *slog.Logger) (http.Handler, func(context.Context) error, error) {
-	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes())
+	a, err := newApp(cfg, logger)
 	if err != nil {
 		return nil, nil, err
 	}
-	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(), logger)
-	if err != nil {
-		return nil, nil, err
-	}
-	mux := http.NewServeMux()
-	handler.NewApplyGuardrail(auth.New(cfg.MasterKeys()), applyguardrail.New(gs, callbacks)).Register(mux)
-	handler.Health(mux)
-	return mux, callbacks.Close, nil
+	return a.mux, a.close, nil
 }

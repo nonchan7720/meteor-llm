@@ -17,6 +17,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 
 	"go.yaml.in/yaml/v3"
 
@@ -62,21 +65,6 @@ type ModelParams struct {
 	ExtraHeaders map[string]string `yaml:"extra_headers"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use (rpm, tpm, ...).
 	Unsupported map[string]any `yaml:",inline"`
-}
-
-// Provider is the provider of the deployment: the part of Model before the first "/".
-func (p ModelParams) Provider() string {
-	provider, _, _ := strings.Cut(p.Model, "/")
-	return provider
-}
-
-// UpstreamModel is the model name sent upstream: Model without the provider.
-func (p ModelParams) UpstreamModel() string {
-	_, model, ok := strings.Cut(p.Model, "/")
-	if !ok {
-		return p.Model
-	}
-	return model
 }
 
 // LiteLLMSettings are the callbacks (litellm_settings).
@@ -292,14 +280,34 @@ func (c *Config) MasterKeys() []string {
 	return slices.Clone(c.GeneralSettings.MasterKey)
 }
 
-// Deployment is the first deployment of model_list named model.
-func (c *Config) Deployment(model string) (ModelParams, bool) {
-	for _, m := range c.ModelList {
-		if m.ModelName == model {
-			return m.LiteLLMParams, true
+// Deployments are the deployments of model_list. A deployment of a provider the proxy cannot
+// forward to is an error.
+func (c *Config) Deployments() ([]llm.Deployment, error) {
+	var out []llm.Deployment
+	var errs []error
+	for i, m := range c.ModelList {
+		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
+		p := llm.Provider(provider)
+		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model> and anthropic/<model> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+			continue
 		}
+		id, _ := m.ModelInfo["id"].(string)
+		if id == "" {
+			id = m.ModelName
+		}
+		out = append(out, llm.Deployment{
+			ModelName:     m.ModelName,
+			ID:            id,
+			Provider:      p,
+			UpstreamModel: model,
+			APIBase:       m.LiteLLMParams.APIBase,
+			APIKey:        m.LiteLLMParams.APIKey,
+			Timeout:       time.Duration(m.LiteLLMParams.Timeout * float64(time.Second)),
+			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
+		})
 	}
-	return ModelParams{}, false
+	return out, errors.Join(errs...)
 }
 
 // UnsupportedKeys lists the settings of a LiteLLM config this proxy ignores, to warn about them.

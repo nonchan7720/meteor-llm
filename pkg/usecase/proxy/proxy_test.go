@@ -1,0 +1,560 @@
+package proxy_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// gateway is a fake provider.
+type gateway struct {
+	mu    sync.Mutex
+	reqs  []llm.UpstreamRequest
+	reply func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+}
+
+func (g *gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	g.mu.Lock()
+	g.reqs = append(g.reqs, req)
+	g.mu.Unlock()
+	return g.reply(ctx, req)
+}
+
+func (g *gateway) last(t *testing.T) (llm.UpstreamRequest, map[string]any) {
+	t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.reqs) == 0 {
+		t.Fatal("no upstream request")
+	}
+	r := g.reqs[len(g.reqs)-1]
+	var body map[string]any
+	if r.Body != nil {
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r, body
+}
+
+func reply(status int, contentType, body string) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	return func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{
+			StatusCode: status,
+			Header:     http.Header{"Content-Type": {contentType}, "X-Request-Id": {"up-1"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	}
+}
+
+// guard is a fake guardrail.
+type guard struct {
+	base  guardrail.Base
+	apply func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error)
+}
+
+func (g *guard) Base() *guardrail.Base { return &g.base }
+
+func (g *guard) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, it guardrail.InputType) (guardrail.Inputs, error) {
+	return g.apply(in, it)
+}
+
+func upper(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+	out := in
+	out.Texts = nil
+	for _, t := range in.Texts {
+		out.Texts = append(out.Texts, strings.ToUpper(t))
+	}
+	return out, nil
+}
+
+// recorder records log events and implements the proxy hooks.
+type recorder struct {
+	mu        sync.Mutex
+	successes []*callback.LogEvent
+	failures  []*callback.LogEvent
+	failWith  *hook.HTTPError
+	headers   map[string]string
+}
+
+func (r *recorder) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.successes = append(r.successes, ev)
+	return nil
+}
+
+func (r *recorder) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures = append(r.failures, ev)
+	return nil
+}
+
+func (r *recorder) PostCallFailure(context.Context, *hook.Request, error) *hook.HTTPError {
+	return r.failWith
+}
+
+func (r *recorder) ResponseHeaders(context.Context, *hook.Request, map[string]any) map[string]string {
+	return r.headers
+}
+
+var deployments = llm.NewDeployments([]llm.Deployment{
+	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
+	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+})
+
+type env struct {
+	svc *proxy.Proxy
+	gw  *gateway
+	rec *recorder
+	cbs *callback.Manager
+}
+
+func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
+	t.Helper()
+	rec := &recorder{}
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	cbs.Add(rec, callback.EventBoth)
+	gw := &gateway{reply: reply(200, "application/json", `{}`)}
+	return &env{svc: proxy.New(deployments, gw, gs, cbs), gw: gw, rec: rec, cbs: cbs}
+}
+
+// flush waits for the callbacks.
+func (e *env) flush(t *testing.T) {
+	t.Helper()
+	if err := e.cbs.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) create(t *testing.T, ct hook.CallType, body string) (*httptest.ResponseRecorder, error) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	err := e.svc.Create(context.Background(), proxy.CallInput{
+		CallType: ct, Route: "/route", Body: []byte(body),
+		Header: http.Header{"Anthropic-Beta": {"b1"}, "Authorization": {"Bearer client-key"}},
+		Auth:   hook.UserAPIKeyAuth{APIKeyHash: "h"},
+	}, w)
+	return w, err
+}
+
+func decode(t *testing.T, b []byte) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	return m
+}
+
+func TestResponsesForward(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_up","object":"response","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`)
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","guardrails":["x"],"litellm_metadata":{"tags":["t"]},"temperature":0.5}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Method != "POST" || req.Path != "/responses" || req.Deployment.ID != "gpt-dep" {
+		t.Errorf("upstream %+v", req)
+	}
+	if body["model"] != "gpt-4o" || body["input"] != "hi" || body["temperature"] != 0.5 || body["guardrails"] != nil || body["litellm_metadata"] != nil {
+		t.Errorf("upstream body %v", body)
+	}
+	if req.Header.Get("Authorization") != "" || req.Header.Get("Anthropic-Beta") != "" {
+		t.Errorf("client headers forwarded: %v", req.Header)
+	}
+	resp := decode(t, w.Body.Bytes())
+	if w.Code != 200 || resp["id"] != llm.EncodeResponseID("openai", "gpt-dep", "resp_up") {
+		t.Errorf("%d %v", w.Code, resp)
+	}
+	if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("x-litellm-call-id") == "" ||
+		w.Header().Get("x-litellm-model-id") != "gpt-dep" || w.Header().Get("llm_provider-x-request-id") != "up-1" {
+		t.Errorf("headers %v", w.Header())
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("successes %d", len(e.rec.successes))
+	}
+	p := e.rec.successes[0].Payload
+	if p.TotalTokens != 5 || p.Model != "gpt-4o" || p.ModelGroup != "gpt" || p.CustomLLMProvider != "openai" || len(p.RequestTags) != 1 || p.ModelID != "gpt-dep" {
+		t.Errorf("payload %+v", p)
+	}
+}
+
+func TestPreCallGuardrailMasks(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
+	e := newEnv(t, g)
+	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":10,"messages":[{"role":"user","content":"secret"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Path != "/v1/messages" || req.Header.Get("Anthropic-Beta") != "b1" {
+		t.Errorf("upstream %+v", req)
+	}
+	if got := body["messages"].([]any)[0].(map[string]any)["content"]; got != "SECRET" {
+		t.Errorf("content %v", got)
+	}
+	if body["max_tokens"] != float64(10) {
+		t.Errorf("max_tokens %v", body["max_tokens"])
+	}
+}
+
+func TestGuardrailNotRequested(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}}, apply: upper}
+	e := newEnv(t, g)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"secret"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.gw.last(t); body["input"] != "secret" {
+		t.Errorf("not requested guardrail ran: %v", body["input"])
+	}
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"secret","guardrails":["mask"]}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.gw.last(t); body["input"] != "SECRET" {
+		t.Errorf("requested guardrail did not run: %v", body["input"])
+	}
+}
+
+func TestPreCallBlock(t *testing.T) {
+	block := &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "Violated guardrail policy"}}
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, block
+	}}
+	e := newEnv(t, g)
+	e.rec.headers = map[string]string{"x-hook": "1"}
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"bad"}`)
+	if !errors.Is(err, block) {
+		t.Fatalf("err = %v", err)
+	}
+	if len(e.gw.reqs) != 0 {
+		t.Error("blocked request went upstream")
+	}
+	if w.Header().Get("x-hook") != "1" || w.Body.Len() != 0 {
+		t.Errorf("headers %v body %q", w.Header(), w.Body.String())
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.StatusFields.GuardrailStatus != hook.GuardrailIntervened {
+		t.Errorf("failures %+v", e.rec.failures)
+	}
+}
+
+func TestFailureHookReplacesError(t *testing.T) {
+	e := newEnv(t)
+	e.rec.failWith = &hook.HTTPError{StatusCode: 418, Detail: "teapot"}
+	e.gw.reply = reply(500, "application/json", `{"error":{"message":"down"}}`)
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	if !errors.Is(err, e.rec.failWith) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestModifyResponseBlock(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that", Model: "claude"}
+	}}
+	e := newEnv(t, g)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := decode(t, w.Body.Bytes())
+	if w.Code != 200 || resp["content"].([]any)[0].(map[string]any)["text"] != "I can't help with that" {
+		t.Errorf("%d %v", w.Code, resp)
+	}
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[{"role":"user","content":"bad"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(w.Body.String(), "event: message_stop") ||
+		!strings.Contains(w.Body.String(), "I can't help with that") {
+		t.Errorf("stream %v %s", w.Header(), w.Body.String())
+	}
+	if len(e.gw.reqs) != 0 {
+		t.Error("blocked request went upstream")
+	}
+}
+
+func TestPostCallMasksResponse(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","content":[{"type":"text","text":"secret"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.gw.last(t); body["messages"].([]any)[0].(map[string]any)["content"] != "hi" {
+		t.Error("a post_call guardrail changed the request")
+	}
+	resp := decode(t, w.Body.Bytes())
+	if resp["content"].([]any)[0].(map[string]any)["text"] != "SECRET" || resp["id"] != "msg_1" {
+		t.Errorf("response %v", resp)
+	}
+}
+
+func TestUpstreamErrorPassesThrough(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`)
+	_, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[]}`)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.StatusCode != 429 || svc.Message != "slow down" || string(svc.Body) != `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}` {
+		t.Fatalf("err = %#v", err)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.ErrorInformation.ErrorCode != "429" {
+		t.Errorf("failures %+v", e.rec.failures)
+	}
+}
+
+func TestUpstreamUnreachable(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return nil, context.DeadlineExceeded
+	}
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != 408 {
+		t.Errorf("timeout: %v", err)
+	}
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return nil, errors.New("connection refused")
+	}
+	_, err = e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != 500 || svc.Body != nil {
+		t.Errorf("unreachable: %v", err)
+	}
+}
+
+func TestBadRequests(t *testing.T) {
+	e := newEnv(t)
+	tests := []struct {
+		ct       hook.CallType
+		body     string
+		contains string
+	}{
+		{hook.CallTypeResponses, `{`, "invalid JSON"},
+		{hook.CallTypeResponses, `[]`, "invalid JSON"},
+		{hook.CallTypeResponses, `{"input":"x"}`, "model"},
+		{hook.CallTypeResponses, `{"model":"nope"}`, "Invalid model name passed in model=nope"},
+		{hook.CallTypeResponses, `{"model":"claude"}`, "anthropic"},
+		{hook.CallTypeAnthropicMessages, `{"model":"gpt"}`, "openai"},
+	}
+	for _, tt := range tests {
+		_, err := e.create(t, tt.ct, tt.body)
+		httpErr, ok := errors.AsType[*hook.HTTPError](err)
+		if !ok || httpErr.StatusCode != 400 || !strings.Contains(err.Error(), tt.contains) {
+			t.Errorf("%s: %v", tt.body, err)
+		}
+	}
+}
+
+func sseBody(events ...string) string {
+	var b strings.Builder
+	for _, e := range events {
+		var m map[string]any
+		_ = json.Unmarshal([]byte(e), &m)
+		b.WriteString("event: " + m["type"].(string) + "\ndata: " + e + "\n\n")
+	}
+	return b.String()
+}
+
+var anthropicStream = sseBody(
+	`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
+	`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+	`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"secret"}}`,
+	`{"type":"content_block_stop","index":0}`,
+	`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":6}}`,
+	`{"type":"message_stop"}`,
+)
+
+func TestStreamPassthrough(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Body.String() != anthropicStream || w.Header().Get("Content-Type") != "text/event-stream" || !w.Flushed {
+		t.Errorf("stream %v %q", w.Header(), w.Body.String())
+	}
+	e.flush(t)
+	p := e.rec.successes[0].Payload
+	if !p.Stream || p.PromptTokens != 4 || p.CompletionTokens != 6 || p.CompletionStartTime == 0 {
+		t.Errorf("payload %+v", p)
+	}
+}
+
+func TestResponsesStreamRewritesID(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", sseBody(
+		`{"type":"response.created","response":{"id":"resp_up","status":"in_progress","output":[]}}`,
+		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"hi"}`,
+		`{"type":"response.completed","response":{"id":"resp_up","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
+	))
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := llm.EncodeResponseID("openai", "gpt-dep", "resp_up")
+	if strings.Contains(w.Body.String(), `"resp_up"`) || strings.Count(w.Body.String(), encoded) != 2 {
+		t.Errorf("stream %s", w.Body.String())
+	}
+	e.flush(t)
+	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.HiddenParams.ProviderResponseID != encoded {
+		t.Errorf("payload %+v", p)
+	}
+}
+
+func TestStreamPostCallBlock(t *testing.T) {
+	var seen []string
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, it guardrail.InputType) (guardrail.Inputs, error) {
+		seen = append(seen, in.Texts...)
+		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
+	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
+		t.Fatalf("err = %v", err)
+	}
+	if w.Body.Len() != 0 || len(seen) != 1 || seen[0] != "secret" {
+		t.Errorf("body %q seen %v", w.Body.String(), seen)
+	}
+
+	g.apply = func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "redacted reply", Model: "claude"}
+	}
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(w.Body.String(), "secret") || !strings.Contains(w.Body.String(), "redacted reply") || !strings.Contains(w.Body.String(), `"output_tokens":6`) {
+		t.Errorf("block stream %s", w.Body.String())
+	}
+
+	// a clean verdict releases the stream as it came; masks are dropped on streams (block only)
+	g.apply = upper
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
+	if err != nil || w.Body.String() != anthropicStream {
+		t.Errorf("released stream %v %q", err, w.Body.String())
+	}
+}
+
+func TestDuringCallBlockCancelsUpstream(t *testing.T) {
+	block := &hook.HTTPError{StatusCode: 400, Detail: "no"}
+	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, block
+	}}
+	e := newEnv(t, g)
+	canceled := make(chan struct{})
+	e.gw.reply = func(ctx context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		select {
+		case <-ctx.Done():
+			close(canceled)
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("not canceled")
+		}
+	}
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	if !errors.Is(err, block) {
+		t.Fatalf("err = %v", err)
+	}
+	select {
+	case <-canceled:
+	default:
+		t.Error("upstream call not canceled")
+	}
+
+	g.apply = upper
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.gw.last(t); body["input"] != "x" {
+		t.Errorf("a during_call guardrail changed what was sent: %v", body["input"])
+	}
+}
+
+func TestPreviousResponseIDRoutes(t *testing.T) {
+	e := newEnv(t)
+	prev := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_prev")
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","previous_response_id":"`+prev+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if body["previous_response_id"] != "resp_prev" || req.Deployment.ID != "gpt-b-dep" || body["model"] != "gpt-4o-mini" {
+		t.Errorf("upstream %+v %v", req.Deployment, body)
+	}
+}
+
+func TestResponsesOps(t *testing.T) {
+	e := newEnv(t)
+	id := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_1")
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response"}`)
+	w := httptest.NewRecorder()
+	err := e.svc.ResponsesOp(context.Background(), proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: "GET", ResponseID: id, Query: "include=x"}, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := e.gw.last(t)
+	if req.Method != "GET" || req.Path != "/responses/resp_1" || req.Query != "include=x" || req.Deployment.ID != "gpt-b-dep" || req.Body != nil {
+		t.Errorf("upstream %+v", req)
+	}
+	if decode(t, w.Body.Bytes())["id"] != id {
+		t.Errorf("response %s", w.Body.String())
+	}
+
+	e.gw.reply = reply(200, "application/json", `{"object":"list","data":[]}`)
+	w = httptest.NewRecorder()
+	if err := e.svc.ResponsesOp(context.Background(), proxy.OpInput{CallType: hook.CallTypeListInputItems, Method: "GET", ResponseID: id, Suffix: "/input_items"}, w); err != nil {
+		t.Fatal(err)
+	}
+	if req, _ := e.gw.last(t); req.Path != "/responses/resp_1/input_items" || w.Body.String() != `{"object":"list","data":[]}` {
+		t.Errorf("input items %+v %s", req, w.Body.String())
+	}
+
+	// a provider id cannot name a deployment when there are several
+	err = e.svc.ResponsesOp(context.Background(), proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: "GET", ResponseID: "resp_plain"}, httptest.NewRecorder())
+	if e, ok := errors.AsType[*hook.HTTPError](err); !ok || e.StatusCode != 400 {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCountTokens(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"input_tokens":12}`)
+	w := httptest.NewRecorder()
+	err := e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"claude","messages":[]}`)}, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Path != "/v1/messages/count_tokens" || body["model"] != "claude-x" || w.Body.String() != `{"input_tokens":12}` {
+		t.Errorf("%+v %v %s", req, body, w.Body.String())
+	}
+}
+
+func TestModels(t *testing.T) {
+	e := newEnv(t)
+	got := e.svc.Models()
+	if len(got) != 3 || got[0] != "gpt" {
+		t.Errorf("models %v", got)
+	}
+}

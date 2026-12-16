@@ -3,6 +3,7 @@ package apierror_test
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/apierror"
 )
 
-func TestOpenAI(t *testing.T) {
+func TestOpenAIEnvelope(t *testing.T) {
 	tests := []struct {
 		name   string
 		err    error
@@ -44,7 +45,7 @@ func TestOpenAI(t *testing.T) {
 	}
 }
 
-func TestAnthropic(t *testing.T) {
+func TestAnthropicEnvelope(t *testing.T) {
 	tests := []struct {
 		err    error
 		status int
@@ -73,5 +74,17 @@ func TestAnthropic(t *testing.T) {
 	apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": map[string]any{"message": "nested"}}})
 	if want := `{"error":{"message":"nested","type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
 		t.Errorf("got %s", w.Body.String())
+	}
+}
+
+func TestProviderErrorPassesThrough(t *testing.T) {
+	err := &hook.ServiceError{Service: "openai", StatusCode: 429, Message: "slow", Body: []byte(`{"error":{"message":"slow"}}`),
+		Header: map[string][]string{"Retry-After": {"3"}}}
+	for _, write := range []func(http.ResponseWriter, error){apierror.WriteOpenAI, apierror.WriteAnthropic} {
+		w := httptest.NewRecorder()
+		write(w, err)
+		if w.Code != 429 || w.Body.String() != `{"error":{"message":"slow"}}` || w.Header().Get("Retry-After") != "3" || w.Header().Get("Content-Type") != "application/json" {
+			t.Errorf("%d %s %v", w.Code, w.Body.String(), w.Header())
+		}
 	}
 }

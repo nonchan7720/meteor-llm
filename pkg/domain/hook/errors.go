@@ -3,6 +3,7 @@ package hook
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 )
 
 // HTTPError is an error with the HTTP status and detail the client receives (FastAPI's HTTPException,
@@ -74,12 +75,17 @@ func (e *GuardrailRaisedError) Error() string {
 	return e.Message
 }
 
-// ServiceError is a failure of a service a hook depends on (e.g. a guardrail provider answered with an
-// error). It is not a verdict: the guardrail failed to respond. The client receives StatusCode.
+// ServiceError is a failure of a service the call depends on: a guardrail provider or the model
+// provider answered with an error, or could not be reached. It is not a guardrail's verdict. The
+// client receives StatusCode.
 type ServiceError struct {
 	Service    string
 	StatusCode int
 	Message    string
+	// Body, when set, is the provider's own error response, sent to the client as it is (with Header)
+	// instead of the proxy's error envelope.
+	Body   []byte
+	Header http.Header
 }
 
 func (e *ServiceError) Error() string {

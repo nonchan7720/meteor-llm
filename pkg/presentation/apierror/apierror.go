@@ -5,6 +5,7 @@ package apierror
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -55,6 +56,9 @@ func OpenAIBody(err error) (int, map[string]any) {
 
 // WriteOpenAI writes err as an OpenAI error response.
 func WriteOpenAI(w http.ResponseWriter, err error) {
+	if writeProviderError(w, err) {
+		return
+	}
 	status, body := OpenAIBody(err)
 	WriteJSON(w, status, body)
 }
@@ -70,8 +74,26 @@ func AnthropicBody(err error) (int, map[string]any) {
 
 // WriteAnthropic writes err as an Anthropic error response.
 func WriteAnthropic(w http.ResponseWriter, err error) {
+	if writeProviderError(w, err) {
+		return
+	}
 	status, body := AnthropicBody(err)
 	WriteJSON(w, status, body)
+}
+
+// writeProviderError writes the provider's own error response, if err carries one.
+func writeProviderError(w http.ResponseWriter, err error) bool {
+	e, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || e.Body == nil {
+		return false
+	}
+	maps.Copy(w.Header(), e.Header)
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(orDefault(e.StatusCode, http.StatusInternalServerError))
+	_, _ = w.Write(e.Body)
+	return true
 }
 
 // WriteJSON writes v as JSON with the given status.
