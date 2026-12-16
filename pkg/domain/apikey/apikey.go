@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -178,13 +179,57 @@ type Repository interface {
 	Create(ctx context.Context, k Key) error
 	// Get returns the key with the token; ErrNotFound if there is none.
 	Get(ctx context.Context, token string) (Key, error)
-	// Update replaces the stored key of k.Token; ErrNotFound if there is none, ErrAliasTaken if its new
-	// alias is in use.
-	Update(ctx context.Context, k Key) error
+	// Update makes the change to the key with the token and returns it as stored, writing only the
+	// fields the change sets, as LiteLLM does; ErrNotFound if there is no such key, ErrAliasTaken if its
+	// new alias is in use.
+	Update(ctx context.Context, token string, c Change) (Key, error)
 	// Delete removes the keys with the tokens and returns those that were stored.
 	Delete(ctx context.Context, tokens []string) ([]string, error)
 	// List returns the keys the filter selects and how many there are in all.
 	List(ctx context.Context, f Filter) ([]Key, int, error)
+}
+
+// Change is what an update of a key sets; nil fields keep their value.
+type Change struct {
+	// KeyAlias sets the alias; "" removes it.
+	KeyAlias *string
+	UserID   *string
+	TeamID   *string
+	// Metadata replaces the metadata when not nil.
+	Metadata map[string]any
+	// ExpiresAt sets when the key expires; ClearExpiresAt makes it never expire.
+	ExpiresAt      *time.Time
+	ClearExpiresAt bool
+	Blocked        *bool
+	UpdatedAt      time.Time
+	UpdatedBy      string
+}
+
+// Apply is k with the change made.
+func (c Change) Apply(k Key) Key {
+	if c.KeyAlias != nil {
+		k.KeyAlias = *c.KeyAlias
+	}
+	if c.UserID != nil {
+		k.UserID = *c.UserID
+	}
+	if c.TeamID != nil {
+		k.TeamID = *c.TeamID
+	}
+	if c.Metadata != nil {
+		k.Metadata = maps.Clone(c.Metadata)
+	}
+	switch {
+	case c.ClearExpiresAt:
+		k.ExpiresAt = nil
+	case c.ExpiresAt != nil:
+		k.ExpiresAt = new(*c.ExpiresAt)
+	}
+	if c.Blocked != nil {
+		k.Blocked = new(*c.Blocked)
+	}
+	k.UpdatedAt, k.UpdatedBy = c.UpdatedAt, c.UpdatedBy
+	return k
 }
 
 // Hash is the token a key is stored by (LiteLLM's hash_token: SHA-256, hex).
