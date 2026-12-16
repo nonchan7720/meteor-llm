@@ -27,9 +27,21 @@ var volatile = map[string]bool{
 // timestamp is a time written as a string; its digits are volatile but its format is compared.
 var timestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
 
-// volatileValue is what a volatile value is compared as: its type, or a timestamp's format.
+// seconds is the seconds of a time and its fraction, if any.
+var seconds = regexp.MustCompile(`(\d{2}:\d{2}:\d{2})(\.\d+)?`)
+
+// volatileValue is what a volatile value is compared as: its type, or a timestamp's format. Python's
+// isoformat() writes six fraction digits unless the microseconds are 0, so no fraction and six digits
+// are one format.
 func volatileValue(v any) string {
 	if s, ok := v.(string); ok && timestamp.MatchString(s) {
+		s = seconds.ReplaceAllStringFunc(s, func(m string) string {
+			sec, frac, _ := strings.Cut(m, ".")
+			if frac == "" || len(frac) == 6 {
+				return sec + ".[microseconds]"
+			}
+			return m
+		})
 		return "<time " + strings.Map(func(r rune) rune {
 			if r >= '0' && r <= '9' {
 				return '0'
