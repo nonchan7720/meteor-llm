@@ -454,6 +454,16 @@ func BlockedNEQ(v bool) predicate.APIKey {
 	return predicate.APIKey(sql.FieldNEQ(FieldBlocked, v))
 }
 
+// BlockedIsNil applies the IsNil predicate on the "blocked" field.
+func BlockedIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldBlocked))
+}
+
+// BlockedNotNil applies the NotNil predicate on the "blocked" field.
+func BlockedNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldBlocked))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldCreatedAt, v))

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,18 +28,29 @@ import (
 // defaultImage is LiteLLM v1.113.0 (released 2026-12-08), pinned by digest.
 const defaultImage = "ghcr.io/berriai/litellm@sha256:fa0193a7d76e0c23df25d7dc1012724a18e833267242572001a7b470f4e1c982"
 
-// proxy is one of the two proxies under comparison with the upstream and log receiver behind it.
+// postgresImage is the database of the LiteLLM that stores keys (the one the databases CI job uses).
+const postgresImage = "postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0"
+
+// proxy is one of the proxies under comparison with the upstream and log receiver behind it.
 type proxy struct {
 	name     string
 	url      string
 	upstream *upstream
 	logs     *logReceiver
+	// databaseURL is where the proxy stores virtual keys; empty for none.
+	databaseURL string
+	// urlEnv names the variable that points at a LiteLLM already running instead of starting one.
+	urlEnv string
 }
 
 var (
 	masterKey string
-	litellm   *proxy
-	meteor    *proxy
+	// litellm and meteor run without a database: only the master key authenticates.
+	litellm *proxy
+	meteor  *proxy
+	// litellmDB and meteorDB store virtual keys.
+	litellmDB *proxy
+	meteorDB  *proxy
 )
 
 func TestMain(m *testing.M) {
@@ -59,25 +71,60 @@ func run(m *testing.M) (int, error) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return 0, err
 	}
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	masterKey = "sk-" + hex.EncodeToString(b)
+	// a LiteLLM already running (METEOR_COMPAT_LITELLM_URL) has its own master key
+	masterKey = os.Getenv("METEOR_COMPAT_MASTER_KEY")
+	if masterKey == "" {
+		b := make([]byte, 32)
+		_, _ = rand.Read(b)
+		masterKey = "sk-" + hex.EncodeToString(b)
+	}
 
-	litellm = &proxy{name: "litellm", upstream: newUpstream(), logs: newLogReceiver()}
-	meteor = &proxy{name: "meteor-llm", upstream: newUpstream(), logs: newLogReceiver()}
-	defer litellm.close()
-	defer meteor.close()
+	litellm = newProxy("litellm", "METEOR_COMPAT_LITELLM_URL")
+	meteor = newProxy("meteor-llm", "")
+	litellmDB = newProxy("litellm-db", "METEOR_COMPAT_LITELLM_DB_URL")
+	meteorDB = newProxy("meteor-llm-db", "")
+	meteorDB.databaseURL = "sqlite://" + filepath.Join(dir, "keys.db")
+	for _, p := range []*proxy{litellm, meteor, litellmDB, meteorDB} {
+		defer p.close()
+	}
 
-	stopMeteor, err := startMeteor(dir, meteor)
+	bin, err := buildMeteor(dir)
 	if err != nil {
 		return 0, err
 	}
-	defer stopMeteor()
-	stopLiteLLM, err := startLiteLLM(dir, litellm)
-	if err != nil {
+	for _, p := range []*proxy{meteor, meteorDB} {
+		stop, err := startMeteor(dir, bin, p)
+		if err != nil {
+			return 0, err
+		}
+		defer stop()
+	}
+	if os.Getenv(litellmDB.urlEnv) == "" {
+		dbURL, stopPostgres, err := startPostgres()
+		if err != nil {
+			return 0, err
+		}
+		defer stopPostgres()
+		litellmDB.databaseURL = dbURL
+	}
+	// LiteLLM takes a while to start: both start at once
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, p := range []*proxy{litellm, litellmDB} {
+		wg.Go(func() {
+			stop, err := startLiteLLM(dir, p)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			stops.add(stop)
+		})
+	}
+	wg.Wait()
+	defer stops.run()
+	if err := errors.Join(errs...); err != nil {
 		return 0, err
 	}
-	defer stopLiteLLM()
 	code := m.Run()
 	// with every case run, a known difference nothing differed on is stale
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" {
@@ -87,6 +134,30 @@ func run(m *testing.M) (int, error) {
 		}
 	}
 	return code, nil
+}
+
+func newProxy(name, urlEnv string) *proxy {
+	return &proxy{name: name, upstream: newUpstream(), logs: newLogReceiver(), urlEnv: urlEnv}
+}
+
+// stops are the LiteLLM containers to remove when the tests end.
+var stops stopList
+
+type stopList struct {
+	mu    sync.Mutex
+	funcs []func()
+}
+
+func (s *stopList) add(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.funcs = append(s.funcs, f)
+}
+
+func (s *stopList) run() {
+	for _, f := range s.funcs {
+		f()
+	}
 }
 
 func (p *proxy) close() {
@@ -121,23 +192,32 @@ func writeConfig(dir string, p *proxy) (string, error) {
 	return path, os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
-// env is what both proxies run with: logs are sent one by one, to the proxy's receiver.
+// env is what the proxies run with: logs are sent one by one, to the proxy's receiver, and keys are
+// stored in the proxy's database.
 func env(p *proxy) []string {
-	return []string{
+	e := []string{
 		"GENERIC_LOGGER_ENDPOINT=" + p.logs.srv.URL,
 		"DEFAULT_BATCH_SIZE=1",
 		"DEFAULT_FLUSH_INTERVAL_SECONDS=1",
 	}
+	if p.databaseURL != "" {
+		e = append(e, "DATABASE_URL="+p.databaseURL)
+	}
+	return e
 }
 
-func startMeteor(dir string, p *proxy) (func(), error) {
+func buildMeteor(dir string) (string, error) {
 	bin := filepath.Join(dir, "meteor-llm")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/meteor-llm")
 	build.Dir = filepath.Join("..", "..")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
-		return nil, fmt.Errorf("build meteor-llm: %w", err)
+		return "", fmt.Errorf("build meteor-llm: %w", err)
 	}
+	return bin, nil
+}
+
+func startMeteor(dir, bin string, p *proxy) (func(), error) {
 	cfg, err := writeConfig(dir, p)
 	if err != nil {
 		return nil, err
@@ -146,7 +226,7 @@ func startMeteor(dir string, p *proxy) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	logFile, err := os.Create(filepath.Join(dir, "meteor-llm.log"))
+	logFile, err := os.Create(filepath.Join(dir, p.name+".log"))
 	if err != nil {
 		return nil, err
 	}
@@ -165,15 +245,15 @@ func startMeteor(dir string, p *proxy) (func(), error) {
 	if err := waitReady(p.url, 30*time.Second); err != nil {
 		stop()
 		out, _ := os.ReadFile(logFile.Name())
-		return nil, fmt.Errorf("meteor-llm did not start: %w\n%s", err, out)
+		return nil, fmt.Errorf("%s did not start: %w\n%s", p.name, err, out)
 	}
 	return stop, nil
 }
 
 func startLiteLLM(dir string, p *proxy) (func(), error) {
-	if u := os.Getenv("METEOR_COMPAT_LITELLM_URL"); u != "" {
+	if u := os.Getenv(p.urlEnv); u != "" {
 		p.url = strings.TrimRight(u, "/")
-		fmt.Fprintf(os.Stderr, "compat: using %s; its upstream must be %s and GENERIC_LOGGER_ENDPOINT %s\n", p.url, p.upstream.srv.URL, p.logs.srv.URL)
+		fmt.Fprintf(os.Stderr, "compat: using %s as %s; its upstream must be %s and GENERIC_LOGGER_ENDPOINT %s\n", p.url, p.name, p.upstream.srv.URL, p.logs.srv.URL)
 		return func() {}, waitReady(p.url, 10*time.Second)
 	}
 	image := os.Getenv("METEOR_COMPAT_LITELLM_IMAGE")
@@ -188,7 +268,7 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	name := fmt.Sprintf("meteor-compat-litellm-%d", os.Getpid())
+	name := fmt.Sprintf("meteor-compat-%s-%d", p.name, os.Getpid())
 	args := []string{"run", "-d", "--rm", "--name", name, "--network", "host",
 		"-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "-v", cfg + ":/app/config.yaml:ro"}
 	for _, e := range env(p) {
@@ -196,22 +276,52 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 	}
 	args = append(args, image, "--config", "/app/config.yaml", "--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("docker run: %w\n%s", err, out)
+		return nil, fmt.Errorf("docker run %s: %w\n%s", p.name, err, out)
 	}
 	p.url = fmt.Sprintf("http://127.0.0.1:%d", port)
 	stop := func() {
-		if os.Getenv("METEOR_COMPAT_KEEP_LOGS") != "" {
+		if keep := os.Getenv("METEOR_COMPAT_KEEP_LOGS"); keep != "" {
 			out, _ := exec.Command("docker", "logs", name).CombinedOutput()
-			_ = os.WriteFile(os.Getenv("METEOR_COMPAT_KEEP_LOGS"), out, 0o644)
+			_ = os.WriteFile(keep+"."+p.name, out, 0o644)
 		}
 		_ = exec.Command("docker", "rm", "-f", name).Run()
 	}
 	if err := waitReady(p.url, 4*time.Minute); err != nil {
 		out, _ := exec.Command("docker", "logs", name).CombinedOutput()
 		stop()
-		return nil, fmt.Errorf("litellm did not start: %w\n%s", err, out)
+		return nil, fmt.Errorf("%s did not start: %w\n%s", p.name, err, out)
 	}
 	return stop, nil
+}
+
+// startPostgres runs the database of litellmDB and returns its URL.
+func startPostgres() (string, func(), error) {
+	port, err := freePort()
+	if err != nil {
+		return "", nil, err
+	}
+	name := fmt.Sprintf("meteor-compat-postgres-%d", os.Getpid())
+	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--network", "host",
+		"-e", "POSTGRES_PASSWORD=compat", "-e", "POSTGRES_DB=litellm", "-e", fmt.Sprintf("PGPORT=%d", port),
+		postgresImage).CombinedOutput()
+	if err != nil {
+		return "", nil, fmt.Errorf("docker run postgres: %w\n%s", err, out)
+	}
+	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	deadline := time.Now().Add(time.Minute)
+	for {
+		// the image's entrypoint restarts the server once initialised: wait for the final one
+		err := exec.Command("docker", "exec", name, "psql", "-U", "postgres", "-h", "127.0.0.1", "-p", fmt.Sprint(port), "-d", "litellm", "-c", "select 1").Run()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			stop()
+			return "", nil, fmt.Errorf("postgres did not start: %w", err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Sprintf("postgresql://postgres:compat@127.0.0.1:%d/litellm", port), stop, nil
 }
 
 func freePort() (int, error) {

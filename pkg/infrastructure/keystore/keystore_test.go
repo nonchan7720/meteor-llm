@@ -3,13 +3,16 @@ package keystore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey/apikeytest"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
 )
 
@@ -53,8 +56,9 @@ func TestStore(t *testing.T) {
 func testStoreCRUD(t *testing.T, s *keystore.Store) {
 	ctx := t.Context()
 	expires := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	created := time.Date(2026, 12, 16, 10, 0, 0, 123000000, time.UTC)
 	k := apikey.Key{Token: apikey.Hash("sk-a"), KeyName: "sk-...a", KeyAlias: "ci", UserID: "u1", TeamID: "t1",
-		Metadata: map[string]any{"env": "prod"}, ExpiresAt: &expires, CreatedBy: "admin"}
+		Metadata: map[string]any{"env": "prod"}, ExpiresAt: &expires, CreatedAt: created, UpdatedAt: created, CreatedBy: "admin"}
 	if err := s.Create(ctx, k); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +67,7 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 		t.Fatal(err)
 	}
 	if got.KeyAlias != "ci" || got.UserID != "u1" || got.TeamID != "t1" || got.Metadata["env"] != "prod" ||
-		got.ExpiresAt == nil || !got.ExpiresAt.Equal(expires) || got.Blocked || got.CreatedBy != "admin" || got.CreatedAt.IsZero() {
+		got.ExpiresAt == nil || !got.ExpiresAt.Equal(expires) || got.Blocked != nil || got.CreatedBy != "admin" || !got.CreatedAt.Equal(created) {
 		t.Errorf("Get = %+v", got)
 	}
 
@@ -78,14 +82,14 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 		}
 	}
 
-	got.Blocked = true
+	got.Blocked = new(true)
 	got.KeyAlias = ""
 	got.ExpiresAt = nil
 	got.UpdatedBy = "admin2"
 	if err := s.Update(ctx, got); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := s.Get(ctx, k.Token); !again.Blocked || again.KeyAlias != "" || again.ExpiresAt != nil || again.UpdatedBy != "admin2" {
+	if again, _ := s.Get(ctx, k.Token); !again.IsBlocked() || again.KeyAlias != "" || again.ExpiresAt != nil || again.UpdatedBy != "admin2" {
 		t.Errorf("updated = %+v", again)
 	}
 	if err := s.Update(ctx, apikey.Key{Token: apikey.Hash("sk-none")}); !errors.Is(err, apikey.ErrNotFound) {
@@ -133,4 +137,76 @@ func TestDSN(t *testing.T) {
 			t.Errorf("DSN(%q) = %q %q %v, want %q %q", tt.url, driver, dsn, err, tt.driver, tt.dsn)
 		}
 	}
+}
+
+// TestListMatchesTheDomain checks that the store selects and orders keys as apikey.Filter says (the
+// in-memory repository applies it directly).
+func TestListMatchesTheDomain(t *testing.T) {
+	urls := []string{"sqlite://" + filepath.Join(t.TempDir(), "keys.db")}
+	for u := range strings.SplitSeq(os.Getenv("METEOR_TEST_DATABASE_URLS"), ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			urls = append(urls, u)
+		}
+	}
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	past, later := now.Add(-time.Hour), now.Add(time.Hour)
+	at := func(i int) time.Time { return now.Add(time.Duration(i%3) * time.Minute) }
+	var keys []apikey.Key
+	for i, alias := range []string{"Prod-A", "prod-b", "", "dev", "", "staging-prod"} {
+		k := apikey.Key{Token: apikey.Hash(fmt.Sprintf("sk-list-%d", i)), KeyAlias: alias, UserID: []string{"Alice", "bob", ""}[i%3],
+			TeamID: []string{"t1", "t2"}[i%2], CreatedAt: at(i), UpdatedAt: at(i + 1)}
+		switch i % 4 {
+		case 1:
+			k.ExpiresAt = &past
+		case 2:
+			k.ExpiresAt = &later
+		}
+		switch i {
+		case 3:
+			k.Blocked = new(true)
+		case 4:
+			k.Blocked = new(false)
+		}
+		keys = append(keys, k)
+	}
+	filters := []apikey.Filter{
+		{},
+		{UserID: "Alice"}, {UserID: "ali"}, {UserID: "ali", Substring: true},
+		{KeyAlias: "prod", Substring: true}, {KeyAlias: "dev"}, {TeamID: "t2"},
+		{KeyAliases: []string{"dev", "Prod-A", ""}}, {KeyAliases: []string{""}}, {KeyAliases: []string{}},
+		{Token: keys[2].Token}, {Search: "PROD"}, {Search: keys[4].Token},
+		{Status: apikey.StatusActive}, {Status: apikey.StatusExpired}, {Status: apikey.StatusRevoked},
+		{Expires: apikey.StatusActive}, {Expires: apikey.StatusExpired},
+		{Order: []apikey.Order{{Field: apikey.OrderExpires}}}, {Order: []apikey.Order{{Field: apikey.OrderExpires, Desc: true}}},
+		{Order: []apikey.Order{{Field: apikey.OrderUpdatedAt}}}, {Order: []apikey.Order{{Field: apikey.OrderToken, Desc: true}}},
+		{Offset: 2, Limit: 2},
+	}
+	memory := apikeytest.New(keys...)
+	for _, url := range urls {
+		driver, _, _ := keystore.DSN(url)
+		t.Run(driver, func(t *testing.T) {
+			s := openStore(t, url)
+			for _, k := range keys {
+				if err := s.Create(t.Context(), k); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, f := range filters {
+				f.Now = now
+				want, wantTotal, _ := memory.List(t.Context(), f)
+				got, total, err := s.List(t.Context(), f)
+				if err != nil || total != wantTotal || !slices.Equal(tokens(got), tokens(want)) {
+					t.Errorf("List(%+v) = %d %v %v, want %d %v", f, total, tokens(got), err, wantTotal, tokens(want))
+				}
+			}
+		})
+	}
+}
+
+func tokens(keys []apikey.Key) []string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = k.Token[:6]
+	}
+	return out
 }

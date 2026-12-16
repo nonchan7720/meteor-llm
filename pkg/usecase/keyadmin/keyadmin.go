@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +22,17 @@ import (
 
 // generatedKeyBytes is LiteLLM's LENGTH_OF_LITELLM_GENERATED_KEY: the random bytes of a key it makes.
 const generatedKeyBytes = 16
+
+// minimumKeyLength is LiteLLM's MINIMUM_CUSTOM_KEY_LENGTH: the shortest key a caller may choose.
+const minimumKeyLength = 16
+
+// The error types LiteLLM's key routes answer with.
+const (
+	typeBadRequest     = "bad_request_error"
+	typeInvalidRequest = "invalid_request_error"
+	typeNotFound       = "not_found_error"
+	typeInternal       = "internal_server_error"
+)
 
 // Service manages the keys of a repository.
 type Service struct {
@@ -33,6 +46,11 @@ func New(keys apikey.Repository) *Service {
 	return &Service{keys: keys, Now: time.Now}
 }
 
+// now is the time a change is stored at: to the millisecond, as LiteLLM's database keeps it.
+func (s *Service) now() time.Time {
+	return s.Now().UTC().Truncate(time.Millisecond)
+}
+
 // GenerateInput is a key to make.
 type GenerateInput struct {
 	// Secret is the key the caller chose; one is made when empty.
@@ -41,9 +59,9 @@ type GenerateInput struct {
 	UserID   string
 	TeamID   string
 	Metadata map[string]any
-	// Duration is how long the key works ("30d", ...); empty for ever.
-	Duration string
-	Blocked  bool
+	// Duration is how long the key works ("30d", ...); nil for ever.
+	Duration *string
+	Blocked  *bool
 	// By is the user id of the caller.
 	By string
 }
@@ -56,19 +74,24 @@ type Generated struct {
 
 // Generate makes and stores a key.
 func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, error) {
+	if err := validAlias(in.KeyAlias); err != nil {
+		return Generated{}, err
+	}
 	secret := in.Secret
-	if secret == "" {
+	switch {
+	case secret == "":
 		b := make([]byte, generatedKeyBytes)
 		_, _ = rand.Read(b)
 		secret = "sk-" + base64.RawURLEncoding.EncodeToString(b) // Python's secrets.token_urlsafe
-	} else if !strings.HasPrefix(secret, "sk-") {
-		return Generated{}, badRequest("Invalid key format. LiteLLM Virtual Key must start with 'sk-'. Received: " + masked(secret))
+	case !strings.HasPrefix(secret, "sk-"):
+		return Generated{}, detailError(http.StatusBadRequest, "Invalid key format. LiteLLM Virtual Key must start with 'sk-'. Received: "+masked(secret))
+	case len(secret) < minimumKeyLength:
+		return Generated{}, detailError(http.StatusBadRequest, fmt.Sprintf("Invalid key format. LiteLLM Virtual Key must be at least %d characters long.", minimumKeyLength))
 	}
-	now := s.Now().UTC()
-	expires, err := apikey.ExpiresAfter(now, in.Duration)
-	if err != nil {
-		return Generated{}, badRequest(err.Error())
+	if err := s.aliasFree(ctx, in.KeyAlias, ""); err != nil {
+		return Generated{}, err
 	}
+	now := s.now()
 	k := apikey.Key{
 		Token:     apikey.Hash(secret),
 		KeyName:   apikey.Abbreviate(secret),
@@ -76,12 +99,19 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 		UserID:    in.UserID,
 		TeamID:    in.TeamID,
 		Metadata:  maps.Clone(in.Metadata),
-		ExpiresAt: expires,
 		Blocked:   in.Blocked,
 		CreatedAt: now,
 		UpdatedAt: now,
 		CreatedBy: in.By,
 		UpdatedBy: in.By,
+	}
+	if in.Duration != nil {
+		expires, err := apikey.ExpiresAfter(now, *in.Duration)
+		if err != nil {
+			// LiteLLM's /key/generate lets the ValueError through as a 500
+			return Generated{}, &hook.ProxyError{StatusCode: http.StatusInternalServerError, Message: err.Error(), Type: typeInternal}
+		}
+		k.ExpiresAt = &expires
 	}
 	if err := s.keys.Create(ctx, k); err != nil {
 		if errors.Is(err, apikey.ErrAliasTaken) {
@@ -94,14 +124,42 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 
 // conflict is the error of a key that could not be stored for its alias or token.
 func (s *Service) conflict(ctx context.Context, k apikey.Key) error {
-	if _, err := s.keys.Get(ctx, k.Token); err == nil {
-		return badRequest("This key already exists. Choose another key, or leave key out to have one made.")
+	if err := s.aliasFree(ctx, k.KeyAlias, k.Token); err != nil {
+		return err
 	}
-	return aliasTaken(k.KeyAlias)
+	// LiteLLM overwrites the stored key; here a key is never replaced by making it again
+	return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key",
+		Message: "This key already exists. Choose another key, or leave key out to have one made."}
 }
 
-func aliasTaken(alias string) error {
-	return badRequest(fmt.Sprintf("Key with alias '%s' already exists. Unique key aliases across all keys are required.", alias))
+// aliasFree is the error of an alias another key than token has (LiteLLM's _enforce_unique_key_alias).
+func (s *Service) aliasFree(ctx context.Context, alias, token string) error {
+	if alias == "" {
+		return nil
+	}
+	found, _, err := s.keys.List(ctx, apikey.Filter{KeyAliases: []string{alias}})
+	if err != nil {
+		return err
+	}
+	for _, k := range found {
+		if k.Token != token {
+			return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key_alias",
+				Message: fmt.Sprintf("Key with alias '%s' already exists. Unique key aliases across all keys are required.", alias)}
+		}
+	}
+	return nil
+}
+
+// unsafeAlias is LiteLLM's _UNSAFE_SECRET_NAME_PATTERN: a ".." path segment or a control character.
+var unsafeAlias = regexp.MustCompile(`(^|/)\.\.(/|$)|[\x00-\x1f\x7f-\x9f\x{2028}\x{2029}]`)
+
+// validAlias is the error of an alias LiteLLM refuses (its _validate_key_alias_format).
+func validAlias(alias string) error {
+	if unsafeAlias.MatchString(alias) {
+		return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key_alias",
+			Message: `Invalid key_alias: must not contain control characters (such as tab or newline) or a ".." path segment`}
+	}
+	return nil
 }
 
 // UpdateInput changes a key. Fields left nil keep their value.
@@ -114,7 +172,8 @@ type UpdateInput struct {
 	UserID      *string
 	TeamID      *string
 	Metadata    map[string]any
-	// Duration restarts the key's life from now; ClearDuration makes it never expire.
+	// Duration restarts the key's life from now ("" leaves it as it is); ClearDuration makes it never
+	// expire.
 	Duration      *string
 	ClearDuration bool
 	Blocked       *bool
@@ -125,18 +184,21 @@ type UpdateInput struct {
 func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error) {
 	var k apikey.Key
 	var err error
-	switch {
-	case in.Key != "":
+	if in.Key != "" {
 		k, err = s.find(ctx, in.Key)
-	case in.KeyAlias != "":
+	} else {
 		k, err = s.findAlias(ctx, in.KeyAlias)
-	default:
-		return apikey.Key{}, badRequest("one of key, key_alias must be provided")
 	}
 	if err != nil {
 		return apikey.Key{}, err
 	}
-	if in.NewKeyAlias != nil {
+	if in.NewKeyAlias != nil && *in.NewKeyAlias != k.KeyAlias {
+		if err := validAlias(*in.NewKeyAlias); err != nil {
+			return apikey.Key{}, err
+		}
+		if err := s.aliasFree(ctx, *in.NewKeyAlias, k.Token); err != nil {
+			return apikey.Key{}, err
+		}
 		k.KeyAlias = *in.NewKeyAlias
 	}
 	if in.UserID != nil {
@@ -148,23 +210,28 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 	if in.Metadata != nil {
 		k.Metadata = maps.Clone(in.Metadata)
 	}
-	now := s.Now().UTC()
+	now := s.now()
 	switch {
 	case in.ClearDuration:
 		k.ExpiresAt = nil
-	case in.Duration != nil:
-		if k.ExpiresAt, err = apikey.ExpiresAfter(now, *in.Duration); err != nil {
-			return apikey.Key{}, badRequest(err.Error())
+	case in.Duration != nil && *in.Duration != "":
+		expires, err := apikey.ExpiresAfter(now, *in.Duration)
+		if err != nil {
+			return apikey.Key{}, &hook.ProxyError{StatusCode: http.StatusBadRequest, Message: err.Error(), Type: typeInvalidRequest}
 		}
+		k.ExpiresAt = &expires
 	}
 	if in.Blocked != nil {
-		k.Blocked = *in.Blocked
+		k.Blocked = new(*in.Blocked)
 	}
 	k.UpdatedAt = now
 	k.UpdatedBy = in.By
 	if err := s.keys.Update(ctx, k); err != nil {
 		if errors.Is(err, apikey.ErrAliasTaken) {
-			return apikey.Key{}, aliasTaken(k.KeyAlias)
+			return apikey.Key{}, s.aliasFree(ctx, k.KeyAlias, k.Token)
+		}
+		if errors.Is(err, apikey.ErrNotFound) {
+			return apikey.Key{}, keyNotFound()
 		}
 		return apikey.Key{}, err
 	}
@@ -173,55 +240,51 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 
 // SetBlocked blocks or unblocks a key (LiteLLM's /key/block and /key/unblock).
 func (s *Service) SetBlocked(ctx context.Context, key string, blocked bool, by string) (apikey.Key, error) {
+	if key == "" {
+		return apikey.Key{}, &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key", Message: "Invalid key format."}
+	}
 	return s.Update(ctx, UpdateInput{Key: key, Blocked: &blocked, By: by})
 }
 
-// Delete deletes the keys (keys or their hashes) and the keys with the aliases, all or none, and
-// returns what was asked for.
+// Delete deletes the keys (keys or their hashes) or, when no key is given, the keys with the aliases,
+// and returns what was asked for (LiteLLM's /key/delete). It fails only when it finds no key.
 func (s *Service) Delete(ctx context.Context, keys, aliases []string) ([]string, error) {
-	if len(keys) == 0 && len(aliases) == 0 {
-		return nil, badRequest("At least one of 'keys' or 'key_aliases' must be provided.")
-	}
 	var tokens []string
-	for _, key := range keys {
-		k, err := s.keys.Get(ctx, Token(key))
-		if errors.Is(err, apikey.ErrNotFound) {
-			continue
-		} else if err != nil {
-			return nil, err
+	asked := keys
+	switch {
+	case len(keys) > 0:
+		for _, key := range keys {
+			tokens = append(tokens, Token(key))
 		}
-		tokens = append(tokens, k.Token)
-	}
-	for _, alias := range aliases {
-		found, _, err := s.keys.List(ctx, apikey.Filter{KeyAlias: alias})
+	case len(aliases) > 0:
+		asked = aliases
+		found, _, err := s.keys.List(ctx, apikey.Filter{KeyAliases: aliases})
 		if err != nil {
 			return nil, err
 		}
 		for _, k := range found {
 			tokens = append(tokens, k.Token)
 		}
-	}
-	asked := len(keys) + len(aliases)
-	if len(tokens) != asked {
-		return nil, notAllDeleted(asked, len(tokens))
+	default:
+		return nil, &hook.ProxyError{StatusCode: http.StatusUnprocessableEntity, Message: "At least one of 'keys' or 'key_aliases' must be provided."}
 	}
 	deleted, err := s.keys.Delete(ctx, tokens)
 	if err != nil {
 		return nil, err
 	}
-	if len(deleted) != asked {
-		return nil, notAllDeleted(asked, len(deleted))
+	if len(deleted) == 0 {
+		return nil, detailError(http.StatusNotFound, "No keys found")
 	}
-	return append(append([]string{}, keys...), aliases...), nil
-}
-
-func notAllDeleted(asked, found int) error {
-	return badRequest(fmt.Sprintf("Not all keys passed in were deleted. This probably means you don't have access to delete all the keys passed in. Keys passed in=%d, Deleted keys =%d", asked, found))
+	return append([]string{}, asked...), nil
 }
 
 // Info returns a key (the key or its hash).
 func (s *Service) Info(ctx context.Context, key string) (apikey.Key, error) {
-	return s.find(ctx, key)
+	k, err := s.keys.Get(ctx, Token(key))
+	if errors.Is(err, apikey.ErrNotFound) {
+		return apikey.Key{}, &hook.ProxyError{StatusCode: http.StatusNotFound, Type: typeNotFound, Param: "key", Message: "Key not found in database"}
+	}
+	return k, err
 }
 
 // Page is a page of keys.
@@ -232,20 +295,72 @@ type Page struct {
 	TotalPages  int
 }
 
-// maxPageSize is the most keys LiteLLM's /key/list returns at once.
-const maxPageSize = 100
+// ListInput is what /key/list asks for.
+type ListInput struct {
+	Filter apikey.Filter
+	// Page (from 1) and Size (1 to 100) page the keys.
+	Page, Size int
+	// Status is "active", "expired", "revoked" or "deleted"; Expires is "active" or "expired".
+	Status, Expires string
+	// SortBy is one of LiteLLM's sort columns; SortOrder is "asc" or "desc" (the default).
+	SortBy, SortOrder string
+	// Unmatched is a filter on what keys here do not have (an organization, a project, ...): it
+	// selects no key.
+	Unmatched bool
+}
 
-// List returns a page of the keys the filter selects, newest first.
-func (s *Service) List(ctx context.Context, f apikey.Filter, page, size int) (Page, error) {
-	if page < 1 || size < 1 || size > maxPageSize {
-		return Page{}, badRequest(fmt.Sprintf("page must be 1 or more and size between 1 and %d", maxPageSize))
+// sortColumns are the columns LiteLLM's /key/list sorts by, in its order; those keys here do not have
+// (spend, budgets, limits, last use) are the same for every key.
+var sortColumns = []string{"spend", "max_budget", "created_at", "updated_at", "token", "key_alias", "expires", "last_active", "budget_reset_at", "total_spend", "tpm_limit", "rpm_limit"}
+
+var sortFields = map[string]string{"created_at": apikey.OrderCreatedAt, "updated_at": apikey.OrderUpdatedAt, "token": apikey.OrderToken,
+	"key_alias": apikey.OrderKeyAlias, "expires": apikey.OrderExpires}
+
+// List returns a page of the keys the input selects, newest first unless sorted.
+func (s *Service) List(ctx context.Context, in ListInput) (Page, error) {
+	f := in.Filter
+	f.Now = s.Now().UTC()
+	switch in.Status {
+	case "", apikey.StatusActive, apikey.StatusExpired, apikey.StatusRevoked:
+		f.Status = in.Status
+	case "deleted":
+		// LiteLLM reads its archive of deleted keys, which is not kept here
+		in.Unmatched = true
+	default:
+		return Page{}, detailError(http.StatusBadRequest, "Invalid status value. Supported: 'active', 'expired', 'revoked', 'deleted'.")
 	}
-	f.Offset, f.Limit = (page-1)*size, size
+	switch in.Expires {
+	case "", apikey.StatusActive, apikey.StatusExpired:
+		f.Expires = in.Expires
+	default:
+		return Page{}, detailError(http.StatusBadRequest, "Invalid expires value. Supported: 'active', 'expired'.")
+	}
+	if in.SortBy != "" {
+		if !slices.Contains(sortColumns, in.SortBy) {
+			return Page{}, detailError(http.StatusBadRequest, "Invalid sort column. Must be one of: "+strings.Join(sortColumns, ", "))
+		}
+		order := strings.ToLower(in.SortOrder)
+		if order == "" {
+			order = "desc"
+		}
+		if order != "asc" && order != "desc" {
+			return Page{}, detailError(http.StatusBadRequest, "Invalid sort order. Must be 'asc' or 'desc'")
+		}
+		if field, ok := sortFields[in.SortBy]; ok {
+			f.Order = []apikey.Order{{Field: field, Desc: order == "desc"}}
+		} else {
+			f.Order = []apikey.Order{{Field: apikey.OrderToken}}
+		}
+	}
+	if in.Unmatched {
+		return Page{Keys: []apikey.Key{}, CurrentPage: in.Page}, nil
+	}
+	f.Offset, f.Limit = (in.Page-1)*in.Size, in.Size
 	keys, total, err := s.keys.List(ctx, f)
 	if err != nil {
 		return Page{}, err
 	}
-	return Page{Keys: keys, TotalCount: total, CurrentPage: page, TotalPages: (total + size - 1) / size}, nil
+	return Page{Keys: keys, TotalCount: total, CurrentPage: in.Page, TotalPages: (total + in.Size - 1) / in.Size}, nil
 }
 
 // Token is the hash a key is stored by: a key (sk-...) is hashed, anything else is taken as its hash,
@@ -257,27 +372,64 @@ func Token(key string) string {
 	return key
 }
 
+func keyNotFound() error {
+	return &hook.ProxyError{StatusCode: http.StatusNotFound, Type: typeNotFound, Param: "key", Message: "Key not found."}
+}
+
 func (s *Service) find(ctx context.Context, key string) (apikey.Key, error) {
 	k, err := s.keys.Get(ctx, Token(key))
 	if errors.Is(err, apikey.ErrNotFound) {
-		return apikey.Key{}, &hook.HTTPError{StatusCode: http.StatusNotFound, Detail: "Key not found."}
+		return apikey.Key{}, keyNotFound()
 	}
 	return k, err
 }
 
 func (s *Service) findAlias(ctx context.Context, alias string) (apikey.Key, error) {
-	found, _, err := s.keys.List(ctx, apikey.Filter{KeyAlias: alias, Limit: 1})
+	found, _, err := s.keys.List(ctx, apikey.Filter{KeyAliases: []string{alias}, Limit: 1})
 	if err != nil {
 		return apikey.Key{}, err
 	}
 	if len(found) == 0 {
-		return apikey.Key{}, &hook.HTTPError{StatusCode: http.StatusNotFound, Detail: fmt.Sprintf("Key not found. No key with key_alias='%s'.", alias)}
+		return apikey.Key{}, &hook.ProxyError{StatusCode: http.StatusNotFound, Type: typeNotFound, Param: "key_alias",
+			Message: fmt.Sprintf("Key not found. No key with key_alias='%s'.", alias)}
 	}
 	return found[0], nil
 }
 
-func badRequest(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: message}
+// detailError is LiteLLM's HTTPException(detail={"error": message}): the client reads the detail as
+// Python writes the dict.
+func detailError(status int, message string) error {
+	return &hook.ProxyError{StatusCode: status, Type: typeInvalidRequest, Message: "{'error': " + pyRepr(message) + "}"}
+}
+
+// pyRepr is a string as Python's repr writes it.
+func pyRepr(s string) string {
+	quote := "'"
+	if strings.Contains(s, "'") && !strings.Contains(s, `"`) {
+		quote = `"`
+	}
+	var b strings.Builder
+	b.WriteString(quote)
+	for _, r := range s {
+		switch {
+		case r == '\\':
+			b.WriteString(`\\`)
+		case string(r) == quote:
+			b.WriteString(`\` + quote)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(quote)
+	return b.String()
 }
 
 // masked is a key as LiteLLM shows a malformed one: its first and last four characters.

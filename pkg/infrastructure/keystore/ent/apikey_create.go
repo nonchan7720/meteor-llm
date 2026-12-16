@@ -219,10 +219,6 @@ func (_c *APIKeyCreate) defaults() {
 		v := apikey.DefaultTeamID
 		_c.mutation.SetTeamID(v)
 	}
-	if _, ok := _c.mutation.Blocked(); !ok {
-		v := apikey.DefaultBlocked
-		_c.mutation.SetBlocked(v)
-	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := apikey.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -271,9 +267,6 @@ func (_c *APIKeyCreate) check() error {
 		if err := apikey.TeamIDValidator(v); err != nil {
 			return &ValidationError{Name: "team_id", err: fmt.Errorf(`ent: validator failed for field "APIKey.team_id": %w`, err)}
 		}
-	}
-	if _, ok := _c.mutation.Blocked(); !ok {
-		return &ValidationError{Name: "blocked", err: errors.New(`ent: missing required field "APIKey.blocked"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "APIKey.created_at"`)}
@@ -363,7 +356,7 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.Blocked(); ok {
 		_spec.SetField(apikey.FieldBlocked, field.TypeBool, value)
-		_node.Blocked = value
+		_node.Blocked = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(apikey.FieldCreatedAt, field.TypeTime, value)

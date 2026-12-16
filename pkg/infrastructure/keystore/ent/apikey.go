@@ -31,7 +31,7 @@ type APIKey struct {
 	// ExpiresAt holds the value of the "expires_at" field.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Blocked holds the value of the "blocked" field.
-	Blocked bool `json:"blocked,omitempty"`
+	Blocked *bool `json:"blocked,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -121,7 +121,8 @@ func (_m *APIKey) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field blocked", values[i])
 			} else if value.Valid {
-				_m.Blocked = value.Bool
+				_m.Blocked = new(bool)
+				*_m.Blocked = value.Bool
 			}
 		case apikey.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -205,8 +206,10 @@ func (_m *APIKey) String() string {
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")
-	builder.WriteString("blocked=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Blocked))
+	if v := _m.Blocked; v != nil {
+		builder.WriteString("blocked=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))
