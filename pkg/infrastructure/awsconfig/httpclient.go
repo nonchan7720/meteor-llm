@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 )
 
 // HTTPClient is c for the AWS SDK. The SDK closes a request's body as soon as the response's
@@ -12,8 +13,11 @@ import (
 // body for bytes past its length then, through WriteTo when the body has one, and it closes the
 // connection on that failure, breaking the response being read ("use of closed network
 // connection"). Through c the body has no WriteTo, so the check reads it, and a closed body ends it
-// cleanly.
+// cleanly. A nil c is the SDK's default client.
 func HTTPClient(c aws.HTTPClient) aws.HTTPClient {
+	if c == nil {
+		c = awshttp.NewBuildableClient()
+	}
 	return sdkClient{c}
 }
 
