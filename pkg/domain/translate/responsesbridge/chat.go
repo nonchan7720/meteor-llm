@@ -1,7 +1,11 @@
 package responsesbridge
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -12,9 +16,15 @@ import (
 
 // ToChatRequest is the Chat Completions pivot of a Responses request
 // (transform_responses_api_request_to_chat_completion_request): its messages, and its parameters
-// for the provider's map_openai_params.
-func ToChatRequest(body map[string]any) (messages []any, chat map[string]any, err error) {
+// for the provider's map_openai_params. The fields litellm.responses() does not name go with the
+// parameters as they are (_bridge_kwargs), under the translated ones; a Responses field the bridge
+// cannot translate is refused, naming the provider and model as LiteLLM does.
+func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
 	req := pyvalue.CloneObject(body)
+	kwargs, err := rbBridgeKwargs(req, provider, model)
+	if err != nil {
+		return nil, nil, err
+	}
 	if pyvalue.Truthy(req["previous_response_id"]) {
 		return nil, nil, rbExcluded("previous_response_id", "previous_response_id")
 	}
@@ -36,7 +46,38 @@ func ToChatRequest(body map[string]any) (messages []any, chat map[string]any, er
 	for i, m := range pivot {
 		messages[i] = m
 	}
-	return messages, rbChatParams(req, plan), nil
+	chat = rbChatParams(req, plan)
+	maps.Copy(kwargs, chat)
+	return messages, kwargs, nil
+}
+
+// rbBridgeKwargs is _bridge_kwargs with no Responses API config for the provider and drop_params off:
+// the fields of req litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the
+// untranslatable Responses fields among them that are not null.
+func rbBridgeKwargs(req map[string]any, provider, model string) (map[string]any, error) {
+	kwargs := map[string]any{}
+	var untranslatable []string
+	for k, v := range req {
+		switch {
+		case slices.Contains(rbNamedParams, k), slices.Contains(rbNeverBridged, k):
+		case slices.Contains(rbUntranslatable, k):
+			if v != nil {
+				untranslatable = append(untranslatable, k)
+			}
+		default:
+			kwargs[k] = v
+		}
+	}
+	if len(untranslatable) == 0 {
+		return kwargs, nil
+	}
+	slices.Sort(untranslatable)
+	fields := make([]any, len(untranslatable))
+	for i, f := range untranslatable {
+		fields[i] = f
+	}
+	return nil, rbInvalidRequest(chatparams.Refusal(provider, model, fields,
+		"The Responses API to chat completions bridge cannot translate them."), "")
 }
 
 // FromChatResponse is the Responses response of a chat response (a ModelResponse dumped, as the

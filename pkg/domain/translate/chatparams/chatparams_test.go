@@ -41,7 +41,12 @@ func TestUnsupported(t *testing.T) {
 }
 
 func TestProviderSpecific(t *testing.T) {
-	chat := map[string]any{"top_k": 5, "temperature": 0.1, "metadata": map[string]any{}, "skip": nil, "extra": map[string]any{"a": 1}}
+	chat := map[string]any{
+		"top_k": 5, "temperature": 0.1, "metadata": map[string]any{}, "skip": nil, "extra": map[string]any{"a": 1},
+		// LiteLLM's own keyword arguments
+		"tags": []any{"a"}, "num_retries": 2, "fallbacks": []any{"m"}, "mock_response": "x", "timeout": 30,
+		"api_base": "http://elsewhere", "_litellm_internal": true,
+	}
 	want := map[string]any{"top_k": 5, "extra": map[string]any{"a": 1}}
 	if got := chatparams.ProviderSpecific(chat); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ProviderSpecific = %v, want %v", got, want)

@@ -30,5 +30,5 @@ func rbInvalidRequest(message, param string) error {
 
 // rbExcluded rejects a feature this port leaves out (see the package documentation).
 func rbExcluded(feature, param string) error {
-	return rbInvalidRequest(feature+" is not supported when a Responses API request is served by an Anthropic model.", param)
+	return rbInvalidRequest(feature+" is not supported when a Responses API request is served through the Chat Completions bridge.", param)
 }

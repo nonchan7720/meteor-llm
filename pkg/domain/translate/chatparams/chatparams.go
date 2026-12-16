@@ -5,6 +5,7 @@ package chatparams
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
@@ -52,18 +53,29 @@ func Unsupported(provider, model string, chat map[string]any, supported []string
 	if len(names) == 0 {
 		return ""
 	}
+	return Refusal(provider, model, names, "")
+}
+
+// Refusal is the message of LiteLLM's UnsupportedParamsError for the parameters names of a call to
+// provider's model; reason, if any, is a sentence put after the model.
+func Refusal(provider, model string, names []any, reason string) string {
 	list := pyvalue.PyRepr(names)
-	return provider + " does not support parameters: " + list + ", for model=" + model +
-		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n" +
+	if reason != "" {
+		reason = " " + reason
+	}
+	return provider + " does not support parameters: " + list + ", for model=" + model + "." + reason +
+		" To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n" +
 		" If you want to use these params dynamically send allowed_openai_params=" + list + " in your request."
 }
 
 // ProviderSpecific is add_provider_specific_params_to_optional_params for a provider LiteLLM does not
 // call through the OpenAI SDK: the fields of chat that are no OpenAI parameter, passed on as they are.
+// The keyword arguments LiteLLM owns (tags, num_retries, fallbacks, ...) never reach it: completion()
+// takes them out first (get_non_default_completion_params).
 func ProviderSpecific(chat map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range chat {
-		if v != nil && !slices.Contains(openAI, k) {
+		if v != nil && !slices.Contains(openAI, k) && !slices.Contains(litellmOwned, k) && !strings.HasPrefix(k, internalKwargPrefix) {
 			out[k] = pyvalue.Clone(v)
 		}
 	}

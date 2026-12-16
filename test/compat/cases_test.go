@@ -360,6 +360,23 @@ func TestBedrockConverse(t *testing.T) {
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
 		},
 		{
+			name: "responses-nova/provider-specific",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","top_k":5,"tags":["team-a"],` +
+				`"num_retries":0,"custom_field":{"a":1},"client_metadata":{"k":"v"}}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/untranslatable",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","max_tool_calls":3,"moderation":null}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "responses-nova/unsupported-chat-param",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","seed":1}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
 			name: "messages-nova/text",
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"system":"Be brief",` +
 				`"messages":[{"role":"user","content":"Say hello"}],"temperature":0.2,"top_k":5}`},
@@ -396,6 +413,33 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "messages-nova/upstream-400",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/upstream-500",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
+		},
+		{
+			name:    "messages-nova/upstream-429",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, `{"message":"Too many requests"}`, bedrockErrorType("ThrottlingException"))},
+		},
+		{
+			name:    "responses-nova/upstream-500",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
+		},
+		{
+			name:    "responses-nova/upstream-504",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusGatewayTimeout, `{"message":"timed out"}`, bedrockErrorType("ModelTimeoutException"))},
+		},
+		{
+			name: "messages-nova/owned-fields",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],` +
+				`"tags":["team-a"],"num_retries":0,"custom_field":{"a":1}}`},
+			replies: []reply{jsonReply(converseText)},
 			logs:    1,
 		},
 		{

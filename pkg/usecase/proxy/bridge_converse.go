@@ -20,7 +20,8 @@ import (
 // responsesConverse serves the Responses API on a Bedrock deployment LiteLLM reaches through
 // Converse: its Responses API bridge to Chat Completions, then its Converse transformation.
 var responsesConverse = &bridge{
-	path: llm.BedrockConversePath,
+	path:          llm.BedrockConversePath,
+	upstreamError: converseUpstreamError,
 	request: func(body map[string]any, upstream string) (map[string]any, error) {
 		messages, optional, err := converseCall(body, upstream)
 		if err != nil {
@@ -60,11 +61,12 @@ func converseModel(upstream string) string {
 // converseCall is the chat pivot of a Responses request and the Converse optional params of its
 // parameters.
 func converseCall(body map[string]any, upstream string) ([]any, map[string]any, error) {
-	messages, chat, err := responsesbridge.ToChatRequest(body)
+	model := converseModel(upstream)
+	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", model)
 	if err != nil {
 		return nil, nil, err
 	}
-	optional, err := converseOptional(converseModel(upstream), chat)
+	optional, err := converseOptional(model, chat)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -131,6 +133,13 @@ func converseEvent(name string, data []byte) (map[string]any, int, string) {
 		return nil, status, message
 	}
 	return payload, 0, ""
+}
+
+// converseUpstreamError is LiteLLM's mapping of Bedrock's error response on a Converse call
+// (BedrockError(status, response text) through exception_type).
+func converseUpstreamError(status int, body string) (int, string) {
+	status, _, message := converse.MapError(status, body)
+	return status, message
 }
 
 // converseStreamError is the status and message of a chunk LiteLLM's Converse stream cannot parse.
