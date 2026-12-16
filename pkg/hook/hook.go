@@ -1,0 +1,140 @@
+// Package hook defines the request lifecycle shared by callbacks and guardrails: the request a hook sees,
+// the call types, and the optional hook interfaces a callback implements (LiteLLM's CustomLogger).
+//
+// A callback implements only the hooks it needs; the proxy calls a hook only on the callbacks that
+// implement its interface, as LiteLLM calls only the methods a CustomLogger subclass overrides.
+package hook
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+// CallType names the API a request goes through (LiteLLM's CallTypes).
+type CallType string
+
+const (
+	// CallTypeResponses is POST /v1/responses.
+	CallTypeResponses CallType = "aresponses"
+	// CallTypeGetResponses is GET /v1/responses/{id}.
+	CallTypeGetResponses CallType = "aget_responses"
+	// CallTypeDeleteResponses is DELETE /v1/responses/{id}.
+	CallTypeDeleteResponses CallType = "adelete_responses"
+	// CallTypeCancelResponses is POST /v1/responses/{id}/cancel.
+	CallTypeCancelResponses CallType = "acancel_responses"
+	// CallTypeListInputItems is GET /v1/responses/{id}/input_items.
+	CallTypeListInputItems CallType = "alist_input_items"
+	// CallTypeAnthropicMessages is POST /v1/messages.
+	CallTypeAnthropicMessages CallType = "anthropic_messages"
+	// CallTypeAnthropicCountTokens is POST /v1/messages/count_tokens.
+	CallTypeAnthropicCountTokens CallType = "anthropic_count_tokens"
+)
+
+// UserAPIKeyAuth is what authentication resolved about the caller (LiteLLM's UserAPIKeyAuth).
+type UserAPIKeyAuth struct {
+	// APIKeyHash is the SHA-256 of the key the caller presented (empty without authentication).
+	APIKeyHash string
+	KeyAlias   string
+	UserID     string
+	TeamID     string
+	EndUserID  string
+}
+
+// Request is the request a hook sees (LiteLLM's `data` dict plus the call's context).
+//
+// Body is the JSON body the client sent, decoded with json.Decoder.UseNumber; hooks may rewrite it in
+// place, and what they leave is what is sent upstream. Metadata is LiteLLM's `litellm_metadata`: the
+// proxy moves the client's `guardrails` and `litellm_metadata` fields there, so they never reach the
+// provider.
+type Request struct {
+	CallType CallType
+	// Route is the HTTP route, e.g. "/v1/responses".
+	Route    string
+	Body     map[string]any
+	Metadata map[string]any
+	Headers  http.Header
+	// CallID is the litellm_call_id of this request.
+	CallID string
+	Auth   UserAPIKeyAuth
+	// Model is the model name the client asked for (the model group).
+	Model  string
+	Stream bool
+	// StartTime is when the proxy received the request.
+	StartTime time.Time
+
+	// AppliedGuardrails are the guardrails that ran on this request, in order.
+	AppliedGuardrails []string
+	// GuardrailInformation records each guardrail run, for the logging payload.
+	GuardrailInformation []GuardrailInformation
+}
+
+// AddAppliedGuardrail records that the named guardrail ran.
+func (r *Request) AddAppliedGuardrail(name string) {
+	for _, n := range r.AppliedGuardrails {
+		if n == name {
+			return
+		}
+	}
+	r.AppliedGuardrails = append(r.AppliedGuardrails, name)
+}
+
+// GuardrailStatus is the outcome of one guardrail run (LiteLLM's GuardrailStatus).
+type GuardrailStatus string
+
+const (
+	GuardrailSuccess         GuardrailStatus = "success"
+	GuardrailFlagged         GuardrailStatus = "guardrail_flagged"
+	GuardrailIntervened      GuardrailStatus = "guardrail_intervened"
+	GuardrailFailedToRespond GuardrailStatus = "guardrail_failed_to_respond"
+	GuardrailNotRun          GuardrailStatus = "not_run"
+)
+
+// GuardrailInformation records one guardrail run (LiteLLM's StandardLoggingGuardrailInformation).
+type GuardrailInformation struct {
+	GuardrailName     string          `json:"guardrail_name"`
+	GuardrailProvider string          `json:"guardrail_provider,omitempty"`
+	GuardrailMode     string          `json:"guardrail_mode"`
+	GuardrailRequest  any             `json:"guardrail_request,omitempty"`
+	GuardrailResponse any             `json:"guardrail_response,omitempty"`
+	GuardrailStatus   GuardrailStatus `json:"guardrail_status"`
+	StartTime         float64         `json:"start_time"`
+	EndTime           float64         `json:"end_time"`
+	Duration          float64         `json:"duration"`
+	MaskedEntityCount map[string]int  `json:"masked_entity_count,omitempty"`
+}
+
+// PreCallHook runs before the request goes upstream (async_pre_call_hook). It may rewrite req.Body;
+// returning an error rejects the request.
+type PreCallHook interface {
+	PreCall(ctx context.Context, req *Request) error
+}
+
+// ModerationHook runs while the request is upstream (async_moderation_hook, the during_call event).
+// It can only reject: an error cancels the upstream call.
+type ModerationHook interface {
+	Moderation(ctx context.Context, req *Request) error
+}
+
+// PostCallSuccessHook runs on a successful non-streaming response (async_post_call_success_hook). It
+// may rewrite resp in place; returning an error replaces the response with that error.
+type PostCallSuccessHook interface {
+	PostCallSuccess(ctx context.Context, req *Request, resp map[string]any) error
+}
+
+// PostCallFailureHook runs when the call failed (async_post_call_failure_hook). Returning a non-nil
+// *HTTPError replaces the error sent to the client.
+type PostCallFailureHook interface {
+	PostCallFailure(ctx context.Context, req *Request, err error) *HTTPError
+}
+
+// ResponseHeadersHook returns headers to add to the client response, on success and on failure
+// (async_post_call_response_headers_hook). resp is nil on failure.
+type ResponseHeadersHook interface {
+	ResponseHeaders(ctx context.Context, req *Request, resp map[string]any) map[string]string
+}
+
+// Closer is called once when the proxy shuts down, after in-flight requests (async_close_proxy).
+type Closer interface {
+	Close(ctx context.Context) error
+}
