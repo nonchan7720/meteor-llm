@@ -36,7 +36,7 @@ func newProxy(t *testing.T, gw *fakeGateway) http.Handler {
 		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
 	})
 	mux := http.NewServeMux()
-	handler.NewLLMProxy(auth.New([]string{"sk-1"}), proxy.New(deps, gw, nil, callback.NewManager(slog.New(slog.DiscardHandler)))).Register(mux)
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, gw, nil, callback.NewManager(slog.New(slog.DiscardHandler)))).Register(mux)
 	return mux
 }
 

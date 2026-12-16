@@ -66,7 +66,7 @@ func newServer(t *testing.T, gs ...guardrail.Guardrail) (http.Handler, *events, 
 	m := callback.NewManager(slog.Default())
 	m.Add(ev, callback.EventBoth)
 	mux := http.NewServeMux()
-	handler.NewApplyGuardrail(auth.New([]string{"sk-1"}), applyguardrail.New(gs, m)).Register(mux)
+	handler.NewApplyGuardrail(auth.New([]string{"sk-1"}, nil), applyguardrail.New(gs, m)).Register(mux)
 	handler.Health(mux)
 	return mux, ev, m
 }

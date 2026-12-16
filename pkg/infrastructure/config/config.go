@@ -34,6 +34,10 @@ const EnvConfigPath = "CONFIG_FILE_PATH"
 // LITELLM_MASTER_KEY); several keys are separated by commas.
 const EnvMasterKey = "LITELLM_MASTER_KEY"
 
+// EnvDatabaseURL is the environment variable with the database of the virtual keys when the config
+// sets none (LiteLLM's DATABASE_URL).
+const EnvDatabaseURL = "DATABASE_URL"
+
 const envPrefix = "os.environ/"
 
 // Config is the proxy's configuration.
@@ -86,11 +90,11 @@ type LiteLLMSettings struct {
 
 // GeneralSettings are the proxy's settings (general_settings).
 type GeneralSettings struct {
-	// MasterKey is one key or several; a request must carry one of them.
-	//
-	// TODO(virtual-keys): virtual keys (LiteLLM's /key/generate, stored with ent in SQLite, MySQL or
-	// PostgreSQL via database_url) are not supported yet; only master keys authenticate.
-	MasterKey   StringList     `yaml:"master_key"`
+	// MasterKey is one key or several; a request must carry one of them, or a virtual key.
+	MasterKey StringList `yaml:"master_key"`
+	// DatabaseURL is the database of the virtual keys (sqlite://path, mysql://..., postgresql://...);
+	// DATABASE_URL when empty. Without one only master keys authenticate.
+	DatabaseURL string         `yaml:"database_url"`
 	Unsupported map[string]any `yaml:",inline"`
 }
 
@@ -233,6 +237,9 @@ func Parse(b []byte) (*Config, error) {
 	if len(cfg.GeneralSettings.MasterKey) == 0 {
 		cfg.GeneralSettings.MasterKey = splitList(os.Getenv(EnvMasterKey))
 	}
+	if cfg.GeneralSettings.DatabaseURL == "" {
+		cfg.GeneralSettings.DatabaseURL = os.Getenv(EnvDatabaseURL)
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
@@ -278,7 +285,16 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("model_list[%d]: model_name and litellm_params.model are required", i))
 		}
 	}
+	if c.GeneralSettings.DatabaseURL != "" && len(c.GeneralSettings.MasterKey) == 0 {
+		// without a master key every caller is let in, so the virtual keys would check nothing
+		errs = append(errs, fmt.Errorf("general_settings.database_url (or %s) needs a master_key (or %s)", EnvDatabaseURL, EnvMasterKey))
+	}
 	return errors.Join(errs...)
+}
+
+// DatabaseURL is the database of the virtual keys, or "" for none.
+func (c *Config) DatabaseURL() string {
+	return c.GeneralSettings.DatabaseURL
 }
 
 // MasterKeys are the keys that authenticate a request.

@@ -228,7 +228,7 @@ func Tags(p *callback.StandardLoggingPayload) []string {
 		for _, t := range p.RequestTags {
 			tags = append(tags, "request_tag:"+normalizeTag(t))
 		}
-		// TODO(virtual-keys): the team alias goes first once keys carry teams.
+		// LiteLLM tags the team alias first; keys carry a team id only (teams are not stored).
 		if team := p.Metadata.UserAPIKeyTeamID; team != "" {
 			tags = append(tags, "team:"+normalizeTag(team))
 		}

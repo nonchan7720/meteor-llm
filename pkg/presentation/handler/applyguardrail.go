@@ -44,7 +44,7 @@ type applyRequest struct {
 }
 
 func (h *ApplyGuardrail) apply(w http.ResponseWriter, r *http.Request) {
-	who, err := h.auth.Authenticate(APIKey(r))
+	who, err := h.auth.Authenticate(r.Context(), APIKey(r))
 	if err != nil {
 		apierror.WriteOpenAI(w, err)
 		return

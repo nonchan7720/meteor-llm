@@ -40,7 +40,12 @@ type UserAPIKeyAuth struct {
 	UserID     string
 	TeamID     string
 	EndUserID  string
+	// UserRole is RoleProxyAdmin for a master key, else empty.
+	UserRole string
 }
+
+// RoleProxyAdmin is the role of a master key (LiteLLM's LitellmUserRoles.PROXY_ADMIN).
+const RoleProxyAdmin = "proxy_admin"
 
 // Request is the request a hook sees (LiteLLM's `data` dict plus the call's context).
 //

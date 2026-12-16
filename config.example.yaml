@@ -16,6 +16,7 @@ model_list:
 
 general_settings:
   master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可
+  # database_url: sqlite:///var/lib/meteor-llm/keys.db  # 仮想キーの DB（環境変数 DATABASE_URL でも可。mysql:// / postgresql:// も可）
 
 litellm_settings:
   callbacks: [otel, audit]                   # 成功・失敗の両方

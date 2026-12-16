@@ -29,7 +29,7 @@ func newProxyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			h, cleanup, err := proxyHandler(cfg, logger, http.DefaultTransport)
+			h, cleanup, err := proxyHandler(cmd.Context(), cfg, logger, http.DefaultTransport)
 			if err != nil {
 				return err
 			}
@@ -41,12 +41,12 @@ func newProxyCommand() *cobra.Command {
 }
 
 // proxyHandler builds the proxy of cfg; transport reaches the providers.
-func proxyHandler(cfg *config.Config, logger *slog.Logger, transport http.RoundTripper) (http.Handler, func(context.Context) error, error) {
+func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, transport http.RoundTripper) (http.Handler, func(context.Context) error, error) {
 	deployments, err := cfg.Deployments()
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := newApp(cfg, logger)
+	a, err := newApp(ctx, cfg, logger)
 	if err != nil {
 		return nil, nil, err
 	}

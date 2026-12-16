@@ -19,3 +19,5 @@ forbidden:
   presentation: [infrastructure, composition]
 rules:
   layer-violation: {severity: error}
+# Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
+ignore: ["pkg/infrastructure/keystore/ent/**"]

@@ -50,7 +50,7 @@ callback_settings:
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, cleanup, err := proxyHandler(cfg, logger, provider.Client().Transport)
+	h, cleanup, err := proxyHandler(t.Context(), cfg, logger, provider.Client().Transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestProxyRejectsUnsupportedProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := proxyHandler(cfg, logger, http.DefaultTransport); err == nil || !strings.Contains(err.Error(), "vertex_ai/gemini") {
+	if _, _, err := proxyHandler(t.Context(), cfg, logger, http.DefaultTransport); err == nil || !strings.Contains(err.Error(), "vertex_ai/gemini") {
 		t.Errorf("err = %v", err)
 	}
 }
