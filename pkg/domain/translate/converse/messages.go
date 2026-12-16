@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Message conversion: _bedrock_converse_messages_pt with modify_params and user_continue_message
@@ -62,9 +64,9 @@ func (r *cvRequest) messages(msgs []map[string]any) ([]any, error) {
 			var cc any
 			if v, ok := m["cache_control"]; ok && v != nil {
 				cc = v
-			} else if parts, ok := cvArray(m["content"]); ok {
+			} else if parts, ok := pyvalue.Array(m["content"]); ok {
 				for _, p := range parts {
-					if part, ok := cvObject(p); ok && part["cache_control"] != nil {
+					if part, ok := pyvalue.Object(p); ok && part["cache_control"] != nil {
 						cc = part["cache_control"]
 						break
 					}
@@ -131,11 +133,11 @@ func (r *cvRequest) userBlocks(m map[string]any) ([]any, error) {
 		}
 	case []any:
 		for _, el := range content {
-			part, ok := cvObject(el)
+			part, ok := pyvalue.Object(el)
 			if !ok {
 				continue
 			}
-			if part["type"] == "text" && strings.TrimSpace(cvTextOr(part["text"], "")) == "" {
+			if part["type"] == "text" && strings.TrimSpace(pyvalue.TextOr(part["text"], "")) == "" {
 				continue
 			}
 			block, err := r.userPart(part)
@@ -175,7 +177,7 @@ func (r *cvRequest) userPart(part map[string]any) (map[string]any, error) {
 }
 
 func cvImageURL(v any) (string, string) {
-	if m, ok := cvObject(v); ok {
+	if m, ok := pyvalue.Object(v); ok {
 		url, _ := m["url"].(string)
 		format, _ := m["format"].(string)
 		return url, format
@@ -317,12 +319,12 @@ func cvFileBlock(part map[string]any) (map[string]any, error) {
 	if !ok || file == nil {
 		return nil, cvBadRequest("Content block has type='file' but is missing the required 'file' field")
 	}
-	f, _ := cvObject(file)
+	f, _ := pyvalue.Object(file)
 	data, id := f["file_data"], f["file_id"]
 	if data == nil && id == nil {
 		return nil, cvBadRequest("file_data and file_id cannot both be None. Got=" + cvPyRepr(part))
 	}
-	url := cvTextOr(id, "")
+	url := pyvalue.TextOr(id, "")
 	if url == "" {
 		url, _ = data.(string)
 	}
@@ -332,9 +334,9 @@ func cvFileBlock(part map[string]any) (map[string]any, error) {
 
 // cvDocumentBlock is _process_document_message (an Anthropic-style document block).
 func cvDocumentBlock(part map[string]any) (map[string]any, error) {
-	source, _ := cvObject(part["source"])
+	source, _ := pyvalue.Object(part["source"])
 	if t := source["type"]; t != "base64" {
-		return nil, cvInternal("Bedrock Converse only supports base64-encoded document sources, got '" + cvPyStr(t) +
+		return nil, cvInternal("Bedrock Converse only supports base64-encoded document sources, got '" + pyvalue.PyStr(t) +
 			"'. Please convert the document to base64 before sending to Bedrock.")
 	}
 	mime, _ := source["media_type"].(string)
@@ -369,9 +371,9 @@ func cvSanitizeToolUseID(id string) string {
 func (r *cvRequest) toolResult(m map[string]any) (map[string]any, error) {
 	var content []any
 	status := false
-	if results, ok := cvArray(m["search_results"]); ok {
+	if results, ok := pyvalue.Array(m["search_results"]); ok {
 		for _, res := range results {
-			if obj, ok := cvObject(res); ok {
+			if obj, ok := pyvalue.Object(res); ok {
 				content = append(content, map[string]any{"searchResult": obj})
 			}
 		}
@@ -384,7 +386,7 @@ func (r *cvRequest) toolResult(m map[string]any) (map[string]any, error) {
 			content = []any{map[string]any{"text": c}}
 		case []any:
 			for _, el := range c {
-				part, _ := cvObject(el)
+				part, _ := pyvalue.Object(el)
 				switch part["type"] {
 				case "text":
 					content = append(content, map[string]any{"text": part["text"]})
@@ -412,7 +414,7 @@ func (r *cvRequest) toolResult(m map[string]any) (map[string]any, error) {
 	if content == nil {
 		content = []any{}
 	}
-	id := cvPyStr(m["tool_call_id"])
+	id := pyvalue.PyStr(m["tool_call_id"])
 	if _, ok := m["tool_call_id"]; !ok {
 		id = ""
 	}
@@ -426,10 +428,10 @@ func (r *cvRequest) toolResult(m map[string]any) (map[string]any, error) {
 // assistantBlocks converts one assistant message.
 func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool) ([]any, error) {
 	content := m["content"]
-	if list, ok := cvArray(content); ok {
+	if list, ok := pyvalue.Array(content); ok {
 		var kept []any
 		for _, el := range list {
-			if part, ok := cvObject(el); ok && part["type"] == "text" && strings.TrimSpace(cvTextOr(part["text"], "")) == "" {
+			if part, ok := pyvalue.Object(el); ok && part["type"] == "text" && strings.TrimSpace(pyvalue.TextOr(part["text"], "")) == "" {
 				continue
 			}
 			kept = append(kept, el)
@@ -445,11 +447,11 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 		if toClaude && cvIsEncryptedReasoning(tb) {
 			continue
 		}
-		if dropSigned && cvTruthy(tb["signature"]) {
+		if dropSigned && pyvalue.Truthy(tb["signature"]) {
 			continue
 		}
 		block := cvReasoningBlock(tb, toClaude)
-		if rt, ok := cvObject(block["reasoningText"]); ok && !cvTruthy(rt["signature"]) {
+		if rt, ok := pyvalue.Object(block["reasoningText"]); ok && !pyvalue.Truthy(rt["signature"]) {
 			if text, _ := rt["text"].(string); strings.TrimSpace(text) != "" {
 				blocks = append(blocks, map[string]any{"text": text})
 			}
@@ -460,13 +462,13 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 	switch c := content.(type) {
 	case []any:
 		for _, el := range c {
-			part, ok := cvObject(el)
+			part, ok := pyvalue.Object(el)
 			if !ok {
 				continue
 			}
 			switch part["type"] {
 			case "text":
-				if strings.TrimSpace(cvTextOr(part["text"], "")) != "" {
+				if strings.TrimSpace(pyvalue.TextOr(part["text"], "")) != "" {
 					blocks = append(blocks, map[string]any{"text": part["text"]})
 				}
 			case "guarded_text":
@@ -482,7 +484,7 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 			}
 			if cp := r.cachePoint(part); cp != nil {
 				isThinking := part["type"] == "thinking" || part["type"] == "redacted_thinking"
-				if !isThinking || !dropSigned || !cvTruthy(part["signature"]) {
+				if !isThinking || !dropSigned || !pyvalue.Truthy(part["signature"]) {
 					blocks = append(blocks, cp)
 				}
 			}
@@ -495,7 +497,7 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 			blocks = append(blocks, cp)
 		}
 	}
-	if calls, ok := cvArray(m["tool_calls"]); ok && len(calls) > 0 {
+	if calls, ok := pyvalue.Array(m["tool_calls"]); ok && len(calls) > 0 {
 		uses, err := r.toolUses(calls)
 		if err != nil {
 			return nil, err
@@ -509,13 +511,13 @@ func (r *cvRequest) assistantBlocks(m map[string]any, toClaude, dropSigned bool)
 func (r *cvRequest) toolUses(calls []any) ([]any, error) {
 	var out []any
 	for _, c := range calls {
-		call, _ := cvObject(c)
-		fn, hasFn := cvObject(call["function"])
+		call, _ := pyvalue.Object(c)
+		fn, hasFn := pyvalue.Object(call["function"])
 		if !hasFn {
 			continue
 		}
-		id := cvPyStr(call["id"])
-		name := cvValidToolName(cvTextOr(fn["name"], ""))
+		id := pyvalue.PyStr(call["id"])
+		name := cvValidToolName(pyvalue.TextOr(fn["name"], ""))
 		args, _ := fn["arguments"].(string)
 		input := map[string]any{}
 		if strings.TrimSpace(args) != "" {
@@ -582,15 +584,15 @@ func cvArgumentObjects(args string) ([]map[string]any, bool, error) {
 func cvThinkingInReplayOrder(content, thinkingBlocks any) []map[string]any {
 	var out []map[string]any
 	add := func(v any) {
-		if b, ok := cvObject(v); ok && (b["type"] == "thinking" || b["type"] == "redacted_thinking") {
+		if b, ok := pyvalue.Object(v); ok && (b["type"] == "thinking" || b["type"] == "redacted_thinking") {
 			out = append(out, b)
 		}
 	}
-	blocks, _ := cvArray(thinkingBlocks)
+	blocks, _ := pyvalue.Array(thinkingBlocks)
 	for _, b := range blocks {
 		add(b)
 	}
-	if list, ok := cvArray(content); ok {
+	if list, ok := pyvalue.Array(content); ok {
 		for _, item := range list {
 			add(item)
 		}
@@ -647,8 +649,8 @@ func cvDedupe(blocks []any, key string) []any {
 	seen := map[string]bool{}
 	var out []any
 	for _, b := range blocks {
-		block, _ := cvObject(b)
-		if keyed, ok := cvObject(block[key]); ok {
+		block, _ := pyvalue.Object(b)
+		if keyed, ok := pyvalue.Object(block[key]); ok {
 			if id, ok := keyed["toolUseId"].(string); ok && id != "" {
 				if seen[id] {
 					continue
@@ -666,12 +668,12 @@ func cvWithoutRepeatedThinking(blocks []any) []any {
 	seen := map[string]bool{}
 	var out []any
 	for _, b := range blocks {
-		block, _ := cvObject(b)
-		rc, _ := cvObject(block["reasoningContent"])
+		block, _ := pyvalue.Object(b)
+		rc, _ := pyvalue.Object(block["reasoningContent"])
 		key := ""
 		if red, ok := rc["redactedContent"]; ok {
-			key = "r\x00" + cvPyStr(red)
-		} else if rt, ok := cvObject(rc["reasoningText"]); ok {
+			key = "r\x00" + pyvalue.PyStr(red)
+		} else if rt, ok := pyvalue.Object(rc["reasoningText"]); ok {
 			if sig, ok := rt["signature"].(string); ok && sig != "" {
 				key = "t\x00" + sig
 			}
@@ -690,7 +692,7 @@ func cvWithoutRepeatedThinking(blocks []any) []any {
 // cvSortAssistantBlocks is _sort_bedrock_assistant_content_blocks.
 func cvSortAssistantBlocks(blocks []any) []any {
 	rank := func(b any) int {
-		block, _ := cvObject(b)
+		block, _ := pyvalue.Object(b)
 		if _, ok := block["reasoningContent"]; ok {
 			return 0
 		}
@@ -711,10 +713,10 @@ func cvRenameDuplicateDocuments(contents []map[string]any) {
 	used := map[string]bool{}
 	each := func(fn func(doc map[string]any, name string)) {
 		for _, m := range contents {
-			blocks, _ := cvArray(m["content"])
+			blocks, _ := pyvalue.Array(m["content"])
 			for _, b := range blocks {
-				block, _ := cvObject(b)
-				if doc, ok := cvObject(block["document"]); ok {
+				block, _ := pyvalue.Object(b)
+				if doc, ok := pyvalue.Object(block["document"]); ok {
 					if name, ok := doc["name"].(string); ok && name != "" {
 						fn(doc, name)
 					}
@@ -742,13 +744,13 @@ func cvRenameDuplicateDocuments(contents []map[string]any) {
 
 // cvWithDocumentText is _with_text_when_document_only.
 func cvWithDocumentText(m map[string]any) map[string]any {
-	blocks, _ := cvArray(m["content"])
+	blocks, _ := pyvalue.Array(m["content"])
 	if m["role"] != "user" || len(blocks) == 0 {
 		return m
 	}
 	hasDoc, hasText := false, false
 	for _, b := range blocks {
-		block, _ := cvObject(b)
+		block, _ := pyvalue.Object(b)
 		if _, ok := block["document"]; ok {
 			hasDoc = true
 		}
@@ -760,7 +762,7 @@ func cvWithDocumentText(m map[string]any) map[string]any {
 		return m
 	}
 	cut := len(blocks)
-	if last, _ := cvObject(blocks[len(blocks)-1]); last != nil {
+	if last, _ := pyvalue.Object(blocks[len(blocks)-1]); last != nil {
 		if _, ok := last["cachePoint"]; ok {
 			cut--
 		}
@@ -774,14 +776,14 @@ func cvAssistantRstripped(m map[string]any) map[string]any {
 	if m["role"] != "assistant" {
 		return m
 	}
-	blocks, _ := cvArray(m["content"])
+	blocks, _ := pyvalue.Array(m["content"])
 	last := -1
 	for i, b := range blocks {
-		block, _ := cvObject(b)
+		block, _ := pyvalue.Object(b)
 		if _, ok := block["text"].(string); ok {
 			last = i
-		} else if g, ok := cvObject(block["guardContent"]); ok {
-			if t, ok := cvObject(g["text"]); ok {
+		} else if g, ok := pyvalue.Object(block["guardContent"]); ok {
+			if t, ok := pyvalue.Object(g["text"]); ok {
 				if _, ok := t["text"].(string); ok {
 					last = i
 				}
@@ -792,12 +794,12 @@ func cvAssistantRstripped(m map[string]any) map[string]any {
 		return m
 	}
 	out := slices.Clone(blocks)
-	block, _ := cvObject(out[last])
+	block, _ := pyvalue.Object(out[last])
 	if text, ok := block["text"].(string); ok {
 		out[last] = map[string]any{"text": strings.TrimRight(text, " \t\n\r\x0b\x0c")}
 	} else {
-		g, _ := cvObject(block["guardContent"])
-		t, _ := cvObject(g["text"])
+		g, _ := pyvalue.Object(block["guardContent"])
+		t, _ := pyvalue.Object(g["text"])
 		text, _ := t["text"].(string)
 		out[last] = map[string]any{"guardContent": map[string]any{"text": map[string]any{"text": strings.TrimRight(text, " \t\n\r\x0b\x0c")}}}
 	}
@@ -807,20 +809,20 @@ func cvAssistantRstripped(m map[string]any) map[string]any {
 // cvToolResultImagesAsSiblings is place_tool_result_images for a model that rejects images inside
 // toolResult.content.
 func cvToolResultImagesAsSiblings(m map[string]any) map[string]any {
-	blocks, _ := cvArray(m["content"])
+	blocks, _ := pyvalue.Array(m["content"])
 	var out []any
 	changed := false
 	for _, b := range blocks {
-		block, _ := cvObject(b)
-		tr, ok := cvObject(block["toolResult"])
+		block, _ := pyvalue.Object(b)
+		tr, ok := pyvalue.Object(block["toolResult"])
 		if !ok {
 			out = append(out, b)
 			continue
 		}
-		parts, _ := cvArray(tr["content"])
+		parts, _ := pyvalue.Array(tr["content"])
 		var images, kept []any
 		for _, p := range parts {
-			part, _ := cvObject(p)
+			part, _ := pyvalue.Object(p)
 			if img, ok := part["image"]; ok {
 				images = append(images, img)
 			} else {
@@ -876,30 +878,30 @@ func cvMistralToolCallID(id string) string {
 
 // cvWithMistralIDs is with_mistral_tool_use_ids.
 func cvWithMistralIDs(m map[string]any) map[string]any {
-	blocks, _ := cvArray(m["content"])
+	blocks, _ := pyvalue.Array(m["content"])
 	out := make([]any, len(blocks))
 	for i, b := range blocks {
-		block, _ := cvObject(b)
+		block, _ := pyvalue.Object(b)
 		switch {
 		case block["toolUse"] != nil:
-			tu, _ := cvObject(block["toolUse"])
-			tu = cvCloneObject(tu)
-			tu["toolUseId"] = cvMistralToolCallID(cvPyStr(tu["toolUseId"]))
-			nb := cvCloneObject(block)
+			tu, _ := pyvalue.Object(block["toolUse"])
+			tu = pyvalue.CloneObject(tu)
+			tu["toolUseId"] = cvMistralToolCallID(pyvalue.PyStr(tu["toolUseId"]))
+			nb := pyvalue.CloneObject(block)
 			nb["toolUse"] = tu
 			out[i] = nb
 		case block["toolResult"] != nil:
-			tr, _ := cvObject(block["toolResult"])
-			tr = cvCloneObject(tr)
-			tr["toolUseId"] = cvMistralToolCallID(cvPyStr(tr["toolUseId"]))
-			nb := cvCloneObject(block)
+			tr, _ := pyvalue.Object(block["toolResult"])
+			tr = pyvalue.CloneObject(tr)
+			tr["toolUseId"] = cvMistralToolCallID(pyvalue.PyStr(tr["toolUseId"]))
+			nb := pyvalue.CloneObject(block)
 			nb["toolResult"] = tr
 			out[i] = nb
 		default:
 			out[i] = b
 		}
 	}
-	nm := cvCloneObject(m)
+	nm := pyvalue.CloneObject(m)
 	nm["content"] = out
 	return nm
 }

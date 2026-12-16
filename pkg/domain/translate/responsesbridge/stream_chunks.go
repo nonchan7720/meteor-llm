@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The streaming direction, first hop: Anthropic Messages stream events into Chat Completions chunks
@@ -96,7 +98,7 @@ func rbNewChunkParser(ctx rbResponseContext) *rbChunkParser {
 
 // parse is chunk_parser.
 func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
-	chunkType, _ := rbText(chunk["type"])
+	chunkType, _ := pyvalue.Text(chunk["type"])
 	c := &rbChatChunk{}
 	fields := map[string]any{}
 	text := ""
@@ -111,11 +113,11 @@ func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
 	case "message_delta":
 		text = p.messageDelta(chunk, c, fields)
 	case "message_start":
-		message, _ := rbObject(chunk["message"])
+		message, _ := pyvalue.Object(chunk["message"])
 		if transformations, ok := message["input_transformations"]; ok && transformations != nil {
 			fields["input_transformations"] = transformations
 		}
-		if usage, ok := rbObject(message["usage"]); ok {
+		if usage, ok := pyvalue.Object(message["usage"]); ok {
 			p.handleUsage(usage)
 		}
 	case "error":
@@ -132,10 +134,10 @@ func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
 // anthropicError is the AnthropicError (status 500) an error event raises, as LiteLLM's exception
 // mapping words it (_map_anthropic_exception).
 func (p *rbChunkParser) anthropicError(chunk map[string]any) error {
-	errorObject, _ := rbObject(chunk["error"])
-	message, _ := rbText(errorObject["message"])
+	errorObject, _ := pyvalue.Object(chunk["error"])
+	message, _ := pyvalue.Text(errorObject["message"])
 	if message == "" {
-		message = rbPyStr(chunk)
+		message = pyvalue.PyStr(chunk)
 		if repr, ok := rbPyReprInOrder(p.event); ok {
 			message = repr
 		}
@@ -152,8 +154,8 @@ func rbRefusalOf(fields map[string]any) string {
 	if fields["stop_reason"] != "refusal" {
 		return ""
 	}
-	details, _ := rbObject(fields["stop_details"])
-	explanation, _ := rbText(details["explanation"])
+	details, _ := pyvalue.Object(fields["stop_details"])
+	explanation, _ := pyvalue.Text(details["explanation"])
 	return explanation
 }
 
@@ -170,28 +172,28 @@ func (p *rbChunkParser) handleUsage(usage map[string]any) {
 
 // blockDelta is _content_block_delta_helper.
 func (p *rbChunkParser) blockDelta(chunk map[string]any, c *rbChatChunk, fields map[string]any) (string, *rbToolCallDelta) {
-	delta, _ := rbObject(chunk["delta"])
+	delta, _ := pyvalue.Object(chunk["delta"])
 	if text, has := delta["text"]; has {
-		t, _ := rbText(text)
+		t, _ := pyvalue.Text(text)
 		return p.holdProse(t), nil
 	}
 	p.contentBlocks = append(p.contentBlocks, delta)
 	var tool *rbToolCallDelta
 	if partial, has := delta["partial_json"]; has {
 		if p.currentBlockType == "tool_use" {
-			arguments, _ := rbText(partial)
+			arguments, _ := pyvalue.Text(partial)
 			tool = &rbToolCallDelta{arguments: arguments, index: p.toolIndex}
 		}
 	} else if citation, has := delta["citation"]; has {
 		fields["citation"] = citation
 	} else if rbHasThinkingDelta(delta) {
-		if thinking, _ := rbText(delta["thinking"]); thinking != "" {
+		if thinking, _ := pyvalue.Text(delta["thinking"]); thinking != "" {
 			p.reasoningChunks = append(p.reasoningChunks, thinking)
 			c.reasoningContent = &thinking
 			c.thinkingBlocks = []map[string]any{{"type": "thinking", "thinking": thinking, "index": p.thinkingBlockIndex}}
 			fields["thinking_blocks"] = c.thinkingBlocks
 		}
-		if signature, _ := rbText(delta["signature"]); signature != "" {
+		if signature, _ := pyvalue.Text(delta["signature"]); signature != "" {
 			c.thinkingBlocks = []map[string]any{{"type": "thinking", "thinking": "", "signature": signature, "index": p.thinkingBlockIndex}}
 			fields["thinking_blocks"] = c.thinkingBlocks
 			if c.reasoningContent == nil {
@@ -235,8 +237,8 @@ func (p *rbChunkParser) serverToolInput(id string) any {
 
 // blockStart is the content_block_start branch of chunk_parser.
 func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields map[string]any) (string, *rbToolCallDelta) {
-	block, _ := rbObject(chunk["content_block"])
-	blockType, _ := rbText(block["type"])
+	block, _ := pyvalue.Object(chunk["content_block"])
+	blockType, _ := pyvalue.Text(block["type"])
 	p.contentBlocks = nil
 	p.currentBlockType = blockType
 	if blockType == "thinking" || blockType == "redacted_thinking" {
@@ -244,14 +246,14 @@ func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields 
 	}
 	switch {
 	case blockType == "text":
-		text, _ := rbText(block["text"])
+		text, _ := pyvalue.Text(block["text"])
 		return p.releaseAnswerClose() + p.holdProse(text), nil
 	case blockType == "tool_use" || blockType == "server_tool_use":
-		name, _ := rbText(block["name"])
+		name, _ := pyvalue.Text(block["name"])
 		if original, ok := p.ctx.reverseToolNames[name]; ok {
 			name = original
 		}
-		id, _ := rbText(block["id"])
+		id, _ := pyvalue.Text(block["id"])
 		if blockType == "tool_use" {
 			p.toolIndex++
 			return "", &rbToolCallDelta{id: id, hasID: true, name: name, index: p.toolIndex}
@@ -285,7 +287,7 @@ func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields 
 
 // completeWebSearchCall is _complete_web_search_call.
 func (p *rbChunkParser) completeWebSearchCall(result map[string]any, toolName string) {
-	id, ok := rbText(result["tool_use_id"])
+	id, ok := pyvalue.Text(result["tool_use_id"])
 	if _, known := p.webSearchCalls[id]; !ok || !known {
 		return
 	}
@@ -307,7 +309,7 @@ func (p *rbChunkParser) joinedPartialJSON() string {
 	var b strings.Builder
 	for _, delta := range p.contentBlocks {
 		if delta["type"] == "input_json_delta" {
-			partial, _ := rbText(delta["partial_json"])
+			partial, _ := pyvalue.Text(delta["partial_json"])
 			b.WriteString(partial)
 		}
 	}
@@ -334,7 +336,7 @@ func (p *rbChunkParser) blockStop(fields map[string]any) (string, *rbToolCallDel
 			fields["web_search_calls"] = p.webSearchCallSnapshot()
 		}
 		if arguments == "" {
-			arguments = rbPyDumps(input)
+			arguments = pyvalue.PyDumps(input)
 		}
 		p.serverToolCalls = append(p.serverToolCalls, map[string]any{
 			"id": id, "type": "function", "index": int64(len(p.serverToolCalls)),
@@ -354,8 +356,8 @@ func (p *rbChunkParser) blockStop(fields map[string]any) (string, *rbToolCallDel
 
 // messageDelta is the message_delta branch of chunk_parser (_handle_message_delta).
 func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, fields map[string]any) string {
-	delta, _ := rbObject(chunk["delta"])
-	stopReason, _ := rbText(delta["stop_reason"])
+	delta, _ := pyvalue.Object(chunk["delta"])
+	stopReason, _ := pyvalue.Text(delta["stop_reason"])
 	if stopReason == "" {
 		stopReason = "stop"
 	}
@@ -367,7 +369,7 @@ func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, field
 		finish = "stop"
 	}
 	c.finishReason = finish
-	if usage, ok := rbObject(chunk["usage"]); ok {
+	if usage, ok := pyvalue.Object(chunk["usage"]); ok {
 		p.handleUsage(usage)
 	}
 	if details, has := delta["stop_details"]; has && details != nil {
@@ -376,7 +378,7 @@ func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, field
 	} else if stopReason == "refusal" || stopReason == "pause_turn" {
 		fields["stop_reason"] = stopReason
 	}
-	if container := delta["container"]; rbTruthy(container) {
+	if container := delta["container"]; pyvalue.Truthy(container) {
 		fields["container"] = container
 	}
 	return p.releaseAnswerClose() + p.drainSplitAnswerBlocks() + p.releaseHeldProse()
@@ -414,7 +416,7 @@ func rbWritePyReprInOrder(b *strings.Builder, dec *json.Decoder) error {
 	}
 	delim, ok := token.(json.Delim)
 	if !ok {
-		b.WriteString(rbPyRepr(token))
+		b.WriteString(pyvalue.PyRepr(token))
 		return nil
 	}
 	closing := map[json.Delim]string{'{': "}", '[': "]"}[delim]
@@ -428,7 +430,7 @@ func rbWritePyReprInOrder(b *strings.Builder, dec *json.Decoder) error {
 			if err != nil {
 				return err
 			}
-			b.WriteString(rbPyRepr(key) + ": ")
+			b.WriteString(pyvalue.PyRepr(key) + ": ")
 		}
 		if err := rbWritePyReprInOrder(b, dec); err != nil {
 			return err

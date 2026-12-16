@@ -1,6 +1,10 @@
 package converse
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
 
 // Stream is AWSEventStreamDecoder's Converse state for one streamed response: create one per
 // response and feed it every event payload in order.
@@ -45,9 +49,9 @@ func (e cvStreamError) Error() string { return string(e) }
 func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	if s.responseID == "" {
 		if start, ok := payload["messageStart"]; ok {
-			st, _ := cvObject(start)
-			if id := st["conversationId"]; cvTruthy(id) {
-				s.responseID = "chatcmpl-" + cvPyStr(id)
+			st, _ := pyvalue.Object(start)
+			if id := st["conversationId"]; pyvalue.Truthy(id) {
+				s.responseID = "chatcmpl-" + pyvalue.PyStr(id)
 			}
 		} else {
 			s.responseID = cvNewID()
@@ -66,10 +70,10 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	psf := map[string]any{}
 	text := ""
 	if start, ok := payload["start"]; ok {
-		st, _ := cvObject(start)
+		st, _ := pyvalue.Object(start)
 		toolUse, psf, thinking = s.start(st, index)
 	} else if d, ok := payload["delta"]; ok {
-		dl, _ := cvObject(d)
+		dl, _ := pyvalue.Object(d)
 		text, toolUse, psf, reasoning, thinking = s.delta(dl, index)
 	} else if _, ok := payload["contentBlockIndex"]; ok {
 		toolUse = s.stop(index)
@@ -77,7 +81,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 		finish = cvMapFinishReason(reason)
 		s.providerReasoningToks = cvThinkingTokens(payload["additionalModelResponseFields"])
 	} else if u, ok := payload["usage"]; ok {
-		uo, _ := cvObject(u)
+		uo, _ := pyvalue.Object(u)
 		usage, err = cvUsage(uo, nil, s.thinkingRan, s.providerReasoningToks)
 		if err != nil {
 			return nil, err
@@ -87,7 +91,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 		s.thinkingRan = true
 	}
 	trace := payload["trace"]
-	carries := cvTruthy(trace)
+	carries := pyvalue.Truthy(trace)
 	for _, k := range []string{"start", "delta", "contentBlockIndex", "stopReason"} {
 		if _, ok := payload[k]; ok {
 			carries = true
@@ -114,7 +118,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 		choice["finish_reason"] = finish
 	}
 	top := map[string]any{}
-	if cvTruthy(trace) {
+	if pyvalue.Truthy(trace) {
 		top["trace"] = trace
 	}
 	out := map[string]any{
@@ -128,7 +132,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	if usage != nil {
 		out["usage"] = usage
 	}
-	if tier, ok := cvObject(payload["serviceTier"]); ok {
+	if tier, ok := pyvalue.Object(payload["serviceTier"]); ok {
 		if t, ok := tier["type"].(string); ok && t != "" {
 			out["service_tier"] = t
 		}
@@ -143,7 +147,7 @@ func cvPyIntOf(v any) (int64, error) {
 		if n, ok := cvParsePyInt(x); ok {
 			return n, nil
 		}
-		return 0, cvStreamError("invalid literal for int() with base 10: " + cvPyStrRepr(x))
+		return 0, cvStreamError("invalid literal for int() with base 10: " + pyvalue.PyStrRepr(x))
 	case bool:
 		if x {
 			return 1, nil
@@ -152,10 +156,10 @@ func cvPyIntOf(v any) (int64, error) {
 	case nil:
 		return 0, cvStreamError("int() argument must be a string, a bytes-like object or a real number, not 'NoneType'")
 	}
-	if f, ok := cvFloat(v); ok {
+	if f, ok := pyvalue.Float(v); ok {
 		return int64(f), nil
 	}
-	return 0, cvStreamError("int() argument must be a string, a bytes-like object or a real number, not '" + cvPyTypeName(v) + "'")
+	return 0, cvStreamError("int() argument must be a string, a bytes-like object or a real number, not '" + pyvalue.PyTypeName(v) + "'")
 }
 
 func (s *Stream) thinkingIndex(contentIndex int64) int {
@@ -195,8 +199,8 @@ func (s *Stream) restoredName(name string) string {
 func (s *Stream) start(start map[string]any, index int64) (map[string]any, map[string]any, []any) {
 	s.toolInputs = nil
 	s.contentBlocksTool = false
-	if tu, ok := cvObject(start["toolUse"]); ok {
-		name := s.restoredName(cvPyStr(tu["name"]))
+	if tu, ok := pyvalue.Object(start["toolUse"]); ok {
+		name := s.restoredName(pyvalue.PyStr(tu["name"]))
 		s.currentTool = &name
 		if s.jsonMode && name == cvResponseFormatToolName {
 			return nil, map[string]any{}, nil
@@ -213,7 +217,7 @@ func (s *Stream) start(start map[string]any, index int64) (map[string]any, map[s
 		}, map[string]any{}, nil
 	}
 	if rc, ok := start["reasoningContent"]; ok && rc != nil {
-		block, _ := cvObject(rc)
+		block, _ := pyvalue.Object(rc)
 		return nil, map[string]any{"reasoningContent": rc}, s.thinkingBlocks(block, index)
 	}
 	return nil, map[string]any{}, nil
@@ -233,7 +237,7 @@ func (s *Stream) delta(d map[string]any, index int64) (string, map[string]any, m
 		return text, nil, map[string]any{}, nil, nil
 	}
 	if tu, ok := d["toolUse"]; ok {
-		use, _ := cvObject(tu)
+		use, _ := pyvalue.Object(tu)
 		input, _ := use["input"].(string)
 		if len(s.toolInputs) == 0 {
 			s.contentBlocksTool = true
@@ -247,7 +251,7 @@ func (s *Stream) delta(d map[string]any, index int64) (string, map[string]any, m
 		}, map[string]any{}, nil, nil
 	}
 	if rc, ok := d["reasoningContent"]; ok {
-		block, _ := cvObject(rc)
+		block, _ := pyvalue.Object(rc)
 		var reasoning *string
 		if t, ok := block["text"].(string); ok {
 			reasoning = &t

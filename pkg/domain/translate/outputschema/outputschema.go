@@ -1,19 +1,21 @@
-package converse
+// Package outputschema is LiteLLM's filter_anthropic_output_schema: the JSON schema of a structured
+// output, with the constraints Anthropic's output_format rejects moved into descriptions.
+package outputschema
 
 import (
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// Structured-output schemas for Anthropic models (filter_anthropic_output_schema).
-
-type cvConstraintLabel struct {
+type constraintLabel struct {
 	key, label string
 }
 
-// cvConstraintLabels are the keywords Anthropic's output_format rejects, in the order LiteLLM notes
+// constraintLabels are the keywords Anthropic's output_format rejects, in the order LiteLLM notes
 // them in the description.
-var cvConstraintLabels = []cvConstraintLabel{
+var constraintLabels = []constraintLabel{
 	{"minItems", "minimum number of items: %v"},
 	{"maxItems", "maximum number of items: %v"},
 	{"uniqueItems", "all array items must be unique"},
@@ -41,7 +43,7 @@ var cvConstraintLabels = []cvConstraintLabel{
 	{"not", "must not match: %v"},
 }
 
-func cvIsObjectSchema(node map[string]any) bool {
+func IsObject(node map[string]any) bool {
 	switch t := node["type"].(type) {
 	case string:
 		return t == "object"
@@ -55,21 +57,21 @@ func cvIsObjectSchema(node map[string]any) bool {
 	return false
 }
 
-// cvFilterOutputSchema is filter_anthropic_output_schema: unsupported constraints move into the
+// Filter is filter_anthropic_output_schema: unsupported constraints move into the
 // description as a note, oneOf becomes anyOf, and object schemas get additionalProperties false.
-func cvFilterOutputSchema(schema map[string]any) map[string]any {
-	minItems, isInt := cvInteger(schema["minItems"])
+func Filter(schema map[string]any) map[string]any {
+	minItems, isInt := pyvalue.Integer(schema["minItems"])
 	_, isBool := schema["minItems"].(bool)
 	enforcedMinItems := isInt && !isBool && (minItems == 0 || minItems == 1)
 	unsupported := map[string]bool{}
-	for _, c := range cvConstraintLabels {
+	for _, c := range constraintLabels {
 		if c.key == "minItems" && enforcedMinItems {
 			continue
 		}
 		unsupported[c.key] = true
 	}
 	var notes []string
-	for _, c := range cvConstraintLabels {
+	for _, c := range constraintLabels {
 		value, ok := schema[c.key]
 		if !ok || !unsupported[c.key] {
 			continue
@@ -80,23 +82,23 @@ func cvFilterOutputSchema(schema map[string]any) map[string]any {
 		var noteValue string
 		switch v := value.(type) {
 		case map[string]any, []any:
-			noteValue = cvPyDumps(v)
+			noteValue = pyvalue.PyDumps(v)
 		default:
-			noteValue = cvPyStr(v)
+			noteValue = pyvalue.PyStr(v)
 		}
 		notes = append(notes, strings.Replace(c.label, "%v", noteValue, 1))
 	}
 	result := map[string]any{}
 	if len(notes) > 0 {
 		note := "Note: " + strings.Join(notes, ", ") + "."
-		if d := schema["description"]; cvTruthy(d) {
-			result["description"] = cvPyStr(d) + " " + note
+		if d := schema["description"]; pyvalue.Truthy(d) {
+			result["description"] = pyvalue.PyStr(d) + " " + note
 		} else {
 			result["description"] = note
 		}
 	}
-	dropsType := cvEnumConflictsWithType(schema)
-	for _, key := range cvSortedKeys(schema) {
+	dropsType := enumConflictsWithType(schema)
+	for _, key := range pyvalue.SortedKeys(schema) {
 		value := schema[key]
 		if unsupported[key] || (key == "type" && dropsType) {
 			continue
@@ -106,27 +108,27 @@ func cvFilterOutputSchema(schema map[string]any) map[string]any {
 				continue
 			}
 		}
-		branches, isList := cvArray(value)
+		branches, isList := pyvalue.Array(value)
 		switch {
 		case key == "properties" || key == "$defs" || key == "definitions":
-			if sub, ok := cvObject(value); ok {
+			if sub, ok := pyvalue.Object(value); ok {
 				filtered := make(map[string]any, len(sub))
 				for name, s := range sub {
-					filtered[name] = cvFilteredSubschema(s)
+					filtered[name] = filteredSubschema(s)
 				}
 				result[key] = filtered
 			} else {
 				result[key] = value
 			}
 		case key == "items":
-			result[key] = cvFilteredSubschema(value)
+			result[key] = filteredSubschema(value)
 		case (key == "anyOf" || key == "oneOf") && isList:
-			existing, _ := cvArray(result["anyOf"])
-			result["anyOf"] = append(existing, cvFilteredBranches(branches)...)
+			existing, _ := pyvalue.Array(result["anyOf"])
+			result["anyOf"] = append(existing, filteredBranches(branches)...)
 		case key == "allOf" && isList:
-			result[key] = cvFilteredBranches(branches)
+			result[key] = filteredBranches(branches)
 		case key == "$ref":
-			if ref, ok := cvText(value); ok && (strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/")) {
+			if ref, ok := pyvalue.Text(value); ok && (strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/")) {
 				result[key] = "#" + ref
 			} else {
 				result[key] = value
@@ -135,29 +137,29 @@ func cvFilterOutputSchema(schema map[string]any) map[string]any {
 			result[key] = value
 		}
 	}
-	if cvIsObjectSchema(result) {
+	if IsObject(result) {
 		result["additionalProperties"] = false
 	}
 	return result
 }
 
-func cvFilteredSubschema(v any) any {
-	if m, ok := cvObject(v); ok {
-		return cvFilterOutputSchema(m)
+func filteredSubschema(v any) any {
+	if m, ok := pyvalue.Object(v); ok {
+		return Filter(m)
 	}
 	return v
 }
 
-func cvFilteredBranches(branches []any) []any {
+func filteredBranches(branches []any) []any {
 	out := make([]any, len(branches))
 	for i, b := range branches {
-		out[i] = cvFilteredSubschema(b)
+		out[i] = filteredSubschema(b)
 	}
 	return out
 }
 
-func cvEnumConflictsWithType(schema map[string]any) bool {
-	enum, isList := cvArray(schema["enum"])
+func enumConflictsWithType(schema map[string]any) bool {
+	enum, isList := pyvalue.Array(schema["enum"])
 	declared := schema["type"]
 	if !isList || declared == nil {
 		return false
@@ -168,12 +170,12 @@ func cvEnumConflictsWithType(schema map[string]any) bool {
 	check := map[string]func(any) bool{
 		"null":    func(v any) bool { return v == nil },
 		"boolean": func(v any) bool { _, ok := v.(bool); return ok },
-		"integer": func(v any) bool { _, ok := cvInteger(v); return ok && cvPyTypeName(v) == "int" },
-		"number":  func(v any) bool { _, isB := v.(bool); return cvIsNumber(v) && !isB },
+		"integer": func(v any) bool { _, ok := pyvalue.Integer(v); return ok && pyvalue.PyTypeName(v) == "int" },
+		"number":  func(v any) bool { _, isB := v.(bool); return pyvalue.IsNumber(v) && !isB },
 		"string":  func(v any) bool { _, ok := v.(string); return ok },
 		"array":   func(v any) bool { _, ok := v.([]any); return ok },
 		"object":  func(v any) bool { _, ok := v.(map[string]any); return ok },
-	}[cvTextOr(declared, "")]
+	}[pyvalue.TextOr(declared, "")]
 	if check == nil {
 		return false
 	}
@@ -185,9 +187,9 @@ func cvEnumConflictsWithType(schema map[string]any) bool {
 	return false
 }
 
-// cvSchemaHasOpenObject: some node admits arbitrary properties.
-func cvSchemaHasOpenObject(v any) bool {
-	node, ok := cvObject(v)
+// HasOpenObject: some node admits arbitrary properties.
+func HasOpenObject(v any) bool {
+	node, ok := pyvalue.Object(v)
 	if !ok {
 		return false
 	}
@@ -201,29 +203,29 @@ func cvSchemaHasOpenObject(v any) bool {
 	if _, ok := node["patternProperties"]; ok {
 		return true
 	}
-	if _, hasProps := node["properties"]; cvIsObjectSchema(node) && !hasProps && ap != false {
+	if _, hasProps := node["properties"]; IsObject(node) && !hasProps && ap != false {
 		return true
 	}
 	for key, value := range node {
 		switch key {
 		case "properties", "$defs", "definitions", "patternProperties", "dependentSchemas":
-			if sub, ok := cvObject(value); ok {
+			if sub, ok := pyvalue.Object(value); ok {
 				for _, s := range sub {
-					if cvSchemaHasOpenObject(s) {
+					if HasOpenObject(s) {
 						return true
 					}
 				}
 			}
 		case "allOf", "anyOf", "items", "oneOf", "prefixItems":
-			if list, ok := cvArray(value); ok {
-				if slices.ContainsFunc(list, cvSchemaHasOpenObject) {
+			if list, ok := pyvalue.Array(value); ok {
+				if slices.ContainsFunc(list, HasOpenObject) {
 					return true
 				}
-			} else if cvSchemaHasOpenObject(value) {
+			} else if HasOpenObject(value) {
 				return true
 			}
 		case "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames", "unevaluatedProperties":
-			if cvSchemaHasOpenObject(value) {
+			if HasOpenObject(value) {
 				return true
 			}
 		}

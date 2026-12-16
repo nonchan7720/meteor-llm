@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // JSON mode while streaming (ModelResponseIterator._handle_json_mode_chunk and its helpers): the
@@ -138,7 +140,7 @@ func rbUnwrappedValuesAnswer(arguments string) string {
 	if payload == nil || payload["values"] == nil {
 		return arguments
 	}
-	return rbPyDumps(payload["values"])
+	return pyvalue.PyDumps(payload["values"])
 }
 
 // rbHeldAnswer is _held_answer.

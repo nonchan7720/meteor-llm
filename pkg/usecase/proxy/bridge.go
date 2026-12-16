@@ -15,10 +15,12 @@ type bridge struct {
 	path string
 	// request translates the client's body for the upstream model.
 	request func(body map[string]any, model string) (map[string]any, error)
-	// response translates the upstream response for the client; req is the client's body.
-	response func(resp, req map[string]any, model string) (map[string]any, error)
-	// stream translates the upstream event stream for the client; req is the client's body.
-	stream func(req map[string]any, model string) translate.Stream
+	// response translates the upstream response for the client; req is the client's body, model the
+	// model it names and upstream the deployment's.
+	response func(resp, req map[string]any, model, upstream string) (map[string]any, error)
+	// stream translates the upstream event stream for the client; req is the client's body, model the
+	// model it names and upstream the deployment's.
+	stream func(req map[string]any, model, upstream string) translate.Stream
 }
 
 // bridges are the translations by the client's call type and the deployment's provider.
@@ -27,18 +29,28 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	hook.CallTypeAnthropicMessages: {llm.ProviderOpenAI: {
 		path:    "/responses",
 		request: messagesbridge.ToResponsesRequest,
-		response: func(resp, _ map[string]any, model string) (map[string]any, error) {
+		response: func(resp, _ map[string]any, model, _ string) (map[string]any, error) {
 			return messagesbridge.ToMessagesResponse(resp, model)
 		},
-		stream: messagesbridge.NewMessagesStream,
+		stream: func(req map[string]any, model, _ string) translate.Stream {
+			return messagesbridge.NewMessagesStream(req, model)
+		},
 	}},
 	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
-	hook.CallTypeResponses: {llm.ProviderAnthropic: {
-		path:     "/v1/messages",
-		request:  responsesbridge.ToAnthropicRequest,
-		response: responsesbridge.ToResponsesResponse,
-		stream:   responsesbridge.NewResponsesStream,
-	}},
+	hook.CallTypeResponses: {
+		llm.ProviderAnthropic: {
+			path:    "/v1/messages",
+			request: responsesbridge.ToAnthropicRequest,
+			response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
+				return responsesbridge.ToResponsesResponse(resp, req, model)
+			},
+			stream: func(req map[string]any, model, _ string) translate.Stream {
+				return responsesbridge.NewResponsesStream(req, model)
+			},
+		},
+		// LiteLLM's Responses API bridge to Chat Completions, then its Bedrock Converse transformation
+		llm.ProviderBedrockConverse: responsesConverse,
+	},
 }
 
 // bridgeFor is the translation a call type needs on a provider's deployment: nil when the

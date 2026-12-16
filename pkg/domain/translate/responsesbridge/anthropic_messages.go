@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Chat Completions messages into Anthropic Messages turns (LiteLLM's anthropic_messages_pt and the
@@ -80,9 +82,9 @@ func rbImageBlock(imageURL any) (map[string]any, error) {
 	url, format := "", ""
 	if s, ok := imageURL.(string); ok {
 		url = s
-	} else if m, ok := rbObject(imageURL); ok {
-		url, _ = rbText(m["url"])
-		format, _ = rbText(m["format"])
+	} else if m, ok := pyvalue.Object(imageURL); ok {
+		url, _ = pyvalue.Text(m["url"])
+		format, _ = pyvalue.Text(m["format"])
 	}
 	if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") {
 		source := map[string]any{"type": "url", "url": url}
@@ -100,12 +102,12 @@ func rbImageBlock(imageURL any) (map[string]any, error) {
 
 // rbFileBlock is anthropic_process_openai_file_message.
 func rbFileBlock(part map[string]any) (map[string]any, error) {
-	file, ok := rbObject(part["file"])
+	file, ok := pyvalue.Object(part["file"])
 	if !ok {
 		return nil, rbInvalidRequest("Content block has type='file' but is missing the required 'file' field", "input")
 	}
-	format, _ := rbText(file["format"])
-	if data, ok := rbText(file["file_data"]); ok && data != "" {
+	format, _ := pyvalue.Text(file["format"])
+	if data, ok := pyvalue.Text(file["file_data"]); ok && data != "" {
 		if strings.HasPrefix(data, "http") {
 			return map[string]any{"type": "document", "source": map[string]any{"type": "url", "url": data}}, nil
 		}
@@ -117,9 +119,9 @@ func rbFileBlock(part map[string]any) (map[string]any, error) {
 			"type": "base64", "media_type": mediaType, "data": payload,
 		}}, nil
 	}
-	fileID, _ := rbText(file["file_id"])
+	fileID, _ := pyvalue.Text(file["file_id"])
 	if fileID == "" {
-		return nil, rbInvalidRequest("Either file_data or file_id must be present in the file message: "+rbPyRepr(part), "input")
+		return nil, rbInvalidRequest("Either file_data or file_id must be present in the file message: "+pyvalue.PyRepr(part), "input")
 	}
 	switch {
 	case format == "application/pdf" || format == "text/plain":
@@ -134,8 +136,8 @@ func rbFileBlock(part map[string]any) (map[string]any, error) {
 
 // rbWithCacheControl is add_cache_control_to_content: a dict cache_control on the source carries over.
 func rbWithCacheControl(block map[string]any, source map[string]any) map[string]any {
-	if cc, ok := rbObject(source["cache_control"]); ok {
-		block["cache_control"] = rbClone(cc)
+	if cc, ok := pyvalue.Object(source["cache_control"]); ok {
+		block["cache_control"] = pyvalue.Clone(cc)
 	}
 	return block
 }
@@ -149,7 +151,7 @@ func rbToolResultBlock(msg map[string]any) (map[string]any, error) {
 	case []any:
 		list := []any{}
 		for _, p := range c {
-			part, ok := rbObject(p)
+			part, ok := pyvalue.Object(p)
 			if !ok {
 				continue
 			}
@@ -157,12 +159,12 @@ func rbToolResultBlock(msg map[string]any) (map[string]any, error) {
 			case "text":
 				block := map[string]any{"type": "text", "text": part["text"]}
 				if cc := part["cache_control"]; cc != nil {
-					block["cache_control"] = rbClone(cc)
+					block["cache_control"] = pyvalue.Clone(cc)
 				}
 				list = append(list, block)
 			case "image_url":
 				url := part["image_url"]
-				if m, ok := rbObject(url); ok {
+				if m, ok := pyvalue.Object(url); ok {
 					url = m["url"]
 				}
 				var block map[string]any
@@ -190,11 +192,11 @@ func rbToolResultBlock(msg map[string]any) (map[string]any, error) {
 	}
 	result := map[string]any{
 		"type":        "tool_result",
-		"tool_use_id": rbSanitizeToolUseID(rbTextOr(msg["tool_call_id"], "")),
+		"tool_use_id": rbSanitizeToolUseID(pyvalue.TextOr(msg["tool_call_id"], "")),
 		"content":     content,
 	}
 	if cc := msg["cache_control"]; cc != nil {
-		result["cache_control"] = rbClone(cc)
+		result["cache_control"] = pyvalue.Clone(cc)
 	}
 	return result, nil
 }
@@ -206,7 +208,7 @@ func rbIsDocumentDataURI(url string) bool {
 
 // rbIsEmptyTextBlock: a text block whose text is missing, not a string, or blank.
 func rbIsEmptyTextBlock(v any) bool {
-	block, ok := rbObject(v)
+	block, ok := pyvalue.Object(v)
 	if !ok || block["type"] != "text" {
 		return false
 	}
@@ -231,7 +233,7 @@ func rbSanitizeEmptyText(msg map[string]any) map[string]any {
 		return msg
 	}
 	dropEmpty := msg["role"] == "assistant" && rbCarriesNonText(msg)
-	out := rbCloneObject(msg)
+	out := pyvalue.CloneObject(msg)
 	switch {
 	case isStr && dropEmpty:
 		out["content"] = nil
@@ -250,8 +252,8 @@ func rbSanitizeEmptyText(msg map[string]any) map[string]any {
 		for i, b := range list {
 			rewritten[i] = b
 			if rbIsEmptyTextBlock(b) {
-				block, _ := rbObject(b)
-				block = rbCloneObject(block)
+				block, _ := pyvalue.Object(b)
+				block = pyvalue.CloneObject(block)
 				block["text"] = rbEmptyTextPlaceholder
 				rewritten[i] = block
 			}
@@ -262,19 +264,19 @@ func rbSanitizeEmptyText(msg map[string]any) map[string]any {
 }
 
 func rbCarriesNonText(msg map[string]any) bool {
-	calls, _ := rbArray(msg["tool_calls"])
+	calls, _ := pyvalue.Array(msg["tool_calls"])
 	for _, c := range calls {
-		if call, ok := rbObject(c); ok && call["type"] == "function" {
+		if call, ok := pyvalue.Object(c); ok && call["type"] == "function" {
 			return true
 		}
 	}
-	list, _ := rbArray(msg["content"])
+	list, _ := pyvalue.Array(msg["content"])
 	for _, b := range list {
-		block, ok := rbObject(b)
+		block, ok := pyvalue.Object(b)
 		if !ok {
 			continue
 		}
-		blockType, _ := rbText(block["type"])
+		blockType, _ := pyvalue.Text(block["type"])
 		switch {
 		case blockType == "thinking" || blockType == "redacted_thinking":
 			if rbVerifiableThinkingBlock(block) {
@@ -304,7 +306,7 @@ func rbUserContentBlocks(msg map[string]any, toolResultFollows bool) ([]any, err
 			break
 		}
 		for _, p := range content {
-			part, ok := rbObject(p)
+			part, ok := pyvalue.Object(p)
 			if !ok {
 				continue
 			}
@@ -318,7 +320,7 @@ func rbUserContentBlocks(msg map[string]any, toolResultFollows bool) ([]any, err
 			case "text":
 				out = append(out, rbWithCacheControl(map[string]any{"type": "text", "text": part["text"]}, part))
 			case "document":
-				out = append(out, rbWithCacheControl(rbCloneObject(part), part))
+				out = append(out, rbWithCacheControl(pyvalue.CloneObject(part), part))
 			case "file":
 				block, err := rbFileBlock(part)
 				if err != nil {
@@ -330,7 +332,7 @@ func rbUserContentBlocks(msg map[string]any, toolResultFollows bool) ([]any, err
 		return out, nil
 	}
 	// No content: a cache breakpoint on it keeps a placeholder unless a tool result follows.
-	if !toolResultFollows && rbTruthy(msg["cache_control"]) {
+	if !toolResultFollows && pyvalue.Truthy(msg["cache_control"]) {
 		return []any{rbEmptyTextPlaceholderFor(msg)}, nil
 	}
 	return nil, nil
@@ -354,7 +356,7 @@ func rbParseToolArguments(arguments any, toolName string) (any, error) {
 	}
 	if inner, isStr := parsed.(string); isStr {
 		if decoded, err := rbDecodeJSON(inner); err == nil {
-			if obj, ok := rbObject(decoded); ok {
+			if obj, ok := pyvalue.Object(decoded); ok {
 				return obj, nil
 			}
 		}
@@ -424,13 +426,13 @@ func rbRepairJSON(s string) (any, bool) {
 func rbToolInvokeBlocks(calls []any, answered map[string]bool) ([]map[string]any, error) {
 	var out []map[string]any
 	for _, c := range calls {
-		call, ok := rbObject(c)
+		call, ok := pyvalue.Object(c)
 		if !ok || call["type"] != "function" {
 			continue
 		}
-		id, _ := rbText(call["id"])
-		function, _ := rbObject(call["function"])
-		name, _ := rbText(function["name"])
+		id, _ := pyvalue.Text(call["id"])
+		function, _ := pyvalue.Object(call["function"])
+		name, _ := pyvalue.Text(function["name"])
 		input, err := rbParseToolArguments(function["arguments"], name)
 		if err != nil {
 			return nil, err
@@ -455,7 +457,7 @@ func rbPausedTurnReplay(invokes []map[string]any, thinking []any, final bool) ([
 			return invokes, thinking
 		}
 		if b["type"] == "server_tool_use" {
-			unrun = append(unrun, rbTextOr(b["id"], ""))
+			unrun = append(unrun, pyvalue.TextOr(b["id"], ""))
 		}
 	}
 	if len(unrun) == 0 {
@@ -467,7 +469,7 @@ func rbPausedTurnReplay(invokes []map[string]any, thinking []any, final bool) ([
 	}
 	var kept []map[string]any
 	for _, b := range invokes {
-		if b["type"] != "server_tool_use" || (final && rbTextOr(b["id"], "") == keep) {
+		if b["type"] != "server_tool_use" || (final && pyvalue.TextOr(b["id"], "") == keep) {
 			kept = append(kept, b)
 		}
 	}
@@ -477,14 +479,14 @@ func rbPausedTurnReplay(invokes []map[string]any, thinking []any, final bool) ([
 // rbReplayableThinking is _replayable_thinking_blocks: blocks Anthropic can verify, without the
 // stream-only index key.
 func rbReplayableThinking(v any) []any {
-	blocks, _ := rbArray(v)
+	blocks, _ := pyvalue.Array(v)
 	var out []any
 	for _, b := range blocks {
-		block, ok := rbObject(b)
+		block, ok := pyvalue.Object(b)
 		if !ok || !rbVerifiableThinkingBlock(block) {
 			continue
 		}
-		block = rbCloneObject(block)
+		block = pyvalue.CloneObject(block)
 		delete(block, "index")
 		out = append(out, block)
 	}
@@ -493,23 +495,23 @@ func rbReplayableThinking(v any) []any {
 
 // rbThinkingIdentity is _thinking_identity; ok is false for anything but a thinking block.
 func rbThinkingIdentity(v any) (string, bool) {
-	block, ok := rbObject(v)
+	block, ok := pyvalue.Object(v)
 	if !ok {
 		return "", false
 	}
 	switch block["type"] {
 	case "redacted_thinking":
-		if data, ok := rbText(block["data"]); ok {
+		if data, ok := pyvalue.Text(block["data"]); ok {
 			return "redacted\x00" + data, true
 		}
 	case "thinking":
-		if sig, ok := rbText(block["signature"]); ok && sig != "" {
+		if sig, ok := pyvalue.Text(block["signature"]); ok && sig != "" {
 			return "signed\x00" + sig, true
 		}
 	default:
 		return "", false
 	}
-	return "unsigned\x00" + rbPyDumpsCompact([]any{block["type"], block["thinking"], block["signature"]}), true
+	return "unsigned\x00" + pyvalue.PyDumpsCompact([]any{block["type"], block["thinking"], block["signature"]}), true
 }
 
 func rbWithoutRepeatedThinking(blocks []any) []any {
@@ -531,7 +533,7 @@ func rbWithoutRepeatedThinking(blocks []any) []any {
 func rbAssistantTurnBlocks(msg map[string]any, answered, uniqueIDs map[string]bool, final bool) ([]any, error) {
 	var out []any
 	add := func(block map[string]any) {
-		if id, ok := rbText(block["id"]); ok && id != "" {
+		if id, ok := pyvalue.Text(block["id"]); ok && id != "" {
 			if uniqueIDs[id] {
 				return
 			}
@@ -541,15 +543,15 @@ func rbAssistantTurnBlocks(msg map[string]any, answered, uniqueIDs map[string]bo
 	}
 	hasThinking := msg["thinking_blocks"] != nil
 	thinking := rbReplayableThinking(msg["thinking_blocks"])
-	calls, _ := rbArray(msg["tool_calls"])
+	calls, _ := pyvalue.Array(msg["tool_calls"])
 	invokes, err := rbToolInvokeBlocks(calls, answered)
 	if err != nil {
 		return nil, err
 	}
 	serverCalls := false
 	for _, c := range calls {
-		call, _ := rbObject(c)
-		if id, _ := rbText(call["id"]); strings.HasPrefix(id, rbServerToolUsePrefix) {
+		call, _ := pyvalue.Object(c)
+		if id, _ := pyvalue.Text(call["id"]); strings.HasPrefix(id, rbServerToolUsePrefix) {
 			serverCalls = true
 		}
 	}
@@ -578,16 +580,16 @@ func rbAssistantTurnBlocks(msg map[string]any, answered, uniqueIDs map[string]bo
 	}
 	if isList {
 		for _, item := range append(append([]any{}, thinking...), list...) {
-			part, ok := rbObject(item)
+			part, ok := pyvalue.Object(item)
 			if !ok {
 				continue
 			}
-			partType, _ := rbText(part["type"])
+			partType, _ := pyvalue.Text(part["type"])
 			switch {
 			case partType == "thinking" || partType == "redacted_thinking":
 				out = append(out, rbReplayableThinking([]any{part})...)
 			case partType == "text":
-				if t, _ := rbText(part["text"]); t != "" {
+				if t, _ := pyvalue.Text(part["text"]); t != "" {
 					out = append(out, rbWithCacheControl(map[string]any{"type": "text", "text": t}, part))
 				}
 			case partType == "server_tool_use" || strings.HasSuffix(partType, "_tool_result"):
@@ -612,7 +614,7 @@ func rbAnthropicMessages(messages []map[string]any) ([]any, error) {
 	answered := map[string]bool{}
 	for i, msg := range messages {
 		sanitized[i] = rbSanitizeEmptyText(msg)
-		if id, ok := rbText(msg["tool_call_id"]); ok {
+		if id, ok := pyvalue.Text(msg["tool_call_id"]); ok {
 			answered[id] = true
 		}
 	}
@@ -651,7 +653,7 @@ func rbAnthropicMessages(messages []map[string]any) ([]any, error) {
 			out = append(out, map[string]any{"role": "user", "content": userContent})
 		} else {
 			for j := i - 1; j >= start; j-- {
-				if messages[j]["role"] == "user" && !rbTruthy(messages[j]["content"]) {
+				if messages[j]["role"] == "user" && !pyvalue.Truthy(messages[j]["content"]) {
 					out = append(out, map[string]any{"role": "user", "content": []any{rbEmptyTextPlaceholderFor(messages[j])}})
 					break
 				}
@@ -675,17 +677,17 @@ func rbAnthropicMessages(messages []map[string]any) ([]any, error) {
 			i++
 		}
 		if i == start {
-			return nil, rbInvalidRequest("Invalid Message passed in "+rbPyRepr(messages[i]), "input")
+			return nil, rbInvalidRequest("Invalid Message passed in "+pyvalue.PyRepr(messages[i]), "input")
 		}
 	}
 	if len(out) == 0 {
 		return out, nil
 	}
-	if last, _ := rbObject(out[len(out)-1]); last["role"] == "assistant" {
-		blocks, _ := rbArray(last["content"])
+	if last, _ := pyvalue.Object(out[len(out)-1]); last["role"] == "assistant" {
+		blocks, _ := pyvalue.Array(last["content"])
 		for _, b := range blocks {
-			if block, ok := rbObject(b); ok && block["type"] == "text" {
-				if t, ok := rbText(block["text"]); ok {
+			if block, ok := pyvalue.Object(b); ok && block["type"] == "text" {
+				if t, ok := pyvalue.Text(block["text"]); ok {
 					block["text"] = strings.TrimRightFunc(t, rbIsPySpace)
 				}
 			}

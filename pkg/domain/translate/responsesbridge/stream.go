@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The streaming direction, second hop: the chat chunks into Responses API events (LiteLLM's
@@ -76,7 +77,7 @@ type rbResponsesStream struct {
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
 // client's Responses request; requestModel the model name the client asked for) into the Responses API's events.
 func NewResponsesStream(body map[string]any, requestModel string) translate.Stream {
-	req := rbCloneObject(body)
+	req := pyvalue.CloneObject(body)
 	s := &rbResponsesStream{
 		req:                  req,
 		requestModel:         requestModel,
@@ -140,8 +141,8 @@ func (s *rbResponsesStream) Event(name string, data []byte, emit translate.Emit)
 		chunk["type"] = name
 	}
 	if chunk["type"] == "message_start" {
-		message, _ := rbObject(chunk["message"])
-		if model, ok := rbText(message["model"]); ok && model != "" {
+		message, _ := pyvalue.Object(chunk["message"])
+		if model, ok := pyvalue.Text(message["model"]); ok && model != "" {
 			s.servedModel = model
 			s.parser.ctx = s.responseContext(model)
 		}
@@ -205,7 +206,7 @@ func (s *rbResponsesStream) send(emit translate.Emit, event map[string]any) {
 		// Every value comes from decoded JSON or from this package.
 		panic(fmt.Sprintf("responsesbridge: encoding a stream event: %v", err))
 	}
-	emit(rbTextOr(event["type"], ""), bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+	emit(pyvalue.TextOr(event["type"], ""), bytes.TrimSuffix(b.Bytes(), []byte("\n")))
 }
 
 func (s *rbResponsesStream) flush(emit translate.Emit) {
@@ -370,7 +371,7 @@ func rbVisibleReasoning(c *rbChatChunk) bool {
 
 func rbHasSignedThinkingBlock(c *rbChatChunk) bool {
 	for _, block := range c.thinkingBlocks {
-		if rbTruthy(block["signature"]) || rbTruthy(block["data"]) {
+		if pyvalue.Truthy(block["signature"]) || pyvalue.Truthy(block["data"]) {
 			return true
 		}
 	}
@@ -462,11 +463,11 @@ func (s *rbResponsesStream) queueReasoningDone() {
 func (s *rbResponsesStream) reserveWebSearchIndexes(fields map[string]any) {
 	calls, _ := fields["web_search_calls"].([]map[string]any)
 	for _, item := range calls {
-		callID := strings.TrimPrefix(rbTextOr(item["id"], ""), "ws_")
+		callID := strings.TrimPrefix(pyvalue.TextOr(item["id"], ""), "ws_")
 		if callID == "" {
 			continue
 		}
-		status, _ := rbText(item["status"])
+		status, _ := pyvalue.Text(item["status"])
 		index := s.toolOutputIndex(callID)
 		if _, seen := s.webSearchCalls[callID]; !seen && status != "in_progress" {
 			s.arrivedWebSearchIDs = append(s.arrivedWebSearchIDs, callID)
@@ -491,7 +492,7 @@ func (s *rbResponsesStream) queueArrivedWebSearchCalls(c *rbChatChunk) {
 	}
 	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
 	for _, call := range serverCalls {
-		claimed[rbTextOr(call["id"], "")] = true
+		claimed[pyvalue.TextOr(call["id"], "")] = true
 	}
 	if c.toolCall != nil {
 		claimed[c.toolCall.id] = true
@@ -651,7 +652,7 @@ func (s *rbResponsesStream) queueToolCallDeltaEvents(calls []*rbToolCallDelta) {
 		if _, open := s.toolArguments[callID]; !open {
 			s.toolArguments[callID] = ""
 			item := s.toolItem(callID, call.name, "", "in_progress")
-			s.toolItemIDs[callID] = rbTextOr(item["id"], "")
+			s.toolItemIDs[callID] = pyvalue.TextOr(item["id"], "")
 			s.pendingTool = append(s.pendingTool, map[string]any{"type": "response.output_item.added", "output_index": index, "item": item})
 		}
 		if call.arguments != "" {
@@ -670,16 +671,16 @@ func (s *rbResponsesStream) queueFinalToolCallDoneEvents(result *rbChatResult) {
 	s.finalToolEventsDone = true
 	serverIDs := map[string]bool{}
 	for _, call := range result.serverToolCalls {
-		serverIDs[rbTextOr(call["id"], "")] = true
+		serverIDs[pyvalue.TextOr(call["id"], "")] = true
 	}
 	for _, call := range slices.Concat(result.serverToolCalls, result.toolCalls) {
-		callID := rbTextOr(call["id"], "")
+		callID := pyvalue.TextOr(call["id"], "")
 		if callID == "" {
 			continue
 		}
 		index := s.toolOutputIndex(callID)
-		function, _ := rbObject(call["function"])
-		name := rbTextOr(function["name"], "")
+		function, _ := pyvalue.Object(call["function"])
+		name := pyvalue.TextOr(function["name"], "")
 		arguments := rbSerializeToolArguments(function["arguments"])
 		if search, ok := s.webSearchCalls[callID]; ok {
 			if !s.queuedWebSearchCalls[callID] {
@@ -694,7 +695,7 @@ func (s *rbResponsesStream) queueFinalToolCallDoneEvents(result *rbChatResult) {
 		if _, streamed := s.toolItemIDs[callID]; !streamed {
 			s.toolArguments[callID] = ""
 			item := s.toolItem(callID, name, "", "in_progress")
-			s.toolItemIDs[callID] = rbTextOr(item["id"], "")
+			s.toolItemIDs[callID] = pyvalue.TextOr(item["id"], "")
 			s.pendingTool = append(s.pendingTool, map[string]any{"type": "response.output_item.added", "output_index": index, "item": item})
 		}
 		final := arguments
@@ -834,15 +835,15 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 		for _, block := range c.thinkingBlocks {
 			if block["type"] == "redacted_thinking" {
 				flushThinking()
-				if rbTruthy(block["data"]) {
+				if pyvalue.Truthy(block["data"]) {
 					thinking = append(thinking, map[string]any{"type": "redacted_thinking", "data": block["data"]})
 				}
 				continue
 			}
-			if text, _ := rbText(block["thinking"]); text != "" {
+			if text, _ := pyvalue.Text(block["thinking"]); text != "" {
 				thinkingParts = append(thinkingParts, text)
 			}
-			if sig, _ := rbText(block["signature"]); sig != "" {
+			if sig, _ := pyvalue.Text(block["signature"]); sig != "" {
 				signature = sig
 				flushThinking()
 			}
@@ -875,7 +876,7 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 	}
 	result.serverToolCalls, _ = fields["server_tool_calls"].([]map[string]any)
 	result.webSearchCalls, _ = fields["web_search_calls"].([]map[string]any)
-	result.stopReason, _ = rbText(fields["stop_reason"])
+	result.stopReason, _ = pyvalue.Text(fields["stop_reason"])
 	return result
 }
 
@@ -887,9 +888,9 @@ func (s *rbResponsesStream) streamedOutputIndex(item map[string]any) (int, bool)
 	case "reasoning":
 		return s.reasoningIndex, s.reasoningIndex >= 0
 	}
-	callID := rbTextOr(item["call_id"], "")
+	callID := pyvalue.TextOr(item["call_id"], "")
 	if callID == "" {
-		callID = strings.TrimPrefix(rbTextOr(item["id"], ""), "ws_")
+		callID = strings.TrimPrefix(pyvalue.TextOr(item["id"], ""), "ws_")
 	}
 	index, ok := s.toolOutputIndexes[callID]
 	return index, ok
@@ -902,8 +903,8 @@ func (s *rbResponsesStream) outputWithStreamedItemIDs(output []any) []any {
 	replaced := map[string]bool{}
 	var items []map[string]any
 	for _, o := range output {
-		item, _ := rbObject(o)
-		itemType, _ := rbText(item["type"])
+		item, _ := pyvalue.Object(o)
+		itemType, _ := pyvalue.Text(item["type"])
 		streamedID := map[string]string{"message": s.messageItemID, "reasoning": s.reasoningItemID}[itemType]
 		if streamedID != "" && !replaced[itemType] {
 			replaced[itemType] = true
@@ -936,10 +937,10 @@ func (s *rbResponsesStream) outputWithStreamedItemIDs(output []any) []any {
 
 // rbHasVisiblePart is whether any content part of a message has text or annotations.
 func rbHasVisiblePart(item map[string]any) bool {
-	parts, _ := rbArray(item["content"])
+	parts, _ := pyvalue.Array(item["content"])
 	for _, p := range parts {
-		part, _ := rbObject(p)
-		if rbTruthy(part["text"]) || rbTruthy(part["annotations"]) {
+		part, _ := pyvalue.Object(p)
+		if pyvalue.Truthy(part["text"]) || pyvalue.Truthy(part["annotations"]) {
 			return true
 		}
 	}

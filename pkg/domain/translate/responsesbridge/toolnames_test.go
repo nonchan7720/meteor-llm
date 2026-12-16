@@ -3,6 +3,8 @@ package responsesbridge
 import (
 	"strings"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Ported from LiteLLM test_anthropic_chat_transformation.py
@@ -65,9 +67,9 @@ func TestRbRewriteToolNames(t *testing.T) {
 		}}}
 	}
 	name := func(msg map[string]any) any {
-		calls, _ := rbArray(msg["tool_calls"])
-		first, _ := rbObject(calls[0])
-		function, _ := rbObject(first["function"])
+		calls, _ := pyvalue.Array(msg["tool_calls"])
+		first, _ := pyvalue.Object(calls[0])
+		function, _ := pyvalue.Object(first["function"])
 		return function["name"]
 	}
 	messages := []map[string]any{
@@ -101,11 +103,11 @@ func TestRbToolNamesRoundTrip(t *testing.T) {
 		{"type": "function", "name": "actions/download-job-logs-for-workflow-run", "parameters": {"type": "object", "properties": {"job_id": {"type": "integer"}}}},
 		{"type": "function", "name": "foo_bar", "parameters": {"type": "object", "properties": {}}}]}`
 	body := rbTestRequest(t, req, "claude-sonnet-4-5")
-	tools, _ := rbArray(body["tools"])
+	tools, _ := pyvalue.Array(body["tools"])
 	var names []string
 	for _, tool := range tools {
-		m, _ := rbObject(tool)
-		names = append(names, rbTextOr(m["name"], ""))
+		m, _ := pyvalue.Object(tool)
+		names = append(names, pyvalue.TextOr(m["name"], ""))
 	}
 	rbTestEqualJSON(t, names, `["actions_download-job-logs-for-workflow-run", "foo_bar"]`)
 

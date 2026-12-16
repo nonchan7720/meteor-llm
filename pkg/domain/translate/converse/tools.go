@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // cvValidToolName is make_valid_bedrock_tool_name: Bedrock tool names match [a-zA-Z][a-zA-Z0-9_-]*.
@@ -32,10 +34,10 @@ func cvValidToolName(name string) string {
 // (bedrock_tool_name_mappings, built from the request's tools).
 func cvToolNameMap(optional map[string]any) map[string]string {
 	names := map[string]string{}
-	tools, _ := cvArray(optional["tools"])
+	tools, _ := pyvalue.Array(optional["tools"])
 	for _, t := range tools {
-		tool, _ := cvObject(t)
-		fn, _ := cvObject(tool["function"])
+		tool, _ := pyvalue.Object(t)
+		fn, _ := pyvalue.Object(tool["function"])
 		name, ok := fn["name"].(string)
 		if !ok {
 			continue
@@ -55,7 +57,7 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 	strictTools := cmHas(r.model, capStrictTools)
 	var out []any
 	for idx, t := range tools {
-		tool, _ := cvObject(t)
+		tool, _ := pyvalue.Object(t)
 		if tool == nil {
 			continue
 		}
@@ -72,10 +74,10 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 			continue
 		}
 		var parameters, rawName, description any
-		fn, _ := cvObject(tool["function"])
+		fn, _ := pyvalue.Object(tool["function"])
 		if hasInputSchema && !hasFunction {
 			parameters = inputSchema
-			if !cvTruthy(parameters) {
+			if !pyvalue.Truthy(parameters) {
 				parameters = map[string]any{"type": "object", "properties": map[string]any{}}
 			}
 			rawName = cvGetOr(tool, "name", "")
@@ -94,7 +96,7 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 		if d, ok := description.(string); ok && d != "" {
 			desc = d
 		}
-		params, _ := cvObject(cvClone(parameters))
+		params, _ := pyvalue.Object(pyvalue.Clone(parameters))
 		if params == nil {
 			params = map[string]any{}
 		}
@@ -118,12 +120,12 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 			jsonSchema["additionalProperties"] = ap
 		}
 		spec := map[string]any{"inputSchema": map[string]any{"json": jsonSchema}, "name": name, "description": desc}
-		if strict := fn["strict"]; strictTools && cvTruthy(strict) {
+		if strict := fn["strict"]; strictTools && pyvalue.Truthy(strict) {
 			spec["strict"] = strict
 		}
 		out = append(out, map[string]any{"toolSpec": spec})
 		if cc, ok := tool["cache_control"]; ok && cc != nil && cmHas(r.model, capCachePoints) {
-			ccObj, _ := cvObject(cc)
+			ccObj, _ := pyvalue.Object(cc)
 			if cvGetOr(ccObj, "type", "ephemeral") == "ephemeral" {
 				block := map[string]any{"type": "default"}
 				if ttl, ok := ccObj["ttl"]; ok && (ttl == "5m" || ttl == "1h") && cmHas(r.model, capCacheTtl) {
@@ -138,7 +140,7 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 
 // cvCustomTypesToObject is normalize_json_schema_custom_types_to_object.
 func cvCustomTypesToObject(v any) {
-	node, ok := cvObject(v)
+	node, ok := pyvalue.Object(v)
 	if !ok {
 		return
 	}
@@ -148,14 +150,14 @@ func cvCustomTypesToObject(v any) {
 	cvCustomTypesToObject(node["items"])
 	cvCustomTypesToObject(node["additionalProperties"])
 	for _, key := range []string{"properties", "$defs"} {
-		if sub, ok := cvObject(node[key]); ok {
+		if sub, ok := pyvalue.Object(node[key]); ok {
 			for _, s := range sub {
 				cvCustomTypesToObject(s)
 			}
 		}
 	}
 	for _, key := range []string{"allOf", "anyOf", "oneOf"} {
-		if list, ok := cvArray(node[key]); ok {
+		if list, ok := pyvalue.Array(node[key]); ok {
 			for _, s := range list {
 				cvCustomTypesToObject(s)
 			}
@@ -166,16 +168,16 @@ func cvCustomTypesToObject(v any) {
 // cvToolWithoutLookaround is tool_with_sanitized_parameters(tool, drop_lookaround_regex_patterns):
 // every "pattern" that uses a lookaround is dropped.
 func cvToolWithoutLookaround(t any) any {
-	tool, ok := cvObject(t)
+	tool, ok := pyvalue.Object(t)
 	if !ok {
 		return t
 	}
-	tool = cvCloneObject(tool)
-	if fn, ok := cvObject(tool["function"]); ok {
-		if params, ok := cvObject(fn["parameters"]); ok {
+	tool = pyvalue.CloneObject(tool)
+	if fn, ok := pyvalue.Object(tool["function"]); ok {
+		if params, ok := pyvalue.Object(fn["parameters"]); ok {
 			cvDropLookaround(params)
 		}
-	} else if params, ok := cvObject(tool["input_schema"]); ok {
+	} else if params, ok := pyvalue.Object(tool["input_schema"]); ok {
 		cvDropLookaround(params)
 	}
 	return tool

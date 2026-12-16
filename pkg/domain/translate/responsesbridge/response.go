@@ -3,6 +3,8 @@ package responsesbridge
 import (
 	"maps"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The response direction, second half: the Chat Completions pivot into a Responses API response
@@ -20,9 +22,9 @@ type rbReturnedTool struct {
 // parameters such as instructions, tools, temperature into the response); requestModel is the
 // model name the client sent.
 func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel string) (map[string]any, error) {
-	resp = rbCloneObject(resp)
-	req = rbCloneObject(req)
-	upstreamModel := rbTextOr(resp["model"], requestModel)
+	resp = pyvalue.CloneObject(resp)
+	req = pyvalue.CloneObject(req)
+	upstreamModel := pyvalue.TextOr(resp["model"], requestModel)
 	var ctx rbResponseContext
 	if built, err := rbBuildRequest(req, upstreamModel); err == nil {
 		ctx = built.rbResponseContext
@@ -60,7 +62,7 @@ func rbResponseBody(result *rbChatResult, req map[string]any, model string) map[
 		reasoning = merged
 	}
 	metadata := echo["metadata"]
-	if !rbTruthy(metadata) {
+	if !pyvalue.Truthy(metadata) {
 		metadata = map[string]any{}
 	}
 	parallel := echo["parallel_tool_calls"]
@@ -68,11 +70,11 @@ func rbResponseBody(result *rbChatResult, req map[string]any, model string) map[
 		parallel = false
 	}
 	tools := echo["tools"]
-	if !rbTruthy(tools) {
+	if !pyvalue.Truthy(tools) {
 		tools = []any{}
 	}
 	text := echo["text"]
-	if !rbTruthy(text) {
+	if !pyvalue.Truthy(text) {
 		text = map[string]any{}
 	}
 	return map[string]any{
@@ -125,13 +127,13 @@ func rbEchoedParams(req map[string]any) map[string]any {
 	}
 	isString := func(key string) bool { _, ok := req[key].(string); return ok }
 	isBool := func(key string) bool { _, ok := req[key].(bool); return ok }
-	isObject := func(key string) bool { _, ok := rbObject(req[key]); return ok }
+	isObject := func(key string) bool { _, ok := pyvalue.Object(req[key]); return ok }
 	keep("instructions", isString("instructions"))
 	keep("metadata", isObject("metadata"))
 	keep("parallel_tool_calls", isBool("parallel_tool_calls"))
-	keep("temperature", rbIsNumber(req["temperature"]))
-	keep("top_p", rbIsNumber(req["top_p"]))
-	if _, ok := rbInteger(req["max_output_tokens"]); ok {
+	keep("temperature", pyvalue.IsNumber(req["temperature"]))
+	keep("top_p", pyvalue.IsNumber(req["top_p"]))
+	if _, ok := pyvalue.Integer(req["max_output_tokens"]); ok {
 		echo["max_output_tokens"] = req["max_output_tokens"]
 	}
 	keep("previous_response_id", isString("previous_response_id"))
@@ -140,10 +142,10 @@ func rbEchoedParams(req map[string]any) map[string]any {
 	keep("truncation", req["truncation"] == "auto" || req["truncation"] == "disabled")
 	keep("user", isString("user"))
 	keep("store", isBool("store"))
-	if list, ok := rbArray(req["tools"]); ok {
+	if list, ok := pyvalue.Array(req["tools"]); ok {
 		valid := true
 		for _, t := range list {
-			_, isObj := rbObject(t)
+			_, isObj := pyvalue.Object(t)
 			valid = valid && isObj
 		}
 		keep("tools", valid)
@@ -168,13 +170,13 @@ func rbResponsesToolChoice(choice any) any {
 			return c
 		}
 	case map[string]any:
-		choiceType, _ := rbText(c["type"])
-		name, named := rbText(c["name"])
+		choiceType, _ := pyvalue.Text(c["type"])
+		name, named := pyvalue.Text(c["name"])
 		switch {
 		case (choiceType == "function" || choiceType == "custom") && named:
 			return map[string]any{"type": choiceType, "name": name}
 		case choiceType == "mcp":
-			if label, ok := rbText(c["server_label"]); ok {
+			if label, ok := pyvalue.Text(c["server_label"]); ok {
 				out := map[string]any{"type": "mcp", "server_label": label}
 				if n, ok := c["name"]; ok && (n == nil || named) {
 					out["name"] = n
@@ -182,7 +184,7 @@ func rbResponsesToolChoice(choice any) any {
 				return out
 			}
 		case choiceType == "allowed_tools":
-			if tools, ok := rbArray(c["tools"]); ok && (c["mode"] == "auto" || c["mode"] == "required") {
+			if tools, ok := pyvalue.Array(c["tools"]); ok && (c["mode"] == "auto" || c["mode"] == "required") {
 				return map[string]any{"type": "allowed_tools", "mode": c["mode"], "tools": tools}
 			}
 		case rbHostedToolChoiceTypes[choiceType]:
@@ -190,18 +192,18 @@ func rbResponsesToolChoice(choice any) any {
 		}
 	}
 	normalized := rbTransformToolChoice(choice)
-	if original, ok := rbObject(choice); ok && original["type"] == "custom" {
-		if m, ok := rbObject(normalized); ok {
-			if fn, ok := rbObject(m["function"]); ok {
-				if name, ok := rbText(fn["name"]); ok {
+	if original, ok := pyvalue.Object(choice); ok && original["type"] == "custom" {
+		if m, ok := pyvalue.Object(normalized); ok {
+			if fn, ok := pyvalue.Object(m["function"]); ok {
+				if name, ok := pyvalue.Text(fn["name"]); ok {
 					return map[string]any{"type": "custom", "name": name}
 				}
 			}
 		}
 	}
-	if m, ok := rbObject(normalized); ok && m["type"] == "function" {
-		if fn, ok := rbObject(m["function"]); ok {
-			if name, ok := rbText(fn["name"]); ok {
+	if m, ok := pyvalue.Object(normalized); ok && m["type"] == "function" {
+		if fn, ok := pyvalue.Object(m["function"]); ok {
+			if name, ok := pyvalue.Text(fn["name"]); ok {
 				return map[string]any{"type": "function", "name": name}
 			}
 		}
@@ -221,14 +223,14 @@ func rbReturnedToolNames(req map[string]any) map[string]rbReturnedTool {
 	topLevel := map[string]bool{}
 	for _, tool := range tools {
 		if tool["type"] == "function" {
-			topLevel[rbTextOr(tool["name"], "")] = true
+			topLevel[pyvalue.TextOr(tool["name"], "")] = true
 		}
 	}
 	names := map[string]rbReturnedTool{}
-	items, _ := rbArray(req["input"])
+	items, _ := pyvalue.Array(req["input"])
 	for _, it := range items {
-		item, _ := rbObject(it)
-		namespace, name := rbTextOr(item["namespace"], ""), rbTextOr(item["name"], "")
+		item, _ := pyvalue.Object(it)
+		namespace, name := pyvalue.TextOr(item["namespace"], ""), pyvalue.TextOr(item["name"], "")
 		if item["type"] != "function_call" || namespace == "" || name == "" || namespace == name {
 			continue
 		}
@@ -255,7 +257,7 @@ func rbReturnedToolNames(req map[string]any) map[string]rbReturnedTool {
 		}
 	}
 	for _, tool := range tools {
-		name := rbTextOr(tool["name"], "")
+		name := pyvalue.TextOr(tool["name"], "")
 		if tool["type"] == "function" && tool["defer_loading"] == true && name != "" && !selfNamed[name] {
 			names[name] = rbReturnedTool{name, name}
 		}
@@ -271,14 +273,14 @@ func rbCustomToolNamesOf(tools []map[string]any) map[string]bool {
 	names := map[string]bool{}
 	for _, tool := range tools {
 		if tool["type"] == "custom" {
-			if name := rbTextOr(tool["name"], ""); name != "" {
+			if name := pyvalue.TextOr(tool["name"], ""); name != "" {
 				names[name] = true
 			}
 		}
 		if tool["type"] == "namespace" {
 			for _, member := range rbToolObjects(tool["tools"]) {
 				if member["type"] == "custom" {
-					if name := rbTextOr(member["name"], ""); name != "" {
+					if name := pyvalue.TextOr(member["name"], ""); name != "" {
 						names[name] = true
 					}
 				}
@@ -313,13 +315,13 @@ func rbOutputItems(result *rbChatResult, req map[string]any, status string) []an
 
 	claimed := map[string]bool{}
 	for _, call := range append(append([]map[string]any{}, result.serverToolCalls...), result.toolCalls...) {
-		if id, ok := rbText(call["id"]); ok {
+		if id, ok := pyvalue.Text(call["id"]); ok {
 			claimed[id] = true
 		}
 	}
 	searchByID := map[string]map[string]any{}
 	for _, call := range result.webSearchCalls {
-		id := strings.TrimPrefix(rbTextOr(call["id"], ""), "ws_")
+		id := strings.TrimPrefix(pyvalue.TextOr(call["id"], ""), "ws_")
 		searchByID[id] = call
 		if !claimed[id] {
 			output = append(output, call)
@@ -343,12 +345,12 @@ func rbOutputItems(result *rbChatResult, req map[string]any, status string) []an
 	returned := rbReturnedToolNames(req)
 	serverIDs := map[string]bool{}
 	for _, call := range result.serverToolCalls {
-		serverIDs[rbTextOr(call["id"], "")] = true
+		serverIDs[pyvalue.TextOr(call["id"], "")] = true
 	}
 	for _, call := range append(append([]map[string]any{}, result.serverToolCalls...), result.toolCalls...) {
-		function, _ := rbObject(call["function"])
-		name := rbTextOr(function["name"], "")
-		id := rbTextOr(call["id"], "")
+		function, _ := pyvalue.Object(call["function"])
+		name := pyvalue.TextOr(function["name"], "")
+		id := pyvalue.TextOr(call["id"], "")
 		arguments := rbSerializeToolArguments(function["arguments"])
 		if search, ok := searchByID[id]; ok {
 			output = append(output, search)
@@ -398,9 +400,9 @@ func rbUnwrapCustomToolArguments(arguments string) string {
 		return arguments
 	}
 	if v, err := rbDecodeJSON(arguments); err == nil {
-		if m, ok := rbObject(v); ok {
+		if m, ok := pyvalue.Object(v); ok {
 			if content, ok := m["content"]; ok {
-				return rbPyStr(content)
+				return pyvalue.PyStr(content)
 			}
 		}
 	}

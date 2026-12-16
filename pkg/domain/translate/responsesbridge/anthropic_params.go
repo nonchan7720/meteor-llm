@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Chat Completions parameters into Anthropic Messages parameters (AnthropicConfig's
@@ -68,7 +71,12 @@ func rbSupportedChatParams(model string) []string {
 
 // rbCheckSupportedParams is get_optional_params' _check_valid_arg without drop_params.
 func rbCheckSupportedParams(model string, chat map[string]any) error {
-	supported := rbSupportedChatParams(model)
+	return CheckSupportedParams("anthropic", model, chat, rbSupportedChatParams(model))
+}
+
+// CheckSupportedParams is get_optional_params' _check_valid_arg without drop_params: the chat
+// parameters of the pivot request the provider's model does not support are refused.
+func CheckSupportedParams(provider, model string, chat map[string]any, supported []string) error {
 	var unsupported []any
 	for _, k := range rbChatParamOrder {
 		if v, ok := chat[k]; ok && v != nil && !rbUnvalidatedParams[k] && !slices.Contains(supported, k) {
@@ -78,8 +86,8 @@ func rbCheckSupportedParams(model string, chat map[string]any) error {
 	if len(unsupported) == 0 {
 		return nil
 	}
-	names := rbPyRepr(unsupported)
-	return rbInvalidRequest("anthropic does not support parameters: "+names+", for model="+model+
+	names := pyvalue.PyRepr(unsupported)
+	return rbInvalidRequest(provider+" does not support parameters: "+names+", for model="+model+
 		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n"+
 		" If you want to use these params dynamically send allowed_openai_params="+names+" in your request.", "")
 }
@@ -90,7 +98,7 @@ func rbRequestedEffort(v any) (string, bool) {
 	case string:
 		return e, true
 	case map[string]any:
-		s, ok := rbText(e["effort"])
+		s, ok := pyvalue.Text(e["effort"])
 		return s, ok
 	}
 	return "", false
@@ -127,15 +135,15 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 		}
 		switch param {
 		case "max_tokens":
-			if i, ok := rbInteger(value); ok && rbPyTypeName(value) == "int" {
+			if i, ok := pyvalue.Integer(value); ok && pyvalue.PyTypeName(value) == "int" {
 				optional["max_tokens"] = i
-			} else if f, ok := rbFloat(value); ok {
+			} else if f, ok := pyvalue.Float(value); ok {
 				optional["max_tokens"] = max(int64(1), int64(math.RoundToEven(f)))
 			}
 		case "tools":
-			list, _ := rbArray(value)
+			list, _ := pyvalue.Array(value)
 			for _, t := range list {
-				tool, _ := rbObject(t)
+				tool, _ := pyvalue.Object(t)
 				mapped, err := rbMapChatTool(tool)
 				if err != nil {
 					return nil, err
@@ -155,7 +163,7 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 				return nil, err
 			}
 		case "response_format":
-			format, ok := rbObject(value)
+			format, ok := pyvalue.Object(value)
 			if !ok {
 				continue
 			}
@@ -164,7 +172,7 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 				if schema != nil {
 					optional["output_format"] = map[string]any{
 						"type":   "json_schema",
-						"schema": rbFilterOutputSchema(rbDefsUnpacked(schema)),
+						"schema": outputschema.Filter(rbDefsUnpacked(schema)),
 					}
 				}
 				optional[rbJSONModeKey] = true
@@ -175,7 +183,7 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 			}
 			inputSchema := map[string]any{"type": "object"}
 			for k, v := range schema {
-				inputSchema[k] = rbClone(v)
+				inputSchema[k] = pyvalue.Clone(v)
 			}
 			tool := map[string]any{"name": rbResponseFormatToolName, "input_schema": inputSchema}
 			if formatToolForced {
@@ -186,7 +194,7 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 			rbAddAnthropicTool(optional, tool)
 			optional[rbJSONModeKey] = true
 		case "user":
-			if s, ok := rbText(value); ok && !rbEmailPattern.MatchString(s) && !rbPhonePattern.MatchString(s) {
+			if s, ok := pyvalue.Text(value); ok && !rbEmailPattern.MatchString(s) && !rbPhonePattern.MatchString(s) {
 				optional["metadata"] = map[string]any{"user_id": s}
 			}
 		case "reasoning_effort":
@@ -200,7 +208,7 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 			}
 			thinkingType := ""
 			if thinking != nil {
-				thinkingType, _ = rbText(thinking["type"])
+				thinkingType, _ = pyvalue.Text(thinking["type"])
 			}
 			if thinking == nil || thinkingType == "disabled" || thinkingType == "between_tools" {
 				delete(optional, "thinking")
@@ -213,23 +221,23 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 			if thinkingType != "disabled" && thinkingType != "between_tools" && rbIsAdaptiveThinkingModel(model) {
 				mapped, ok := rbOutputConfigEffort[effort]
 				if !ok {
-					return nil, rbInvalidRequest("Invalid reasoning_effort: "+rbPyRepr(effort)+
+					return nil, rbInvalidRequest("Invalid reasoning_effort: "+pyvalue.PyRepr(effort)+
 						". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'", "reasoning.effort")
 				}
 				optional["output_config"] = map[string]any{"effort": mapped}
 			}
 		case "web_search_options":
-			if options, ok := rbObject(value); ok {
+			if options, ok := pyvalue.Object(value); ok {
 				rbAddAnthropicTool(optional, rbWebSearchTool(options))
 			}
 		case "service_tier":
-			tier, ok := rbText(value)
+			tier, ok := pyvalue.Text(value)
 			if !ok {
 				continue
 			}
 			mapped, known := rbServiceTiers[tier]
 			if !known {
-				return nil, rbInvalidRequest(model+" does not support service_tier="+rbPyRepr(tier)+
+				return nil, rbInvalidRequest(model+" does not support service_tier="+pyvalue.PyRepr(tier)+
 					". Anthropic accepts 'auto', 'standard_only', or OpenAI's 'default' (sent as 'standard_only'). "+
 					rbDropParamsHint, "service_tier")
 			}
@@ -237,9 +245,9 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 		}
 	}
 	// update_optional_params_with_thinking_tokens: legacy thinking needs room above its budget.
-	if thinking, ok := rbObject(optional["thinking"]); ok && thinking["type"] == "enabled" {
+	if thinking, ok := pyvalue.Object(optional["thinking"]); ok && thinking["type"] == "enabled" {
 		if _, set := chat["max_tokens"]; !set {
-			if budget, ok := rbInteger(thinking["budget_tokens"]); ok {
+			if budget, ok := pyvalue.Integer(thinking["budget_tokens"]); ok {
 				optional["max_tokens"] = budget + rbDefaultMaxTokens
 			}
 		}
@@ -254,11 +262,11 @@ func rbAddAnthropicTool(optional map[string]any, tool map[string]any) {
 
 func rbResponseFormatSchema(format map[string]any) map[string]any {
 	if s, ok := format["response_schema"]; ok {
-		m, _ := rbObject(s)
+		m, _ := pyvalue.Object(s)
 		return m
 	}
-	if js, ok := rbObject(format["json_schema"]); ok {
-		m, _ := rbObject(js["schema"])
+	if js, ok := pyvalue.Object(format["json_schema"]); ok {
+		m, _ := pyvalue.Object(js["schema"])
 		return m
 	}
 	return nil
@@ -267,8 +275,8 @@ func rbResponseFormatSchema(format map[string]any) map[string]any {
 // rbUsesNativeStructuredOutput is uses_native_structured_output_for_schema: native output_format,
 // except that an open-object schema on a request with no thinking and no tools takes the json tool.
 func rbUsesNativeStructuredOutput(model string, schema map[string]any, chat map[string]any) bool {
-	openObjectTakesTool := schema != nil && rbSchemaHasOpenObject(schema) && !rbIsThinkingRequested(chat) &&
-		!rbTruthy(chat["tools"]) && !rbForcedToolUseUnsupported(model)
+	openObjectTakesTool := schema != nil && outputschema.HasOpenObject(schema) && !rbIsThinkingRequested(chat) &&
+		!pyvalue.Truthy(chat["tools"]) && !rbForcedToolUseUnsupported(model)
 	if _, ok := chat["reasoning_effort"]; ok && chat["reasoning_effort"] != nil {
 		openObjectTakesTool = false
 	}
@@ -276,7 +284,7 @@ func rbUsesNativeStructuredOutput(model string, schema map[string]any, chat map[
 }
 
 func rbApplySamplingParam(optional map[string]any, model, param string, value any) error {
-	if f, ok := rbFloat(value); rbSupportsSamplingParams(model) || (param == "temperature" && ok && f == 1) {
+	if f, ok := pyvalue.Float(value); rbSupportsSamplingParams(model) || (param == "temperature" && ok && f == 1) {
 		optional[param] = value
 		return nil
 	}
@@ -284,7 +292,7 @@ func rbApplySamplingParam(optional map[string]any, model, param string, value an
 	if param == "temperature" {
 		hint = "Only temperature=1 is supported. "
 	}
-	return rbInvalidRequest(model+" does not support "+param+"="+rbPyStr(value)+". "+hint+rbDropParamsHint, param)
+	return rbInvalidRequest(model+" does not support "+param+"="+pyvalue.PyStr(value)+". "+hint+rbDropParamsHint, param)
 }
 
 // rbMapToolChoice is _map_tool_choice.
@@ -312,7 +320,7 @@ func rbMapToolChoice(choice, parallel any) map[string]any {
 			case "none":
 				out = map[string]any{"type": "none"}
 			}
-		} else if fn, ok := rbObject(c["function"]); ok && fn["name"] != nil {
+		} else if fn, ok := pyvalue.Object(c["function"]); ok && fn["name"] != nil {
 			out = map[string]any{"type": "tool", "name": fn["name"]}
 		}
 	}
@@ -320,7 +328,7 @@ func rbMapToolChoice(choice, parallel any) map[string]any {
 		if out == nil {
 			out = map[string]any{"type": "auto"}
 		}
-		out["disable_parallel_tool_use"] = !rbTruthy(parallel)
+		out["disable_parallel_tool_use"] = !pyvalue.Truthy(parallel)
 	}
 	return out
 }
@@ -354,7 +362,7 @@ func rbMapReasoningEffort(effort, model string) (map[string]any, error) {
 	}
 	budget, ok := rbThinkingBudgets[effort]
 	if !ok {
-		return nil, rbInvalidRequest("Unmapped reasoning effort: "+rbPyRepr(effort)+
+		return nil, rbInvalidRequest("Unmapped reasoning effort: "+pyvalue.PyRepr(effort)+
 			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.", "reasoning.effort")
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": int64(budget)}, nil
@@ -364,9 +372,9 @@ func rbMapReasoningEffort(effort, model string) (map[string]any, error) {
 // "approximate" object) carries a location, as in LiteLLM.
 func rbWebSearchTool(options map[string]any) map[string]any {
 	tool := map[string]any{"type": "web_search_20250305", "name": "web_search"}
-	if location, ok := rbObject(options["user_location"]); ok {
+	if location, ok := pyvalue.Object(options["user_location"]); ok {
 		loc := map[string]any{"type": "approximate"}
-		if approx, ok := rbObject(location["approximate"]); ok {
+		if approx, ok := pyvalue.Object(location["approximate"]); ok {
 			for _, k := range []string{"city", "country", "region", "timezone"} {
 				if v, ok := approx[k]; ok {
 					loc[k] = v
@@ -375,7 +383,7 @@ func rbWebSearchTool(options map[string]any) map[string]any {
 			tool["user_location"] = loc
 		}
 	}
-	if size, ok := rbText(options["search_context_size"]); ok {
+	if size, ok := pyvalue.Text(options["search_context_size"]); ok {
 		if uses, ok := rbWebSearchMaxUses[size]; ok {
 			tool["max_uses"] = int64(uses)
 		}
@@ -385,8 +393,8 @@ func rbWebSearchTool(options map[string]any) map[string]any {
 
 // rbMapChatTool is _map_tool_helper for one Chat Completions tool.
 func rbMapChatTool(tool map[string]any) (map[string]any, error) {
-	toolType, _ := rbText(tool["type"])
-	function, _ := rbObject(tool["function"])
+	toolType, _ := pyvalue.Text(tool["type"])
+	function, _ := pyvalue.Object(tool["function"])
 	var out map[string]any
 	switch {
 	case toolType == "function" || toolType == "custom":
@@ -425,18 +433,18 @@ func rbMapChatTool(tool map[string]any) (map[string]any, error) {
 		out = map[string]any{}
 		for k, v := range tool {
 			if k != "type" && k != "name" {
-				out[k] = rbClone(v)
+				out[k] = pyvalue.Clone(v)
 			}
 		}
 		out["type"] = toolType
 		out["name"] = name
 	default:
-		return nil, rbInvalidRequest("Unsupported tool type: "+rbPyStr(tool["type"]), "tools")
+		return nil, rbInvalidRequest("Unsupported tool type: "+pyvalue.PyStr(tool["type"]), "tools")
 	}
 	if cc := tool["cache_control"]; cc != nil {
-		out["cache_control"] = rbClone(cc)
-	} else if cc, ok := rbObject(function["cache_control"]); ok {
-		out["cache_control"] = rbClone(cc)
+		out["cache_control"] = pyvalue.Clone(cc)
+	} else if cc, ok := pyvalue.Object(function["cache_control"]); ok {
+		out["cache_control"] = pyvalue.Clone(cc)
 	}
 	if d := tool["defer_loading"]; d != nil {
 		if _, ok := d.(bool); !ok {
@@ -461,10 +469,10 @@ func rbMapChatTool(tool map[string]any) (map[string]any, error) {
 		break
 	}
 	if out["type"] == "custom" {
-		if ex, ok := rbArray(tool["input_examples"]); ok {
-			out["input_examples"] = rbClone(ex)
-		} else if ex, ok := rbArray(function["input_examples"]); ok {
-			out["input_examples"] = rbClone(ex)
+		if ex, ok := pyvalue.Array(tool["input_examples"]); ok {
+			out["input_examples"] = pyvalue.Clone(ex)
+		} else if ex, ok := pyvalue.Array(function["input_examples"]); ok {
+			out["input_examples"] = pyvalue.Clone(ex)
 		}
 	}
 	return out, nil

@@ -1,6 +1,10 @@
 package responsesbridge
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
 
 // Ported from LiteLLM tests/unit/llms/anthropic/chat/test_anthropic_chat_transformation.py
 // (test_calculate_usage_*).
@@ -91,8 +95,8 @@ func TestRbCalculateUsage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wrapper := rbTestDecode(t, `{"usage": `+tt.usage+`, "content": `+tt.content+`}`)
-			usage, _ := rbObject(wrapper["usage"])
-			content, _ := rbArray(wrapper["content"])
+			usage, _ := pyvalue.Object(wrapper["usage"])
+			content, _ := pyvalue.Array(wrapper["content"])
 			got := rbCalculateUsage(usage, tt.reasoning, content)
 			if got.promptTokens != tt.wantPrompt || got.completionTokens != tt.wantComplete {
 				t.Errorf("prompt/completion = %d/%d, want %d/%d", got.promptTokens, got.completionTokens, tt.wantPrompt, tt.wantComplete)

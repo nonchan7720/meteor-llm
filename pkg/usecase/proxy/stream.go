@@ -107,7 +107,7 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 func (c *call) streamTranslator(pass func(sse.Event) error) *streamTranslation {
 	t := &streamTranslation{pass: pass}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.req.Model)
+		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 	}
 	return t

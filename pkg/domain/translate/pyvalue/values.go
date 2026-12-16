@@ -1,4 +1,6 @@
-package responsesbridge
+// Package pyvalue reads the loosely typed JSON bodies the translations work on, and writes values
+// as Python (and so LiteLLM) writes them: repr(), str(), json.dumps.
+package pyvalue
 
 import (
 	"encoding/json"
@@ -10,30 +12,30 @@ import (
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are
 // json.Number; float64 and Go integers are accepted too).
 
-func rbObject(v any) (map[string]any, bool) {
+func Object(v any) (map[string]any, bool) {
 	m, ok := v.(map[string]any)
 	return m, ok
 }
 
-func rbArray(v any) ([]any, bool) {
+func Array(v any) ([]any, bool) {
 	l, ok := v.([]any)
 	return l, ok
 }
 
-func rbText(v any) (string, bool) {
+func Text(v any) (string, bool) {
 	s, ok := v.(string)
 	return s, ok
 }
 
-// rbTextOr returns v when it is a non-empty string, else def (Python's `v or def` on strings).
-func rbTextOr(v any, def string) string {
+// TextOr returns v when it is a non-empty string, else def (Python's `v or def` on strings).
+func TextOr(v any, def string) string {
 	if s, ok := v.(string); ok && s != "" {
 		return s
 	}
 	return def
 }
 
-func rbFloat(v any) (float64, bool) {
+func Float(v any) (float64, bool) {
 	switch n := v.(type) {
 	case json.Number:
 		f, err := n.Float64()
@@ -52,8 +54,8 @@ func rbFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-// rbInteger reads an integral number (Python int).
-func rbInteger(v any) (int64, bool) {
+// Integer reads an integral number (Python int).
+func Integer(v any) (int64, bool) {
 	switch n := v.(type) {
 	case json.Number:
 		if i, err := n.Int64(); err == nil {
@@ -74,13 +76,13 @@ func rbInteger(v any) (int64, bool) {
 	return 0, false
 }
 
-func rbIsNumber(v any) bool {
-	_, ok := rbFloat(v)
+func IsNumber(v any) bool {
+	_, ok := Float(v)
 	return ok
 }
 
-// rbTruthy is Python's truthiness of a JSON value.
-func rbTruthy(v any) bool {
+// Truthy is Python's truthiness of a JSON value.
+func Truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
 		return false
@@ -93,44 +95,44 @@ func rbTruthy(v any) bool {
 	case map[string]any:
 		return len(x) > 0
 	}
-	if f, ok := rbFloat(v); ok {
+	if f, ok := Float(v); ok {
 		return f != 0
 	}
 	return true
 }
 
-// rbClone deep-copies maps and slices so the caller's input is never mutated.
-func rbClone(v any) any {
+// Clone deep-copies maps and slices so the caller's input is never mutated.
+func Clone(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
-			out[k] = rbClone(val)
+			out[k] = Clone(val)
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = rbClone(val)
+			out[i] = Clone(val)
 		}
 		return out
 	case []map[string]any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = rbClone(val)
+			out[i] = Clone(val)
 		}
 		return out
 	}
 	return v
 }
 
-func rbCloneObject(m map[string]any) map[string]any {
-	c, _ := rbClone(m).(map[string]any)
+func CloneObject(m map[string]any) map[string]any {
+	c, _ := Clone(m).(map[string]any)
 	return c
 }
 
-// rbPyTypeName is Python's type(value).__name__ for a JSON value.
-func rbPyTypeName(v any) string {
+// PyTypeName is Python's type(value).__name__ for a JSON value.
+func PyTypeName(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "NoneType"
@@ -155,8 +157,8 @@ func rbPyTypeName(v any) string {
 	return "object"
 }
 
-// rbPyNumber renders a number as Python prints it.
-func rbPyNumber(v any) string {
+// PyNumber renders a number as Python prints it.
+func PyNumber(v any) string {
 	switch x := v.(type) {
 	case json.Number:
 		if i, err := x.Int64(); err == nil {
@@ -166,19 +168,19 @@ func rbPyNumber(v any) string {
 		if err != nil {
 			return x.String()
 		}
-		return rbPyFloat(f)
+		return PyFloat(f)
 	case float64:
-		return rbPyFloat(x)
+		return PyFloat(x)
 	case float32:
-		return rbPyFloat(float64(x))
+		return PyFloat(float64(x))
 	}
-	if i, ok := rbInteger(v); ok {
+	if i, ok := Integer(v); ok {
 		return strconv.FormatInt(i, 10)
 	}
 	return ""
 }
 
-func rbPyFloat(f float64) string {
+func PyFloat(f float64) string {
 	if math.IsInf(f, 1) {
 		return "inf"
 	}
@@ -206,8 +208,15 @@ func rbPyFloat(f float64) string {
 	return s
 }
 
-// rbPyRepr is Python's repr() of a JSON value, used where LiteLLM formats a value into a message.
-func rbPyRepr(v any) string {
+// PyRepr is Python's repr() of a JSON value, used where LiteLLM formats a value into a message;
+// dict keys come out sorted.
+func PyRepr(v any) string {
+	return PyReprWith(v, SortedKeys)
+}
+
+// PyReprWith is PyRepr with dict keys in the order keys gives (Python prints insertion order, which
+// a decoded map no longer has).
+func PyReprWith(v any, keys func(map[string]any) []string) string {
 	switch x := v.(type) {
 	case nil:
 		return "None"
@@ -217,28 +226,28 @@ func rbPyRepr(v any) string {
 		}
 		return "False"
 	case string:
-		return rbPyStrRepr(x)
+		return PyStrRepr(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
-			parts[i] = rbPyRepr(e)
+			parts[i] = PyReprWith(e, keys)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	case map[string]any:
-		keys := rbSortedKeys(x)
-		parts := make([]string, len(keys))
-		for i, k := range keys {
-			parts[i] = rbPyStrRepr(k) + ": " + rbPyRepr(x[k])
+		order := keys(x)
+		parts := make([]string, len(order))
+		for i, k := range order {
+			parts[i] = PyStrRepr(k) + ": " + PyReprWith(x[k], keys)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
-	if rbIsNumber(v) {
-		return rbPyNumber(v)
+	if IsNumber(v) {
+		return PyNumber(v)
 	}
 	return ""
 }
 
-func rbPyStrRepr(s string) string {
+func PyStrRepr(s string) string {
 	quote := byte('\'')
 	if strings.Contains(s, "'") && !strings.Contains(s, "\"") {
 		quote = '"'
@@ -269,10 +278,10 @@ func rbPyStrRepr(s string) string {
 	return b.String()
 }
 
-// rbPyStr is Python's str() of a JSON value.
-func rbPyStr(v any) string {
+// PyStr is Python's str() of a JSON value.
+func PyStr(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return rbPyRepr(v)
+	return PyRepr(v)
 }

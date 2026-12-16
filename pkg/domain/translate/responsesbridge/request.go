@@ -3,6 +3,8 @@ package responsesbridge
 import (
 	"maps"
 	"regexp"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The request direction: a Responses API request body into an Anthropic Messages request body.
@@ -26,11 +28,11 @@ type rbBuiltRequest struct {
 }
 
 func rbBuildRequest(body map[string]any, model string) (*rbBuiltRequest, error) {
-	req := rbCloneObject(body)
-	if rbTruthy(req["previous_response_id"]) {
+	req := pyvalue.CloneObject(body)
+	if pyvalue.Truthy(req["previous_response_id"]) {
 		return nil, rbExcluded("previous_response_id", "previous_response_id")
 	}
-	if rbTruthy(req["context_management"]) {
+	if pyvalue.Truthy(req["context_management"]) {
 		return nil, rbExcluded("context_management", "context_management")
 	}
 	if err := rbCheckMessageRoles(req["input"]); err != nil {
@@ -65,8 +67,8 @@ func rbChatParams(req map[string]any, plan *rbToolPlan) map[string]any {
 		"response_format":   rbTextFormatToResponseFormat(req["text"]),
 		"reasoning_effort":  rbReasoningEffort(req["reasoning"]),
 	}
-	if text, ok := rbObject(req["text"]); ok {
-		if verbosity, ok := rbText(text["verbosity"]); ok {
+	if text, ok := pyvalue.Object(req["text"]); ok {
+		if verbosity, ok := pyvalue.Text(text["verbosity"]); ok {
 			chat["verbosity"] = verbosity
 		}
 	}
@@ -92,11 +94,11 @@ func rbChatParams(req map[string]any, plan *rbToolPlan) map[string]any {
 
 // rbTextFormatToResponseFormat is transform_text_format_to_response_format.
 func rbTextFormatToResponseFormat(text any) any {
-	params, ok := rbObject(text)
+	params, ok := pyvalue.Object(text)
 	if !ok {
 		return nil
 	}
-	format, ok := rbObject(params["format"])
+	format, ok := pyvalue.Object(params["format"])
 	if !ok || len(format) == 0 {
 		return nil
 	}
@@ -179,7 +181,7 @@ func rbAnthropicBody(model string, messages []map[string]any, optional map[strin
 	if _, has := optional["max_tokens"]; !has {
 		optional["max_tokens"] = int64(rbMaxOutputTokens(model))
 	}
-	if metadata, ok := rbObject(optional["metadata"]); ok {
+	if metadata, ok := pyvalue.Object(optional["metadata"]); ok {
 		if userID := metadata["user_id"]; userID != nil {
 			optional["metadata"] = map[string]any{"user_id": userID}
 		} else {
@@ -189,9 +191,9 @@ func rbAnthropicBody(model string, messages []map[string]any, optional map[strin
 	if err := rbValidateOutputConfig(model, optional); err != nil {
 		return nil, err
 	}
-	tools, _ := rbArray(optional["tools"])
+	tools, _ := pyvalue.Array(optional["tools"])
 	for _, t := range tools {
-		if tool, ok := rbObject(t); ok && tool["name"] == rbResponseFormatToolName {
+		if tool, ok := pyvalue.Object(t); ok && tool["name"] == rbResponseFormatToolName {
 			built.answerSchema = rbNewAnswerSchema(tool["input_schema"])
 			break
 		}
@@ -215,10 +217,10 @@ func rbHasToolCalls(messages []map[string]any) bool {
 func rbAddCodeExecutionTool(optional map[string]any, messages []any) {
 	uploads := false
 	for _, m := range messages {
-		msg, _ := rbObject(m)
-		blocks, _ := rbArray(msg["content"])
+		msg, _ := pyvalue.Object(m)
+		blocks, _ := pyvalue.Array(msg["content"])
 		for _, b := range blocks {
-			if block, ok := rbObject(b); ok && block["type"] == "container_upload" {
+			if block, ok := pyvalue.Object(b); ok && block["type"] == "container_upload" {
 				uploads = true
 			}
 		}
@@ -226,10 +228,10 @@ func rbAddCodeExecutionTool(optional map[string]any, messages []any) {
 	if !uploads {
 		return
 	}
-	tools, _ := rbArray(optional["tools"])
+	tools, _ := pyvalue.Array(optional["tools"])
 	for _, t := range tools {
-		tool, _ := rbObject(t)
-		if toolType, ok := rbText(tool["type"]); ok && len(toolType) >= 14 && toolType[:14] == "code_execution" {
+		tool, _ := pyvalue.Object(t)
+		if toolType, ok := pyvalue.Text(tool["type"]); ok && len(toolType) >= 14 && toolType[:14] == "code_execution" {
 			return
 		}
 	}
@@ -241,7 +243,7 @@ func rbAddCodeExecutionTool(optional map[string]any, messages []any) {
 
 // rbValidateOutputConfig is _apply_output_config's effort checks.
 func rbValidateOutputConfig(model string, optional map[string]any) error {
-	config, ok := rbObject(optional["output_config"])
+	config, ok := pyvalue.Object(optional["output_config"])
 	if !ok || len(config) == 0 {
 		return nil
 	}
@@ -249,7 +251,7 @@ func rbValidateOutputConfig(model string, optional map[string]any) error {
 	switch effort {
 	case nil, "high", "medium", "low", "xhigh", "max":
 	default:
-		return rbInvalidRequest("Invalid effort value: "+rbPyRepr(effort)+
+		return rbInvalidRequest("Invalid effort value: "+pyvalue.PyRepr(effort)+
 			". Must be one of: 'high', 'medium', 'low', 'xhigh', 'max'", "reasoning.effort")
 	}
 	if effort == "max" && !rbIsAdaptiveThinkingModel(model) && !rbSupports(model, "supports_max_reasoning_effort") {
@@ -290,7 +292,7 @@ func rbToolNameMaps(names []string) (forward, reverse map[string]string) {
 		}
 		unique := candidate
 		for n := 2; used[unique]; n++ {
-			suffix := "_" + rbPyStr(int64(n))
+			suffix := "_" + pyvalue.PyStr(int64(n))
 			head := candidate
 			if limit := rbToolNameMaxLength - len(suffix); len(head) > limit {
 				head = head[:limit]
@@ -310,8 +312,8 @@ func rbToolNameMaps(names []string) (forward, reverse map[string]string) {
 func rbCustomToolNames(tools []any) []string {
 	var names []string
 	for _, t := range tools {
-		tool, _ := rbObject(t)
-		if name, ok := rbText(tool["name"]); ok && name != "" && tool["type"] == "custom" {
+		tool, _ := pyvalue.Object(t)
+		if name, ok := pyvalue.Text(tool["name"]); ok && name != "" && tool["type"] == "custom" {
 			names = append(names, name)
 		}
 	}
@@ -321,7 +323,7 @@ func rbCustomToolNames(tools []any) []string {
 // rbSanitizeToolNamesInRequest is _sanitize_tool_names_in_request: it rewrites the tools and a named
 // tool_choice in place and returns the forward map.
 func rbSanitizeToolNamesInRequest(optional map[string]any) map[string]string {
-	tools, _ := rbArray(optional["tools"])
+	tools, _ := pyvalue.Array(optional["tools"])
 	forward, _ := rbToolNameMaps(rbCustomToolNames(tools))
 	if len(forward) == 0 {
 		return nil
@@ -329,20 +331,20 @@ func rbSanitizeToolNamesInRequest(optional map[string]any) map[string]string {
 	renamed := make([]any, len(tools))
 	for i, t := range tools {
 		renamed[i] = t
-		tool, _ := rbObject(t)
-		if name, ok := rbText(tool["name"]); ok && tool["type"] == "custom" {
+		tool, _ := pyvalue.Object(t)
+		if name, ok := pyvalue.Text(tool["name"]); ok && tool["type"] == "custom" {
 			if mapped, ok := forward[name]; ok {
-				tool = rbCloneObject(tool)
+				tool = pyvalue.CloneObject(tool)
 				tool["name"] = mapped
 				renamed[i] = tool
 			}
 		}
 	}
 	optional["tools"] = renamed
-	if choice, ok := rbObject(optional["tool_choice"]); ok && choice["type"] == "tool" {
-		if name, ok := rbText(choice["name"]); ok {
+	if choice, ok := pyvalue.Object(optional["tool_choice"]); ok && choice["type"] == "tool" {
+		if name, ok := pyvalue.Text(choice["name"]); ok {
 			if mapped, ok := forward[name]; ok {
-				choice = rbCloneObject(choice)
+				choice = pyvalue.CloneObject(choice)
 				choice["name"] = mapped
 				optional["tool_choice"] = choice
 			}
@@ -359,26 +361,26 @@ func rbRewriteToolNames(messages []map[string]any, forward map[string]string) []
 	out := make([]map[string]any, len(messages))
 	for i, msg := range messages {
 		out[i] = msg
-		calls, ok := rbArray(msg["tool_calls"])
+		calls, ok := pyvalue.Array(msg["tool_calls"])
 		if !ok {
 			continue
 		}
 		renamed := make([]any, len(calls))
 		for j, c := range calls {
 			renamed[j] = c
-			call, _ := rbObject(c)
-			function, _ := rbObject(call["function"])
-			if name, ok := rbText(function["name"]); ok {
+			call, _ := pyvalue.Object(c)
+			function, _ := pyvalue.Object(call["function"])
+			if name, ok := pyvalue.Text(function["name"]); ok {
 				if mapped, ok := forward[name]; ok {
-					function = rbCloneObject(function)
+					function = pyvalue.CloneObject(function)
 					function["name"] = mapped
-					call = rbCloneObject(call)
+					call = pyvalue.CloneObject(call)
 					call["function"] = function
 					renamed[j] = call
 				}
 			}
 		}
-		msg = rbCloneObject(msg)
+		msg = pyvalue.CloneObject(msg)
 		msg["tool_calls"] = renamed
 		out[i] = msg
 	}

@@ -1,4 +1,4 @@
-package responsesbridge
+package pyvalue
 
 import (
 	"encoding/json"
@@ -12,30 +12,30 @@ import (
 // notes. Object keys come out sorted (a decoded Go map has no order), except that the fields of a
 // thinking block keep Anthropic's order so encoded thinking matches what LiteLLM writes.
 
-var rbThinkingKeyOrder = []string{"type", "thinking", "signature", "data"}
+var thinkingKeyOrder = []string{"type", "thinking", "signature", "data"}
 
-// rbPyDumps is json.dumps(v) (separators ", " and ": ", ensure_ascii).
-func rbPyDumps(v any) string {
+// PyDumps is json.dumps(v) (separators ", " and ": ", ensure_ascii).
+func PyDumps(v any) string {
 	var b strings.Builder
-	rbWritePyJSON(&b, v, ", ", ": ", true)
+	WritePyJSON(&b, v, ", ", ": ", true)
 	return b.String()
 }
 
-// rbPyDumpsCompact is json.dumps(v, separators=(",", ":")).
-func rbPyDumpsCompact(v any) string {
+// PyDumpsCompact is json.dumps(v, separators=(",", ":")).
+func PyDumpsCompact(v any) string {
 	var b strings.Builder
-	rbWritePyJSON(&b, v, ",", ":", true)
+	WritePyJSON(&b, v, ",", ":", true)
 	return b.String()
 }
 
-// rbPydanticJSON is pydantic's model_dump_json: compact and UTF-8 (no ASCII escaping).
-func rbPydanticJSON(v any) string {
+// PydanticJSON is pydantic's model_dump_json: compact and UTF-8 (no ASCII escaping).
+func PydanticJSON(v any) string {
 	var b strings.Builder
-	rbWritePyJSON(&b, v, ",", ":", false)
+	WritePyJSON(&b, v, ",", ":", false)
 	return b.String()
 }
 
-func rbSortedKeys(m map[string]any) []string {
+func SortedKeys(m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -44,26 +44,26 @@ func rbSortedKeys(m map[string]any) []string {
 	return keys
 }
 
-func rbObjectKeyOrder(m map[string]any) []string {
+func ObjectKeyOrder(m map[string]any) []string {
 	t, _ := m["type"].(string)
 	if t != "thinking" && t != "redacted_thinking" {
-		return rbSortedKeys(m)
+		return SortedKeys(m)
 	}
 	keys := make([]string, 0, len(m))
-	for _, k := range rbThinkingKeyOrder {
+	for _, k := range thinkingKeyOrder {
 		if _, ok := m[k]; ok {
 			keys = append(keys, k)
 		}
 	}
-	for _, k := range rbSortedKeys(m) {
-		if !slices.Contains(rbThinkingKeyOrder, k) {
+	for _, k := range SortedKeys(m) {
+		if !slices.Contains(thinkingKeyOrder, k) {
 			keys = append(keys, k)
 		}
 	}
 	return keys
 }
 
-func rbWritePyJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool) {
+func WritePyJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -74,14 +74,14 @@ func rbWritePyJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool
 			b.WriteString("false")
 		}
 	case string:
-		rbWritePyJSONString(b, x, ascii)
+		writePyJSONString(b, x, ascii)
 	case []any:
 		b.WriteByte('[')
 		for i, e := range x {
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
-			rbWritePyJSON(b, e, itemSep, keySep, ascii)
+			WritePyJSON(b, e, itemSep, keySep, ascii)
 		}
 		b.WriteByte(']')
 	case []map[string]any:
@@ -90,39 +90,39 @@ func rbWritePyJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
-			rbWritePyJSON(b, e, itemSep, keySep, ascii)
+			WritePyJSON(b, e, itemSep, keySep, ascii)
 		}
 		b.WriteByte(']')
 	case map[string]any:
 		b.WriteByte('{')
-		for i, k := range rbObjectKeyOrder(x) {
+		for i, k := range ObjectKeyOrder(x) {
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
-			rbWritePyJSONString(b, k, ascii)
+			writePyJSONString(b, k, ascii)
 			b.WriteString(keySep)
-			rbWritePyJSON(b, x[k], itemSep, keySep, ascii)
+			WritePyJSON(b, x[k], itemSep, keySep, ascii)
 		}
 		b.WriteByte('}')
 	case json.Number:
 		// A number no float holds keeps its text, as LiteLLM's SourceNumber does.
-		b.WriteString(rbPyNumber(x))
+		b.WriteString(PyNumber(x))
 	default:
-		if rbIsNumber(v) {
+		if IsNumber(v) {
 			if f, ok := v.(float64); ok {
-				if i, ok := rbInteger(f); ok {
+				if i, ok := Integer(f); ok {
 					b.WriteString(strconv.FormatInt(i, 10))
 					return
 				}
 			}
-			b.WriteString(rbPyNumber(v))
+			b.WriteString(PyNumber(v))
 			return
 		}
 		b.WriteString("null")
 	}
 }
 
-func rbWritePyJSONString(b *strings.Builder, s string, ascii bool) {
+func writePyJSONString(b *strings.Builder, s string, ascii bool) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -143,14 +143,14 @@ func rbWritePyJSONString(b *strings.Builder, s string, ascii bool) {
 		default:
 			switch {
 			case r < 0x20:
-				rbWriteUnicodeEscape(b, r)
+				writeUnicodeEscape(b, r)
 			case r > 0x7e && ascii:
 				if r > 0xffff {
 					hi, lo := utf16.EncodeRune(r)
-					rbWriteUnicodeEscape(b, hi)
-					rbWriteUnicodeEscape(b, lo)
+					writeUnicodeEscape(b, hi)
+					writeUnicodeEscape(b, lo)
 				} else {
-					rbWriteUnicodeEscape(b, r)
+					writeUnicodeEscape(b, r)
 				}
 			default:
 				b.WriteRune(r)
@@ -160,7 +160,7 @@ func rbWritePyJSONString(b *strings.Builder, s string, ascii bool) {
 	b.WriteByte('"')
 }
 
-func rbWriteUnicodeEscape(b *strings.Builder, r rune) {
+func writeUnicodeEscape(b *strings.Builder, r rune) {
 	h := strconv.FormatInt(int64(r), 16)
 	b.WriteString(`\u`)
 	b.WriteString(strings.Repeat("0", 4-len(h)))

@@ -318,7 +318,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	}
 	changed := false
 	if c.bridge != nil {
-		if body, err = c.bridge.response(body, c.req.Body, c.req.Model); err != nil {
+		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true

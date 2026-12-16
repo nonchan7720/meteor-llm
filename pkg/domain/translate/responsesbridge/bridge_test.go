@@ -3,6 +3,8 @@ package responsesbridge
 import (
 	"encoding/base64"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Tests ported from LiteLLM
@@ -30,10 +32,10 @@ func rbTestResponse(t *testing.T, resp, req string) map[string]any {
 
 func rbTestOutput(t *testing.T, out map[string]any) []map[string]any {
 	t.Helper()
-	items, _ := rbArray(out["output"])
+	items, _ := pyvalue.Array(out["output"])
 	var objects []map[string]any
 	for _, item := range items {
-		m, ok := rbObject(item)
+		m, ok := pyvalue.Object(item)
 		if !ok {
 			t.Fatalf("output item %#v is not an object", item)
 		}
@@ -50,7 +52,7 @@ func TestRbEmptyToolOutput(t *testing.T) {
 				{"role": "user", "content": "Check the weather"},
 				{"type": "function_call", "call_id": "call_empty", "name": "get_weather", "arguments": "{}"},
 				{"type": "function_call_output", "call_id": "call_empty", "output": `+output+`}]}`, rbTestModel)
-			messages, _ := rbArray(body["messages"])
+			messages, _ := pyvalue.Array(body["messages"])
 			rbTestEqualJSON(t, messages[len(messages)-1],
 				`{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_empty", "content": ""}]}`)
 		})
@@ -99,7 +101,7 @@ func TestRbRefusedTurnReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages, _ := rbArray(body["messages"])
+	messages, _ := pyvalue.Array(body["messages"])
 	rbTestEqualJSON(t, messages[1], `{"role": "assistant", "content": [{"type": "text", "text": "`+rbTestRefusalExplain+`"}]}`)
 }
 
@@ -134,7 +136,7 @@ func TestRbPausedTurn(t *testing.T) {
 			for _, item := range items {
 				switch item["type"] {
 				case "web_search_call":
-					action, _ := rbObject(item["action"])
+					action, _ := pyvalue.Object(item["action"])
 					searches = append(searches, []any{item["status"], action["query"]})
 				case "reasoning":
 					reasoning = append(reasoning, item["status"])
@@ -172,7 +174,7 @@ func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages, _ := rbArray(body["messages"])
+	messages, _ := pyvalue.Array(body["messages"])
 	rbTestEqualJSON(t, messages[1], `{"role": "assistant", "content": [
 		{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"},
 		{"type": "text", "text": "Paris."}]}`)
@@ -196,16 +198,16 @@ func TestRbThinkingBlockEncoding(t *testing.T) {
 	}
 	for _, opaque := range []string{
 		"gAAAAABo-opaque-provider-blob",
-		rbPyDumps(signed),
+		pyvalue.PyDumps(signed),
 		`[{"type": "text", "text": "not thinking"}]`,
 		`["only", "strings", 3]`,
-		rbPyDumps([]any{unsigned}),
+		pyvalue.PyDumps([]any{unsigned}),
 	} {
 		if got := rbDecodeThinkingBlocks(opaque); got != nil {
 			t.Errorf("rbDecodeThinkingBlocks(%q) = %v, want nil", opaque, got)
 		}
 	}
-	mixed := rbPyDumps([]any{signed, "a stray string", int64(7), nil, unsigned, map[string]any{"type": "thinking"}, redacted})
+	mixed := pyvalue.PyDumps([]any{signed, "a stray string", int64(7), nil, unsigned, map[string]any{"type": "thinking"}, redacted})
 	rbTestEqualJSON(t, rbDecodeThinkingBlocks(mixed), verifiable)
 }
 

@@ -2,6 +2,7 @@ package responsesbridge
 
 import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The bridge to a chat backend: LiteLLM sends a Responses request to a provider it reaches with
@@ -13,11 +14,11 @@ import (
 // (transform_responses_api_request_to_chat_completion_request): its messages, and its parameters
 // for the provider's map_openai_params.
 func ToChatRequest(body map[string]any) (messages []any, chat map[string]any, err error) {
-	req := rbCloneObject(body)
-	if rbTruthy(req["previous_response_id"]) {
+	req := pyvalue.CloneObject(body)
+	if pyvalue.Truthy(req["previous_response_id"]) {
 		return nil, nil, rbExcluded("previous_response_id", "previous_response_id")
 	}
-	if rbTruthy(req["context_management"]) {
+	if pyvalue.Truthy(req["context_management"]) {
 		return nil, nil, rbExcluded("context_management", "context_management")
 	}
 	if err := rbCheckMessageRoles(req["input"]); err != nil {
@@ -44,35 +45,35 @@ func ToChatRequest(body map[string]any) (messages []any, chat map[string]any, er
 func FromChatResponse(resp, req map[string]any, requestModel string) map[string]any {
 	model := requestModel
 	if model == "" {
-		model = rbTextOr(resp["model"], "")
+		model = pyvalue.TextOr(resp["model"], "")
 	}
-	return rbResponseBody(rbFromChatResponse(resp), rbCloneObject(req), model)
+	return rbResponseBody(rbFromChatResponse(resp), pyvalue.CloneObject(req), model)
 }
 
 // rbFromChatResponse reads the first choice and the usage of a chat response.
 func rbFromChatResponse(resp map[string]any) *rbChatResult {
-	result := &rbChatResult{id: rbTextOr(resp["id"], "")}
-	choices, _ := rbArray(resp["choices"])
+	result := &rbChatResult{id: pyvalue.TextOr(resp["id"], "")}
+	choices, _ := pyvalue.Array(resp["choices"])
 	if len(choices) > 0 {
-		choice, _ := rbObject(choices[0])
-		message, _ := rbObject(choice["message"])
-		if content, ok := rbText(message["content"]); ok {
+		choice, _ := pyvalue.Object(choices[0])
+		message, _ := pyvalue.Object(choice["message"])
+		if content, ok := pyvalue.Text(message["content"]); ok {
 			result.content = &content
 		}
-		if calls, ok := rbArray(message["tool_calls"]); ok {
+		if calls, ok := pyvalue.Array(message["tool_calls"]); ok {
 			for _, c := range calls {
-				if call, ok := rbObject(c); ok {
+				if call, ok := pyvalue.Object(c); ok {
 					result.toolCalls = append(result.toolCalls, call)
 				}
 			}
 		}
-		if reasoning, ok := rbText(message["reasoning_content"]); ok {
+		if reasoning, ok := pyvalue.Text(message["reasoning_content"]); ok {
 			result.reasoningContent = &reasoning
 		}
-		result.thinkingBlocks, _ = rbArray(message["thinking_blocks"])
-		result.finishReason = rbTextOr(choice["finish_reason"], "stop")
+		result.thinkingBlocks, _ = pyvalue.Array(message["thinking_blocks"])
+		result.finishReason = pyvalue.TextOr(choice["finish_reason"], "stop")
 	}
-	if usage, ok := rbObject(resp["usage"]); ok {
+	if usage, ok := pyvalue.Object(resp["usage"]); ok {
 		result.usage = rbChatUsageOf(usage)
 	}
 	return result
@@ -84,7 +85,7 @@ func rbChatUsageOf(usage map[string]any) *rbChatUsage {
 		promptTokens:     rbUsageCount(usage["prompt_tokens"]),
 		completionTokens: rbUsageCount(usage["completion_tokens"]),
 	}
-	if details, ok := rbObject(usage["prompt_tokens_details"]); ok {
+	if details, ok := pyvalue.Object(usage["prompt_tokens_details"]); ok {
 		u.cacheRead = rbUsageCount(details["cached_tokens"])
 		write := details["cache_write_tokens"]
 		if rbUsageCount(write) == 0 {
@@ -92,11 +93,11 @@ func rbChatUsageOf(usage map[string]any) *rbChatUsage {
 		}
 		u.cacheCreation = rbUsageCount(write)
 	}
-	if details, ok := rbObject(usage["completion_tokens_details"]); ok {
-		if n, ok := rbInteger(details["reasoning_tokens"]); ok {
+	if details, ok := pyvalue.Object(usage["completion_tokens_details"]); ok {
+		if n, ok := pyvalue.Integer(details["reasoning_tokens"]); ok {
 			u.reasoningTokens = &n
 		}
-		if n, ok := rbInteger(details["text_tokens"]); ok {
+		if n, ok := pyvalue.Integer(details["text_tokens"]); ok {
 			u.textTokens = &n
 		}
 	}
@@ -106,40 +107,40 @@ func rbChatUsageOf(usage map[string]any) *rbChatUsage {
 // rbChatChunkOf reads the first choice's delta of a chat chunk (a ModelResponseStream dumped).
 func rbChatChunkOf(chunk map[string]any) *rbChatChunk {
 	c := &rbChatChunk{}
-	choices, _ := rbArray(chunk["choices"])
+	choices, _ := pyvalue.Array(chunk["choices"])
 	if len(choices) == 0 {
 		return c
 	}
-	choice, _ := rbObject(choices[0])
-	delta, _ := rbObject(choice["delta"])
-	c.content, _ = rbText(delta["content"])
-	if calls, ok := rbArray(delta["tool_calls"]); ok && len(calls) > 0 {
-		call, _ := rbObject(calls[0])
-		function, _ := rbObject(call["function"])
+	choice, _ := pyvalue.Object(choices[0])
+	delta, _ := pyvalue.Object(choice["delta"])
+	c.content, _ = pyvalue.Text(delta["content"])
+	if calls, ok := pyvalue.Array(delta["tool_calls"]); ok && len(calls) > 0 {
+		call, _ := pyvalue.Object(calls[0])
+		function, _ := pyvalue.Object(call["function"])
 		tc := &rbToolCallDelta{}
-		tc.id, tc.hasID = rbText(call["id"])
-		tc.name, _ = rbText(function["name"])
-		tc.arguments, _ = rbText(function["arguments"])
-		if i, ok := rbInteger(call["index"]); ok {
+		tc.id, tc.hasID = pyvalue.Text(call["id"])
+		tc.name, _ = pyvalue.Text(function["name"])
+		tc.arguments, _ = pyvalue.Text(function["arguments"])
+		if i, ok := pyvalue.Integer(call["index"]); ok {
 			tc.index = int(i)
 		}
 		c.toolCall = tc
 	}
-	if reasoning, ok := rbText(delta["reasoning_content"]); ok {
+	if reasoning, ok := pyvalue.Text(delta["reasoning_content"]); ok {
 		c.reasoningContent = &reasoning
 	}
-	if blocks, ok := rbArray(delta["thinking_blocks"]); ok {
+	if blocks, ok := pyvalue.Array(delta["thinking_blocks"]); ok {
 		for _, b := range blocks {
-			if block, ok := rbObject(b); ok {
+			if block, ok := pyvalue.Object(b); ok {
 				c.thinkingBlocks = append(c.thinkingBlocks, block)
 			}
 		}
 	}
-	if fields, ok := rbObject(delta["provider_specific_fields"]); ok {
+	if fields, ok := pyvalue.Object(delta["provider_specific_fields"]); ok {
 		c.fields = fields
 	}
-	c.refusal, _ = rbText(delta["refusal"])
-	c.finishReason, _ = rbText(choice["finish_reason"])
+	c.refusal, _ = pyvalue.Text(delta["refusal"])
+	c.finishReason, _ = pyvalue.Text(choice["finish_reason"])
 	return c
 }
 
@@ -161,13 +162,20 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 	if s.ended {
 		return
 	}
-	if usage, ok := rbObject(chunk["usage"]); ok {
+	if usage, ok := pyvalue.Object(chunk["usage"]); ok {
 		s.parser.usage = rbChatUsageOf(usage)
 	}
-	if model, ok := rbText(chunk["model"]); ok && model != "" {
+	if model, ok := pyvalue.Text(chunk["model"]); ok && model != "" {
 		s.servedModel = model
 	}
-	s.feed(rbChatChunkOf(chunk), emit)
+	cc := rbChatChunkOf(chunk)
+	if cc.finishReason != "" && !cc.carries() {
+		// Converse's usage comes in the chunk after the finish (its metadata event): the finish waits
+		// for it, as LiteLLM's stream wrapper holds the finish back until the stream ends
+		s.receivedFinish = cc.finishReason
+		return
+	}
+	s.feed(cc, emit)
 }
 
 // Fail ends the stream with response.failed: the provider's stream raised.

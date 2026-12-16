@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // cvConvertedSystemNote is CONVERTED_SYSTEM_NOTE.
@@ -25,7 +27,7 @@ var cvConverseParams = []string{
 // fake_stream and model_id are left out, and, as litellm.completion does before the provider sees
 // them, developer messages become system messages.
 func Request(model string, messages []any, optional map[string]any) (map[string]any, error) {
-	opt := cvCloneObject(optional)
+	opt := pyvalue.CloneObject(optional)
 	if opt == nil {
 		opt = map[string]any{}
 	}
@@ -34,7 +36,7 @@ func Request(model string, messages []any, optional map[string]any) (map[string]
 	}
 	msgs := make([]map[string]any, 0, len(messages))
 	for _, raw := range messages {
-		m, _ := cvObject(cvClone(raw))
+		m, _ := pyvalue.Object(pyvalue.Clone(raw))
 		if m == nil {
 			m = map[string]any{}
 		}
@@ -48,7 +50,7 @@ func Request(model string, messages []any, optional map[string]any) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	if !cvTruthy(opt["tools"]) && cvHasToolBlocks(msgs) {
+	if !pyvalue.Truthy(opt["tools"]) && cvHasToolBlocks(msgs) {
 		msgs = cvToolBlocksAsText(msgs)
 	}
 	data, err := r.helper(system, opt, msgs)
@@ -80,7 +82,7 @@ func (r *cvRequest) cachePoint(holder map[string]any) map[string]any {
 // cachePointBlock is _build_cache_point_block.
 func (r *cvRequest) cachePointBlock(control any) map[string]any {
 	block := map[string]any{"type": "default"}
-	if c, ok := cvObject(control); ok {
+	if c, ok := pyvalue.Object(control); ok {
 		if ttl, ok := c["ttl"]; ok && (ttl == "5m" || ttl == "1h") && cmHas(r.model, capCacheTtl) {
 			block["ttl"] = ttl
 		}
@@ -117,7 +119,7 @@ func (r *cvRequest) systemMessages(msgs []map[string]any) ([]map[string]any, []a
 					continue
 				}
 				system = append(system, block)
-				if p, ok := cvObject(part); ok {
+				if p, ok := pyvalue.Object(part); ok {
 					if cp := r.cachePoint(p); cp != nil {
 						system = append(system, cp)
 					}
@@ -130,7 +132,7 @@ func (r *cvRequest) systemMessages(msgs []map[string]any) ([]map[string]any, []a
 
 // systemBlock is _system_content_block.
 func (r *cvRequest) systemBlock(part any) (map[string]any, error) {
-	p, ok := cvObject(part)
+	p, ok := pyvalue.Object(part)
 	if !ok {
 		return nil, cvBadRequest("Invalid system content part " + cvPyRepr(part) + " for model=" + r.model)
 	}
@@ -146,14 +148,14 @@ func (r *cvRequest) systemBlock(part any) (map[string]any, error) {
 			return nil, nil
 		}
 		return map[string]any{"guardContent": map[string]any{"text": map[string]any{"text": text}}}, nil
-	case (p["type"] == "text" || p["type"] == "guarded_text") && cvTruthy(p["text"]):
+	case (p["type"] == "text" || p["type"] == "guarded_text") && pyvalue.Truthy(p["text"]):
 		return nil, cvBadRequest("Invalid system content part " + cvPyRepr(part) + " for model=" + r.model)
 	}
 	return nil, nil
 }
 
 func cvIsToolCallTurn(m map[string]any) bool {
-	return m["role"] == "assistant" && cvTruthy(m["tool_calls"])
+	return m["role"] == "assistant" && pyvalue.Truthy(m["tool_calls"])
 }
 
 func cvOpensWithToolResult(m map[string]any) bool {
@@ -161,11 +163,11 @@ func cvOpensWithToolResult(m map[string]any) bool {
 	case "tool":
 		return true
 	case "user":
-		parts, _ := cvArray(m["content"])
+		parts, _ := pyvalue.Array(m["content"])
 		if len(parts) == 0 {
 			return false
 		}
-		first, _ := cvObject(parts[0])
+		first, _ := pyvalue.Object(parts[0])
 		return first["type"] == "tool_result"
 	}
 	return false
@@ -247,8 +249,8 @@ func cvSystemAsUser(m map[string]any) map[string]any {
 		}
 	case []any:
 		for _, part := range content {
-			p, ok := cvObject(part)
-			if !ok || (p["type"] != "text" && p["type"] != "guarded_text") || !cvTruthy(p["text"]) {
+			p, ok := pyvalue.Object(part)
+			if !ok || (p["type"] != "text" && p["type"] != "guarded_text") || !pyvalue.Truthy(p["text"]) {
 				continue
 			}
 			if p["type"] == "text" {
@@ -281,19 +283,19 @@ func cvToolBlocksAsText(msgs []map[string]any) []map[string]any {
 	for i, m := range msgs {
 		switch {
 		case cvIsToolCallTurn(m):
-			calls, _ := cvArray(m["tool_calls"])
+			calls, _ := pyvalue.Array(m["tool_calls"])
 			parts := []string{}
 			if base := cvContentToStr(m); base != "" {
 				parts = append(parts, base)
 			}
 			for _, c := range calls {
-				call, _ := cvObject(c)
-				fn, _ := cvObject(call["function"])
-				name := cvTextOr(fn["name"], "unknown_tool")
-				args := cvTextOr(fn["arguments"], "")
+				call, _ := pyvalue.Object(c)
+				fn, _ := pyvalue.Object(call["function"])
+				name := pyvalue.TextOr(fn["name"], "unknown_tool")
+				args := pyvalue.TextOr(fn["arguments"], "")
 				label := "tool call"
-				if cvTruthy(call["id"]) {
-					label = "tool call " + cvPyStr(call["id"])
+				if pyvalue.Truthy(call["id"]) {
+					label = "tool call " + pyvalue.PyStr(call["id"])
 				}
 				parts = append(parts, "["+label+": "+name+"("+args+")]")
 			}
@@ -301,10 +303,10 @@ func cvToolBlocksAsText(msgs []map[string]any) []map[string]any {
 		case m["role"] == "tool" || m["role"] == "function":
 			id := "unknown"
 			switch {
-			case cvTruthy(m["tool_call_id"]):
-				id = cvPyStr(m["tool_call_id"])
-			case cvTruthy(m["name"]):
-				id = cvPyStr(m["name"])
+			case pyvalue.Truthy(m["tool_call_id"]):
+				id = pyvalue.PyStr(m["tool_call_id"])
+			case pyvalue.Truthy(m["name"]):
+				id = pyvalue.PyStr(m["name"])
 			}
 			text := strings.TrimSpace(cvContentToStr(m))
 			if text == "" {
@@ -326,7 +328,7 @@ func cvContentToStr(m map[string]any) string {
 	case []any:
 		var b strings.Builder
 		for _, part := range content {
-			if p, ok := cvObject(part); ok {
+			if p, ok := pyvalue.Object(part); ok {
 				if text, ok := p["text"].(string); ok {
 					b.WriteString(text)
 				}
@@ -340,15 +342,15 @@ func cvContentToStr(m map[string]any) string {
 // helper is _transform_request_helper: everything but the messages.
 func (r *cvRequest) helper(system []any, opt map[string]any, msgs []map[string]any) (map[string]any, error) {
 	model := r.model
-	if t, ok := cvObject(opt["thinking"]); ok && t["type"] == "disabled" && cmHas(model, capAlwaysOnThinking) {
+	if t, ok := pyvalue.Object(opt["thinking"]); ok && t["type"] == "disabled" && cmHas(model, capAlwaysOnThinking) {
 		delete(opt, "thinking")
 	}
 	normalized := opt["_output_config_normalized"] == true
 	delete(opt, "_output_config_normalized")
 	delete(opt, "json_mode")
 	var anthropicOC map[string]any
-	if oc, ok := cvObject(opt["output_config"]); ok {
-		anthropicOC = cvCloneObject(oc)
+	if oc, ok := pyvalue.Object(opt["output_config"]); ok {
+		anthropicOC = pyvalue.CloneObject(oc)
 		delete(anthropicOC, "format")
 		if len(anthropicOC) == 0 {
 			anthropicOC = nil
@@ -402,7 +404,7 @@ func (r *cvRequest) helper(system []any, opt map[string]any, msgs []map[string]a
 		}
 	}
 
-	tools, _ := cvArray(inference["tools"])
+	tools, _ := pyvalue.Array(inference["tools"])
 	delete(inference, "tools")
 	bedrockTools, err := r.tools(tools, additional)
 	if err != nil {
@@ -416,7 +418,7 @@ func (r *cvRequest) helper(system []any, opt map[string]any, msgs []map[string]a
 			delete(inference, "tool_choice")
 			if tc != nil {
 				toolConfig["toolChoice"] = tc
-				if atc, ok := cvObject(additional["tool_choice"]); ok {
+				if atc, ok := pyvalue.Object(additional["tool_choice"]); ok {
 					delete(atc, "type")
 				}
 			}
@@ -458,10 +460,10 @@ func (r *cvRequest) helper(system []any, opt map[string]any, msgs []map[string]a
 
 // cvMergeParallelConfig is _merge_parallel_tool_use_config.
 func cvMergeParallelConfig(additional map[string]any, config any) {
-	cfg, _ := cvObject(config)
+	cfg, _ := pyvalue.Object(config)
 	for key, value := range cfg {
-		v, vok := cvObject(value)
-		existing, eok := cvObject(additional[key])
+		v, vok := pyvalue.Object(value)
+		existing, eok := pyvalue.Object(additional[key])
 		if !vok || !eok {
 			additional[key] = value
 			continue
@@ -496,7 +498,7 @@ func (r *cvRequest) topK(inference map[string]any) (map[string]any, error) {
 		if cmHas(r.model, capAnthropicSampling) {
 			return map[string]any{"top_k": value}, nil
 		}
-		return nil, cvUnsupported(r.model + " does not support top_k=" + cvPyStr(value) + ". " + cvDropParamsHint)
+		return nil, cvUnsupported(r.model + " does not support top_k=" + pyvalue.PyStr(value) + ". " + cvDropParamsHint)
 	case strings.HasPrefix(base, "amazon.nova"):
 		return map[string]any{"inferenceConfig": map[string]any{"topK": value}}, nil
 	}
@@ -508,7 +510,7 @@ func (r *cvRequest) tools(tools []any, additional map[string]any) ([]any, error)
 	model := r.model
 	var filtered, preformatted []any
 	for _, t := range tools {
-		tool, _ := cvObject(t)
+		tool, _ := pyvalue.Object(t)
 		if _, ok := tool["systemTool"]; ok {
 			preformatted = append(preformatted, t)
 			continue
@@ -519,7 +521,7 @@ func (r *cvRequest) tools(tools []any, additional map[string]any) ([]any, error)
 		filtered = append(filtered, t)
 	}
 	var betas []any
-	if existing, ok := cvArray(additional["anthropic_beta"]); ok {
+	if existing, ok := pyvalue.Array(additional["anthropic_beta"]); ok {
 		betas = append(betas, existing...)
 	}
 	if !cmHas(model, capRegexLookaround) {
@@ -533,7 +535,7 @@ func (r *cvRequest) tools(tools []any, additional map[string]any) ([]any, error)
 	}
 	bedrockTools = append(bedrockTools, preformatted...)
 	if cmIsAnthropic(model) {
-		if oc, ok := cvObject(additional["output_config"]); ok && oc["effort"] != nil && !cmHas(model, capAdaptiveThinking) {
+		if oc, ok := pyvalue.Object(additional["output_config"]); ok && oc["effort"] != nil && !cmHas(model, capAdaptiveThinking) {
 			if !slices.Contains(betas, any("effort-2025-11-24")) {
 				betas = append(betas, "effort-2025-11-24")
 			}

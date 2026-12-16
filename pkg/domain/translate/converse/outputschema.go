@@ -4,6 +4,9 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Native structured output (outputConfig.textFormat) schemas.
@@ -21,7 +24,7 @@ func cvCleanedOutputSchema(model string, schema map[string]any) map[string]any {
 	if !cmHas(model, capAlwaysNativeOutput) && cvSchemaPropertyCount(schema) > cvNativeOutputMaxProperties {
 		return nil
 	}
-	if cvSchemaHasRef(schema) || cvSchemaHasOpenObject(schema) || cvSchemaHasLookaround(schema) {
+	if cvSchemaHasRef(schema) || outputschema.HasOpenObject(schema) || cvSchemaHasLookaround(schema) {
 		return nil
 	}
 	for _, f := range cvSchemaStringFormats(schema) {
@@ -29,12 +32,12 @@ func cvCleanedOutputSchema(model string, schema map[string]any) map[string]any {
 			return nil
 		}
 	}
-	return cvFilterOutputSchema(schema)
+	return outputschema.Filter(schema)
 }
 
 // cvSchemaNodes visits every subschema of a schema (the root included).
 func cvSchemaNodes(v any, visit func(map[string]any)) {
-	node, ok := cvObject(v)
+	node, ok := pyvalue.Object(v)
 	if !ok {
 		return
 	}
@@ -42,13 +45,13 @@ func cvSchemaNodes(v any, visit func(map[string]any)) {
 	for key, value := range node {
 		switch key {
 		case "properties", "$defs", "definitions", "patternProperties", "dependentSchemas":
-			if sub, ok := cvObject(value); ok {
+			if sub, ok := pyvalue.Object(value); ok {
 				for _, s := range sub {
 					cvSchemaNodes(s, visit)
 				}
 			}
 		case "allOf", "anyOf", "oneOf", "prefixItems", "items":
-			if list, ok := cvArray(value); ok {
+			if list, ok := pyvalue.Array(value); ok {
 				for _, s := range list {
 					cvSchemaNodes(s, visit)
 				}
@@ -64,7 +67,7 @@ func cvSchemaNodes(v any, visit func(map[string]any)) {
 func cvSchemaPropertyCount(schema map[string]any) int {
 	n := 0
 	cvSchemaNodes(schema, func(node map[string]any) {
-		if props, ok := cvObject(node["properties"]); ok {
+		if props, ok := pyvalue.Object(node["properties"]); ok {
 			n += len(props)
 		}
 	})
@@ -100,7 +103,7 @@ func cvSchemaStringFormats(schema map[string]any) []string {
 	cvSchemaNodes(schema, func(node map[string]any) {
 		t := node["type"]
 		mayBeString := t == nil || t == "string"
-		if list, ok := cvArray(t); ok && slices.Contains(list, any("string")) {
+		if list, ok := pyvalue.Array(t); ok && slices.Contains(list, any("string")) {
 			mayBeString = true
 		}
 		if f, ok := node["format"].(string); ok && mayBeString {
@@ -114,19 +117,19 @@ func cvSchemaStringFormats(schema map[string]any) []string {
 func cvAddAdditionalProperties(schema map[string]any) map[string]any {
 	result := make(map[string]any, len(schema)+1)
 	maps.Copy(result, schema)
-	if cvIsObjectSchema(result) {
+	if outputschema.IsObject(result) {
 		if _, ok := result["additionalProperties"]; !ok {
 			result["additionalProperties"] = false
 		}
 	}
 	sub := func(v any) any {
-		if m, ok := cvObject(v); ok {
+		if m, ok := pyvalue.Object(v); ok {
 			return cvAddAdditionalProperties(m)
 		}
 		return v
 	}
 	for _, key := range []string{"properties", "$defs", "definitions"} {
-		if props, ok := cvObject(result[key]); ok {
+		if props, ok := pyvalue.Object(result[key]); ok {
 			out := make(map[string]any, len(props))
 			for k, v := range props {
 				out[k] = sub(v)
@@ -134,11 +137,11 @@ func cvAddAdditionalProperties(schema map[string]any) map[string]any {
 			result[key] = out
 		}
 	}
-	if items, ok := cvObject(result["items"]); ok {
+	if items, ok := pyvalue.Object(result["items"]); ok {
 		result["items"] = cvAddAdditionalProperties(items)
 	}
 	for _, key := range []string{"anyOf", "allOf", "oneOf"} {
-		if list, ok := cvArray(result[key]); ok {
+		if list, ok := pyvalue.Array(result[key]); ok {
 			out := make([]any, len(list))
 			for i, v := range list {
 				out[i] = sub(v)
