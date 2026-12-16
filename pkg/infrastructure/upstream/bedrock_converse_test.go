@@ -176,16 +176,48 @@ func TestBedrockConverseError(t *testing.T) {
 	}
 }
 
-// TestBedrockConverseAPIKey: a Bedrock API key is a bearer token instead of a signature.
+// TestBedrockConverseAPIKey: a Bedrock API key is a bearer token instead of a signature, sent over
+// HTTPS alone (as the SDK does for InvokeModel).
 func TestBedrockConverseAPIKey(t *testing.T) {
 	f := &fakeConverse{message: `{}`}
-	srv := httptest.NewServer(f)
+	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
 	d := bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0")
 	d.APIKey = "bedrock-api-key"
 	sendConverse(t, upstream.New(srv.Client()), d, `{"messages":[]}`)
 	if auth := f.reqs[0].Header.Get("Authorization"); auth != "Bearer bedrock-api-key" {
 		t.Errorf("Authorization %q", auth)
+	}
+
+	plain := httptest.NewServer(f)
+	defer plain.Close()
+	d = bedrockDeployment(plain.URL, "amazon.nova-lite-v1:0")
+	d.APIKey = "bedrock-api-key"
+	_, err := upstream.New(plain.Client()).Send(context.Background(), llm.UpstreamRequest{Deployment: d, Method: http.MethodPost, Path: llm.BedrockConversePath, Body: []byte(`{"messages":[]}`)})
+	if err == nil || !strings.Contains(err.Error(), "HTTPS") {
+		t.Errorf("err = %v, want a refusal to send the key over plain HTTP", err)
+	}
+	if len(f.reqs) != 1 {
+		t.Errorf("%d requests, want the key over plain HTTP never sent", len(f.reqs))
+	}
+}
+
+// TestBedrockConverseHeaders: Bedrock's response headers come back, also on a stream.
+func TestBedrockConverseHeaders(t *testing.T) {
+	f := &fakeConverse{message: `{}`, events: []converseEvent{{event: "messageStop", payload: `{"stopReason":"end_turn"}`}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Amzn-Requestid", "req-1")
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	d := bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0")
+	resp, _ := sendConverse(t, upstream.New(srv.Client()), d, `{"messages":[]}`)
+	if resp.Header.Get("X-Amzn-Requestid") != "req-1" || resp.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("headers %v", resp.Header)
+	}
+	resp, _ = sendConverse(t, upstream.New(srv.Client()), d, `{"messages":[],"stream":true}`)
+	if resp.Header.Get("X-Amzn-Requestid") != "req-1" || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Errorf("stream headers %v", resp.Header)
 	}
 }
 

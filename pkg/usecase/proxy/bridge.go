@@ -21,6 +21,10 @@ type bridge struct {
 	// stream translates the upstream event stream for the client; req is the client's body, model the
 	// model it names and upstream the deployment's.
 	stream func(req map[string]any, model, upstream string) translate.Stream
+	// upstreamError, if set, is the status and message the client gets for the upstream's error
+	// response with status and body (LiteLLM's exception mapping of the provider); else they are the
+	// upstream's.
+	upstreamError func(status int, body string) (int, string)
 }
 
 // bridges are the translations by the client's call type and the deployment's provider.

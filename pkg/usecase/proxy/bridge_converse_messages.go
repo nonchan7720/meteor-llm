@@ -13,7 +13,8 @@ import (
 // messagesConverse serves the Messages API on a Bedrock deployment LiteLLM reaches through Converse:
 // its Messages to Chat Completions adapter, then its Converse transformation.
 var messagesConverse = &bridge{
-	path: llm.BedrockConversePath,
+	path:          llm.BedrockConversePath,
+	upstreamError: converseUpstreamError,
 	request: func(body map[string]any, upstream string) (map[string]any, error) {
 		messages, optional, err := converseMessagesCall(body, upstream)
 		if err != nil {

@@ -138,16 +138,20 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": {"text/event-stream"}},
+		Header:     withContentType(resp.Header, "text/event-stream"),
 		Body:       &closeReader{Reader: pr, close: func() error { cancel(); return pr.Close() }},
 	}, nil
 }
 
 // signConverse authorizes a Converse request: a Bedrock API key (the deployment's, else
-// AWS_BEARER_TOKEN_BEDROCK, as LiteLLM and the SDK) is a bearer token, else the request is signed
-// with the deployment's credentials.
+// AWS_BEARER_TOKEN_BEDROCK, as LiteLLM and the SDK) is a bearer token, sent over HTTPS alone as the
+// SDK's bearer auth does (LiteLLM sends it to any endpoint), else the request is signed with the
+// deployment's credentials.
 func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.Deployment, cfg aws.Config) error {
 	if token := cmpOr(d.APIKey, os.Getenv("AWS_BEARER_TOKEN_BEDROCK")); token != "" {
+		if r.URL.Scheme != "https" {
+			return fmt.Errorf("bedrock: %s: a Bedrock API key is sent over HTTPS only, not to %s", d.ID, r.URL.Redacted())
+		}
 		r.Header.Set("Authorization", "Bearer "+token)
 		return nil
 	}

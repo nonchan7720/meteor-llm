@@ -280,6 +280,9 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	err := providerError(c.deployment.Provider, resp)
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
+		if c.bridge.upstreamError != nil {
+			svc.StatusCode, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
+		}
 		svc.Body = nil
 	}
 	return err
