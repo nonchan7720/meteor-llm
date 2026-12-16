@@ -155,7 +155,7 @@ func TestGoldenStreams(t *testing.T) {
 	for _, c := range loadGolden(t).Streams {
 		t.Run(c.Name, func(t *testing.T) {
 			s := NewStream()
-			got := []Event{}
+			got := []MessagesEvent{}
 			for _, chunk := range c.Chunks {
 				got = append(got, s.Chunk(pyvalue.Map(pyvalue.DeepCopy(chunk)))...)
 			}
@@ -167,9 +167,9 @@ func TestGoldenStreams(t *testing.T) {
 			} else {
 				got = append(got, s.Close()...)
 			}
-			want := make([]Event, 0, len(c.Events))
+			want := make([]MessagesEvent, 0, len(c.Events))
 			for _, e := range c.Events {
-				want = append(want, Event{Name: e.Event, Data: e.Data})
+				want = append(want, MessagesEvent{Name: e.Event, Data: e.Data})
 			}
 			if g, w := canon(t, got), canon(t, want); g != w {
 				t.Fatalf("events\n got %s\nwant %s", g, w)

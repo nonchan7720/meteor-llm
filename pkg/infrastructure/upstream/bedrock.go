@@ -289,7 +289,7 @@ func bedrockStreamException(ae smithy.APIError) *hook.HTTPError {
 	return bedrockinvoke.StreamException(code, payload)
 }
 
-func writeEvents(w io.Writer, events []bedrockinvoke.Event) error {
+func writeEvents(w io.Writer, events []bedrockinvoke.MessagesEvent) error {
 	for _, e := range events {
 		data, err := translate.Marshal(e.Data)
 		if err != nil {

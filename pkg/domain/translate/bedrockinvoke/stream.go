@@ -9,8 +9,8 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// Event is one server-sent event of the Messages API stream the client receives.
-type Event struct {
+// MessagesEvent is one server-sent event of the Messages API stream the client receives.
+type MessagesEvent struct {
 	Name string
 	Data map[string]any
 }
@@ -29,14 +29,14 @@ func NewStream() *Stream { return &Stream{} }
 
 // Chunk relays one chunk (the JSON object of an InvokeModelWithResponseStream chunk), returning the events
 // it releases, none or several.
-func (s *Stream) Chunk(chunk map[string]any) []Event {
+func (s *Stream) Chunk(chunk map[string]any) []MessagesEvent {
 	if metrics, ok := chunk["amazon-bedrock-invocationMetrics"]; ok {
 		delete(chunk, "amazon-bedrock-invocationMetrics")
 		if pyvalue.Truthy(metrics) {
 			chunk["usage"] = metricsUsage(pyvalue.Map(metrics), pyvalue.Map(chunk["usage"]))
 		}
 	}
-	var out []Event
+	var out []MessagesEvent
 	switch chunk["type"] {
 	case "message_start":
 		s.startUsage = pyvalue.Map(pyvalue.Map(chunk["message"])["usage"])
@@ -59,7 +59,7 @@ func (s *Stream) Chunk(chunk map[string]any) []Event {
 
 // Close ends the relay once the stream has ended: the message_delta still held is released, and a stream
 // that ended before its message_stop ends with LiteLLM's api_error.
-func (s *Stream) Close() []Event {
+func (s *Stream) Close() []MessagesEvent {
 	out := s.flush(nil)
 	if !s.ended {
 		s.ended = true
@@ -72,7 +72,7 @@ func (s *Stream) Close() []Event {
 
 // flush releases the message_delta held back, with the input and cache token counts of the message_stop's
 // usage (stop, when it is the message_stop that releases it) and the cache counts of message_start it lacks.
-func (s *Stream) flush(stop map[string]any) []Event {
+func (s *Stream) flush(stop map[string]any) []MessagesEvent {
 	if s.pending == nil {
 		return nil
 	}
@@ -101,7 +101,7 @@ func (s *Stream) flush(stop map[string]any) []Event {
 			}
 		}
 	}
-	return []Event{event(delta)}
+	return []MessagesEvent{event(delta)}
 }
 
 // metricsUsage is the usage Bedrock's invocation metrics report, under the usage the chunk carries itself.
@@ -122,12 +122,12 @@ func metricsUsage(metrics, own map[string]any) map[string]any {
 }
 
 // event is a chunk as the event the client receives, named by its type.
-func event(data map[string]any) Event {
+func event(data map[string]any) MessagesEvent {
 	name, _ := data["type"].(string)
 	if name == "" {
 		name = "message"
 	}
-	return Event{Name: name, Data: data}
+	return MessagesEvent{Name: name, Data: data}
 }
 
 // streamExceptionStatus is the status LiteLLM gives each exception Bedrock ends a response stream with;

@@ -24,4 +24,4 @@ rules:
     # directory, which depgraph does not count as a use (it only counts files the manifest governs)
     ignore: ["npm:test/live/codex/package\\.json:@openai/codex"]
 # Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
-ignore: ["pkg/infrastructure/keystore/ent/**"]
+ignore: ["pkg/infrastructure/keystore/ent/**", "pkg/**/testdata/gen/**"]
