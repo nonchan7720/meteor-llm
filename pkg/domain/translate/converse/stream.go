@@ -283,3 +283,61 @@ func (s *Stream) stop(index int64) map[string]any {
 	}
 	return map[string]any{"type": "function", "index": s.toolIndex(index), "function": map[string]any{"arguments": "{}"}}
 }
+
+// streamExceptionStatus is the httpStatusCode botocore's model gives each exception of a
+// ConverseStream.
+var streamExceptionStatus = map[string]int{
+	"internalServerException":     500,
+	"modelStreamErrorException":   424,
+	"validationException":         400,
+	"throttlingException":         429,
+	"serviceUnavailableException": 503,
+}
+
+// StreamException is LiteLLM's build_bedrock_stream_error for an exception event of a ConverseStream
+// (its type and payload): the status of the BedrockError it raises and its message. botocore reports
+// 400 for every exception event, so a type its model does not name keeps 400.
+func StreamException(exceptionType, body string) (int, string) {
+	if exceptionType == "" {
+		return 400, body
+	}
+	status, ok := streamExceptionStatus[exceptionType]
+	if !ok {
+		status = 400
+	}
+	return status, exceptionType + " " + body
+}
+
+// Relays is what LiteLLM's CustomStreamWrapper passes on of a chunk of Stream to the API the client
+// called: a chunk with something in its delta (is_chunk_non_empty; the role counts until the stream
+// has given it, roleGiven), its finish or its usage. An empty chunk, such as the one a
+// contentBlockStop makes, is dropped.
+func Relays(chunk map[string]any, roleGiven bool) bool {
+	if _, ok := chunk["usage"]; ok {
+		return true
+	}
+	choices, _ := pyvalue.Array(chunk["choices"])
+	if len(choices) == 0 {
+		return false
+	}
+	choice, _ := pyvalue.Object(choices[0])
+	if choice["finish_reason"] != nil {
+		return true
+	}
+	delta, _ := pyvalue.Object(choice["delta"])
+	if s, ok := delta["content"].(string); ok && s != "" {
+		return true
+	}
+	if calls, ok := pyvalue.Array(delta["tool_calls"]); ok && len(calls) > 0 {
+		return true
+	}
+	for _, k := range []string{"function_call", "reasoning_content", "provider_specific_fields", "annotations", "reasoning_items"} {
+		if delta[k] != nil {
+			return true
+		}
+	}
+	if !roleGiven && delta["role"] != nil {
+		return true
+	}
+	return pyvalue.Truthy(delta["thinking_blocks"]) || pyvalue.Truthy(delta["reasoning_details"])
+}

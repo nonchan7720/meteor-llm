@@ -117,10 +117,10 @@ func mbErrorFieldStatus(field string) (int, bool) {
 	return status, ok
 }
 
-// mbAnthropicError is LiteLLM's AnthropicExceptionMapping.transform_to_anthropic_error: the Anthropic error event
+// AnthropicError is LiteLLM's AnthropicExceptionMapping.transform_to_anthropic_error: the Anthropic error event
 // for a failure's status and message. A message that is an Anthropic error already passes through; a JSON message
 // gives its own message; the details of an Anthropic error quoted inside the message are kept.
-func mbAnthropicError(status int, rawMessage string) map[string]any {
+func AnthropicError(status int, rawMessage string) map[string]any {
 	parsed, isObject := mbLoadJSON(rawMessage).(map[string]any)
 	if isObject && mbIsAnthropicError(parsed) {
 		return parsed

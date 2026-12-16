@@ -3,11 +3,16 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
@@ -59,15 +64,26 @@ func converseCall(body map[string]any, upstream string) ([]any, map[string]any, 
 	if err != nil {
 		return nil, nil, err
 	}
-	model := converseModel(upstream)
-	if err := responsesbridge.CheckSupportedParams("bedrock", model, chat, converse.SupportedParams(model)); err != nil {
-		return nil, nil, err
-	}
-	optional, err := converse.MapParams(model, chat)
+	optional, err := converseOptional(converseModel(upstream), chat)
 	if err != nil {
 		return nil, nil, err
 	}
 	return messages, optional, nil
+}
+
+// converseOptional is get_optional_params for a Chat Completions call on a Converse model: the
+// parameters the model does not support are refused, the others mapped, and the fields that are no
+// OpenAI parameter passed on as they are.
+func converseOptional(model string, chat map[string]any) (map[string]any, error) {
+	if err := responsesbridge.CheckSupportedParams("bedrock", model, chat, converse.SupportedParams(model)); err != nil {
+		return nil, err
+	}
+	optional, err := converse.MapParams(model, chat)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(optional, chatparams.ProviderSpecific(chat))
+	return optional, nil
 }
 
 // converseResponsesStream translates ConverseStream's events (named by their type; an exception as
@@ -75,29 +91,75 @@ func converseCall(body map[string]any, upstream string) ([]any, map[string]any, 
 type converseResponsesStream struct {
 	chunks *converse.Stream
 	out    *responsesbridge.ChatStream
+	roles
 }
 
 func (s *converseResponsesStream) Event(name string, data []byte, emit translate.Emit) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var payload map[string]any
-	if err := dec.Decode(&payload); err != nil || payload == nil {
-		s.out.Fail(emit, fmt.Sprintf("Bedrock stream event %q is not a JSON object", name))
-		return nil
-	}
-	if name == "exception" {
-		s.out.Fail(emit, fmt.Sprintf("BedrockException - %v: %v", payload["exceptionType"], payload["message"]))
+	payload, status, message := converseEvent(name, data)
+	if payload == nil {
+		s.out.Fail(emit, status, message)
 		return nil
 	}
 	chunk, err := s.chunks.Chunk(payload)
 	if err != nil {
-		s.out.Fail(emit, err.Error())
+		status, message := converseStreamError(err)
+		s.out.Fail(emit, status, message)
+		return nil
+	}
+	if !s.relays(chunk) {
 		return nil
 	}
 	s.out.Chunk(chunk, emit)
 	return nil
 }
 
+// converseEvent decodes an event of ConverseStream: its payload, or the status and message of the
+// error LiteLLM raises for it (an exception, or an event that is no JSON object), mapped as LiteLLM's
+// exception mapping does.
+func converseEvent(name string, data []byte) (map[string]any, int, string) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var payload map[string]any
+	if err := dec.Decode(&payload); err != nil || payload == nil {
+		status, _, message := converse.MapError(http.StatusInternalServerError, fmt.Sprintf("Bedrock stream event %q is not a JSON object", name))
+		return nil, status, message
+	}
+	if name == "exception" {
+		typ, _ := payload["exceptionType"].(string)
+		body, _ := payload["body"].(string)
+		status, _, message := converse.MapError(converse.StreamException(typ, body))
+		return nil, status, message
+	}
+	return payload, 0, ""
+}
+
+// converseStreamError is the status and message of a chunk LiteLLM's Converse stream cannot parse.
+func converseStreamError(err error) (int, string) {
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		msg, _ := he.MessageAndFields()
+		return he.StatusCode, msg
+	}
+	return http.StatusInternalServerError, err.Error()
+}
+
 func (s *converseResponsesStream) Close(emit translate.Emit) error {
 	return s.out.Close(emit)
+}
+
+// roles tracks whether a stream has given the assistant's role, for converse.Relays.
+type roles struct{ roleGiven bool }
+
+// relays is converse.Relays: whether LiteLLM passes the chunk on to the client's API.
+func (r *roles) relays(chunk map[string]any) bool {
+	if !converse.Relays(chunk, r.roleGiven) {
+		return false
+	}
+	if choices, ok := chunk["choices"].([]any); ok && len(choices) > 0 {
+		if choice, ok := choices[0].(map[string]any); ok {
+			if delta, ok := choice["delta"].(map[string]any); ok && delta["role"] != nil {
+				r.roleGiven = true
+			}
+		}
+	}
+	return true
 }

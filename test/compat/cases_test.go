@@ -354,5 +354,54 @@ func TestBedrockConverse(t *testing.T) {
 			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
 			logs:    1,
 		},
+		{
+			name:    "responses-nova/stream-exception",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
+		},
+		{
+			name: "messages-nova/text",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"system":"Be brief",` +
+				`"messages":[{"role":"user","content":"Say hello"}],"temperature":0.2,"top_k":5}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name: "messages-nova/tool-round-trip",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
+				`"tool_choice":{"type":"auto"},"messages":[` +
+				`{"role":"user","content":"Weather in Osaka?"},` +
+				`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_prev","name":"get_weather","input":{"city":"Osaka"}}]},` +
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prev","content":"Sunny"},{"type":"text","text":"And Tokyo?"}]}]}`},
+			replies: []reply{jsonReply(converseToolUse)},
+		},
+		{
+			name: "messages-nova/stream-tool",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
+				`"messages":[{"role":"user","content":"Weather in Tokyo?"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
+		},
+		{
+			name:    "messages-nova/stream-exception",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
+		},
+		{
+			name:    "messages-nova/upstream-400",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/unsupported-param",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"top_p":0.5,"output_config":{"effort":"low"}}`},
+			replies: []reply{jsonReply(converseText)},
+		},
 	})
 }

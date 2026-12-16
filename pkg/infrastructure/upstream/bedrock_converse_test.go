@@ -154,7 +154,7 @@ func TestBedrockConverseStream(t *testing.T) {
 	for _, e := range f.events[:5] {
 		want.WriteString("event: " + e.event + "\ndata: " + e.payload + "\n\n")
 	}
-	want.WriteString("event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"Too many requests\"}\n\n")
+	want.WriteString("event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"Too many requests\",\"body\":\"{\\\"message\\\":\\\"Too many requests\\\"}\"}\n\n")
 	if string(out) != want.String() {
 		t.Errorf("stream\n%s\nwant\n%s", out, want.String())
 	}

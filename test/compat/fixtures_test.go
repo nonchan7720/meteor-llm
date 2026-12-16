@@ -138,5 +138,12 @@ var converseStreamToolUse = sse(
 	`metadata`, `{"usage":{"inputTokens":40,"outputTokens":15,"totalTokens":55},"metrics":{"latencyMs":400}}`,
 )
 
+// converseStreamThrottled is a ConverseStream Bedrock throttles after its first text.
+var converseStreamThrottled = sse(
+	`messageStart`, `{"role":"assistant"}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+	`exception:throttlingException`, `{"message":"Too many tokens, please wait before trying again."}`,
+)
+
 // converseError400 is Bedrock Converse's refusal.
 const converseError400 = `{"message":"The model returned the following errors: Malformed input request, please reformat your input and try again."}`

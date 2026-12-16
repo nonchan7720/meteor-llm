@@ -178,11 +178,30 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 	s.feed(cc, emit)
 }
 
-// Fail ends the stream with response.failed: the provider's stream raised.
-func (c *ChatStream) Fail(emit translate.Emit, message string) {
+// Fail ends the stream with response.failed: the provider's stream raised an error of the status
+// and message LiteLLM's exception mapping gives it.
+func (c *ChatStream) Fail(emit translate.Emit, status int, message string) {
 	if !c.s.ended {
-		c.s.fail(emit, message)
+		c.s.fail(emit, rbFailureCode(status), message)
 	}
+}
+
+// rbFailureCodes are the codes of LiteLLM's _CLIENT_ERROR_CODES.
+var rbFailureCodes = map[int]string{
+	401: "authentication_error", 403: "permission_error", 404: "not_found_error", 408: "request_timeout",
+	429: "rate_limit_exceeded",
+}
+
+// rbFailureCode is LiteLLM's _response_error_code of a mapped exception of the status (its proxy's
+// responses_failure_error): the client error's code, or server_error.
+func rbFailureCode(status int) string {
+	if status < 400 || status >= 500 {
+		return "server_error"
+	}
+	if code, ok := rbFailureCodes[status]; ok {
+		return code
+	}
+	return "invalid_request_error"
 }
 
 // Close ends the stream.

@@ -26,16 +26,20 @@ type bridge struct {
 // bridges are the translations by the client's call type and the deployment's provider.
 var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	// LiteLLM's LiteLLMMessagesToResponsesAPIHandler
-	hook.CallTypeAnthropicMessages: {llm.ProviderOpenAI: {
-		path:    "/responses",
-		request: messagesbridge.ToResponsesRequest,
-		response: func(resp, _ map[string]any, model, _ string) (map[string]any, error) {
-			return messagesbridge.ToMessagesResponse(resp, model)
+	hook.CallTypeAnthropicMessages: {
+		llm.ProviderOpenAI: {
+			path:    "/responses",
+			request: messagesbridge.ToResponsesRequest,
+			response: func(resp, _ map[string]any, model, _ string) (map[string]any, error) {
+				return messagesbridge.ToMessagesResponse(resp, model)
+			},
+			stream: func(req map[string]any, model, _ string) translate.Stream {
+				return messagesbridge.NewMessagesStream(req, model)
+			},
 		},
-		stream: func(req map[string]any, model, _ string) translate.Stream {
-			return messagesbridge.NewMessagesStream(req, model)
-		},
-	}},
+		// LiteLLM's Messages to Chat Completions adapter, then its Bedrock Converse transformation
+		llm.ProviderBedrockConverse: messagesConverse,
+	},
 	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
 	hook.CallTypeResponses: {
 		llm.ProviderAnthropic: {

@@ -180,9 +180,9 @@ func writeConverseEvents(w io.Writer, r io.Reader) error {
 		case "event":
 			out = fmt.Appendf(nil, "event: %s\ndata: %s\n\n", header(msg, ":event-type"), msg.Payload)
 		case "exception":
-			out = converseException(header(msg, ":exception-type"), exceptionMessage(msg.Payload))
+			out = converseException(header(msg, ":exception-type"), exceptionMessage(msg.Payload), string(msg.Payload))
 		default: // an error message
-			out = converseException(header(msg, ":error-code"), header(msg, ":error-message"))
+			out = converseException(header(msg, ":error-code"), header(msg, ":error-message"), header(msg, ":error-message"))
 		}
 		if _, err := w.Write(out); err != nil {
 			return err
@@ -208,11 +208,11 @@ func exceptionMessage(payload []byte) string {
 }
 
 // converseException is the server-sent event of an exception in a ConverseStream.
-func converseException(typ, msg string) []byte {
+func converseException(typ, msg, body string) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(ConverseException{ExceptionType: typ, Message: msg})
+	_ = enc.Encode(ConverseException{ExceptionType: typ, Message: msg, Body: body})
 	return fmt.Appendf(nil, "event: exception\ndata: %s\n\n", bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 }
 
@@ -220,4 +220,6 @@ func converseException(typ, msg string) []byte {
 type ConverseException struct {
 	ExceptionType string `json:"exceptionType"`
 	Message       string `json:"message"`
+	// Body is the exception's payload as Bedrock sent it.
+	Body string `json:"body"`
 }

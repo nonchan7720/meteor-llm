@@ -507,11 +507,20 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 				data = v
 			}
 		}
-		_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
+		headers := eventstream.Headers{
 			{Name: ":message-type", Value: eventstream.StringValue("event")},
 			{Name: ":event-type", Value: eventstream.StringValue(name)},
 			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
-		}, Payload: []byte(data)})
+		}
+		// "exception:<type>" is an exception of that type.
+		if typ, ok := strings.CutPrefix(name, "exception:"); ok {
+			headers = eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("exception")},
+				{Name: ":exception-type", Value: eventstream.StringValue(typ)},
+				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+			}
+		}
+		_ = enc.Encode(w, eventstream.Message{Headers: headers, Payload: []byte(data)})
 		if flusher != nil {
 			flusher.Flush()
 		}

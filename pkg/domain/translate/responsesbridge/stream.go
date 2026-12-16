@@ -150,7 +150,7 @@ func (s *rbResponsesStream) Event(name string, data []byte, emit translate.Emit)
 	s.parser.event = data
 	c, err := s.parser.parse(chunk)
 	if err != nil {
-		s.fail(emit, err.Error())
+		s.fail(emit, "server_error", err.Error())
 		return nil
 	}
 	s.feed(c, emit)
@@ -170,7 +170,7 @@ func (s *rbResponsesStream) Close(emit translate.Emit) error {
 		return nil
 	}
 	if s.receivedFinish == "" {
-		s.fail(emit, rbStreamEndedEarly)
+		s.fail(emit, "server_error", rbStreamEndedEarly)
 		return nil
 	}
 	s.process(&rbChatChunk{finishReason: s.receivedFinish}, emit)
@@ -312,14 +312,14 @@ func (s *rbResponsesStream) complete(emit translate.Emit) {
 }
 
 // fail is format_failure: response.failed for a stream that raised.
-func (s *rbResponsesStream) fail(emit translate.Emit, message string) {
+func (s *rbResponsesStream) fail(emit translate.Emit, code, message string) {
 	createdAt := s.createdAt
 	if !s.started {
 		createdAt = rbNow().Unix()
 	}
 	response := map[string]any{
 		"id": s.responseID, "object": "response", "created_at": createdAt, "status": "failed", "output": []any{},
-		"error": map[string]any{"code": "server_error", "message": message},
+		"error": map[string]any{"code": code, "message": message},
 	}
 	if s.started && s.requestModel != "" {
 		response["model"] = s.requestModel

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
@@ -30,9 +31,6 @@ var rbChatParamOrder = []string{
 	"parallel_tool_calls", "reasoning_effort", "verbosity", "web_search_options", "safety_identifier",
 	"service_tier",
 }
-
-// rbUnvalidatedParams are PROVIDER_UNVALIDATED_PARAMS: never rejected.
-var rbUnvalidatedParams = map[string]bool{"user": true, "stream_options": true, "stream": true, "max_retries": true}
 
 var rbThinkingBudgets = map[string]int{
 	"low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384, "minimal": max(128, rbMinThinkingBudget),
@@ -77,19 +75,10 @@ func rbCheckSupportedParams(model string, chat map[string]any) error {
 // CheckSupportedParams is get_optional_params' _check_valid_arg without drop_params: the chat
 // parameters of the pivot request the provider's model does not support are refused.
 func CheckSupportedParams(provider, model string, chat map[string]any, supported []string) error {
-	var unsupported []any
-	for _, k := range rbChatParamOrder {
-		if v, ok := chat[k]; ok && v != nil && !rbUnvalidatedParams[k] && !slices.Contains(supported, k) {
-			unsupported = append(unsupported, k)
-		}
+	if msg := chatparams.Unsupported(provider, model, chat, supported); msg != "" {
+		return rbInvalidRequest(msg, "")
 	}
-	if len(unsupported) == 0 {
-		return nil
-	}
-	names := pyvalue.PyRepr(unsupported)
-	return rbInvalidRequest(provider+" does not support parameters: "+names+", for model="+model+
-		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n"+
-		" If you want to use these params dynamically send allowed_openai_params="+names+" in your request.", "")
+	return nil
 }
 
 // rbRequestedEffort reads reasoning_effort as a string or {"effort": "..."}.

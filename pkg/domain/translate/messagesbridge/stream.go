@@ -467,7 +467,7 @@ func (s *mbStream) complete(response map[string]any) {
 // fail ends the stream with an error event.
 func (s *mbStream) fail(status int, message string) {
 	s.failed = true
-	s.queue = append(s.queue, mbAnthropicError(status, message))
+	s.queue = append(s.queue, AnthropicError(status, message))
 }
 
 // mbSentThinking is LiteLLM's _SentThinking: what a thinking block streamed, kept as a digest and a length in code
