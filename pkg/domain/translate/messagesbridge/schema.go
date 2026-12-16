@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbStructuredOutputName names the json_schema text format.
@@ -117,7 +119,7 @@ func mbSubschemas(key string, value any) []any {
 func mbStrictSchema(schema any) any {
 	source, ok := schema.(map[string]any)
 	if !ok {
-		return mbDeepCopy(schema)
+		return pyvalue.DeepCopy(schema)
 	}
 	out := make(map[string]any, len(source)+2)
 	for key, value := range source {
@@ -141,7 +143,7 @@ func mbStrictSubschema(key string, value any) any {
 	case key == "properties" || mbIsSubschemaMapKeyword(key):
 		named, ok := value.(map[string]any)
 		if !ok {
-			return mbDeepCopy(value)
+			return pyvalue.DeepCopy(value)
 		}
 		out := make(map[string]any, len(named))
 		for name, subschema := range named {
@@ -151,7 +153,7 @@ func mbStrictSubschema(key string, value any) any {
 	case mbIsSubschemaListKeyword(key):
 		variants, ok := value.([]any)
 		if !ok {
-			return mbDeepCopy(value)
+			return pyvalue.DeepCopy(value)
 		}
 		out := make([]any, len(variants))
 		for i, variant := range variants {
@@ -159,7 +161,7 @@ func mbStrictSubschema(key string, value any) any {
 		}
 		return out
 	}
-	return mbDeepCopy(value)
+	return pyvalue.DeepCopy(value)
 }
 
 // mbRequestedOutputFormat is output_format when it is an object, else output_config.format when that is one.
@@ -182,7 +184,7 @@ func mbTextFormat(format map[string]any) map[string]any {
 		return nil
 	}
 	schema := format["schema"]
-	if !mbTruthy(schema) {
+	if !pyvalue.Truthy(schema) {
 		return nil
 	}
 	var strictSchema map[string]any
@@ -191,7 +193,7 @@ func mbTextFormat(format map[string]any) map[string]any {
 	}
 	if strictSchema == nil || !mbFitsStrictMode(strictSchema) {
 		return map[string]any{"format": map[string]any{
-			"type": "json_schema", "name": mbStructuredOutputName, "schema": mbDeepCopy(schema), "strict": false,
+			"type": "json_schema", "name": mbStructuredOutputName, "schema": pyvalue.DeepCopy(schema), "strict": false,
 		}}
 	}
 	return map[string]any{"format": map[string]any{
