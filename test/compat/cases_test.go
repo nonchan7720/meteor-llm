@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -119,6 +120,11 @@ func runCases(t *testing.T, cases []compatCase) {
 		t.Run(c.name, func(t *testing.T) {
 			want := snapshot(t, litellm, c)
 			got := snapshot(t, meteor, c)
+			if os.Getenv("COMPAT_DUMP") != "" {
+				w, _ := json.Marshal(want["body"])
+				g, _ := json.Marshal(got["body"])
+				t.Logf("litellm %s\nmeteor  %s", w, g)
+			}
 			diffs := allowed(diffJSON("$", want, got), c.allow)
 			diffs = allowedKnown(t.Name(), diffs)
 			if len(diffs) > 0 {
@@ -427,6 +433,32 @@ func TestBedrockConverse(t *testing.T) {
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
 		},
 		{
+			name:    "responses-nova/stream-error-frame",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
+		},
+		{
+			name:    "responses-nova/stream-truncated",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
+		},
+		{
+			name:    "responses-nova/stream-corrupt",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
+		},
+		{
+			// the deployment's api_base ends with bedrock-runtime's OpenAI route
+			name:    "responses-nova/stream-stalled",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+		},
+		{
+			name:    "responses-nova/stream-dropped",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
+		},
+		{
 			name: "responses-nova/provider-specific",
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","top_k":5,"tags":["team-a"],` +
 				`"num_retries":0,"custom_field":{"a":1},"client_metadata":{"k":"v"}}`},
@@ -475,6 +507,32 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "messages-nova/stream-exception",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
+		},
+		{
+			name:    "messages-nova/stream-error-frame",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
+		},
+		{
+			name:    "messages-nova/stream-truncated",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
+		},
+		{
+			name:    "messages-nova/stream-corrupt",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
+		},
+		{
+			// the deployment's api_base ends with bedrock-runtime's OpenAI route
+			name:    "messages-nova/stream-stalled",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+		},
+		{
+			name:    "messages-nova/stream-dropped",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
 		},
 		{
 			name:    "messages-nova/upstream-400",

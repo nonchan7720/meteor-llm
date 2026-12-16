@@ -89,7 +89,7 @@ func converseOptional(model string, chat map[string]any) (map[string]any, error)
 }
 
 // converseResponsesStream translates ConverseStream's events (named by their type; an exception as
-// "exception") into the Responses API's.
+// "exception", a broken body as "broken") into the Responses API's.
 type converseResponsesStream struct {
 	chunks *converse.Stream
 	out    *responsesbridge.ChatStream
@@ -116,14 +116,21 @@ func (s *converseResponsesStream) Event(name string, data []byte, emit translate
 }
 
 // converseEvent decodes an event of ConverseStream: its payload, or the status and message of the
-// error LiteLLM raises for it (an exception, or an event that is no JSON object), mapped as LiteLLM's
-// exception mapping does.
+// error LiteLLM raises for it (an exception, an event that is no JSON object, or the body breaking:
+// "broken"), mapped as LiteLLM's exception mapping does.
 func converseEvent(name string, data []byte) (map[string]any, int, string) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var payload map[string]any
 	if err := dec.Decode(&payload); err != nil || payload == nil {
 		status, _, message := converse.MapError(http.StatusInternalServerError, fmt.Sprintf("Bedrock stream event %q is not a JSON object", name))
+		return nil, status, message
+	}
+	if name == "broken" {
+		// the body broke: the error LiteLLM's stream raises for it, already mapped
+		var b converse.BrokenStream
+		_ = json.Unmarshal(data, &b)
+		status, message := b.Failure()
 		return nil, status, message
 	}
 	if name == "exception" {

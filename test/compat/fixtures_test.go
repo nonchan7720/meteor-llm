@@ -156,6 +156,39 @@ var converseStreamThrottled = sse(
 	`exception:throttlingException`, `{"message":"Too many tokens, please wait before trying again."}`,
 )
 
+// converseStreamErrorFrame ends with an error message (not an exception) of ConverseStream.
+var converseStreamErrorFrame = sse(
+	`messageStart`, `{"role":"assistant"}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+	`error:InternalFailure`, `{"message":"internal failure"}`,
+)
+
+// The streams below break: the body ends inside an event, an event fails its checksum, or the
+// connection is closed.
+var (
+	converseStreamTruncated = sse(
+		`messageStart`, `{"role":"assistant"}`,
+		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+		`truncate`, `{"contentBlockIndex":0,"delta":{"text":"lo"}}`,
+	)
+	converseStreamCorrupt = sse(
+		`messageStart`, `{"role":"assistant"}`,
+		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+		`corrupt`, `{"contentBlockIndex":0,"delta":{"text":"lo"}}`,
+	)
+	converseStreamStalled = sse(
+		`messageStart`, `{"role":"assistant"}`,
+		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+		`stall`, `{}`,
+		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"lo"}}`,
+	)
+	converseStreamDropped = sse(
+		`messageStart`, `{"role":"assistant"}`,
+		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
+		`drop`, `{}`,
+	)
+)
+
 // converseError400 is Bedrock Converse's refusal.
 const converseError400 = `{"message":"The model returned the following errors: Malformed input request, please reformat your input and try again."}`
 

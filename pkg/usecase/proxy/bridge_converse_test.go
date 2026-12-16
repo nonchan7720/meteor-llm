@@ -54,6 +54,10 @@ func TestConverseStreamFailure(t *testing.T) {
 	}{
 		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "RateLimitError"},
 		{"not json", "event: contentBlockDelta\ndata: nope\n\n", "is not a JSON object"},
+		{"broken body", "event: broken\ndata: {\"reason\":\"undecoded\",\"events\":2,\"received\":336,\"undecoded\":69,\"contentType\":\"application/vnd.amazon.eventstream\"}\n\n",
+			"litellm.BadGatewayError: BedrockException - Bedrock stream ended with 69 undecoded bytes after 2 events (content-type='application/vnd.amazon.eventstream', x-amzn-requestid=None, 336 bytes received)"},
+		{"stalled body", "event: broken\ndata: {\"reason\":\"timeout\",\"events\":2}\n\n",
+			"litellm.Timeout: APITimeoutError - Request timed out. Error_str: Timeout on reading data from socket"},
 	} {
 		for _, c := range []struct {
 			ct         hook.CallType

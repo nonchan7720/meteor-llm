@@ -1,6 +1,7 @@
 package upstream_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -10,16 +11,23 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 )
 
-// converseEvent is a message of Bedrock's ConverseStream event stream: an event or an exception.
+// converseEvent is a message of Bedrock's ConverseStream event stream: an event, an exception, or
+// an error message (errorCode). broken, instead, breaks the stream there: "truncate" ends the body
+// inside the event, "corrupt" sends it with a wrong checksum, "drop" closes the connection, "stall"
+// sends nothing for stall.
 type converseEvent struct {
-	event, exception, payload string
+	event, exception, errorCode, payload string
+	broken                               string
+	stall                                time.Duration
 }
 
 // fakeConverse is Bedrock's Converse API: it records the requests and answers Converse with
@@ -68,7 +76,34 @@ func (f *fakeConverse) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
 			}
 		}
-		_ = enc.Encode(w, eventstream.Message{Headers: h, Payload: []byte(e.payload)})
+		if e.errorCode != "" {
+			h = eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("error")},
+				{Name: ":error-code", Value: eventstream.StringValue(e.errorCode)},
+				{Name: ":error-message", Value: eventstream.StringValue("header message")},
+			}
+		}
+		var msg bytes.Buffer
+		_ = enc.Encode(&msg, eventstream.Message{Headers: h, Payload: []byte(e.payload)})
+		switch e.broken {
+		case "truncate":
+			_, _ = w.Write(msg.Bytes()[:msg.Len()/2])
+			return
+		case "corrupt":
+			b := msg.Bytes()
+			b[len(b)-1] ^= 0xff
+		case "drop":
+			w.(http.Flusher).Flush()
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		case "stall":
+			w.(http.Flusher).Flush()
+			time.Sleep(e.stall)
+			continue
+		}
+		_, _ = w.Write(msg.Bytes())
 	}
 }
 
@@ -237,5 +272,110 @@ func TestBedrockConverseModel(t *testing.T) {
 		if id, region := upstream.BedrockConverseModel(tt.model); id != tt.id || region != tt.region {
 			t.Errorf("%s: (%q, %q), want (%q, %q)", tt.model, id, region, tt.id, tt.region)
 		}
+	}
+}
+
+// TestBedrockConverseEndpointSuffix: as LiteLLM, the endpoint drops an OpenAI route it ends with
+// (bedrock-runtime's OpenAI-compatible base) and its trailing slashes before the model's route.
+func TestBedrockConverseEndpointSuffix(t *testing.T) {
+	f := &fakeConverse{message: `{}`}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	for _, tt := range []struct{ suffix, path string }{
+		{"", "/model/amazon.nova-lite-v1%3A0/converse"},
+		{"//", "/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/openai/v1", "/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/openai/v1/", "/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/openai/v1/chat/completions", "/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/gw/v1/chat/completions", "/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/gw/chat/completions", "/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/gw/openai/v1/responses", "/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/gw/v1/responses", "/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/gw/responses", "/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		// one route only, and only at the end
+		{"/openai/v1/openai/v1", "/openai/v1/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/openai/v1/gw", "/openai/v1/gw/model/amazon.nova-lite-v1%3A0/converse"},
+		{"/v1", "/v1/model/amazon.nova-lite-v1%3A0/converse"},
+	} {
+		f.reqs = nil
+		sendConverse(t, upstream.New(srv.Client()), bedrockDeployment(srv.URL+tt.suffix, "amazon.nova-lite-v1:0"), `{"messages":[]}`)
+		if len(f.reqs) != 1 || f.reqs[0].URL.EscapedPath() != tt.path {
+			var got string
+			if len(f.reqs) > 0 {
+				got = f.reqs[0].URL.EscapedPath()
+			}
+			t.Errorf("%q: path %s, want %s", tt.suffix, got, tt.path)
+		}
+	}
+}
+
+// TestBedrockConverseErrorMessage: an error message of the stream (not an exception) is passed on
+// as an exception without a type, its payload the body, as LiteLLM reads it (botocore's status 400,
+// the payload as the message).
+func TestBedrockConverseErrorMessage(t *testing.T) {
+	f := &fakeConverse{events: []converseEvent{
+		{event: "messageStart", payload: `{"role":"assistant"}`},
+		{errorCode: "InternalFailure", payload: `{"message":"internal failure"}`},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	_, out := sendConverse(t, upstream.New(srv.Client()), bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0"), `{"stream":true,"messages":[]}`)
+	want := "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
+		"event: exception\ndata: {\"exceptionType\":\"\",\"message\":\"internal failure\",\"body\":\"{\\\"message\\\":\\\"internal failure\\\"}\"}\n\n"
+	if string(out) != want {
+		t.Errorf("stream\n%s\nwant\n%s", out, want)
+	}
+}
+
+// TestBedrockConverseBrokenStream: a stream whose body breaks ends with a "broken" event saying how.
+func TestBedrockConverseBrokenStream(t *testing.T) {
+	start := converseEvent{event: "messageStart", payload: `{"role":"assistant"}`}
+	delta := converseEvent{event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`}
+	for _, tt := range []struct {
+		name    string
+		events  []converseEvent
+		timeout time.Duration
+		want    converse.BrokenStream
+	}{
+		{"truncate", []converseEvent{start, delta, {event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"lo"}}`, broken: "truncate"}},
+			0, converse.BrokenStream{Reason: converse.BrokenUndecoded, Events: 2}},
+		{"corrupt", []converseEvent{start, delta, {event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"lo"}}`, broken: "corrupt"}},
+			0, converse.BrokenStream{Reason: converse.BrokenUndecodable, ParserError: "ChecksumMismatch", Events: 2}},
+		{"no events", nil, 0, converse.BrokenStream{Reason: converse.BrokenNoEvents}},
+		{"drop", []converseEvent{start, delta, {broken: "drop"}}, 0, converse.BrokenStream{Reason: converse.BrokenIncomplete, Events: 2, Chunked: true}},
+		// the timeout is between two reads, not on the whole stream
+		{"stall", []converseEvent{start, {broken: "stall", stall: 150 * time.Millisecond}, delta, {broken: "stall", stall: 150 * time.Millisecond}, delta, {broken: "stall", stall: time.Second}, delta},
+			500 * time.Millisecond, converse.BrokenStream{Reason: converse.BrokenTimeout, Events: 3}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeConverse{events: tt.events}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			d := bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0")
+			d.Timeout = tt.timeout
+			_, out := sendConverse(t, upstream.New(srv.Client()), d, `{"stream":true,"messages":[]}`)
+			events := strings.Split(strings.TrimSpace(string(out)), "\n\n")
+			last, ok := strings.CutPrefix(events[len(events)-1], "event: broken\ndata: ")
+			if !ok {
+				t.Fatalf("stream does not end broken:\n%s", out)
+			}
+			var got converse.BrokenStream
+			if err := json.Unmarshal([]byte(last), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Reason != tt.want.Reason || got.Events != tt.want.Events || got.ParserError != tt.want.ParserError ||
+				(tt.want.Reason == converse.BrokenIncomplete && !got.Chunked) {
+				t.Errorf("broken %+v, want %+v", got, tt.want)
+			}
+			if got.ContentType == nil || *got.ContentType != "application/vnd.amazon.eventstream" {
+				t.Errorf("content type %v", got.ContentType)
+			}
+			if tt.want.Reason == converse.BrokenUndecoded && (got.Undecoded <= 0 || got.Received <= got.Undecoded) {
+				t.Errorf("bytes %d received, %d undecoded", got.Received, got.Undecoded)
+			}
+			if len(events)-1 != tt.want.Events {
+				t.Errorf("%d events before the end, want %d", len(events)-1, tt.want.Events)
+			}
+		})
 	}
 }

@@ -57,6 +57,8 @@
 //     anthropic_beta list in additionalModelRequestFields is written.
 //   - get_optional_params' check that every parameter is supported: SupportedParams returns the
 //     list for the caller; provider passthrough parameters are merged by the caller.
+//   - EventStreamTally's "no recognized events" case (a body whose events are all of types the
+//     stream does not know), and the :event-type error statuses of a stream exception.
 //
 // # Approximations
 //
@@ -72,6 +74,10 @@
 //     ceil(characters/4); LiteLLM counts them with token_counter (tiktoken).
 //   - Tool names Bedrock could not take are restored from the request's tools (the optional
 //     params), not from LiteLLM's process-wide name cache.
+//   - BrokenStream.Received counts the bytes the decoder read, where LiteLLM counts the network
+//     chunks it fed the parser: for a body that stops decoding the two differ when more of the body
+//     came in the same chunk. A connection failure other than an incomplete body carries Go's error
+//     text where LiteLLM has aiohttp's.
 //   - A model absent from the snapshot gets the capabilities of its family (the
 //     "<family>zz-unlisted-v1:0" probe recorded by the generator) or of an unknown model.
 package converse
