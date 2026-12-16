@@ -69,6 +69,17 @@ var anthropicStream = sse(
 	`message_stop`, `{"type":"message_stop"}`,
 )
 
+// bedrockStreamInvocationMetrics is a streamed text answer from Bedrock, whose last chunk carries
+// Bedrock's invocation metrics.
+var bedrockStreamInvocationMetrics = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_5","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":4,"cache_read_input_tokens":8,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+	`message_stop`, `{"type":"message_stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":12,"outputTokenCount":5,"invocationLatency":420,"firstByteLatency":180,"cacheReadInputTokenCount":8,"cacheWriteInputTokenCount":4}}`,
+)
+
 // anthropicStreamToolUse is a streamed tool call.
 var anthropicStreamToolUse = sse(
 	`message_start`, `{"type":"message_start","message":{"id":"msg_up_4","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`,

@@ -308,5 +308,37 @@ func TestBedrockClaude(t *testing.T) {
 			replies: []reply{errorReply(http.StatusBadRequest, bedrockError400, bedrockErrorType("ValidationException"))},
 			logs:    1,
 		},
+		{
+			name: "messages/context-management",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"},` +
+					`{"type":"clear_tool_uses_20250919","trigger":{"type":"input_tokens","value":30000}}]},"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/compaction",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"compaction":{"trigger":{"type":"input_tokens","value":100000}},"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/stream-invocation-metrics",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamInvocationMetrics}},
+			logs:    1,
+			// as messages/stream: the ping overtakes content_block_start
+			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/refused-speed",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/no-max-tokens",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
+		},
 	})
 }

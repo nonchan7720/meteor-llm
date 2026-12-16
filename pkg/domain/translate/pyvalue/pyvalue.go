@@ -1,4 +1,6 @@
-package messagesbridge
+// Package pyvalue reproduces how LiteLLM's Python code reads decoded JSON values (numbers as json.Number):
+// truthiness, int(), str(), repr() and json.dumps(), for the translations that port it.
+package pyvalue
 
 import (
 	"encoding/json"
@@ -12,12 +14,10 @@ import (
 	"unicode/utf8"
 )
 
-// The helpers below reproduce how LiteLLM's Python code reads JSON values: Python truthiness, str(), repr()
-// and json.dumps(). Go maps keep no key order, so wherever Python would follow insertion order the keys are
-// sorted instead.
+// Go maps keep no key order, so wherever Python would follow insertion order the keys are sorted instead.
 
-// mbTruthy is Python's bool(v) for a decoded JSON value.
-func mbTruthy(v any) bool {
+// Truthy is Python's bool(v) for a decoded JSON value.
+func Truthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
 		return false
@@ -30,15 +30,15 @@ func mbTruthy(v any) bool {
 	case map[string]any:
 		return len(x) > 0
 	default:
-		if f, ok := mbNumber(v); ok {
+		if f, ok := Number(v); ok {
 			return f != 0
 		}
 		return true
 	}
 }
 
-// mbNumber is v as a float when it is a JSON number (Python int or float, never bool).
-func mbNumber(v any) (float64, bool) {
+// Number is v as a float when it is a JSON number (Python int or float, never bool).
+func Number(v any) (float64, bool) {
 	switch x := v.(type) {
 	case json.Number:
 		f, err := x.Float64()
@@ -67,8 +67,8 @@ func mbNumber(v any) (float64, bool) {
 	}
 }
 
-// mbIsInt reports whether v is a JSON number Python decodes as an int.
-func mbIsInt(v any) bool {
+// IsInt reports whether v is a JSON number Python decodes as an int.
+func IsInt(v any) bool {
 	switch x := v.(type) {
 	case json.Number:
 		return !strings.ContainsAny(string(x), ".eE")
@@ -79,22 +79,22 @@ func mbIsInt(v any) bool {
 	}
 }
 
-// mbInt is Python's int(v) for a JSON number, truncating a float toward zero.
-func mbInt(v any) (int64, bool) {
-	if n, ok := v.(json.Number); ok && mbIsInt(n) {
+// Int is Python's int(v) for a JSON number, truncating a float toward zero.
+func Int(v any) (int64, bool) {
+	if n, ok := v.(json.Number); ok && IsInt(n) {
 		if i, err := n.Int64(); err == nil {
 			return i, true
 		}
 	}
-	f, ok := mbNumber(v)
+	f, ok := Number(v)
 	if !ok || math.IsInf(f, 0) || math.IsNaN(f) {
 		return 0, false
 	}
 	return int64(f), true
 }
 
-// mbPyTypeName is type(v).__name__ for a decoded JSON value.
-func mbPyTypeName(v any) string {
+// TypeName is type(v).__name__ for a decoded JSON value.
+func TypeName(v any) string {
 	switch v.(type) {
 	case nil:
 		return "NoneType"
@@ -107,30 +107,30 @@ func mbPyTypeName(v any) string {
 	case map[string]any:
 		return "dict"
 	}
-	if mbIsInt(v) {
+	if IsInt(v) {
 		return "int"
 	}
-	if _, ok := mbNumber(v); ok {
+	if _, ok := Number(v); ok {
 		return "float"
 	}
 	return fmt.Sprintf("%T", v)
 }
 
-// mbPyNumber is a JSON number as Python prints it: an int as is, a float in its shortest repr.
-func mbPyNumber(v any) string {
-	if mbIsInt(v) {
+// numberString is a JSON number as Python prints it: an int as is, a float in its shortest repr.
+func numberString(v any) string {
+	if IsInt(v) {
 		if n, ok := v.(json.Number); ok {
 			return string(n)
 		}
-		i, _ := mbInt(v)
+		i, _ := Int(v)
 		return strconv.FormatInt(i, 10)
 	}
-	f, _ := mbNumber(v)
-	return mbPyFloat(f)
+	f, _ := Number(v)
+	return pyFloat(f)
 }
 
-// mbPyFloat is Python's repr of a float.
-func mbPyFloat(f float64) string {
+// pyFloat is Python's repr of a float.
+func pyFloat(f float64) string {
 	switch {
 	case math.IsNaN(f):
 		return "nan"
@@ -151,16 +151,16 @@ func mbPyFloat(f float64) string {
 	return s
 }
 
-// mbPyStr is Python's str(v).
-func mbPyStr(v any) string {
+// Str is Python's str(v).
+func Str(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return mbPyRepr(v)
+	return Repr(v)
 }
 
-// mbPyRepr is Python's repr(v), the !r conversion of an f-string.
-func mbPyRepr(v any) string {
+// Repr is Python's repr(v), the !r conversion of an f-string.
+func Repr(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "None"
@@ -170,28 +170,28 @@ func mbPyRepr(v any) string {
 		}
 		return "False"
 	case string:
-		return mbPyReprString(x)
+		return ReprString(x)
 	case []any:
 		parts := make([]string, 0, len(x))
 		for _, item := range x {
-			parts = append(parts, mbPyRepr(item))
+			parts = append(parts, Repr(item))
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	case map[string]any:
 		parts := make([]string, 0, len(x))
 		for _, k := range slices.Sorted(maps.Keys(x)) {
-			parts = append(parts, mbPyReprString(k)+": "+mbPyRepr(x[k]))
+			parts = append(parts, ReprString(k)+": "+Repr(x[k]))
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
-	if _, ok := mbNumber(v); ok {
-		return mbPyNumber(v)
+	if _, ok := Number(v); ok {
+		return numberString(v)
 	}
 	return fmt.Sprint(v)
 }
 
-// mbPyReprString is Python's repr of a str: single quotes unless only double quotes avoid escaping.
-func mbPyReprString(s string) string {
+// ReprString is Python's repr of a str: single quotes unless only double quotes avoid escaping.
+func ReprString(s string) string {
 	quote := byte('\'')
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
 		quote = '"'
@@ -225,28 +225,28 @@ func mbPyReprString(s string) string {
 	return b.String()
 }
 
-// mbPyDumps is Python's json.dumps(v) with its defaults: ", " and ": " separators and ASCII-only output.
-func mbPyDumps(v any) string {
+// Dumps is Python's json.dumps(v) with its defaults: ", " and ": " separators and ASCII-only output.
+func Dumps(v any) string {
 	var b strings.Builder
-	mbPyDumpsTo(&b, v)
+	dumpsTo(&b, v)
 	return b.String()
 }
 
-func mbPyDumpsTo(b *strings.Builder, v any) {
+func dumpsTo(b *strings.Builder, v any) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
 	case bool:
 		b.WriteString(strconv.FormatBool(x))
 	case string:
-		mbPyDumpsString(b, x)
+		dumpsString(b, x)
 	case []any:
 		b.WriteByte('[')
 		for i, item := range x {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			mbPyDumpsTo(b, item)
+			dumpsTo(b, item)
 		}
 		b.WriteByte(']')
 	case map[string]any:
@@ -255,14 +255,14 @@ func mbPyDumpsTo(b *strings.Builder, v any) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			mbPyDumpsString(b, k)
+			dumpsString(b, k)
 			b.WriteString(": ")
-			mbPyDumpsTo(b, x[k])
+			dumpsTo(b, x[k])
 		}
 		b.WriteByte('}')
 	default:
-		if _, ok := mbNumber(v); ok {
-			s := mbPyNumber(v)
+		if _, ok := Number(v); ok {
+			s := numberString(v)
 			switch s {
 			case "inf":
 				s = "Infinity"
@@ -274,11 +274,11 @@ func mbPyDumpsTo(b *strings.Builder, v any) {
 			b.WriteString(s)
 			return
 		}
-		mbPyDumpsString(b, fmt.Sprint(v))
+		dumpsString(b, fmt.Sprint(v))
 	}
 }
 
-func mbPyDumpsString(b *strings.Builder, s string) {
+func dumpsString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -311,19 +311,19 @@ func mbPyDumpsString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// mbDeepCopy copies a decoded JSON value, so the output never shares a map or slice with the input.
-func mbDeepCopy(v any) any {
+// DeepCopy copies a decoded JSON value, so the output never shares a map or slice with the input.
+func DeepCopy(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
-			out[k] = mbDeepCopy(val)
+			out[k] = DeepCopy(val)
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = mbDeepCopy(val)
+			out[i] = DeepCopy(val)
 		}
 		return out
 	default:
@@ -331,30 +331,30 @@ func mbDeepCopy(v any) any {
 	}
 }
 
-// mbGet is Python's mapping.get(key, fallback).
-func mbGet(m map[string]any, key string, fallback any) any {
+// Get is Python's mapping.get(key, fallback).
+func Get(m map[string]any, key string, fallback any) any {
 	if v, ok := m[key]; ok {
 		return v
 	}
 	return fallback
 }
 
-// mbMap is v as a JSON object, or nil.
-func mbMap(v any) map[string]any {
+// Map is v as a JSON object, or nil.
+func Map(v any) map[string]any {
 	m, _ := v.(map[string]any)
 	return m
 }
 
-// mbList is v as a JSON array, or nil.
-func mbList(v any) []any {
+// List is v as a JSON array, or nil.
+func List(v any) []any {
 	l, _ := v.([]any)
 	return l
 }
 
-// mbMaps is the JSON objects of a JSON array, others skipped.
-func mbMaps(v any) []map[string]any {
+// Maps is the JSON objects of a JSON array, others skipped.
+func Maps(v any) []map[string]any {
 	var out []map[string]any
-	for _, item := range mbList(v) {
+	for _, item := range List(v) {
 		if m, ok := item.(map[string]any); ok {
 			out = append(out, m)
 		}
@@ -362,8 +362,8 @@ func mbMaps(v any) []map[string]any {
 	return out
 }
 
-// mbFirstRunes is s[:n] in Python, which counts code points.
-func mbFirstRunes(s string, n int) string {
+// FirstRunes is s[:n] in Python, which counts code points.
+func FirstRunes(s string, n int) string {
 	i := 0
 	for pos := range s {
 		if i == n {

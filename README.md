@@ -112,10 +112,11 @@ model_list:
 - リージョン: `aws_region_name` → ARN やモデルのパス（`bedrock/eu-west-1/anthropic.claude-...`）のリージョン → `AWS_REGION_NAME` → `AWS_REGION` → 共有設定（プロファイルのリージョン、`AWS_DEFAULT_REGION`）→ `us-west-2`。
 - 送り先: LiteLLM の InvokeModel と同じく `api_base` → `aws_bedrock_runtime_endpoint` → 環境変数 `AWS_BEDROCK_RUNTIME_ENDPOINT` → リージョンの既定。
 - `invoke/` とリージョンのパスはモデル ID から外します。ARN（推論プロファイル）も使えます。
-- ボディは LiteLLM と同じく変換します。`anthropic_version: bedrock-2023-05-31` を補い、`model` と `stream` を外し、`anthropic-beta` ヘッダは Bedrock が受け付けるものだけを対応表で変換してボディの `anthropic_beta` に入れます。`cache_control` からは Bedrock が拒否する `scope` を外し、Bedrock が受け付けないフィールドは送りません。
+- ボディは LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じく変換します（`pkg/domain/translate/bedrockinvoke`。期待値は LiteLLM の公式イメージ内で LiteLLM 自身を動かして生成）。`anthropic_version: bedrock-2023-05-31` を入れ、`model` と `stream` を外し、`reasoning_effort` や `thinking` をモデルが受け付ける形（adaptive thinking と `output_config.effort`、thinking の予算、モデルごとの effort 上限）に直し、structured output はモデルに応じて `output_config.format` か最後の user ターンへの埋め込みにし、`context_management` は Bedrock が受け付ける edit だけを残します。`anthropic_beta` はクライアントの `anthropic-beta` と使っている機能から作り、Bedrock の名前に変換します。`cache_control` からは Bedrock が拒否する `scope` を外し、LiteLLM が拒否するリクエスト（`speed`、サンプリングパラメータを持たないモデルへの `temperature` など）は LiteLLM と同じステータスとメッセージで返します。
+- ストリームは LiteLLM と同じく、`amazon-bedrock-invocationMetrics` をそのチャンクの `usage` に移し、`message_delta` の usage を `message_stop` の時点で補い、`message_stop` なしで終わったストリームは LiteLLM の incomplete-stream エラーで閉じます。
 - Bedrock のエラーはステータスを保ったまま Messages API のエラー形式で返します。Bedrock の応答ヘッダ（`x-amzn-requestid` など）は他のプロバイダと同じく `llm_provider-` を付けて返します。STS などで認証情報を得られなかった場合は Bedrock のエラーではないので 500 になります。SDK のリトライはしません（LiteLLM も botocore のリトライを使いません）。
 - まだ対応していないもの（400 を返します）: Bedrock への Responses API と `count_tokens`、Claude 以外のモデルと `converse/` 経路（LiteLLM はこれらを Converse API で送ります）。
-- LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。モデルやリクエストに応じた beta やフィールドの細かな調整（ツール検索・thinking・structured outputs など）はまだで、`test/compat/known_test.go` に一覧があります。
+- LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
 
 ### ガードレール
 
