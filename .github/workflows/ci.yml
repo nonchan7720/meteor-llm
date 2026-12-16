@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-  # the live tests depend on free providers: run them daily too, to notice when one goes away
+  # the live tests depend on free providers: run them daily too, to notice when one goes away (only
+  # the live job runs then, and a test the upstream fails is a failure, not a skip)
   schedule:
     - cron: "17 21 * * *"
   workflow_dispatch:
@@ -13,11 +14,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # the scheduled run is on main too: it must neither cancel a push's run nor be cancelled by one
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   ci:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,6 +36,7 @@ jobs:
 
   # the key store on the database servers it supports (SQLite runs in the job above)
   databases:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -67,6 +71,7 @@ jobs:
   # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
   compat:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -80,10 +85,12 @@ jobs:
       - run: mise run test:compat
 
   # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI (test/live).
-  # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down.
+  # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down
+  # (in the scheduled run it fails instead).
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # past go test's own -timeout 30m, so a hung upstream ends with go test's report
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,3 +100,5 @@ jobs:
           install: true
           cache: true
       - run: mise run test:live
+        env:
+          METEOR_LIVE_STRICT: ${{ github.event_name == 'schedule' }}
