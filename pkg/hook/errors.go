@@ -73,3 +73,15 @@ type GuardrailRaisedError struct {
 func (e *GuardrailRaisedError) Error() string {
 	return e.Message
 }
+
+// ServiceError is a failure of a service a hook depends on (e.g. a guardrail provider answered with an
+// error). It is not a verdict: the guardrail failed to respond. The client receives StatusCode.
+type ServiceError struct {
+	Service    string
+	StatusCode int
+	Message    string
+}
+
+func (e *ServiceError) Error() string {
+	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
+}

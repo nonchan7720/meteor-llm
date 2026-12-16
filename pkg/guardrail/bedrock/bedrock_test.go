@@ -1,0 +1,288 @@
+package bedrock_test
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/guardrail/bedrock"
+	"github.com/nonchan7720/meteor-llm/pkg/hook"
+)
+
+type capturedRequest struct {
+	Path          string
+	Authorization string
+	Body          map[string]any
+}
+
+// fakeBedrock answers ApplyGuardrail with the given JSON body and status, and records the requests.
+func fakeBedrock(t *testing.T, status int, body string) (*httptest.Server, func() []capturedRequest) {
+	t.Helper()
+	return newFakeBedrock(t, false, status, body)
+}
+
+// fakeBedrockTLS is fakeBedrock over HTTPS, trusted by the SDK through AWS_CA_BUNDLE.
+func fakeBedrockTLS(t *testing.T, status int, body string) (*httptest.Server, func() []capturedRequest) {
+	t.Helper()
+	srv, reqs := newFakeBedrock(t, true, status, body)
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CA_BUNDLE", path)
+	return srv, reqs
+}
+
+func newFakeBedrock(t *testing.T, tls bool, status int, body string) (*httptest.Server, func() []capturedRequest) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []capturedRequest
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		mu.Lock()
+		reqs = append(reqs, capturedRequest{Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), Body: m})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if status != http.StatusOK {
+			w.Header().Set("X-Amzn-ErrorType", "ValidationException")
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	})
+	var srv *httptest.Server
+	if tls {
+		srv = httptest.NewTLSServer(handler)
+	} else {
+		srv = httptest.NewServer(handler)
+	}
+	t.Cleanup(srv.Close)
+	return srv, func() []capturedRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]capturedRequest(nil), reqs...)
+	}
+}
+
+func newGuardrail(t *testing.T, endpoint string, extra map[string]any) guardrail.Guardrail {
+	t.Helper()
+	params := guardrail.Params{
+		"guardrailIdentifier":          "gid",
+		"guardrailVersion":             "1",
+		"aws_region_name":              "us-east-1",
+		"aws_access_key_id":            "AKIDEXAMPLE",
+		"aws_secret_access_key":        "secret",
+		"aws_bedrock_runtime_endpoint": endpoint,
+	}
+	for k, v := range extra {
+		params[k] = v
+	}
+	g, err := bedrock.New(guardrail.Base{Name: "bedrock-guard", Mode: guardrail.Mode{guardrail.PreCall, guardrail.PostCall}, DefaultOn: true}, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func apply(t *testing.T, g guardrail.Guardrail, texts []string, inputType guardrail.InputType) (guardrail.Inputs, *hook.Request, error) {
+	t.Helper()
+	req := &hook.Request{Body: map[string]any{}, Model: "gpt-4o"}
+	out, err := guardrail.Apply(context.Background(), g, guardrail.Inputs{Texts: texts}, req, inputType, guardrail.PreCall)
+	return out, req, err
+}
+
+func TestAllowSendsInputContent(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[{}]}`)
+	g := newGuardrail(t, srv.URL, nil)
+
+	out, req, err := apply(t, g, []string{"hello", "world"}, guardrail.InputRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(out.Texts, ",") != "hello,world" {
+		t.Fatalf("texts = %v", out.Texts)
+	}
+	got := reqs()
+	if len(got) != 1 {
+		t.Fatalf("requests = %d", len(got))
+	}
+	if got[0].Path != "/guardrail/gid/version/1/apply" {
+		t.Fatalf("path = %s", got[0].Path)
+	}
+	if !strings.HasPrefix(got[0].Authorization, "AWS4-HMAC-SHA256 ") || !strings.Contains(got[0].Authorization, "/us-east-1/bedrock/aws4_request") {
+		t.Fatalf("authorization = %q", got[0].Authorization)
+	}
+	if got[0].Body["source"] != "INPUT" {
+		t.Fatalf("source = %v", got[0].Body["source"])
+	}
+	content, _ := json.Marshal(got[0].Body["content"])
+	if string(content) != `[{"text":{"text":"hello"}},{"text":{"text":"world"}}]` {
+		t.Fatalf("content = %s", content)
+	}
+	if req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailSuccess {
+		t.Fatalf("status = %v", req.GuardrailInformation[0].GuardrailStatus)
+	}
+	native, ok := req.GuardrailInformation[0].GuardrailResponse.(map[string]any)
+	if !ok || native["action"] != "NONE" {
+		t.Fatalf("native response = %#v", req.GuardrailInformation[0].GuardrailResponse)
+	}
+}
+
+func TestResponseUsesOutputSource(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[]}`)
+	g := newGuardrail(t, srv.URL, nil)
+	if _, _, err := apply(t, g, []string{"answer"}, guardrail.InputResponse); err != nil {
+		t.Fatal(err)
+	}
+	if reqs()[0].Body["source"] != "OUTPUT" {
+		t.Fatalf("source = %v", reqs()[0].Body["source"])
+	}
+}
+
+func TestNoTextsSkipsTheCall(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE"}`)
+	g := newGuardrail(t, srv.URL, nil)
+	if _, _, err := apply(t, g, []string{"", ""}, guardrail.InputRequest); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(reqs()); n != 0 {
+		t.Fatalf("requests = %d, want 0", n)
+	}
+}
+
+const blockedResponse = `{
+  "action": "GUARDRAIL_INTERVENED",
+  "outputs": [{"text": "Sorry, I cannot help with that."}],
+  "assessments": [{
+    "topicPolicy": {"topics": [{"name": "Finance", "type": "DENY", "action": "BLOCKED"}]},
+    "sensitiveInformationPolicy": {"piiEntities": [{"type": "EMAIL", "match": "a@example.com", "action": "BLOCKED"}]}
+  }]
+}`
+
+func TestBlockedReturnsHTTPError(t *testing.T) {
+	srv, _ := fakeBedrock(t, 200, blockedResponse)
+	g := newGuardrail(t, srv.URL, nil)
+
+	_, req, err := apply(t, g, []string{"invest my money"}, guardrail.InputRequest)
+	var httpErr *hook.HTTPError
+	if !errors.As(err, &httpErr) {
+		t.Fatalf("err = %v, want *hook.HTTPError", err)
+	}
+	if httpErr.StatusCode != 400 {
+		t.Fatalf("status = %d", httpErr.StatusCode)
+	}
+	got, _ := json.Marshal(httpErr.Detail)
+	want := `{"assessments":[{"matches":[{"action":"BLOCKED","category":"topics","name":"Finance","type":"DENY"}],"policy":"topicPolicy"},` +
+		`{"matches":[{"action":"BLOCKED","category":"piiEntities","match":"[REDACTED]","type":"EMAIL"}],"policy":"sensitiveInformationPolicy"}],` +
+		`"bedrock_guardrail_response":"Sorry, I cannot help with that.","error":"Violated guardrail policy","guardrailIdentifier":"gid","guardrailVersion":"1"}`
+	if string(got) != want {
+		t.Fatalf("detail =\n%s\nwant\n%s", got, want)
+	}
+	if req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailIntervened {
+		t.Fatalf("status = %v", req.GuardrailInformation[0].GuardrailStatus)
+	}
+	native, _ := json.Marshal(req.GuardrailInformation[0].GuardrailResponse)
+	if strings.Contains(string(native), "a@example.com") {
+		t.Fatalf("the logged response leaks the match: %s", native)
+	}
+}
+
+func TestDisableExceptionOnBlock(t *testing.T) {
+	srv, _ := fakeBedrock(t, 200, blockedResponse)
+	g := newGuardrail(t, srv.URL, map[string]any{"disable_exception_on_block": true})
+
+	_, _, err := apply(t, g, []string{"invest my money"}, guardrail.InputRequest)
+	var modify *hook.ModifyResponseError
+	if !errors.As(err, &modify) {
+		t.Fatalf("err = %v, want *hook.ModifyResponseError", err)
+	}
+	if modify.Message != "Sorry, I cannot help with that." || modify.GuardrailName != "bedrock-guard" || modify.Model != "gpt-4o" {
+		t.Fatalf("modify = %+v", modify)
+	}
+}
+
+func TestAnonymizedMasksTexts(t *testing.T) {
+	srv, _ := fakeBedrock(t, 200, `{
+	  "action": "GUARDRAIL_INTERVENED",
+	  "outputs": [{"text": "my email is {EMAIL}"}, {"text": "call {PHONE}"}],
+	  "assessments": [{"sensitiveInformationPolicy": {"piiEntities": [
+	    {"type": "EMAIL", "match": "a@example.com", "action": "ANONYMIZED"},
+	    {"type": "PHONE", "match": "555-0100", "action": "ANONYMIZED"}
+	  ]}}]
+	}`)
+	g := newGuardrail(t, srv.URL, nil)
+
+	out, req, err := apply(t, g, []string{"my email is a@example.com", "", "call 555-0100"}, guardrail.InputRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(out.Texts, "|") != "my email is {EMAIL}||call {PHONE}" {
+		t.Fatalf("texts = %q", out.Texts)
+	}
+	if req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailSuccess {
+		t.Fatalf("status = %v", req.GuardrailInformation[0].GuardrailStatus)
+	}
+}
+
+func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
+	srv, _ := fakeBedrock(t, 200, `{
+	  "action": "GUARDRAIL_INTERVENED",
+	  "outputs": [{"text": "{EMAIL} {PHONE}"}],
+	  "assessments": [{"sensitiveInformationPolicy": {"piiEntities": [{"type": "EMAIL", "action": "ANONYMIZED"}]}}]
+	}`)
+	g := newGuardrail(t, srv.URL, nil)
+	if _, _, err := apply(t, g, []string{"a@example.com", "555-0100"}, guardrail.InputRequest); err == nil {
+		t.Fatal("expected an error: masked output cannot be written back, and passing the unmasked texts would leak them")
+	}
+}
+
+func TestProviderErrorIsNotABlock(t *testing.T) {
+	srv, _ := fakeBedrock(t, 400, `{"message":"The guardrail identifier is invalid."}`)
+	g := newGuardrail(t, srv.URL, nil)
+
+	_, req, err := apply(t, g, []string{"hello"}, guardrail.InputRequest)
+	var svcErr *hook.ServiceError
+	if !errors.As(err, &svcErr) {
+		t.Fatalf("err = %v, want *hook.ServiceError", err)
+	}
+	if svcErr.StatusCode != 400 || svcErr.Message != "The guardrail identifier is invalid." {
+		t.Fatalf("err = %+v", svcErr)
+	}
+	if req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailFailedToRespond {
+		t.Fatalf("status = %v", req.GuardrailInformation[0].GuardrailStatus)
+	}
+}
+
+func TestBearerToken(t *testing.T) {
+	srv, reqs := fakeBedrockTLS(t, 200, `{"action":"NONE"}`)
+	g := newGuardrail(t, srv.URL, map[string]any{"api_key": "bedrock-api-key", "aws_access_key_id": nil, "aws_secret_access_key": nil})
+	if _, _, err := apply(t, g, []string{"hello"}, guardrail.InputRequest); err != nil {
+		t.Fatal(err)
+	}
+	if got := reqs()[0].Authorization; got != "Bearer bedrock-api-key" {
+		t.Fatalf("authorization = %q", got)
+	}
+}
+
+func TestConfigValidation(t *testing.T) {
+	base := guardrail.Base{Name: "b", Mode: guardrail.Mode{guardrail.PreCall}}
+	if _, err := bedrock.New(base, guardrail.Params{"guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
+		t.Fatal("expected an error without guardrailIdentifier")
+	}
+	base.Mode = guardrail.Mode{guardrail.LoggingOnly}
+	if _, err := bedrock.New(base, guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
+		t.Fatal("expected an error for an unsupported mode")
+	}
+}
