@@ -310,3 +310,49 @@ func TestBedrockClaude(t *testing.T) {
 		},
 	})
 }
+
+// TestBedrockConverse: the Responses API on Bedrock deployments goes to Converse, for Claude and for
+// a model LiteLLM reaches through Converse alone.
+func TestBedrockConverse(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name: "responses-claude/text",
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"claude-bedrock","input":"Say hello","instructions":"Be brief","max_output_tokens":256,"temperature":0.2}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/text",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":[{"role":"user","content":"Say hello"}],"top_p":0.9}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name: "responses-claude/tool-round-trip",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"tool_choice":"auto","input":[` +
+				`{"role":"user","content":"Weather in Tokyo?"},` +
+				`{"type":"function_call","call_id":"call_prev","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},` +
+				`{"type":"function_call_output","call_id":"call_prev","output":"Sunny"},` +
+				`{"role":"user","content":"And Tokyo?"}]}`},
+			replies: []reply{jsonReply(converseToolUse)},
+		},
+		{
+			name:    "responses-nova/stream-tool",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","tools":[` + weatherToolOpenAI + `],"input":"Weather in Tokyo?","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
+		},
+		{
+			name:    "responses-nova/upstream-400",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+	})
+}

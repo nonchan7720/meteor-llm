@@ -107,3 +107,36 @@ func errorReply(status int, body string, header map[string]string) reply {
 const weatherToolOpenAI = `{"type":"function","name":"get_weather","description":"Get the weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
 
 const weatherToolAnthropic = `{"name":"get_weather","description":"Get the weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
+
+// converseText is Bedrock Converse's text answer.
+const converseText = `{"output":{"message":{"role":"assistant","content":[{"text":"Hello from upstream."}]}},"stopReason":"end_turn",` +
+	`"usage":{"inputTokens":12,"outputTokens":5,"totalTokens":17},"metrics":{"latencyMs":321}}`
+
+// converseToolUse is Bedrock Converse's tool call.
+const converseToolUse = `{"output":{"message":{"role":"assistant","content":[{"text":"Let me check."},` +
+	`{"toolUse":{"toolUseId":"tooluse_up_1","name":"get_weather","input":{"city":"Tokyo"}}}]}},"stopReason":"tool_use",` +
+	`"usage":{"inputTokens":40,"outputTokens":15,"totalTokens":55,"cacheReadInputTokens":8,"cacheWriteInputTokens":4},"metrics":{"latencyMs":400}}`
+
+// converseStream is Bedrock ConverseStream's text answer, event by event.
+var converseStream = sse(
+	`messageStart`, `{"role":"assistant","p":"abc"}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hello"},"p":"abcd"}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":" from upstream."},"p":"ab"}`,
+	`contentBlockStop`, `{"contentBlockIndex":0,"p":"abc"}`,
+	`messageStop`, `{"stopReason":"end_turn","p":"a"}`,
+	`metadata`, `{"usage":{"inputTokens":12,"outputTokens":5,"totalTokens":17},"metrics":{"latencyMs":321},"p":"ab"}`,
+)
+
+// converseStreamToolUse is Bedrock ConverseStream's tool call.
+var converseStreamToolUse = sse(
+	`messageStart`, `{"role":"assistant"}`,
+	`contentBlockStart`, `{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"tooluse_up_2","name":"get_weather"}}}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"{\"city\": "}}}`,
+	`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"toolUse":{"input":"\"Tokyo\"}"}}}`,
+	`contentBlockStop`, `{"contentBlockIndex":0}`,
+	`messageStop`, `{"stopReason":"tool_use"}`,
+	`metadata`, `{"usage":{"inputTokens":40,"outputTokens":15,"totalTokens":55},"metrics":{"latencyMs":400}}`,
+)
+
+// converseError400 is Bedrock Converse's refusal.
+const converseError400 = `{"message":"The model returned the following errors: Malformed input request, please reformat your input and try again."}`
