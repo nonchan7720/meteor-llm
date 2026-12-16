@@ -32,3 +32,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# build output
+/bin/
+
+# feedback-gate state
+.claude/.gate-status/
