@@ -1,9 +1,6 @@
 // Package apikey is the proxy's virtual keys (LiteLLM's LiteLLM_VerificationToken): keys the master key
 // issues, each naming who calls with it. A key is stored by its hash only; the key itself is shown once,
 // when it is made.
-//
-// TODO(key-management): the master key's API to make, change and delete keys (LiteLLM's /key/generate,
-// /key/update, /key/delete, /key/info, /key/list) is the next step; until then keys are stored directly.
 package apikey
 
 import (

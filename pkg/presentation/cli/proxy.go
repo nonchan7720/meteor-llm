@@ -11,6 +11,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/keyadmin"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -53,5 +54,10 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
 	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks)).Register(a.mux)
+	var keys *keyadmin.Service
+	if a.keys != nil {
+		keys = keyadmin.New(a.keys)
+	}
+	handler.NewKeys(a.auth, keys).Register(a.mux)
 	return a.mux, a.close, nil
 }
