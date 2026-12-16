@@ -1,6 +1,7 @@
 package responsesbridge
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,6 +104,9 @@ func rbWritePyJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool
 			rbWritePyJSON(b, x[k], itemSep, keySep, ascii)
 		}
 		b.WriteByte('}')
+	case json.Number:
+		// A number no float holds keeps its text, as LiteLLM's SourceNumber does.
+		b.WriteString(rbPyNumber(x))
 	default:
 		if rbIsNumber(v) {
 			if f, ok := v.(float64); ok {

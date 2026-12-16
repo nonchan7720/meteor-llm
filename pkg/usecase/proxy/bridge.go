@@ -3,6 +3,7 @@ package proxy
 import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
@@ -16,6 +17,8 @@ type bridge struct {
 	request func(body map[string]any, model string) (map[string]any, error)
 	// response translates the upstream response for the client; req is the client's body.
 	response func(resp, req map[string]any, model string) (map[string]any, error)
+	// stream translates the upstream event stream for the client; req is the client's body.
+	stream func(req map[string]any, model string) translate.Stream
 }
 
 // bridges are the translations by the client's call type and the deployment's provider.
@@ -27,12 +30,14 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 		response: func(resp, _ map[string]any, model string) (map[string]any, error) {
 			return messagesbridge.ToMessagesResponse(resp, model)
 		},
+		stream: messagesbridge.NewMessagesStream,
 	}},
 	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
 	hook.CallTypeResponses: {llm.ProviderAnthropic: {
 		path:     "/v1/messages",
 		request:  responsesbridge.ToAnthropicRequest,
 		response: responsesbridge.ToResponsesResponse,
+		stream:   responsesbridge.NewResponsesStream,
 	}},
 }
 

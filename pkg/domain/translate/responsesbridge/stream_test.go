@@ -1,0 +1,1276 @@
+package responsesbridge
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+)
+
+// Tests of the streaming direction, ported from LiteLLM's
+// tests/unit/responses/litellm_completion_transformation/test_streaming_iterator_transformation.py,
+// the stream cases of test_anthropic_responses_bridge.py and the chunk parser cases of
+// tests/unit/llms/anthropic/chat/test_anthropic_chat_handler.py. LiteLLM's iterator tests feed chat
+// chunks; here the same streams are written as the Anthropic events that produce them.
+
+// rbTestStreamEvent is one event the stream emitted.
+type rbTestStreamEvent struct {
+	name string
+	data map[string]any
+}
+
+func rbTestJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal %#v: %v", v, err)
+	}
+	return string(raw)
+}
+
+// rbTestFeed sends Anthropic events (JSON documents, the SSE event name left empty) to the stream.
+func rbTestFeed(t *testing.T, stream translate.Stream, emit translate.Emit, events ...string) {
+	t.Helper()
+	for _, e := range events {
+		if err := stream.Event("", []byte(e), emit); err != nil {
+			t.Fatalf("Event(%s): %v", e, err)
+		}
+	}
+}
+
+// rbTestCollector gathers emitted events, checking that each is named after its type.
+func rbTestCollector(t *testing.T, out *[]rbTestStreamEvent) func(string, []byte) {
+	t.Helper()
+	return func(name string, data []byte) {
+		event := rbTestDecode(t, string(data))
+		if event["type"] != name {
+			t.Errorf("event %q carries type %v", name, event["type"])
+		}
+		*out = append(*out, rbTestStreamEvent{name, event})
+	}
+}
+
+// rbTestCheckSequence fails unless the events are numbered 0, 1, 2, ... in the order emitted
+// (test_every_event_serializes_its_position_in_the_stream_from_zero).
+func rbTestCheckSequence(t *testing.T, events []rbTestStreamEvent) {
+	t.Helper()
+	for i, e := range events {
+		if n, ok := rbInteger(e.data["sequence_number"]); !ok || n != int64(i) {
+			t.Errorf("event %d (%s) has sequence_number %v", i, e.name, e.data["sequence_number"])
+		}
+	}
+}
+
+// rbTestRunStream streams the Anthropic events answering the Responses request req and closes the
+// stream.
+func rbTestRunStream(t *testing.T, req string, events ...string) []rbTestStreamEvent {
+	t.Helper()
+	stream := NewResponsesStream(rbTestDecode(t, req), rbTestModel)
+	var out []rbTestStreamEvent
+	emit := rbTestCollector(t, &out)
+	for _, e := range events {
+		if err := stream.Event("", []byte(e), emit); err != nil {
+			t.Fatalf("Event(%s): %v", e, err)
+		}
+	}
+	if err := stream.Close(emit); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	rbTestCheckSequence(t, out)
+	return out
+}
+
+func rbTestTypes(events []rbTestStreamEvent) []string {
+	types := make([]string, len(events))
+	for i, e := range events {
+		types[i] = e.name
+	}
+	return types
+}
+
+func rbTestOfType(events []rbTestStreamEvent, eventType string) []map[string]any {
+	var found []map[string]any
+	for _, e := range events {
+		if e.name == eventType {
+			found = append(found, e.data)
+		}
+	}
+	return found
+}
+
+func rbTestEqualStrings(t *testing.T, got, want []string) {
+	t.Helper()
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// rbTestItem is the item of an output_item event.
+func rbTestItem(event map[string]any) map[string]any {
+	item, _ := rbObject(event["item"])
+	return item
+}
+
+// rbTestItemEvents lists (event type, item type) of the output_item.added and .done events.
+func rbTestItemEvents(events []rbTestStreamEvent) []string {
+	var out []string
+	for _, e := range events {
+		if e.name == "response.output_item.added" || e.name == "response.output_item.done" {
+			out = append(out, e.name+" "+rbTextOr(rbTestItem(e.data)["type"], ""))
+		}
+	}
+	return out
+}
+
+// rbTestFinal is the response of the stream's last event.
+func rbTestFinal(t *testing.T, events []rbTestStreamEvent) map[string]any {
+	t.Helper()
+	if len(events) == 0 {
+		t.Fatal("no events")
+	}
+	response, ok := rbObject(events[len(events)-1].data["response"])
+	if !ok {
+		t.Fatalf("last event %s carries no response", events[len(events)-1].name)
+	}
+	return response
+}
+
+func rbTestJoinedDeltas(events []rbTestStreamEvent, eventType string) string {
+	var b strings.Builder
+	for _, e := range rbTestOfType(events, eventType) {
+		b.WriteString(rbTextOr(e["delta"], ""))
+	}
+	return b.String()
+}
+
+// Anthropic events.
+
+func rbTestMessageStart(t *testing.T, model string, usage map[string]any) string {
+	t.Helper()
+	return rbTestJSON(t, map[string]any{"type": "message_start", "message": map[string]any{
+		"id": "msg_stream", "type": "message", "role": "assistant", "model": model, "content": []any{},
+		"stop_reason": nil, "stop_sequence": nil, "usage": usage,
+	}})
+}
+
+func rbTestBlock(t *testing.T, index int, block map[string]any, deltas ...map[string]any) []string {
+	t.Helper()
+	events := []string{rbTestJSON(t, map[string]any{"type": "content_block_start", "index": index, "content_block": block})}
+	for _, d := range deltas {
+		events = append(events, rbTestJSON(t, map[string]any{"type": "content_block_delta", "index": index, "delta": d}))
+	}
+	return append(events, rbTestJSON(t, map[string]any{"type": "content_block_stop", "index": index}))
+}
+
+func rbTestTextBlock(t *testing.T, index int, texts ...string) []string {
+	t.Helper()
+	deltas := make([]map[string]any, len(texts))
+	for i, text := range texts {
+		deltas[i] = map[string]any{"type": "text_delta", "text": text}
+	}
+	return rbTestBlock(t, index, map[string]any{"type": "text", "text": ""}, deltas...)
+}
+
+func rbTestToolBlock(t *testing.T, index int, blockType, id, name string, partials ...string) []string {
+	t.Helper()
+	deltas := make([]map[string]any, len(partials))
+	for i, p := range partials {
+		deltas[i] = map[string]any{"type": "input_json_delta", "partial_json": p}
+	}
+	block := map[string]any{"type": blockType, "id": id, "name": name}
+	if blockType == "tool_use" {
+		block["input"] = map[string]any{}
+	}
+	return rbTestBlock(t, index, block, deltas...)
+}
+
+func rbTestThinkingBlock(t *testing.T, index int, thinking, signature string) []string {
+	t.Helper()
+	return rbTestBlock(t, index, map[string]any{"type": "thinking", "thinking": ""},
+		map[string]any{"type": "thinking_delta", "thinking": thinking},
+		map[string]any{"type": "signature_delta", "signature": signature})
+}
+
+func rbTestMessageDelta(t *testing.T, delta map[string]any, outputTokens int) string {
+	t.Helper()
+	return rbTestJSON(t, map[string]any{"type": "message_delta", "delta": delta, "usage": map[string]any{"output_tokens": outputTokens}})
+}
+
+const rbTestMessageStop = `{"type": "message_stop"}`
+
+func rbTestEvents(groups ...any) []string {
+	var out []string
+	for _, g := range groups {
+		switch v := g.(type) {
+		case string:
+			out = append(out, v)
+		case []string:
+			out = append(out, v...)
+		}
+	}
+	return out
+}
+
+func rbTestUsage(input, output int) map[string]any {
+	return map[string]any{"input_tokens": input, "output_tokens": output}
+}
+
+const rbTestTextRequest = `{"model": "claude-sonnet-5-5", "input": "Who won the World Cup in 2022?", "max_output_tokens": 100, "stream": true}`
+
+func rbTestArgentinaStream(t *testing.T) []string {
+	t.Helper()
+	return rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(9, 1)),
+		rbTestTextBlock(t, 0, "Argentina ", "won."),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 4),
+		rbTestMessageStop,
+	)
+}
+
+// test_streamed_responses_over_anthropic_emit_the_responses_event_sequence, with every event written
+// out as LiteLLM's iterator builds it.
+func TestResponsesBridgeStreamTextEventSequence(t *testing.T) {
+	rbTestFixIDs(t)
+	events := rbTestRunStream(t, rbTestTextRequest, rbTestArgentinaStream(t)...)
+	inProgress := `{"id": "chatcmpl-uuid-1", "object": "response", "created_at": 1700000000, "status": "in_progress",
+		"error": null, "incomplete_details": null, "instructions": null, "max_output_tokens": null,
+		"model": "claude-sonnet-5-5", "output": [], "parallel_tool_calls": true, "previous_response_id": null,
+		"reasoning": {"effort": null, "summary": null}, "store": true, "tool_choice": "auto", "tools": [], "top_p": 1.0}`
+	text := "Argentina won."
+	rbTestEqualJSON(t, func() []any {
+		out := make([]any, len(events))
+		for i, e := range events {
+			out[i] = e.data
+		}
+		return out
+	}(), `[
+		{"type": "response.created", "sequence_number": 0, "response": `+inProgress+`},
+		{"type": "response.in_progress", "sequence_number": 1, "response": `+inProgress+`},
+		{"type": "response.output_item.added", "sequence_number": 2, "output_index": 0,
+		 "item": {"id": "msg_uuid-2", "type": "message", "role": "assistant", "status": "in_progress", "content": []}},
+		{"type": "response.content_part.added", "sequence_number": 3, "item_id": "msg_uuid-2", "output_index": 0,
+		 "content_index": 0, "part": {"type": "output_text", "text": "", "annotations": []}},
+		{"type": "response.output_text.delta", "sequence_number": 4, "item_id": "msg_uuid-2", "output_index": 0,
+		 "content_index": 0, "delta": "Argentina "},
+		{"type": "response.output_text.delta", "sequence_number": 5, "item_id": "msg_uuid-2", "output_index": 0,
+		 "content_index": 0, "delta": "won."},
+		{"type": "response.output_text.done", "sequence_number": 6, "item_id": "msg_uuid-2", "output_index": 0,
+		 "content_index": 0, "text": "`+text+`"},
+		{"type": "response.content_part.done", "sequence_number": 7, "item_id": "msg_uuid-2", "output_index": 0,
+		 "content_index": 0, "part": {"type": "output_text", "text": "`+text+`", "annotations": [], "logprobs": null}},
+		{"type": "response.output_item.done", "sequence_number": 8, "output_index": 0,
+		 "item": {"id": "msg_uuid-2", "status": "completed", "type": "message", "role": "assistant",
+		          "content": [{"type": "output_text", "text": "`+text+`", "annotations": []}]}},
+		{"type": "response.completed", "sequence_number": 9, "response": {
+		 "id": "chatcmpl-uuid-1", "created_at": 1700000000, "model": "claude-sonnet-5-5", "object": "response",
+		 "error": null, "incomplete_details": null, "instructions": null, "metadata": {},
+		 "output": [{"type": "message", "id": "msg_uuid-2", "status": "completed", "role": "assistant",
+		             "content": [{"type": "output_text", "text": "`+text+`", "annotations": []}]}],
+		 "parallel_tool_calls": false, "temperature": null, "tool_choice": "auto", "tools": [], "top_p": null,
+		 "max_output_tokens": 100, "previous_response_id": null, "reasoning": null, "status": "completed",
+		 "text": {}, "truncation": null, "user": null, "store": null,
+		 "usage": {"input_tokens": 9, "output_tokens": 4, "total_tokens": 13,
+		           "input_tokens_details": {"cached_tokens": 0, "text_tokens": 9, "cache_write_tokens": 0},
+		           "output_tokens_details": {"reasoning_tokens": 0, "text_tokens": 4}}}}
+	]`)
+}
+
+// The SSE event name, when given, is the event's type; ping events and events after message_stop
+// change nothing, and Close after a finished stream emits nothing more.
+func TestResponsesBridgeStreamNamedEventsAndCloseAfterStop(t *testing.T) {
+	rbTestFixIDs(t)
+	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel)
+	var out []rbTestStreamEvent
+	emit := rbTestCollector(t, &out)
+	for _, e := range rbTestArgentinaStream(t) {
+		name := rbTextOr(rbTestDecode(t, e)["type"], "")
+		if err := stream.Event(name, []byte(e), emit); err != nil {
+			t.Fatal(err)
+		}
+		if name == "message_start" {
+			if err := stream.Event("ping", []byte(`{"type": "ping"}`), emit); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	finished := len(out)
+	rbTestFeed(t, stream, emit, rbTestTextBlock(t, 1, "late")...)
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != finished || out[len(out)-1].name != "response.completed" {
+		t.Errorf("events after the end: %q", rbTestTypes(out[finished-1:]))
+	}
+	if got := rbTestJoinedDeltas(out, "response.output_text.delta"); got != "Argentina won." {
+		t.Errorf("text = %q", got)
+	}
+}
+
+// test_streamed_responses_over_anthropic_skip_a_data_line_that_is_not_an_object.
+func TestResponsesBridgeStreamSkipsDataThatIsNotAnObject(t *testing.T) {
+	deep := strings.Repeat(`{"a": `, 100_000) + "1" + strings.Repeat("}", 100_000)
+	for name, data := range map[string]string{"number": "5", "array": "[]", "string": `"x"`, "deep-object": deep} {
+		t.Run(name, func(t *testing.T) {
+			rbTestFixIDs(t)
+			events := rbTestEvents(
+				rbTestMessageStart(t, rbTestModel, rbTestUsage(9, 1)),
+				`{"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}`,
+				data,
+				`{"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Argentina won."}}`,
+				`{"type": "content_block_stop", "index": 0}`,
+				rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 4),
+				rbTestMessageStop,
+			)
+			out := rbTestRunStream(t, rbTestTextRequest, events...)
+			final := rbTestFinal(t, out)
+			if out[len(out)-1].name != "response.completed" {
+				t.Fatalf("last event %s", out[len(out)-1].name)
+			}
+			rbTestEqualJSON(t, final["output"], `[{"type": "message", "id": "msg_uuid-2", "status": "completed",
+				"role": "assistant", "content": [{"type": "output_text", "text": "Argentina won.", "annotations": []}]}]`)
+		})
+	}
+}
+
+// Data that is not JSON at all ends the stream with an error.
+func TestResponsesBridgeStreamRejectsUnparseableData(t *testing.T) {
+	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel)
+	if err := stream.Event("message_start", []byte(`{"type": "message_start", `), func(string, []byte) {}); err == nil {
+		t.Fatal("want an error for truncated JSON")
+	}
+}
+
+func rbTestRefusalStream(t *testing.T, texts ...string) []string {
+	t.Helper()
+	groups := []any{rbTestMessageStart(t, "claude-fable-5", rbTestUsage(412, 0))}
+	for i, text := range texts {
+		groups = append(groups, rbTestTextBlock(t, i, text))
+	}
+	groups = append(groups, rbTestRefusalDelta(t, 0), rbTestMessageStop)
+	return rbTestEvents(groups...)
+}
+
+func rbTestRefusalDelta(t *testing.T, outputTokens int) string {
+	t.Helper()
+	return rbTestMessageDelta(t, map[string]any{
+		"stop_reason": "refusal", "stop_sequence": nil,
+		"stop_details": map[string]any{"type": "refusal", "category": "cyber", "explanation": rbTestRefusalExplain},
+	}, outputTokens)
+}
+
+// rbTestParts lists (type, text or refusal) of a message item's content.
+func rbTestParts(item map[string]any) []string {
+	parts, _ := rbArray(item["content"])
+	var out []string
+	for _, p := range parts {
+		part, _ := rbObject(p)
+		text := rbTextOr(part["text"], rbTextOr(part["refusal"], ""))
+		out = append(out, rbTextOr(part["type"], "")+": "+text)
+	}
+	return out
+}
+
+// test_streamed_responses_over_anthropic_stream_the_refusal_explanation_as_a_refusal_part.
+func TestResponsesBridgeStreamRefusalPart(t *testing.T) {
+	refusalEvents := []string{"response.content_part.added", "response.refusal.delta", "response.refusal.done", "response.content_part.done"}
+	textEvents := []string{"response.content_part.added", "response.output_text.delta", "response.output_text.done", "response.content_part.done"}
+	for _, tc := range []struct {
+		name   string
+		texts  []string
+		events []string
+		parts  []string
+	}{
+		{"refusal_only", nil, refusalEvents, []string{"refusal: " + rbTestRefusalExplain}},
+		{"answer_then_refusal", []string{"Here is the start."}, append(append([]string{}, textEvents...), refusalEvents...),
+			[]string{"output_text: Here is the start.", "refusal: " + rbTestRefusalExplain}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rbTestFixIDs(t)
+			out := rbTestRunStream(t, `{"input": "Write the exploit.", "stream": true}`, rbTestRefusalStream(t, tc.texts...)...)
+			want := append(append([]string{"response.created", "response.in_progress", "response.output_item.added"}, tc.events...),
+				"response.output_item.done", "response.incomplete")
+			rbTestEqualStrings(t, rbTestTypes(out), want)
+			done := rbTestOfType(out, "response.refusal.done")[0]
+			if n, _ := rbInteger(done["content_index"]); n != int64(len(tc.parts)-1) || done["refusal"] != rbTestRefusalExplain {
+				t.Errorf("refusal.done = %v", done)
+			}
+			rbTestEqualStrings(t, rbTestParts(rbTestItem(rbTestOfType(out, "response.output_item.done")[0])), tc.parts)
+			final := rbTestFinal(t, out)
+			rbTestEqualJSON(t, final["incomplete_details"], `{"reason": "content_filter"}`)
+			output := rbTestOutput(t, final)
+			if len(output) != 1 {
+				t.Fatalf("output = %v", output)
+			}
+			rbTestEqualStrings(t, rbTestParts(output[0]), tc.parts)
+		})
+	}
+}
+
+// test_streamed_responses_over_anthropic_give_a_refusal_after_thinking_its_own_message.
+func TestResponsesBridgeStreamRefusalAfterThinking(t *testing.T) {
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, `{"input": "Write the exploit.", "reasoning": {"effort": "low"}, "stream": true}`, rbTestEvents(
+		rbTestMessageStart(t, "claude-fable-5", rbTestUsage(412, 0)),
+		rbTestThinkingBlock(t, 0, "Hmm.", "sig"),
+		rbTestRefusalDelta(t, 3),
+		rbTestMessageStop,
+	)...)
+	done := rbTestOfType(out, "response.refusal.done")[0]
+	rbTestEqualJSON(t, []any{done["output_index"], done["content_index"], done["refusal"]}, `[1, 0, "`+rbTestRefusalExplain+`"]`)
+	output := rbTestOutput(t, rbTestFinal(t, out))
+	if len(output) != 2 || output[0]["type"] != "reasoning" || output[1]["type"] != "message" {
+		t.Fatalf("output = %v", output)
+	}
+	rbTestEqualStrings(t, rbTestParts(output[1]), []string{"refusal: " + rbTestRefusalExplain})
+}
+
+// rbTestSearchCalls lists (status, query) of the web_search_call items.
+func rbTestSearchCalls(output []map[string]any) []string {
+	var out []string
+	for _, item := range output {
+		if item["type"] == "web_search_call" {
+			action, _ := rbObject(item["action"])
+			out = append(out, rbTextOr(item["status"], "")+" "+rbTextOr(action["query"], ""))
+		}
+	}
+	return out
+}
+
+func rbTestStatusesOf(output []map[string]any, itemType string) []string {
+	var out []string
+	for _, item := range output {
+		if item["type"] == itemType {
+			out = append(out, rbTextOr(item["status"], ""))
+		}
+	}
+	return out
+}
+
+// rbTestEventsAbout lists the types of the events about one output item.
+func rbTestEventsAbout(events []rbTestStreamEvent, itemID string) []string {
+	var out []string
+	for _, e := range events {
+		if e.data["item_id"] == itemID || rbTestItem(e.data)["id"] == itemID {
+			out = append(out, e.name)
+		}
+	}
+	return out
+}
+
+// test_streamed_responses_over_anthropic_complete_a_paused_turn_with_its_pending_search_in_progress.
+func TestResponsesBridgeStreamPausedTurnKeepsItsPendingSearch(t *testing.T) {
+	for _, tc := range []struct {
+		stopReason, status, incomplete string
+	}{
+		{"pause_turn", "completed", "null"},
+		{"max_tokens", "incomplete", `{"reason": "max_output_tokens"}`},
+	} {
+		t.Run(tc.stopReason, func(t *testing.T) {
+			rbTestFixIDs(t)
+			out := rbTestRunStream(t, `{"input": "Chain sister cities.", "tools": [{"type": "web_search"}], "stream": true}`, rbTestEvents(
+				rbTestMessageStart(t, "claude-fable-5", rbTestUsage(412, 0)),
+				rbTestThinkingBlock(t, 0, "Find each sister city in turn.", "sig"),
+				rbTestToolBlock(t, 1, "server_tool_use", "srvtoolu_ran", "web_search", `{"query": "tokyo"}`),
+				rbTestBlock(t, 2, map[string]any{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_ran", "content": []any{
+					map[string]any{"type": "web_search_result", "url": "https://tokyo.example", "title": "Tokyo", "encrypted_content": "e"},
+				}}),
+				rbTestTextBlock(t, 3, "Tokyo pairs with Paris. Checking Paris next."),
+				rbTestToolBlock(t, 4, "server_tool_use", "srvtoolu_pending", "web_search", `{"query": "next city"}`),
+				rbTestMessageDelta(t, map[string]any{"stop_reason": tc.stopReason, "stop_sequence": nil}, 5),
+				rbTestMessageStop,
+			)...)
+			rbTestEqualStrings(t, rbTestEventsAbout(out, "ws_srvtoolu_pending"),
+				[]string{"response.output_item.added", "response.web_search_call.in_progress", "response.output_item.done"})
+			rbTestEqualStrings(t, rbTestEventsAbout(out, "ws_srvtoolu_ran"), []string{
+				"response.output_item.added", "response.web_search_call.in_progress", "response.web_search_call.searching",
+				"response.web_search_call.completed", "response.output_item.done"})
+			if last := out[len(out)-1].name; last != "response."+tc.status {
+				t.Errorf("last event %s", last)
+			}
+			final := rbTestFinal(t, out)
+			if final["status"] != tc.status {
+				t.Errorf("status = %v", final["status"])
+			}
+			rbTestEqualJSON(t, final["incomplete_details"], tc.incomplete)
+			output := rbTestOutput(t, final)
+			rbTestEqualStrings(t, rbTestSearchCalls(output), []string{"completed tokyo", "in_progress next city"})
+			rbTestEqualStrings(t, rbTestStatusesOf(output, "reasoning"), []string{tc.status})
+			rbTestEqualStrings(t, rbTestStatusesOf(output, "message"), []string{tc.status})
+			last := output[len(output)-1]
+			if last["type"] != "web_search_call" || last["status"] != "in_progress" {
+				t.Errorf("last item = %v", last)
+			}
+			var types []string
+			for _, item := range output {
+				types = append(types, rbTextOr(item["type"], ""))
+			}
+			rbTestEqualStrings(t, types, []string{"reasoning", "web_search_call", "message", "web_search_call"})
+		})
+	}
+}
+
+// test_streamed_anthropic_web_fetch_is_a_hosted_open_page_call: a web_fetch server tool use is a
+// web_search_call with an open_page action, never a function call.
+func TestResponsesBridgeStreamWebFetchIsAnOpenPageCall(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finished bool
+		status   string
+		events   []string
+	}{
+		{"fetch_finished_in_this_turn", true, "completed", []string{
+			"response.output_item.added", "response.web_search_call.in_progress", "response.web_search_call.searching",
+			"response.web_search_call.completed", "response.output_item.done"}},
+		{"fetch_still_waiting_on_its_result", false, "in_progress", []string{
+			"response.output_item.added", "response.web_search_call.in_progress", "response.output_item.done"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rbTestFixIDs(t)
+			groups := []any{
+				rbTestMessageStart(t, "claude-sonnet-5-5", rbTestUsage(10, 1)),
+				rbTestBlock(t, 0, map[string]any{"type": "server_tool_use", "id": "srvtoolu_01Fetch", "name": "web_fetch"},
+					map[string]any{"type": "input_json_delta", "partial_json": `{"url": "https://example.com/"}`}),
+			}
+			next := 1
+			if tc.finished {
+				groups = append(groups, rbTestBlock(t, 1, map[string]any{"type": "web_fetch_tool_result", "tool_use_id": "srvtoolu_01Fetch",
+					"content": map[string]any{"type": "web_fetch_result", "url": "https://example.com/"}}))
+				next = 2
+			}
+			groups = append(groups,
+				rbTestTextBlock(t, next, "Fetched."),
+				rbTestToolBlock(t, next+1, "tool_use", "toolu_01Weather", "get_weather", `{"city": "Paris"}`),
+				rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use", "stop_sequence": nil}, 20),
+			)
+			out := rbTestRunStream(t, `{"input": "Fetch example.com and check the weather in Paris.", "stream": true, "tools": [
+				{"type": "web_fetch_20250910", "name": "web_fetch"},
+				{"type": "function", "name": "get_weather", "parameters": {"type": "object"}}]}`, rbTestEvents(groups...)...)
+			output := rbTestOutput(t, rbTestFinal(t, out))
+			var searches, functions []any
+			for _, item := range output {
+				switch item["type"] {
+				case "web_search_call":
+					searches = append(searches, []any{item["id"], item["status"], item["action"]})
+				case "function_call":
+					functions = append(functions, item["name"])
+				}
+			}
+			rbTestEqualJSON(t, searches, `[["ws_srvtoolu_01Fetch", "`+tc.status+`", {"type": "open_page", "url": "https://example.com/"}]]`)
+			rbTestEqualJSON(t, functions, `["get_weather"]`)
+			rbTestEqualStrings(t, rbTestEventsAbout(out, "ws_srvtoolu_01Fetch"), tc.events)
+			for _, added := range rbTestOfType(out, "response.output_item.added") {
+				if item := rbTestItem(added); item["type"] == "function_call" && item["name"] == "web_fetch" {
+					t.Errorf("web_fetch announced as a function call: %v", item)
+				}
+			}
+		})
+	}
+}
+
+// test_streamed_anthropic_code_execution_is_never_a_client_function_call.
+func TestResponsesBridgeStreamCodeExecutionIsNoFunctionCall(t *testing.T) {
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, `{"input": "List the files, then check the weather in Paris.", "stream": true, "tools": [
+		{"type": "code_execution_20250825", "name": "code_execution"},
+		{"type": "function", "name": "get_weather", "parameters": {"type": "object"}}]}`, rbTestEvents(
+		rbTestMessageStart(t, "claude-sonnet-5-5", rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "server_tool_use", "srvtoolu_01Bash", "bash_code_execution", `{"command": "ls"}`),
+		rbTestTextBlock(t, 1, "Fetched."),
+		rbTestToolBlock(t, 2, "tool_use", "toolu_01Weather", "get_weather", `{"city": "Paris"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use", "stop_sequence": nil}, 20),
+	)...)
+	for _, e := range out {
+		if item := rbTestItem(e.data); item["type"] == "function_call" && item["call_id"] != "toolu_01Weather" {
+			t.Errorf("%s announces %v", e.name, item)
+		}
+	}
+	var calls []any
+	for _, item := range rbTestOutput(t, rbTestFinal(t, out)) {
+		if item["type"] == "function_call" {
+			calls = append(calls, item["call_id"])
+		}
+	}
+	rbTestEqualJSON(t, calls, `["toolu_01Weather"]`)
+}
+
+// test_tool_call_arguments_are_chunked_to_match_openai_behavior and
+// test_streamed_anthropic_tool_call_events_correlate_on_normalized_item_id: arguments that arrive
+// in one piece stream as deltas of at most ten characters, all on the fc_ item id.
+func TestResponsesBridgeStreamToolArgumentsAreChunked(t *testing.T) {
+	rbTestFixIDs(t)
+	arguments := `{"param1": "value1", "param2": "värde2", "param3": "value3"}`
+	out := rbTestRunStream(t, `{"input": "Test input", "stream": true, "tools": [{"type": "function", "name": "test_function", "parameters": {"type": "object"}}]}`, rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_test", "test_function", arguments),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+		rbTestMessageStop,
+	)...)
+	added := rbTestOfType(out, "response.output_item.added")
+	if len(added) != 1 {
+		t.Fatalf("added = %v", added)
+	}
+	rbTestEqualJSON(t, added[0], `{"type": "response.output_item.added", "sequence_number": 2, "output_index": 0,
+		"item": {"type": "function_call", "id": "fc_toolu_test", "call_id": "toolu_test", "name": "test_function",
+		         "status": "in_progress", "arguments": ""}}`)
+	deltas := rbTestOfType(out, "response.function_call_arguments.delta")
+	var joined strings.Builder
+	for i, d := range deltas {
+		delta := rbTextOr(d["delta"], "")
+		if n := utf8.RuneCountInString(delta); n > 10 || (i < len(deltas)-1 && n != 10) {
+			t.Errorf("delta %q has %d characters", delta, n)
+		}
+		if index, _ := rbInteger(d["output_index"]); d["item_id"] != "fc_toolu_test" || index != 0 {
+			t.Errorf("delta %v", d)
+		}
+		joined.WriteString(delta)
+	}
+	if joined.String() != arguments {
+		t.Errorf("deltas join to %q", joined.String())
+	}
+	rbTestEqualJSON(t, rbTestOfType(out, "response.function_call_arguments.done"), `[{
+		"type": "response.function_call_arguments.done", "sequence_number": `+rbTestJSON(t, 3+len(deltas))+`,
+		"item_id": "fc_toolu_test", "output_index": 0, "arguments": `+rbTestJSON(t, arguments)+`}]`)
+	rbTestEqualJSON(t, rbTestItem(rbTestOfType(out, "response.output_item.done")[0]), `{"type": "function_call",
+		"id": "fc_toolu_test", "call_id": "toolu_test", "name": "test_function", "status": "completed",
+		"arguments": `+rbTestJSON(t, arguments)+`}`)
+	if n := len(rbTestOfType(out, "response.output_item.done")); n != 1 {
+		t.Errorf("%d output_item.done events", n)
+	}
+}
+
+// The request's tool-name reverse mapping and namespaces apply to the streamed items, as in the
+// non-stream path; a tool with no arguments streams "{}".
+func TestResponsesBridgeStreamToolNamesAndNamespaces(t *testing.T) {
+	rbTestFixIDs(t)
+	req := `{"input": "fetch the logs", "stream": true, "tools": [
+		{"type": "function", "name": "actions/download-job-logs-for-workflow-run", "parameters": {"type": "object", "properties": {"job_id": {"type": "integer"}}}},
+		{"type": "namespace", "name": "crm", "description": "CRM", "tools": [{"type": "function", "name": "lookup", "parameters": {"type": "object"}}]}]}`
+	out := rbTestRunStream(t, req, rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_1", "actions_download-job-logs-for-workflow-run", `{"job_id": 123}`),
+		rbTestToolBlock(t, 1, "tool_use", "toolu_2", "crm__lookup", ""),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+		rbTestMessageStop,
+	)...)
+	var added, done []any
+	for _, e := range rbTestOfType(out, "response.output_item.added") {
+		added = append(added, rbTestItem(e))
+	}
+	for _, e := range rbTestOfType(out, "response.output_item.done") {
+		done = append(done, rbTestItem(e))
+	}
+	rbTestEqualJSON(t, added, `[
+		{"type": "function_call", "id": "fc_toolu_1", "call_id": "toolu_1", "name": "actions/download-job-logs-for-workflow-run", "status": "in_progress", "arguments": ""},
+		{"type": "function_call", "id": "fc_toolu_2", "call_id": "toolu_2", "name": "lookup", "namespace": "crm", "status": "in_progress", "arguments": ""}]`)
+	rbTestEqualJSON(t, done, `[
+		{"type": "function_call", "id": "fc_toolu_1", "call_id": "toolu_1", "name": "actions/download-job-logs-for-workflow-run", "status": "completed", "arguments": "{\"job_id\": 123}"},
+		{"type": "function_call", "id": "fc_toolu_2", "call_id": "toolu_2", "name": "lookup", "namespace": "crm", "status": "completed", "arguments": "{}"}]`)
+	rbTestEqualJSON(t, rbTestFinal(t, out)["output"], `[
+		{"type": "function_call", "id": "fc_toolu_1", "call_id": "toolu_1", "name": "actions/download-job-logs-for-workflow-run", "status": "completed", "arguments": "{\"job_id\": 123}"},
+		{"type": "function_call", "id": "fc_toolu_2", "call_id": "toolu_2", "name": "lookup", "namespace": "crm", "status": "completed", "arguments": "{}"}]`)
+}
+
+// test_reasoning_item_closes_before_message_item_opens,
+// test_reasoning_item_keeps_one_id_across_bridged_events_and_completed_output and
+// test_completed_output_follows_the_streamed_output_indexes: thinking streams as a reasoning item
+// that closes before the message opens, and the completed output keeps the streamed ids, order and
+// the signed thinking as encrypted_content.
+func TestResponsesBridgeStreamReasoningThenText(t *testing.T) {
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, `{"input": "Hi", "reasoning": {"effort": "low"}, "stream": true}`, rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+		rbTestThinkingBlock(t, 0, "let me think", "sig_1"),
+		rbTestTextBlock(t, 1, "Hello", "!"),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 8),
+		rbTestMessageStop,
+	)...)
+	rbTestEqualStrings(t, rbTestItemEvents(out), []string{
+		"response.output_item.added reasoning", "response.output_item.done reasoning",
+		"response.output_item.added message", "response.output_item.done message"})
+	rbTestEqualStrings(t, rbTestTypes(out)[:7], []string{
+		"response.created", "response.in_progress", "response.output_item.added",
+		"response.reasoning_summary_text.delta", "response.reasoning_summary_text.done",
+		"response.reasoning_summary_part.done", "response.output_item.done"})
+	if got := rbTestJoinedDeltas(out, "response.output_text.delta"); got != "Hello!" {
+		t.Errorf("text = %q", got)
+	}
+	if got := rbTestJoinedDeltas(out, "response.reasoning_summary_text.delta"); got != "let me think" {
+		t.Errorf("reasoning = %q", got)
+	}
+	rbTestEqualJSON(t, out[4].data, `{"type": "response.reasoning_summary_text.done", "sequence_number": 4,
+		"item_id": "rs_uuid-2", "output_index": 0, "summary_index": 0, "text": "let me think"}`)
+	rbTestEqualJSON(t, out[5].data, `{"type": "response.reasoning_summary_part.done", "sequence_number": 5,
+		"item_id": "rs_uuid-2", "output_index": 0, "summary_index": 0, "part": {"type": "summary_text", "text": "let me think"}}`)
+	rbTestEqualJSON(t, out[6].data, `{"type": "response.output_item.done", "sequence_number": 6, "output_index": 0,
+		"item": {"id": "rs_uuid-2", "type": "reasoning", "summary": [{"type": "summary_text", "text": "let me think"}]}}`)
+	rbTestEqualJSON(t, rbTestItem(out[2].data), `{"id": "rs_uuid-2", "type": "reasoning", "status": "in_progress", "summary": null}`)
+
+	var addedIDs, addedTypes []any
+	for i, e := range rbTestOfType(out, "response.output_item.added") {
+		if n, _ := rbInteger(e["output_index"]); n != int64(i) {
+			t.Errorf("added %d at output_index %v", i, e["output_index"])
+		}
+		addedIDs = append(addedIDs, rbTestItem(e)["id"])
+		addedTypes = append(addedTypes, rbTestItem(e)["type"])
+	}
+	output := rbTestOutput(t, rbTestFinal(t, out))
+	var ids, types []any
+	for _, item := range output {
+		ids = append(ids, item["id"])
+		types = append(types, item["type"])
+	}
+	rbTestEqualJSON(t, ids, rbTestJSON(t, addedIDs))
+	rbTestEqualJSON(t, types, rbTestJSON(t, addedTypes))
+	rbTestEqualJSON(t, output[0], `{"type": "reasoning", "id": "rs_uuid-2", "status": "completed", "role": "assistant",
+		"content": [{"type": "output_text", "text": "let me think", "annotations": []}],
+		"encrypted_content": "[{\"type\":\"thinking\",\"thinking\":\"let me think\",\"signature\":\"sig_1\"}]"}`)
+}
+
+// test_tool_only_stream_puts_the_function_call_at_output_index_zero and
+// test_tool_only_stream_emits_no_message_item_events.
+func TestResponsesBridgeStreamToolOnly(t *testing.T) {
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, `{"input": "Run the command pwd.", "stream": true, "tools": [{"type": "function", "name": "run_command", "parameters": {"type": "object"}}]}`, rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "call_pwd", "run_command", `{"command":"pwd"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+		rbTestMessageStop,
+	)...)
+	for _, e := range out {
+		if index, has := e.data["output_index"]; has {
+			if n, _ := rbInteger(index); n != 0 {
+				t.Errorf("%s at output_index %v", e.name, index)
+			}
+		}
+		if strings.HasPrefix(e.name, "response.output_text") || strings.HasPrefix(e.name, "response.content_part") ||
+			rbTestItem(e.data)["type"] == "message" {
+			t.Errorf("message event %s", e.name)
+		}
+	}
+	output := rbTestOutput(t, rbTestFinal(t, out))
+	if len(output) != 1 || output[0]["type"] != "function_call" {
+		t.Errorf("output = %v", output)
+	}
+}
+
+// test_empty_answer_stream_keeps_the_message_item_it_announced.
+func TestResponsesBridgeStreamEmptyAnswerKeepsItsMessage(t *testing.T) {
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, `{"input": "Hi", "stream": true}`,
+		rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 1),
+		rbTestMessageStop)
+	added := rbTestOfType(out, "response.output_item.added")
+	if len(added) != 1 || rbTestItem(added[0])["type"] != "message" {
+		t.Fatalf("added = %v", added)
+	}
+	rbTestEqualJSON(t, rbTestFinal(t, out)["output"], `[{"type": "message", "id": "`+rbTextOr(rbTestItem(added[0])["id"], "")+`",
+		"status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "", "annotations": []}]}]`)
+}
+
+// A stream that ends after message_delta without message_stop is finished by Close; one that ends
+// before any finish reason fails ("Stream ended before a finish_reason was received"), with the
+// stream's response id and the next sequence number.
+func TestResponsesBridgeStreamClose(t *testing.T) {
+	t.Run("finish_reason_without_message_stop", func(t *testing.T) {
+		rbTestFixIDs(t)
+		out := rbTestRunStream(t, `{"input": "Write the exploit.", "stream": true}`,
+			rbTestRefusalStream(t, "Here is the start.")[:5]...)
+		if last := out[len(out)-1].name; last != "response.incomplete" {
+			t.Errorf("last event %s", last)
+		}
+		if n := len(rbTestOfType(out, "response.refusal.done")); n != 1 {
+			t.Errorf("%d refusal.done events", n)
+		}
+	})
+	t.Run("cut_before_the_finish_reason", func(t *testing.T) {
+		rbTestFixIDs(t)
+		out := rbTestRunStream(t, rbTestTextRequest, rbTestArgentinaStream(t)[:4]...)
+		rbTestEqualStrings(t, rbTestTypes(out), []string{"response.created", "response.in_progress",
+			"response.output_item.added", "response.content_part.added", "response.output_text.delta",
+			"response.output_text.delta", "response.failed"})
+		rbTestEqualJSON(t, out[len(out)-1].data, `{"type": "response.failed", "sequence_number": 6, "response": {
+			"id": "chatcmpl-uuid-1", "object": "response", "created_at": 1700000000, "model": "claude-sonnet-5-5",
+			"status": "failed", "output": [],
+			"error": {"code": "server_error", "message": "Stream ended before a finish_reason was received"}}}`)
+	})
+	t.Run("nothing_received", func(t *testing.T) {
+		rbTestFixIDs(t)
+		out := rbTestRunStream(t, rbTestTextRequest)
+		rbTestEqualJSON(t, out[0].data, `{"type": "response.failed", "sequence_number": 0, "response": {
+			"id": "chatcmpl-uuid-1", "object": "response", "created_at": 1700000000, "status": "failed", "output": [],
+			"error": {"code": "server_error", "message": "Stream ended before a finish_reason was received"}}}`)
+		if len(out) != 1 {
+			t.Errorf("events = %q", rbTestTypes(out))
+		}
+	})
+}
+
+// An Anthropic error event fails the response the way LiteLLM's proxy reports the exception the
+// chunk parser raises (AnthropicError, status 500), and nothing follows it.
+func TestResponsesBridgeStreamErrorEvent(t *testing.T) {
+	for _, tc := range []struct {
+		name, event, message string
+	}{
+		{"api_error", `{"type": "error", "error": {"details": null, "type": "api_error", "message": "Internal server error"}}`,
+			"litellm.InternalServerError: AnthropicException - Internal server error. Handle with `litellm.InternalServerError`."},
+		{"overloaded", `{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}`,
+			"litellm.InternalServerError: AnthropicError - Overloaded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rbTestFixIDs(t)
+			events := append(rbTestArgentinaStream(t)[:4], tc.event)
+			events = append(events, rbTestArgentinaStream(t)[4:]...)
+			out := rbTestRunStream(t, rbTestTextRequest, events...)
+			last := out[len(out)-1]
+			if last.name != "response.failed" || len(rbTestOfType(out, "response.failed")) != 1 {
+				t.Fatalf("events = %q", rbTestTypes(out))
+			}
+			rbTestEqualJSON(t, last.data, `{"type": "response.failed", "sequence_number": 6, "response": {
+				"id": "chatcmpl-uuid-1", "object": "response", "created_at": 1700000000, "model": "claude-sonnet-5-5",
+				"status": "failed", "output": [], "error": {"code": "server_error", "message": `+rbTestJSON(t, tc.message)+`}}}`)
+		})
+	}
+	t.Run("before_any_output", func(t *testing.T) {
+		rbTestFixIDs(t)
+		out := rbTestRunStream(t, rbTestTextRequest, rbTestMessageStart(t, rbTestModel, rbTestUsage(9, 1)),
+			`{"type": "error", "error": {"type": "api_error"}}`)
+		rbTestEqualStrings(t, rbTestTypes(out), []string{"response.failed"})
+		failed, _ := rbObject(out[0].data["response"])
+		rbTestEqualJSON(t, failed["error"], `{"code": "server_error", "message": "litellm.InternalServerError: AnthropicException - {'type': 'error', 'error': {'type': 'api_error'}}. Handle with `+"`litellm.InternalServerError`"+`."}`)
+	})
+}
+
+// test_streamed_named_tool_choice_is_echoed_in_responses_api_shape,
+// test_streamed_unrecognized_tool_choice_is_echoed_as_auto and
+// test_streamed_response_events_echo_requested_reasoning_with_both_keys.
+func TestResponsesBridgeStreamEchoesToolChoiceAndReasoning(t *testing.T) {
+	stream := func(t *testing.T, req string) []map[string]any {
+		t.Helper()
+		rbTestFixIDs(t)
+		out := rbTestRunStream(t, req, rbTestEvents(
+			rbTestMessageStart(t, rbTestModel, rbTestUsage(10, 1)),
+			rbTestToolBlock(t, 0, "tool_use", "call_pwd", "run_command", `{"command":"pwd"}`),
+			rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+			rbTestMessageStop,
+		)...)
+		var responses []map[string]any
+		for _, e := range out {
+			if r, ok := rbObject(e.data["response"]); ok {
+				responses = append(responses, r)
+			}
+		}
+		rbTestEqualStrings(t, rbTestTypes(out)[:2], []string{"response.created", "response.in_progress"})
+		if len(responses) != 3 || out[len(out)-1].name != "response.completed" {
+			t.Fatalf("events = %q", rbTestTypes(out))
+		}
+		return responses
+	}
+	tools := `"tools": [{"type": "function", "name": "run_command", "parameters": {"type": "object"}}]`
+	for choice, want := range map[string]string{
+		`{"type": "function", "name": "run_command"}`: `{"type": "function", "name": "run_command"}`,
+		`"auto"`: `"auto"`,
+	} {
+		for _, r := range stream(t, `{"input": "Run the command pwd.", "stream": true, `+tools+`, "tool_choice": `+choice+`}`) {
+			rbTestEqualJSON(t, r["tool_choice"], want)
+		}
+	}
+	for requested, want := range map[string]string{
+		`{"effort": "high"}`:  `{"effort": "high", "summary": null}`,
+		`{"summary": "auto"}`: `{"effort": null, "summary": "auto"}`,
+	} {
+		for _, r := range stream(t, `{"input": "Run the command pwd.", "stream": true, `+tools+`, "reasoning": `+requested+`}`) {
+			rbTestEqualJSON(t, r["reasoning"], want)
+		}
+	}
+}
+
+// The completed response is the one ToResponsesResponse makes of the same content, apart from the
+// ids the stream announced.
+func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T) {
+	req := `{"input": "Weather?", "instructions": "Be brief.", "temperature": 0.5, "metadata": {"k": "v"}, "stream": true,
+		"reasoning": {"effort": "low"},
+		"tools": [{"type": "function", "name": "get_weather", "parameters": {"type": "object"}},
+		          {"type": "custom", "name": "apply_patch"}]}`
+	rbTestFixIDs(t)
+	out := rbTestRunStream(t, req, rbTestEvents(
+		rbTestMessageStart(t, rbTestModel, map[string]any{"input_tokens": 20, "output_tokens": 1, "cache_read_input_tokens": 5}),
+		rbTestThinkingBlock(t, 0, "Check Paris.", "sig"),
+		rbTestTextBlock(t, 1, "Checking."),
+		rbTestToolBlock(t, 2, "tool_use", "toolu_w", "get_weather", `{"city": `, `"Paris"}`),
+		rbTestToolBlock(t, 3, "tool_use", "toolu_p", "apply_patch", `{"content": "*** Begin Patch"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 30),
+		rbTestMessageStop,
+	)...)
+	streamed := rbTestFinal(t, out)
+
+	rbTestFixIDs(t)
+	resp := rbTestDecode(t, `{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
+		"stop_reason": "tool_use", "usage": {"input_tokens": 20, "output_tokens": 30, "cache_read_input_tokens": 5}, "content": [
+		{"type": "thinking", "thinking": "Check Paris.", "signature": "sig"},
+		{"type": "text", "text": "Checking."},
+		{"type": "tool_use", "id": "toolu_w", "name": "get_weather", "input": {"city": "Paris"}},
+		{"type": "tool_use", "id": "toolu_p", "name": "apply_patch", "input": {"content": "*** Begin Patch"}}]}`)
+	direct, err := ToResponsesResponse(resp, rbTestDecode(t, req), rbTestModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []map[string]any{streamed, direct} {
+		delete(r, "id")
+		for _, item := range rbTestOutput(t, r) {
+			if item["type"] == "message" || item["type"] == "reasoning" {
+				delete(item, "id")
+			}
+		}
+	}
+	rbTestEqualJSON(t, streamed, rbTestJSON(t, direct))
+	var customDone []any
+	for _, e := range rbTestOfType(out, "response.output_item.done") {
+		if item := rbTestItem(e); item["type"] == "custom_tool_call" {
+			customDone = append(customDone, item)
+		}
+	}
+	rbTestEqualJSON(t, customDone, `[{"type": "custom_tool_call", "id": "ctc_toolu_p", "call_id": "toolu_p",
+		"name": "apply_patch", "status": "completed", "input": "*** Begin Patch"}]`)
+}
+
+// A json_schema text format answered through the json_tool_call tool streams as message text, not
+// as a function call (the chunk parser's JSON mode).
+func TestResponsesBridgeStreamJSONToolAnswerIsText(t *testing.T) {
+	rbTestFixIDs(t)
+	stream := NewResponsesStream(rbTestDecode(t, rbTestJSONSchemaRequest), "claude-3-7-sonnet")
+	var out []rbTestStreamEvent
+	emit := rbTestCollector(t, &out)
+	rbTestFeed(t, stream, emit, rbTestEvents(
+		rbTestMessageStart(t, "claude-3-7-sonnet-20250219", rbTestUsage(10, 1)),
+		rbTestTextBlock(t, 0, "Here you go: "),
+		rbTestToolBlock(t, 1, "tool_use", "toolu_1", "json_tool_call", `{"a": `, `"ü"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+		rbTestMessageStop,
+	)...)
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	rbTestCheckSequence(t, out)
+	if got := rbTestJoinedDeltas(out, "response.output_text.delta"); got != `{"a": "ü"}` {
+		t.Errorf("text = %q", got)
+	}
+	final := rbTestFinal(t, out)
+	if final["status"] != "completed" {
+		t.Errorf("status = %v", final["status"])
+	}
+	rbTestEqualJSON(t, final["output"], `[{"type": "message", "id": "msg_uuid-2", "status": "completed", "role": "assistant",
+		"content": [{"type": "output_text", "text": "{\"a\": \"ü\"}", "annotations": []}]}]`)
+}
+
+// The chunk parser (LiteLLM's ModelResponseIterator.chunk_parser), JSON mode.
+
+const (
+	rbTestRiskSchema = `{"type": "object", "properties": {"tier": {"type": "integer"}, "summary": {"type": "string"}},
+		"required": ["tier", "summary"]}`
+	rbTestRiskAnswer    = `{"tier": 3, "summary": "Two-hour read-only window on the loyalty APIs"}`
+	rbTestRiskEnvelope  = `{"name": "json_tool_call", "parameters": {"tier": 3, "summary": "Two-hour read-only window on the loyalty APIs"}}`
+	rbTestContactSchema = `{"type": "object", "properties": {"name": {"type": "string"}, "email": {"type": "string"}},
+		"additionalProperties": false}`
+	rbTestPersonSchema = `{"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+		"required": ["name", "age"]}`
+	rbTestPersonAnswer = `{"name": "Ada", "age": 36}`
+)
+
+// rbTestParserContext is the response context of a JSON-mode request with the schema (none when
+// empty).
+func rbTestParserContext(t *testing.T, schema string) rbResponseContext {
+	t.Helper()
+	ctx := rbResponseContext{jsonMode: true}
+	if schema != "" {
+		ctx.answerSchema = rbNewAnswerSchema(rbTestDecode(t, schema))
+	}
+	return ctx
+}
+
+func rbTestParse(t *testing.T, ctx rbResponseContext, events ...string) []*rbChatChunk {
+	t.Helper()
+	parser := rbNewChunkParser(ctx)
+	var chunks []*rbChatChunk
+	for _, e := range events {
+		chunk, err := parser.parse(rbTestDecode(t, e))
+		if err != nil {
+			t.Fatalf("parse %s: %v", e, err)
+		}
+		chunks = append(chunks, chunk)
+	}
+	if cut := parser.cut(); cut != nil {
+		chunks = append(chunks, cut)
+	}
+	return chunks
+}
+
+func rbTestContents(chunks []*rbChatChunk) []string {
+	out := make([]string, len(chunks))
+	for i, c := range chunks {
+		out[i] = c.content
+	}
+	return out
+}
+
+// rbTestJSONToolEvents is _json_tool_events: the json tool streamed in the fragments.
+func rbTestJSONToolEvents(t *testing.T, fragments ...string) []string {
+	t.Helper()
+	return rbTestEvents(
+		rbTestMessageStart(t, "claude-emulated-structured-output", rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_1", "json_tool_call", fragments...),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use", "stop_sequence": nil}, 20),
+	)
+}
+
+// rbTestJSONModeContents is _streamed_json_mode_contents / _schemaless_streamed_json_mode_contents.
+func rbTestJSONModeContents(t *testing.T, schema string, fragments ...string) []string {
+	t.Helper()
+	chunks := rbTestParse(t, rbTestParserContext(t, schema), rbTestJSONToolEvents(t, fragments...)...)
+	for _, c := range chunks {
+		if c.toolCall != nil {
+			t.Errorf("tool call %+v", c.toolCall)
+		}
+	}
+	if last := chunks[len(chunks)-1]; last.finishReason != "stop" {
+		t.Errorf("finish_reason = %q", last.finishReason)
+	}
+	return rbTestContents(chunks)
+}
+
+// test_streamed_json_mode_without_schema_preserves_argument_fragments.
+func TestResponsesBridgeStreamSchemalessJSONKeepsFragments(t *testing.T) {
+	for _, fragments := range [][]string{
+		{`{"summary":"`, "48420083852775e76508", `"}`},
+		{`{"summary":"`, "1e5", `"}`},
+		{`{"outer":`, `{"values": [3, 5]}`, "}"},
+	} {
+		if got := strings.Join(rbTestJSONModeContents(t, "", fragments...), ""); got != strings.Join(fragments, "") {
+			t.Errorf("%q: got %q", fragments, got)
+		}
+	}
+}
+
+// test_streamed_json_mode_without_schema_unwraps_values_only_from_a_one_piece_input.
+func TestResponsesBridgeStreamSchemalessJSONUnwrapsOnePieceValues(t *testing.T) {
+	nested := strings.Repeat("[", 300) + strings.Repeat("]", 300)
+	tooDeep := `{"values": ` + strings.Repeat("[", 100000) + strings.Repeat("]", 100000) + "}"
+	for _, tc := range []struct {
+		fragments []string
+		want      string
+	}{
+		{[]string{`{"values": [3, 5]}`}, "[3, 5]"},
+		{[]string{" ", `{"values": [3, 5]}`, " "}, " [3, 5] "},
+		{[]string{`{"count": 1e400}`}, `{"count": 1e400}`},
+		{[]string{`{"values": [1e400]}`}, "[1e400]"},
+		{[]string{`{"n": 1e5}`}, `{"n": 1e5}`},
+		{[]string{`{"values": false}`}, "false"},
+		{[]string{`{"values": null}`}, `{"values": null}`},
+		{[]string{"[1, 2]"}, "[1, 2]"},
+		{[]string{`"x"`}, `"x"`},
+		{[]string{"5"}, "5"},
+		{[]string{`{"values": "é"}`}, `"\u00e9"`},
+		{[]string{`{"values": ` + nested + "}"}, nested},
+		{[]string{tooDeep}, tooDeep},
+	} {
+		if got := strings.Join(rbTestJSONModeContents(t, "", tc.fragments...), ""); got != tc.want {
+			t.Errorf("%.40q: got %.40q, want %.40q", tc.fragments, got, tc.want)
+		}
+	}
+}
+
+// test_streamed_json_mode_without_schema_unwraps_each_json_tool_blocks_one_piece_input.
+func TestResponsesBridgeStreamSchemalessJSONUnwrapsEachBlock(t *testing.T) {
+	chunks := rbTestParse(t, rbTestParserContext(t, ""), rbTestEvents(
+		rbTestMessageStart(t, "claude-opus-5", rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_1", "json_tool_call", `{"values": [1]}`),
+		rbTestToolBlock(t, 1, "tool_use", "toolu_2", "json_tool_call", `{"values": [2]}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 40),
+	)...)
+	if got := strings.Join(rbTestContents(chunks), ""); got != "[1][2]" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// test_streamed_json_mode_envelope_is_unwrapped_when_the_block_ends.
+func TestResponsesBridgeStreamJSONEnvelopeUnwrappedAtBlockEnd(t *testing.T) {
+	e := rbTestRiskEnvelope
+	contents := rbTestJSONModeContents(t, rbTestRiskSchema, e[:9], e[9:40], e[40:])
+	rbTestEqualJSON(t, rbTestDecode(t, strings.Join(contents, "")), rbTestRiskAnswer)
+	for _, c := range contents[:len(contents)-2] {
+		if c != "" {
+			t.Errorf("contents = %q", contents)
+		}
+	}
+}
+
+// test_streamed_json_mode_schema_object_streams_as_it_arrives.
+func TestResponsesBridgeStreamJSONSchemaObjectStreams(t *testing.T) {
+	a := rbTestRiskAnswer
+	contents := rbTestJSONModeContents(t, rbTestRiskSchema, a[:4], a[4:12], a[12:])
+	if strings.Join(contents, "") != a {
+		t.Errorf("joined = %q", strings.Join(contents, ""))
+	}
+	rbTestEqualStrings(t, contents[3:], []string{a[:12], a[12 : len(a)-1], "", "}"})
+}
+
+// test_streamed_json_mode_truncated_output_is_passed_through_untouched.
+func TestResponsesBridgeStreamJSONTruncatedPassesThrough(t *testing.T) {
+	contents := rbTestJSONModeContents(t, rbTestRiskSchema, `{"na`, `me": "json_tool_call", "parameters": {"tier": 3`)
+	if got := strings.Join(contents, ""); got != `{"name": "json_tool_call", "parameters": {"tier": 3` {
+		t.Errorf("got %q", got)
+	}
+}
+
+// test_streamed_json_mode_name_property_answer_streams_once_its_name_value_is_known and
+// test_streamed_json_mode_partial_name_value_waits_for_the_value_to_close.
+func TestResponsesBridgeStreamJSONNamePropertyAnswer(t *testing.T) {
+	a := `{"name": "Ada", "email": "ada@example.com"}`
+	contents := rbTestJSONModeContents(t, rbTestContactSchema, a[:6], a[6:24], a[24:])
+	rbTestEqualStrings(t, contents[2:], []string{"", a[:24], a[24 : len(a)-1], "", "}"})
+
+	a = `{"name": "Ada"}`
+	contents = rbTestJSONModeContents(t, rbTestContactSchema, a[:11], a[11:])
+	rbTestEqualStrings(t, contents[2:], []string{"", a[:len(a)-1], "", "}"})
+}
+
+func rbTestPreambleAndThinking(t *testing.T) []string {
+	t.Helper()
+	return rbTestEvents(
+		rbTestBlock(t, 0, map[string]any{"type": "thinking", "thinking": "", "signature": ""},
+			map[string]any{"type": "thinking_delta", "thinking": "7 * 142 = 994"},
+			map[string]any{"type": "signature_delta", "signature": "sig"}),
+		rbTestTextBlock(t, 1, "**Working it out:** ", "the count is **120**"),
+	)
+}
+
+// test_streamed_json_mode_drops_prose_written_before_the_json_tool and
+// test_streamed_json_mode_returns_prose_when_claude_skips_the_json_tool.
+func TestResponsesBridgeStreamJSONProseBeforeTheTool(t *testing.T) {
+	p := rbTestPersonAnswer
+	chunks := rbTestParse(t, rbTestParserContext(t, rbTestPersonSchema), rbTestEvents(
+		rbTestMessageStart(t, "claude-opus-5", rbTestUsage(10, 1)),
+		rbTestPreambleAndThinking(t),
+		rbTestToolBlock(t, 2, "tool_use", "toolu_1", "json_tool_call", p[:5], p[5:]),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 40),
+	)...)
+	rbTestEqualJSON(t, rbTestDecode(t, strings.Join(rbTestContents(chunks), "")), p)
+	var reasoning strings.Builder
+	for _, c := range chunks {
+		if c.toolCall != nil {
+			t.Errorf("tool call %+v", c.toolCall)
+		}
+		if c.reasoningContent != nil {
+			reasoning.WriteString(*c.reasoningContent)
+		}
+	}
+	if reasoning.String() != "7 * 142 = 994" {
+		t.Errorf("reasoning = %q", reasoning.String())
+	}
+
+	chunks = rbTestParse(t, rbTestParserContext(t, rbTestPersonSchema), rbTestEvents(
+		rbTestMessageStart(t, "claude-opus-5", rbTestUsage(10, 1)),
+		rbTestPreambleAndThinking(t),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 40),
+	)...)
+	if got := strings.Join(rbTestContents(chunks), ""); got != "**Working it out:** the count is **120**" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// test_streamed_json_mode_sends_prose_ahead_of_a_caller_tool_call.
+func TestResponsesBridgeStreamJSONProseAheadOfACallerTool(t *testing.T) {
+	chunks := rbTestParse(t, rbTestParserContext(t, rbTestPersonSchema), rbTestEvents(
+		rbTestMessageStart(t, "claude-opus-5", rbTestUsage(10, 1)),
+		rbTestTextBlock(t, 0, "**Working it out:** ", "the count is **120**"),
+		rbTestToolBlock(t, 1, "tool_use", "toolu_2", "get_weather", `{"city": "Paris"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 40),
+	)...)
+	toolAt := -1
+	for i, c := range chunks {
+		if c.toolCall != nil {
+			toolAt = i
+			break
+		}
+	}
+	if toolAt < 0 {
+		t.Fatal("no tool call")
+	}
+	if got := strings.Join(rbTestContents(chunks[:toolAt+1]), ""); got != "**Working it out:** the count is **120**" {
+		t.Errorf("text before the tool = %q", got)
+	}
+	if chunks[toolAt].toolCall.name != "get_weather" {
+		t.Errorf("tool = %+v", chunks[toolAt].toolCall)
+	}
+}
+
+// test_streamed_native_output_text_is_not_held_back.
+func TestResponsesBridgeStreamNativeOutputIsNotHeld(t *testing.T) {
+	p := rbTestPersonAnswer
+	chunks := rbTestParse(t, rbTestParserContext(t, ""), rbTestEvents(
+		rbTestMessageStart(t, "claude-opus-5", rbTestUsage(10, 1)),
+		rbTestTextBlock(t, 0, p[:6], p[6:]),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 40),
+	)...)
+	rbTestEqualStrings(t, rbTestContents(chunks)[2:4], []string{p[:6], p[6:]})
+}
+
+// test_streamed_json_mode_text_is_delivered_when_the_stream_ends_before_the_block_stops and
+// test_streamed_json_mode_complete_envelope_is_unwrapped_when_the_stream_ends_before_the_block_stops.
+func TestResponsesBridgeStreamJSONCutStreamDeliversItsText(t *testing.T) {
+	for _, sent := range []string{rbTestRiskEnvelope[:len(rbTestRiskEnvelope)-1], rbTestRiskAnswer} {
+		events := rbTestJSONToolEvents(t, sent[:9], sent[9:30], sent[30:])
+		chunks := rbTestParse(t, rbTestParserContext(t, rbTestRiskSchema), events[:len(events)-2]...)
+		if got := strings.Join(rbTestContents(chunks), ""); got != sent {
+			t.Errorf("got %q, want %q", got, sent)
+		}
+	}
+	events := rbTestJSONToolEvents(t, rbTestRiskEnvelope[:9], rbTestRiskEnvelope[9:30], rbTestRiskEnvelope[30:])
+	chunks := rbTestParse(t, rbTestParserContext(t, rbTestRiskSchema), events[:len(events)-2]...)
+	rbTestEqualJSON(t, rbTestDecode(t, strings.Join(rbTestContents(chunks), "")), rbTestRiskAnswer)
+}
+
+// test_streamed_json_mode_answer_beside_a_client_tool_call_keeps_that_call_usable and
+// test_streamed_json_mode_answer_cut_at_max_tokens_ends_with_length.
+func TestResponsesBridgeStreamJSONAnswerBesideAClientTool(t *testing.T) {
+	a := rbTestRiskAnswer
+	chunks := rbTestParse(t, rbTestParserContext(t, rbTestRiskSchema), rbTestEvents(
+		rbTestMessageStart(t, "claude-emulated-structured-output", rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_1", "json_tool_call", a[:9], a[9:]),
+		rbTestToolBlock(t, 1, "tool_use", "toolu_weather", "get_weather", `{"city": "Paris"}`),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use", "stop_sequence": nil}, 20),
+	)...)
+	var arguments strings.Builder
+	for _, c := range chunks {
+		if c.toolCall != nil {
+			if c.toolCall.index != 0 {
+				t.Errorf("tool call index %d", c.toolCall.index)
+			}
+			arguments.WriteString(c.toolCall.arguments)
+		}
+	}
+	if got := strings.Join(rbTestContents(chunks), ""); got != a {
+		t.Errorf("text = %q", got)
+	}
+	if arguments.String() != `{"city": "Paris"}` {
+		t.Errorf("arguments = %q", arguments.String())
+	}
+	if last := chunks[len(chunks)-1]; last.finishReason != "tool_calls" {
+		t.Errorf("finish_reason = %q", last.finishReason)
+	}
+
+	events := rbTestJSONToolEvents(t, `{"tier": 3, "summ`)
+	events[len(events)-1] = rbTestMessageDelta(t, map[string]any{"stop_reason": "max_tokens", "stop_sequence": nil}, 20)
+	chunks = rbTestParse(t, rbTestParserContext(t, rbTestRiskSchema), events...)
+	if got := strings.Join(rbTestContents(chunks), ""); got != `{"tier": 3, "summ` {
+		t.Errorf("text = %q", got)
+	}
+	if last := chunks[len(chunks)-1]; last.finishReason != "length" {
+		t.Errorf("finish_reason = %q", last.finishReason)
+	}
+}

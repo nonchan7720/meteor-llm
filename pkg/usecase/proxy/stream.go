@@ -14,10 +14,12 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
-// stream passes a streamed response through, event by event, and assembles it for logging.
+// stream passes a streamed response through, event by event, and assembles it for logging. Through a
+// bridge, each event of the provider's stream is first translated into the client's events.
 //
 // With post_call guardrails to run, the events are held until the stream ends and the guardrails
 // have checked the whole response: a clean verdict releases them as they came, a block replaces them
@@ -31,10 +33,30 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 	ids := &streamIDs{c: c}
 	var held [][]byte
 	started := false
+	// pass sends one event of the client's stream
+	pass := func(ev sse.Event) error {
+		raw, data := ids.rewrite(ev)
+		assembler.Add(data)
+		if hold {
+			held = append(held, raw)
+			return nil
+		}
+		if !started {
+			c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
+			started = true
+		}
+		if _, err := w.Write(raw); err != nil {
+			return err
+		}
+		w.Flush()
+		return nil
+	}
+	tr := c.streamTranslator(pass)
 	var readErr error
 	for {
 		ev, err := r.Next()
 		if errors.Is(err, io.EOF) {
+			readErr = tr.close()
 			break
 		}
 		if err != nil {
@@ -44,25 +66,16 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
 		}
-		raw, data := ids.rewrite(ev)
-		assembler.Add(data)
-		if hold {
-			held = append(held, raw)
-			continue
-		}
-		if !started {
-			c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
-			started = true
-		}
-		if _, err := w.Write(raw); err != nil {
-			readErr = err
+		if readErr = tr.event(ev); readErr != nil {
 			break
 		}
-		w.Flush()
 	}
 	c.response = assembler.Response()
 	if readErr != nil {
 		err := unreachable(ctx, c.deployment.Provider, readErr)
+		if te, ok := errors.AsType[*translationError](readErr); ok {
+			err = &hook.ServiceError{Service: te.service, StatusCode: http.StatusInternalServerError, Message: te.Error()}
+		}
 		if !started {
 			return err
 		}
@@ -89,6 +102,69 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 	c.logSuccess(ctx)
 	return nil
 }
+
+// streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
+func (c *call) streamTranslator(pass func(sse.Event) error) *streamTranslation {
+	t := &streamTranslation{pass: pass}
+	if c.bridge != nil {
+		t.stream = c.bridge.stream(c.req.Body, c.req.Model)
+		t.service = string(c.deployment.Provider)
+	}
+	return t
+}
+
+// streamTranslation feeds the client's stream from the provider's.
+type streamTranslation struct {
+	pass    func(sse.Event) error
+	stream  translate.Stream
+	service string
+	// passErr is the first error of sending a translated event
+	passErr error
+}
+
+func (t *streamTranslation) emit(name string, data []byte) {
+	if t.passErr == nil {
+		t.passErr = t.pass(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
+	}
+}
+
+// event handles one event of the provider's stream.
+func (t *streamTranslation) event(ev sse.Event) error {
+	if t.stream == nil {
+		return t.pass(ev)
+	}
+	if err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit); err != nil {
+		return t.failed(err)
+	}
+	return t.passErr
+}
+
+// close ends the client's stream once the provider's has ended.
+func (t *streamTranslation) close() error {
+	if t.stream == nil {
+		return nil
+	}
+	if err := t.stream.Close(t.emit); err != nil {
+		return t.failed(err)
+	}
+	return t.passErr
+}
+
+func (t *streamTranslation) failed(err error) error {
+	return &translationError{service: t.service, err: err}
+}
+
+// translationError is a provider's stream that could not be translated.
+type translationError struct {
+	service string
+	err     error
+}
+
+func (e *translationError) Error() string {
+	return "translating the " + e.service + " stream: " + e.err.Error()
+}
+
+func (e *translationError) Unwrap() error { return e.err }
 
 // streamIDs rewrites the provider's response id in the events of a Responses stream.
 type streamIDs struct {

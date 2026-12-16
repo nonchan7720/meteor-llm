@@ -4,8 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
@@ -80,9 +82,6 @@ func TestCrossFormatRejects(t *testing.T) {
 		ct   hook.CallType
 		body string
 	}{
-		// TODO(cross-format-stream): streaming across the APIs
-		{hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`},
-		{hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"hi"}`},
 		// the conversation state of a Responses call to Anthropic is not stored
 		{hook.CallTypeResponses, `{"model":"claude","input":"hi","previous_response_id":"resp_x"}`},
 	} {
@@ -110,5 +109,108 @@ func TestCountTokensOnOpenAIDeployment(t *testing.T) {
 	err := e.svc.CountTokens(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt","messages":[]}`)}, w)
 	if httpErr, ok := errors.AsType[*hook.HTTPError](err); !ok || httpErr.StatusCode != http.StatusBadRequest {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A Messages stream on an OpenAI deployment is the Responses API's stream, translated event by event.
+func TestMessagesStreamOnOpenAIDeployment(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", sseBody(
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","status":"in_progress","model":"gpt-4o","output":[]}}`,
+		`{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}`,
+		`{"type":"response.content_part.added","sequence_number":2,"output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":"","annotations":[]}}`,
+		`{"type":"response.output_text.delta","sequence_number":3,"output_index":0,"content_index":0,"item_id":"msg_1","delta":"hello"}`,
+		`{"type":"response.output_text.done","sequence_number":4,"output_index":0,"content_index":0,"item_id":"msg_1","text":"hello"}`,
+		`{"type":"response.content_part.done","sequence_number":5,"output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":"hello","annotations":[]}}`,
+		`{"type":"response.output_item.done","sequence_number":6,"output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}}`,
+		`{"type":"response.completed","sequence_number":7,"response":{"id":"resp_up","object":"response","status":"completed","model":"gpt-4o",`+
+			`"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],`+
+			`"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`,
+	))
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Path != "/responses" || body["stream"] != true || body["input"] == nil {
+		t.Errorf("upstream %s %v", req.Path, body)
+	}
+	out := w.Body.String()
+	for _, want := range []string{"event: message_start\n", "event: content_block_delta\n", `"text":"hello"`, "event: message_stop\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stream lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "response.") || w.Header().Get("Content-Type") != "text/event-stream" {
+		t.Errorf("stream %v\n%s", w.Header(), out)
+	}
+	e.flush(t)
+	if p := e.rec.successes[0].Payload; !p.Stream || p.PromptTokens != 3 || p.CompletionTokens != 2 {
+		t.Errorf("payload %+v", p)
+	}
+}
+
+// A Responses stream on an Anthropic deployment is the Messages API's stream, translated event by event.
+func TestResponsesStreamOnAnthropicDeployment(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"hi"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Path != "/v1/messages" || body["stream"] != true || body["messages"] == nil {
+		t.Errorf("upstream %s %v", req.Path, body)
+	}
+	out := w.Body.String()
+	for _, want := range []string{"event: response.created\n", "event: response.output_text.delta\n", `"delta":"secret"`, "event: response.completed\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stream lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "message_start") {
+		t.Errorf("untranslated stream:\n%s", out)
+	}
+	e.flush(t)
+	p := e.rec.successes[0].Payload
+	d, ok := llm.DecodeResponseID(p.HiddenParams.ProviderResponseID)
+	if !p.Stream || p.PromptTokens != 4 || p.CompletionTokens != 6 || !ok || d.ModelID != "claude-dep" {
+		t.Errorf("payload %+v", p)
+	}
+	if !strings.Contains(out, p.HiddenParams.ProviderResponseID) {
+		t.Errorf("the stream does not carry the encoded id %s", p.HiddenParams.ProviderResponseID)
+	}
+}
+
+// Guardrails check a translated stream in the client's format.
+func TestCrossFormatStreamPostCallBlock(t *testing.T) {
+	var seen []string
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, it guardrail.InputType) (guardrail.Inputs, error) {
+		seen = append(seen, in.Texts...)
+		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"hi"}`)
+	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
+		t.Fatalf("err = %v", err)
+	}
+	if w.Body.Len() != 0 || len(seen) != 1 || seen[0] != "secret" {
+		t.Errorf("body %q seen %v", w.Body.String(), seen)
+	}
+}
+
+// A provider's stream that cannot be translated fails the call while nothing was sent.
+func TestCrossFormatStreamUntranslatable(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", "event: response.created\ndata: {not json\n\n")
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.StatusCode != http.StatusInternalServerError || w.Body.Len() != 0 {
+		t.Fatalf("err = %#v body %q", err, w.Body.String())
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Errorf("failures %+v", e.rec.failures)
 	}
 }

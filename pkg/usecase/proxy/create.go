@@ -126,10 +126,6 @@ func (c *call) parse() error {
 	if !ok {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
 	}
-	if b != nil && c.req.Stream {
-		// TODO(cross-format-stream): translate the event streams between the APIs.
-		return badRequest(fmt.Sprintf("model=%s is an %s deployment; streaming %s from it is not supported yet", model, dep.Provider, c.in.Route))
-	}
 	c.bridge = b
 	c.deployment = dep
 	return nil
@@ -163,6 +159,9 @@ func (c *call) upstreamBody() ([]byte, error) {
 			return nil, err
 		}
 		body = translated
+		if c.req.Stream {
+			body["stream"] = true
+		}
 	}
 	return json.Marshal(body)
 }
