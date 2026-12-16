@@ -259,3 +259,58 @@ func TestBedrockRegion(t *testing.T) {
 		t.Errorf("Authorization %q", auth)
 	}
 }
+
+// TestBedrockEndpoint: as LiteLLM's invoke route, api_base comes before aws_bedrock_runtime_endpoint,
+// which comes before AWS_BEDROCK_RUNTIME_ENDPOINT.
+func TestBedrockEndpoint(t *testing.T) {
+	hit := func() (*fakeBedrock, *httptest.Server) {
+		f := &fakeBedrock{message: `{"id":"msg_1"}`}
+		return f, httptest.NewServer(f)
+	}
+	apiBase, apiBaseSrv := hit()
+	defer apiBaseSrv.Close()
+	runtime, runtimeSrv := hit()
+	defer runtimeSrv.Close()
+	env, envSrv := hit()
+	defer envSrv.Close()
+	t.Setenv("AWS_BEDROCK_RUNTIME_ENDPOINT", envSrv.URL)
+	g := upstream.New(http.DefaultClient)
+
+	d := bedrockDeployment(runtimeSrv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+	d.APIBase = apiBaseSrv.URL
+	sendBedrock(t, g, d, nil, `{"max_tokens":10,"messages":[]}`)
+	d = bedrockDeployment(runtimeSrv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+	d.ID = "runtime"
+	sendBedrock(t, g, d, nil, `{"max_tokens":10,"messages":[]}`)
+	d = bedrockDeployment("", "anthropic.claude-3-haiku-20240307-v1:0")
+	d.ID = "env"
+	sendBedrock(t, g, d, nil, `{"max_tokens":10,"messages":[]}`)
+	if len(apiBase.reqs) != 1 || len(runtime.reqs) != 1 || len(env.reqs) != 1 {
+		t.Errorf("requests: api_base %d, runtime endpoint %d, env %d", len(apiBase.reqs), len(runtime.reqs), len(env.reqs))
+	}
+}
+
+// TestBedrockHeaders: Bedrock's response headers (its request id, its error type) come back with
+// the response, as the provider's.
+func TestBedrockHeaders(t *testing.T) {
+	f := &fakeBedrock{message: `{"id":"msg_1"}`}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	resp, _ := sendBedrock(t, upstream.New(srv.Client()), bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0"), nil, `{"max_tokens":10,"messages":[]}`)
+	if resp.Header.Get("X-Amzn-Requestid") != "req-1" || resp.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("headers %v", resp.Header)
+	}
+	f.events = []string{`{"type":"message_stop"}`}
+	resp, _ = sendBedrock(t, upstream.New(srv.Client()), bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0"), nil, `{"max_tokens":10,"stream":true,"messages":[]}`)
+	if resp.Header.Get("X-Amzn-Requestid") != "req-1" || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Errorf("stream headers %v", resp.Header)
+	}
+
+	f = &fakeBedrock{status: http.StatusBadRequest}
+	srv2 := httptest.NewServer(f)
+	defer srv2.Close()
+	resp, _ = sendBedrock(t, upstream.New(srv2.Client()), bedrockDeployment(srv2.URL, "anthropic.claude-3-haiku-20240307-v1:0"), nil, `{"max_tokens":10}`)
+	if got := resp.Header.Get("X-Amzn-Errortype"); got != "ValidationException:http://internal.amazon.com/coral/com.amazon.bedrock/" {
+		t.Errorf("X-Amzn-Errortype %q", got)
+	}
+}
