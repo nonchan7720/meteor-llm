@@ -35,3 +35,34 @@ func TestExpired(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiresAfter(t *testing.T) {
+	from := time.Date(2026, 1, 31, 10, 0, 0, 0, time.UTC)
+	for in, want := range map[string]time.Time{
+		"30s":      from.Add(30 * time.Second),
+		"45":       from.Add(45 * time.Second),
+		"10m":      from.Add(10 * time.Minute),
+		"2h":       from.Add(2 * time.Hour),
+		"30d":      from.AddDate(0, 0, 30),
+		"1w":       from.AddDate(0, 0, 7),
+		"1mo":      time.Date(2026, 2, 28, 10, 0, 0, 0, time.UTC), // the month's last day, as dateutil's relativedelta
+		"daily":    from.Add(24 * time.Hour),
+		" Monthly": from.AddDate(0, 0, 30),
+		"30dx":     from.AddDate(0, 0, 30), // re.match reads a prefix
+	} {
+		got, err := apikey.ExpiresAfter(from, in)
+		if err != nil || got == nil || !got.Equal(want) {
+			t.Errorf("ExpiresAfter(%q) = %v %v, want %v", in, got, err, want)
+		}
+	}
+	for _, never := range []string{"", "-1"} {
+		if got, err := apikey.ExpiresAfter(from, never); got != nil || err != nil {
+			t.Errorf("ExpiresAfter(%q) = %v %v", never, got, err)
+		}
+	}
+	for _, bad := range []string{"d", "x1d", "abc"} {
+		if _, err := apikey.ExpiresAfter(from, bad); err == nil {
+			t.Errorf("ExpiresAfter(%q) succeeded", bad)
+		}
+	}
+}

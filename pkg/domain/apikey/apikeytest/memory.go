@@ -1,0 +1,121 @@
+// Package apikeytest is an apikey.Repository in memory, for tests.
+package apikeytest
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
+)
+
+// Memory is an apikey.Repository in memory.
+type Memory struct {
+	mu   sync.Mutex
+	keys map[string]apikey.Key
+	// Err, when set, is what every call returns.
+	Err error
+}
+
+var _ apikey.Repository = (*Memory)(nil)
+
+// New returns a Memory holding keys.
+func New(keys ...apikey.Key) *Memory {
+	m := &Memory{keys: map[string]apikey.Key{}}
+	for _, k := range keys {
+		m.keys[k.Token] = k
+	}
+	return m
+}
+
+func (m *Memory) aliasTaken(k apikey.Key) bool {
+	for _, other := range m.keys {
+		if k.KeyAlias != "" && other.KeyAlias == k.KeyAlias && other.Token != k.Token {
+			return true
+		}
+	}
+	return false
+}
+
+// Create stores a new key.
+func (m *Memory) Create(_ context.Context, k apikey.Key) error {
+	return m.put(k, false)
+}
+
+// Get returns the key with the token.
+func (m *Memory) Get(_ context.Context, token string) (apikey.Key, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return apikey.Key{}, m.Err
+	}
+	k, ok := m.keys[token]
+	if !ok {
+		return apikey.Key{}, apikey.ErrNotFound
+	}
+	return k, nil
+}
+
+// Update replaces the stored key of k.Token.
+func (m *Memory) Update(_ context.Context, k apikey.Key) error {
+	return m.put(k, true)
+}
+
+// put stores k: a new key, or the replacement of a stored one.
+func (m *Memory) put(k apikey.Key, replace bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return m.Err
+	}
+	_, stored := m.keys[k.Token]
+	switch {
+	case replace && !stored:
+		return apikey.ErrNotFound
+	case !replace && stored, m.aliasTaken(k):
+		return apikey.ErrAliasTaken
+	}
+	m.keys[k.Token] = k
+	return nil
+}
+
+// Delete removes the keys with the tokens and returns those that were stored.
+func (m *Memory) Delete(_ context.Context, tokens []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return nil, m.Err
+	}
+	var deleted []string
+	for _, t := range tokens {
+		if _, ok := m.keys[t]; ok {
+			delete(m.keys, t)
+			deleted = append(deleted, t)
+		}
+	}
+	return deleted, nil
+}
+
+// List returns the keys the filter selects, by token, and how many there are in all.
+func (m *Memory) List(_ context.Context, f apikey.Filter) ([]apikey.Key, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return nil, 0, m.Err
+	}
+	var out []apikey.Key
+	for _, token := range slices.Sorted(maps.Keys(m.keys)) {
+		k := m.keys[token]
+		if f.UserID != "" && k.UserID != f.UserID || f.TeamID != "" && k.TeamID != f.TeamID || f.KeyAlias != "" && k.KeyAlias != f.KeyAlias {
+			continue
+		}
+		out = append(out, k)
+	}
+	total := len(out)
+	out = out[min(f.Offset, total):]
+	if f.Limit > 0 {
+		out = out[:min(f.Limit, len(out))]
+	}
+	return out, total, nil
+}

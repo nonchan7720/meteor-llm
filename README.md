@@ -44,6 +44,24 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
 - モデル制限・予算・レート制限・チームは持ちません。
 
+キーは master key で LiteLLM と同じエンドポイントから管理します（仮想キーでは 401）。`key` 引数はキーそのもの（`sk-...`）でもそのハッシュでも構いません。
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します |
+| `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` で無期限 |
+| `POST /key/delete` | `keys` / `key_aliases` のキーを削除（すべて見つかったときだけ削除） |
+| `GET /key/info?key=...` | キーの情報 |
+| `GET /key/list` | キーの一覧（`page`、`size`、`user_id`、`team_id`、`key_alias`、`return_full_object`） |
+| `POST /key/block`、`POST /key/unblock` | キーの停止と再開 |
+
+`models`・`max_budget`・`tpm_limit` など、ここで扱わない制限を指定したリクエストは 400 にします（指定が黙って無視されないように）。
+
+```sh
+curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
+  -d '{"key_alias": "ci-bot", "user_id": "alice", "duration": "30d"}'
+```
+
 ### API 形式の相互変換
 
 どちらの API からもすべてのデプロイメントを呼べます。形式が違うときは LiteLLM と同じく変換します。
@@ -87,10 +105,6 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 
 LiteLLM との差分（未移植の機能）は各パッケージのドキュメントコメントに書いています。
 
-### 今後の対応（TODO）
-
-- **キー管理 API**: 仮想キーを発行・更新・削除する LiteLLM の `/key/generate` などは次の PR で実装予定です。`TODO(key-management)`。
-
 ## アーキテクチャ
 
 軽量 DDD のレイヤードアーキテクチャで、すべて `pkg/` 配下にあります。依存の向きは `.depgraph.yml` で定義し、depgraph が違反を検出します。
@@ -98,7 +112,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
 | domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F。フレームワークに依存しない |
-| usecase | `pkg/usecase/{proxy,applyguardrail,auth}` | プロキシの処理の流れ、apply_guardrail、認証 |
+| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理 |
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |

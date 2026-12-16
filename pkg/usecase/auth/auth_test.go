@@ -1,39 +1,16 @@
 package auth_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey/apikeytest"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 )
-
-// memKeys is an apikey.Repository in memory.
-type memKeys struct {
-	keys map[string]apikey.Key
-	err  error
-}
-
-func (m *memKeys) Create(_ context.Context, k apikey.Key) error { m.keys[k.Token] = k; return nil }
-func (m *memKeys) Update(_ context.Context, k apikey.Key) error { m.keys[k.Token] = k; return nil }
-func (m *memKeys) Get(_ context.Context, token string) (apikey.Key, error) {
-	if m.err != nil {
-		return apikey.Key{}, m.err
-	}
-	k, ok := m.keys[token]
-	if !ok {
-		return apikey.Key{}, apikey.ErrNotFound
-	}
-	return k, nil
-}
-func (m *memKeys) Delete(context.Context, []string) ([]string, error) { return nil, nil }
-func (m *memKeys) List(context.Context, apikey.Filter) ([]apikey.Key, int, error) {
-	return nil, 0, nil
-}
 
 func status(err error) int {
 	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
@@ -68,14 +45,11 @@ func TestNoMasterKeyAllowsAll(t *testing.T) {
 func TestAuthenticateVirtualKey(t *testing.T) {
 	past := time.Now().Add(-time.Minute)
 	future := time.Now().Add(time.Hour)
-	keys := &memKeys{keys: map[string]apikey.Key{}}
-	for _, k := range []apikey.Key{
-		{Token: apikey.Hash("sk-ok"), KeyAlias: "ci", UserID: "alice", TeamID: "platform", ExpiresAt: &future},
-		{Token: apikey.Hash("sk-old"), ExpiresAt: &past},
-		{Token: apikey.Hash("sk-blocked"), Blocked: true},
-	} {
-		keys.keys[k.Token] = k
-	}
+	keys := apikeytest.New(
+		apikey.Key{Token: apikey.Hash("sk-ok"), KeyAlias: "ci", UserID: "alice", TeamID: "platform", ExpiresAt: &future},
+		apikey.Key{Token: apikey.Hash("sk-old"), ExpiresAt: &past},
+		apikey.Key{Token: apikey.Hash("sk-blocked"), Blocked: true},
+	)
 	a := auth.New([]string{"sk-master"}, keys)
 
 	got, err := a.Authenticate(t.Context(), "sk-ok")
@@ -97,7 +71,7 @@ func TestAuthenticateVirtualKey(t *testing.T) {
 	}
 
 	// a database that fails is not an invalid key
-	keys.err = errors.New("connection refused")
+	keys.Err = errors.New("connection refused")
 	if _, err := a.Authenticate(t.Context(), "sk-ok"); err == nil || status(err) == 401 {
 		t.Errorf("database down: %v", err)
 	}
