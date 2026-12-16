@@ -35,6 +35,15 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 
 認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization: Bearer`、`x-api-key`、`api-key` の順にキーを読みます。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
 
+### 仮想キー
+
+`general_settings.database_url`（または環境変数 `DATABASE_URL`）を設定すると、master key に加えて DB に保存した仮想キーで認証できます。DB は ent で SQLite（`sqlite://path` / `file:path`）、MySQL（`mysql://user:pass@host:3306/db`）、PostgreSQL（`postgresql://user:pass@host:5432/db`）に対応し、起動時にスキーマを作成・移行します。`master_key` なしで `database_url` を設定すると起動時にエラーになります。
+
+- キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
+- 期限切れ（`expires_at`）とブロック済み（`blocked`）のキーは LiteLLM と同じメッセージの 401 になります。
+- キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
+- モデル制限・予算・レート制限・チームは持ちません。
+
 ### API 形式の相互変換
 
 どちらの API からもすべてのデプロイメントを呼べます。形式が違うときは LiteLLM と同じく変換します。
@@ -80,7 +89,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ### 今後の対応（TODO）
 
-- **仮想キー**: 今は master key のみで認証します。LiteLLM の `/key/generate` などは ent（SQLite / MySQL / PostgreSQL）で実装予定です。`TODO(virtual-keys)`。
+- **キー管理 API**: 仮想キーを発行・更新・削除する LiteLLM の `/key/generate` などは次の PR で実装予定です。`TODO(key-management)`。
 
 ## アーキテクチャ
 
@@ -88,9 +97,9 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
-| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント。フレームワークに依存しない |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F。フレームワークに依存しない |
 | usecase | `pkg/usecase/{proxy,applyguardrail,auth}` | プロキシの処理の流れ、apply_guardrail、認証 |
-| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、Bedrock、各コールバック |
+| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
 | shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |

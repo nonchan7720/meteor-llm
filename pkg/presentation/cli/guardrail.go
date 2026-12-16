@@ -34,7 +34,7 @@ func newGuardrailServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			h, cleanup, err := guardrailHandler(cfg, logger)
+			h, cleanup, err := guardrailHandler(cmd.Context(), cfg, logger)
 			if err != nil {
 				return err
 			}
@@ -46,8 +46,8 @@ func newGuardrailServeCommand() *cobra.Command {
 }
 
 // guardrailHandler builds the guardrail server of cfg.
-func guardrailHandler(cfg *config.Config, logger *slog.Logger) (http.Handler, func(context.Context) error, error) {
-	a, err := newApp(cfg, logger)
+func guardrailHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger) (http.Handler, func(context.Context) error, error) {
+	a, err := newApp(ctx, cfg, logger)
 	if err != nil {
 		return nil, nil, err
 	}

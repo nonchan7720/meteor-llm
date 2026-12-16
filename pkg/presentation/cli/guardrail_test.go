@@ -40,7 +40,7 @@ guardrails:
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, cleanup, err := guardrailHandler(cfg, logger)
+	h, cleanup, err := guardrailHandler(t.Context(), cfg, logger)
 	if err != nil {
 		t.Fatal(err)
 	}

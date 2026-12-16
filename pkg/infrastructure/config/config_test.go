@@ -133,6 +133,23 @@ func TestMasterKeyFromEnvFallback(t *testing.T) {
 	}
 }
 
+func TestDatabaseURL(t *testing.T) {
+	cfg, err := config.Load(write(t, "general_settings:\n  master_key: sk-1\n  database_url: sqlite://keys.db\n"))
+	if err != nil || cfg.DatabaseURL() != "sqlite://keys.db" {
+		t.Errorf("from the config: %v %v", cfg, err)
+	}
+	t.Setenv("DATABASE_URL", "postgresql://db/keys")
+	cfg, err = config.Load(write(t, "general_settings:\n  master_key: sk-1\n"))
+	if err != nil || cfg.DatabaseURL() != "postgresql://db/keys" {
+		t.Errorf("from DATABASE_URL: %v %v", cfg, err)
+	}
+	// without a master key every caller is let in, so virtual keys would check nothing
+	t.Setenv("LITELLM_MASTER_KEY", "")
+	if _, err := config.Load(write(t, "model_list: []\n")); err == nil || !strings.Contains(err.Error(), "master_key") {
+		t.Errorf("database without a master key: %v", err)
+	}
+}
+
 func TestMissingEnvIsAnError(t *testing.T) {
 	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))
 	if err == nil || !strings.Contains(err.Error(), "METEOR_TEST_UNSET") {

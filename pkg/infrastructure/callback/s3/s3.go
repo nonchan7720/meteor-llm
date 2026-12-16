@@ -191,7 +191,8 @@ func (l *S3Logger) add(ctx context.Context, ev *callback.LogEvent) error {
 		return fmt.Errorf("s3: %w", err)
 	}
 	start := startTime(p.StartTime)
-	// TODO(virtual-keys): s3_use_team_prefix adds the team alias first once keys carry teams.
+	// s3_use_team_prefix is not supported: it prefixes the team alias, and teams are not stored (keys
+	// carry a team id only).
 	var prefixes []string
 	if l.cfg.UseKeyPrefix.Bool() && p.Metadata.UserAPIKeyAlias != "" {
 		prefixes = append(prefixes, p.Metadata.UserAPIKeyAlias)

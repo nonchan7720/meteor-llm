@@ -1,5 +1,6 @@
 # Neo4j for depgraph (the graph store of `depgraph watch` / `depgraph gate`).
 # Same release and digest as depgraph's own docker-compose.yml.
+# PostgreSQL and MySQL (profile "db") run the key store's tests: mise run test:db.
 services:
   neo4j:
     image: neo4j:5.26.34@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88
@@ -17,6 +18,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  postgres:
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    container_name: meteor-llm-postgres
+    profiles: [db]
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_PASSWORD: meteor
+      POSTGRES_DB: keys
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4.11@sha256:0f51e63e537a1f176423fa03ef559aabe6fa4372a53160a44bc7e75da7d15364
+    container_name: meteor-llm-mysql
+    profiles: [db]
+    ports:
+      - "127.0.0.1:53306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: meteor
+      MYSQL_DATABASE: keys
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pmeteor"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
 
 volumes:
   depgraph-data:

@@ -25,6 +25,14 @@ run = "go build -o bin/meteor-llm ./cmd/meteor-llm"
 description = "Run unit tests"
 run = "go test -race ./..."
 
+[tasks."test:db"]
+description = "Run the key store's tests on PostgreSQL and MySQL too (docker compose --profile db)"
+run = [
+  "docker compose --profile db up -d --wait postgres mysql",
+  "go test -race -count=1 ./pkg/infrastructure/keystore/...",
+]
+env = { METEOR_TEST_DATABASE_URLS = "postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys" }
+
 [tasks.vet]
 description = "go vet"
 run = "go vet ./..."
