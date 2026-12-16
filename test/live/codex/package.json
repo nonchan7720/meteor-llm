@@ -1,0 +1,8 @@
+{
+  "name": "meteor-llm-live-codex",
+  "private": true,
+  "description": "The Codex CLI as a client of meteor-llm (driven by test/live).",
+  "dependencies": {
+    "@openai/codex": "0.174.0"
+  }
+}
