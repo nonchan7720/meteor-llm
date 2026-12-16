@@ -1,0 +1,149 @@
+package messagesbridge
+
+import (
+	"slices"
+)
+
+const (
+	// mbReasoningOff is the effort that turns reasoning off.
+	mbReasoningOff = "none"
+	// mbUnsetEffort is the effort adaptive thinking asks for when the client sets none (Anthropic's default).
+	mbUnsetEffort = "high"
+	// The thinking budgets at which an Anthropic budget becomes each OpenAI effort.
+	mbHighThinkingBudget   = 4096
+	mbMediumThinkingBudget = 2048
+	mbLowThinkingBudget    = 1024
+)
+
+// mbBudgetEffort is LiteLLM's reasoning_effort_from_thinking for an "enabled" thinking block with drop_params off:
+// the effort its budget buckets into, or an error when the budget is not a number.
+func mbBudgetEffort(thinking map[string]any) (string, error) {
+	budget, present := thinking["budget_tokens"]
+	if !present {
+		budget = 0
+	}
+	if _, isBool := budget.(bool); !isBool {
+		if f, ok := mbNumber(budget); ok {
+			switch {
+			case f >= mbHighThinkingBudget:
+				return "high", nil
+			case f >= mbMediumThinkingBudget:
+				return "medium", nil
+			case f >= mbLowThinkingBudget:
+				return "low", nil
+			default:
+				return "minimal", nil
+			}
+		}
+	}
+	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + mbPyTypeName(budget) +
+		". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
+}
+
+// mbBetweenToolCalls is LiteLLM's is_between_tool_calls: the trailing user messages hold a tool result.
+func mbBetweenToolCalls(messages []any) bool {
+	for _, message := range slices.Backward(messages) {
+		m, ok := message.(map[string]any)
+		if !ok || m["role"] != "user" {
+			return false
+		}
+		for _, block := range mbMaps(m["content"]) {
+			if block["type"] == "tool_result" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mbRequestedEffort is the adapter's _requested_effort, with no deployment default effort.
+func mbRequestedEffort(thinking map[string]any, configured any, between bool) (any, error) {
+	switch thinking["type"] {
+	case "adaptive":
+		if mbTruthy(configured) {
+			return configured, nil
+		}
+		return mbUnsetEffort, nil
+	case "enabled":
+		effort, err := mbBudgetEffort(thinking)
+		if err != nil {
+			return nil, err
+		}
+		if s, ok := configured.(string); ok && s != "" && s != "default" {
+			return s, nil
+		}
+		return effort, nil
+	case "disabled":
+		return mbReasoningOff, nil
+	case "between_tools":
+		if !between {
+			return mbReasoningOff, nil
+		}
+		if mbTruthy(configured) {
+			return configured, nil
+		}
+		return mbUnsetEffort, nil
+	default:
+		if mbTruthy(configured) {
+			return configured, nil
+		}
+		return nil, nil
+	}
+}
+
+// mbRequestedSummary is LiteLLM's requested_reasoning_summary: the summary the client shows, if any.
+func mbRequestedSummary(thinking map[string]any) any {
+	if thinking["type"] == "disabled" {
+		return nil
+	}
+	if summary, ok := thinking["summary"].(string); ok {
+		return summary
+	}
+	if display, present := thinking["display"]; present && display != nil {
+		if display == "omitted" {
+			return nil
+		}
+		return "auto"
+	}
+	if thinking["type"] == "between_tools" {
+		return "auto"
+	}
+	return nil
+}
+
+// mbReasoning is the adapter's translate_thinking_to_reasoning with reasoning_auto_summary off (LiteLLM's default):
+// the Responses reasoning param, or nil.
+func mbReasoning(body map[string]any) (map[string]any, error) {
+	thinking := mbMap(body["thinking"])
+	if thinking == nil {
+		thinking = map[string]any{}
+	}
+	var configured any
+	if output := mbMap(body["output_config"]); output != nil {
+		configured = output["effort"]
+	}
+	between := mbBetweenToolCalls(mbList(body["messages"]))
+	effort, err := mbRequestedEffort(thinking, configured, between)
+	if err != nil {
+		return nil, err
+	}
+	if effort == mbReasoningOff {
+		return map[string]any{"effort": mbReasoningOff}, nil
+	}
+	thinkingType := thinking["type"]
+	takesDeploymentEffort := !mbTruthy(configured) && (thinkingType == "adaptive" || (thinkingType == "between_tools" && between))
+	if effort == nil && !takesDeploymentEffort {
+		return nil, nil
+	}
+	reasoning := map[string]any{}
+	if effort != nil {
+		reasoning["effort"] = mbDeepCopy(effort)
+	}
+	if summary := mbRequestedSummary(thinking); mbTruthy(summary) {
+		reasoning["summary"] = summary
+	}
+	if len(reasoning) == 0 {
+		return nil, nil
+	}
+	return reasoning, nil
+}

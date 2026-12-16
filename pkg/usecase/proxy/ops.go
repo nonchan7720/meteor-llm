@@ -93,6 +93,11 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
 		if dep, ok := s.deployments.FindByID(d.ModelID); ok {
+			if dep.Provider != llm.ProviderOpenAI {
+				// a response translated from another API: nothing stores it
+				return llm.Deployment{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
+					Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}
+			}
 			return dep, nil
 		}
 		return llm.Deployment{}, badRequest(fmt.Sprintf("the deployment of response %s (model_id=%s) is not configured", responseID, d.ModelID))
@@ -109,6 +114,9 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth}}
 	if err := c.parse(); err != nil {
 		return err
+	}
+	if c.bridge != nil {
+		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
 	}
 	body, err := c.upstreamBody()
 	if err != nil {

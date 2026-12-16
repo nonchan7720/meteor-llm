@@ -32,6 +32,8 @@ type call struct {
 	in         CallInput
 	req        *hook.Request
 	deployment llm.Deployment
+	// bridge translates the call for a deployment of the other API; nil when none is needed.
+	bridge *bridge
 	// completionStart is when the first byte of the response arrived.
 	completionStart time.Time
 	// response is the response as it is logged.
@@ -76,7 +78,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(c.deployment.Provider, resp)
+		return c.providerError(resp)
 	}
 	if c.req.Stream && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return c.stream(ctx, w, resp)
@@ -120,10 +122,15 @@ func (c *call) parse() error {
 			body["previous_response_id"] = d.ResponseID
 		}
 	}
-	if want := llm.ProviderOf(c.in.CallType); dep.Provider != want {
-		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s forwards to %s deployments only (translating between the APIs is not supported yet)",
-			model, dep.Provider, c.in.Route, want))
+	b, ok := bridgeFor(c.in.CallType, dep.Provider)
+	if !ok {
+		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
 	}
+	if b != nil && c.req.Stream {
+		// TODO(cross-format-stream): translate the event streams between the APIs.
+		return badRequest(fmt.Sprintf("model=%s is an %s deployment; streaming %s from it is not supported yet", model, dep.Provider, c.in.Route))
+	}
+	c.bridge = b
 	c.deployment = dep
 	return nil
 }
@@ -150,6 +157,13 @@ func (c *call) upstreamBody() ([]byte, error) {
 		delete(body, k)
 	}
 	body["model"] = c.deployment.UpstreamModel
+	if c.bridge != nil {
+		translated, err := c.bridge.request(body, c.deployment.UpstreamModel)
+		if err != nil {
+			return nil, err
+		}
+		body = translated
+	}
 	return json.Marshal(body)
 }
 
@@ -164,7 +178,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 	upstreamReq := llm.UpstreamRequest{
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
-		Path:       upstreamPath(c.in.CallType),
+		Path:       c.upstreamPath(),
 		Header:     forwardHeaders(c.deployment.Provider, c.in.Header),
 		Body:       body,
 	}
@@ -226,6 +240,14 @@ func unreachable(ctx context.Context, p llm.Provider, err error) error {
 	}
 }
 
+// upstreamPath is the path of the API the deployment serves.
+func (c *call) upstreamPath() string {
+	if c.bridge != nil {
+		return c.bridge.path
+	}
+	return upstreamPath(c.in.CallType)
+}
+
 func upstreamPath(ct hook.CallType) string {
 	switch ct {
 	case hook.CallTypeAnthropicMessages:
@@ -247,6 +269,16 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 		Body:       body,
 		Header:     clientHeaders(resp.Header),
 	}
+}
+
+// providerError is the deployment's error response. Through a bridge its body is in the other API's
+// format, so only its status and message reach the client, in the client's format.
+func (c *call) providerError(resp *llm.UpstreamResponse) error {
+	err := providerError(c.deployment.Provider, resp)
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
+		svc.Body = nil
+	}
+	return err
 }
 
 // errorMessage is the message of a provider's error body (OpenAI's and Anthropic's
@@ -280,8 +312,15 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		c.logSuccess(ctx)
 		return nil
 	}
+	changed := false
+	if c.bridge != nil {
+		if body, err = c.bridge.response(body, c.req.Body, c.req.Model); err != nil {
+			return err
+		}
+		changed = true
+	}
 	c.response = body
-	changed := c.encodeResponseID(body)
+	changed = c.encodeResponseID(body) || changed
 
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
 	for _, g := range postCall {

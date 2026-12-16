@@ -35,6 +35,20 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 
 認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization: Bearer`、`x-api-key`、`api-key` の順にキーを読みます。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
 
+### API 形式の相互変換
+
+どちらの API からもすべてのデプロイメントを呼べます。形式が違うときは LiteLLM と同じく変換します。
+
+- Messages API（`/v1/messages`）で `openai/...` を呼ぶと、OpenAI Responses API に変換して送ります（LiteLLM の `LiteLLMMessagesToResponsesAPIHandler`）。`pkg/domain/translate/messagesbridge`。
+- Responses API（`/v1/responses`）で `anthropic/...` を呼ぶと、Chat Completions 形式を経由して Anthropic Messages API に変換します（LiteLLM の Responses → Chat Completions ブリッジと Anthropic の変換）。`pkg/domain/translate/responsesbridge`。
+
+ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します。変換した呼び出しでは次のものを 400 にします。
+
+- ストリーミング（次の PR で対応予定。`TODO(cross-format-stream)`）。
+- Responses → Anthropic の `previous_response_id`。変換したレスポンスはどこにも保存されないので、`/v1/responses/{id}` への操作も 404 です。
+- Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
+- OpenAI モデルへの `/v1/messages/count_tokens`。
+
 レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`previous_response_id` と `/v1/responses/{id}` は元のデプロイメントへ届きます。
 
 ## 設定
@@ -67,7 +81,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ### 今後の対応（TODO）
 
-- **API 形式の相互変換**: 今は同じ形式のプロバイダへの転送のみです（Responses → `openai/...`、Messages → `anthropic/...`）。`pkg/domain/llm` の `TODO(cross-format)`。
+- **API 形式の相互変換のストリーミング**: 変換が必要な呼び出しはストリーミングできません。`TODO(cross-format-stream)`。
 - **仮想キー**: 今は master key のみで認証します。LiteLLM の `/key/generate` などは ent（SQLite / MySQL / PostgreSQL）で実装予定です。`TODO(virtual-keys)`。
 
 ## アーキテクチャ
@@ -76,7 +90,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
-| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント。フレームワークに依存しない |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント。フレームワークに依存しない |
 | usecase | `pkg/usecase/{proxy,applyguardrail,auth}` | プロキシの処理の流れ、apply_guardrail、認証 |
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
