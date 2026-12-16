@@ -23,11 +23,8 @@ const (
 	ProviderAnthropic Provider = "anthropic"
 )
 
-// ProviderOf is the provider a call type is forwarded to, or "" for none.
-//
-// TODO(cross-format): requests are forwarded only to a deployment of the API they were written for.
-// Translating between the Responses API and the Messages API (a Responses request to an Anthropic
-// deployment and back) is the next step.
+// ProviderOf is the provider whose API a call type is written for, or "" for none. A deployment of
+// another provider is reached by translating the call (pkg/usecase/proxy's bridges).
 func ProviderOf(callType hook.CallType) Provider {
 	switch callType {
 	case hook.CallTypeResponses, hook.CallTypeGetResponses, hook.CallTypeDeleteResponses,

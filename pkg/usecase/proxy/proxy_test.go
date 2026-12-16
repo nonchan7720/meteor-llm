@@ -352,8 +352,6 @@ func TestBadRequests(t *testing.T) {
 		{hook.CallTypeResponses, `[]`, "invalid JSON"},
 		{hook.CallTypeResponses, `{"input":"x"}`, "model"},
 		{hook.CallTypeResponses, `{"model":"nope"}`, "Invalid model name passed in model=nope"},
-		{hook.CallTypeResponses, `{"model":"claude"}`, "anthropic"},
-		{hook.CallTypeAnthropicMessages, `{"model":"gpt"}`, "openai"},
 	}
 	for _, tt := range tests {
 		_, err := e.create(t, tt.ct, tt.body)

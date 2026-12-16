@@ -1,0 +1,47 @@
+package proxy
+
+import (
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
+)
+
+// bridge serves a call on a deployment of the other API: the request is translated into that
+// API's, and its response back into the client's, as LiteLLM does.
+type bridge struct {
+	// path is the upstream path of the other API.
+	path string
+	// request translates the client's body for the upstream model.
+	request func(body map[string]any, model string) (map[string]any, error)
+	// response translates the upstream response for the client; req is the client's body.
+	response func(resp, req map[string]any, model string) (map[string]any, error)
+}
+
+// bridges are the translations by the client's call type and the deployment's provider.
+var bridges = map[hook.CallType]map[llm.Provider]*bridge{
+	// LiteLLM's LiteLLMMessagesToResponsesAPIHandler
+	hook.CallTypeAnthropicMessages: {llm.ProviderOpenAI: {
+		path:    "/responses",
+		request: messagesbridge.ToResponsesRequest,
+		response: func(resp, _ map[string]any, model string) (map[string]any, error) {
+			return messagesbridge.ToMessagesResponse(resp, model)
+		},
+	}},
+	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
+	hook.CallTypeResponses: {llm.ProviderAnthropic: {
+		path:     "/v1/messages",
+		request:  responsesbridge.ToAnthropicRequest,
+		response: responsesbridge.ToResponsesResponse,
+	}},
+}
+
+// bridgeFor is the translation a call type needs on a provider's deployment: nil when the
+// deployment serves the call's API, ok false when nothing translates to it.
+func bridgeFor(ct hook.CallType, p llm.Provider) (*bridge, bool) {
+	if llm.ProviderOf(ct) == p {
+		return nil, true
+	}
+	b, ok := bridges[ct][p]
+	return b, ok
+}
