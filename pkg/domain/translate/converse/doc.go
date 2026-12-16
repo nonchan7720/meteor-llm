@@ -39,21 +39,20 @@
 //
 // # Not ported
 //
-//   - Guardrails: guardrailConfig passthrough, guarded_text / guardContent wrapping.
+//   - guardrailConfig in the optional params, with which LiteLLM wraps the trailing user turns in
+//     guardContent: Request refuses it with a 400 (guarded_text parts are translated). Guardrails
+//     belong to the gateway.
 //   - Computer-use and other Anthropic hosted tools on Bedrock (hosted MCP tools are dropped).
 //   - context_management (dropped), cache_control_injection_points, and capping the number of
 //     cache points at MAX_CACHE_CONTROL_BLOCKS.
-//   - Inlining "$ref" in tool and output schemas: a tool schema with "$ref" is a 400; an output
-//     schema with one falls back to the json_tool_call tool. Unreferenced "$defs" are dropped as
-//     LiteLLM does.
+//   - Inlining "$ref" in tool schemas: a tool schema with "$ref" is a 400. Unreferenced "$defs" are
+//     dropped as LiteLLM does. (Output schemas need no inlining: one whose refs all resolve to root
+//     definitions without a cycle goes native as is, like LiteLLM's.)
 //   - Splitting a tool call whose arguments hold several concatenated JSON objects into several
 //     calls: such arguments are a 400.
 //   - modify_params, user_continue_message and the assistant-prefill placeholder messages.
 //   - Deployment configuration: base_model, model_info, aws_* credentials and region resolution,
 //     requestMetadata from litellm_metadata.
-//   - The native-output limits on union, optional and grammar-branch counts
-//     (NATIVE_OUTPUT_MAX_UNION, _OPTIONAL, _GRAMMAR_BRANCHES); only the property count and the
-//     schema features Bedrock rejects are checked.
 //   - Anthropic beta headers (thinking, eager input streaming, header betas); only the
 //     anthropic_beta list in additionalModelRequestFields is written.
 //   - get_optional_params' check that every parameter is supported: SupportedParams returns the
@@ -61,8 +60,10 @@
 //
 // # Approximations
 //
-//   - MapParams applies parameters in LiteLLM's if-chain order, not in request order; results
-//     only differ where two parameters interact in an order-dependent way.
+//   - MapParams applies the OpenAI parameters in get_optional_params' signature order, as LiteLLM
+//     does, and then the provider-specific ones (output_config, context_management,
+//     requestMetadata, service_tier) in that fixed order, where LiteLLM keeps the client's order;
+//     none of these interact.
 //   - JSON serialised into strings (tool arguments, the native output schema, encrypted reasoning)
 //     has sorted keys, because a decoded map[string]any has no order; Python keeps the client's
 //     order. The same applies to Python reprs in error messages, where "role" and "type" come
@@ -73,7 +74,4 @@
 //     params), not from LiteLLM's process-wide name cache.
 //   - A model absent from the snapshot gets the capabilities of its family (the
 //     "<family>zz-unlisted-v1:0" probe recorded by the generator) or of an unknown model.
-//   - Thinking blocks replayed from earlier turns keep their order but are not interleaved with
-//     tool results as LiteLLM's replay does in every case; encrypted reasoning is recognised by its
-//     "encrypted_content" key.
 package converse

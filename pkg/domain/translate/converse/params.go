@@ -32,13 +32,14 @@ var cvOutputConfigEffort = map[string]string{
 // cvServiceTiers is BEDROCK_SERVICE_TIERS.
 var cvServiceTiers = []string{"default", "flex", "priority", "reserved"}
 
-// cvParamOrder is the order MapParams applies the request's parameters in. LiteLLM applies them in
-// the order the client sent them; a decoded Go map has none, so the order of LiteLLM's if-chain is
-// used (it only matters for the order of tools when both response_format and tools add some).
+// cvParamOrder is the order MapParams applies the request's parameters in, which is the order
+// LiteLLM's map_openai_params sees them: get_optional_params collects the OpenAI parameters in its
+// signature order, then the provider-specific ones in the order the client sent them. A decoded Go
+// map has no order, so those last ones (which do not interact) come in a fixed order.
 var cvParamOrder = []string{
-	"response_format", "max_tokens", "max_completion_tokens", "stream", "stop", "temperature", "top_p",
-	"tools", "tool_choice", "parallel_tool_calls", "thinking", "reasoning_effort", "output_config",
-	"context_management", "requestMetadata", "service_tier", "web_search_options",
+	"temperature", "top_p", "stream", "stop", "max_tokens", "max_completion_tokens", "response_format",
+	"tools", "tool_choice", "parallel_tool_calls", "reasoning_effort", "thinking", "web_search_options",
+	"output_config", "context_management", "requestMetadata", "service_tier",
 }
 
 // MapParams is AmazonConverseConfig.map_openai_params(chat, {}, model, drop_params=False): it maps
@@ -518,6 +519,9 @@ func cvClampThinkingBudget(out map[string]any) {
 
 func (m *cvMapper) responseFormat(value map[string]any) error {
 	model, chat, out := m.model, m.chat, m.out
+	if _, ok := value["type"]; !ok {
+		return cvKeyError("type")
+	}
 	if value["type"] == "text" {
 		return nil
 	}
@@ -526,6 +530,9 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 		rawSchema = s
 	} else if js, ok := value["json_schema"]; ok {
 		jsObj, _ := pyvalue.Object(js)
+		if _, ok := jsObj["schema"]; !ok {
+			return cvKeyError("schema")
+		}
 		rawSchema = jsObj["schema"]
 		name, description = jsObj["name"], jsObj["description"]
 	}

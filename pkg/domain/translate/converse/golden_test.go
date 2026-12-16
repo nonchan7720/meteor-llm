@@ -23,15 +23,13 @@ var goldenPending = map[string]string{
 	"response/reasoning tag in text": "LiteLLM estimates reasoning tokens of <think> text with token_counter (tiktoken); this port uses ceil(runes/4)",
 }
 
-// goldenKeyOrder lists the cases whose expected output holds a JSON object serialised into a
-// string (Python's json.dumps, in the order the client sent the keys). A decoded map[string]any
-// has no key order, so this port writes sorted keys; for these cases such strings are compared
-// after parsing, and everything else still exactly. The case must differ byte-for-byte, so the
-// list cannot go stale.
+// JSON objects serialised into strings (Python's json.dumps) keep the key order the client sent;
+// a decoded map[string]any has none, so this port writes sorted keys. The native output schema
+// (outputConfig...jsonSchema.schema, a json.dumps of the client's schema) is therefore always
+// compared after parsing, and goldenKeyOrder lists the other cases whose expected output holds
+// such a string; there those strings are compared after parsing and everything else still exactly.
+// A listed case must differ byte-for-byte, so the list cannot go stale.
 var goldenKeyOrder = map[string]bool{
-	"params/response_format json_schema us.anthropic.claude-sonnet-4-5-20250929-v1:0": true,
-	"params/response_format json_schema global.anthropic.claude-opus-4-6-v1":          true,
-	"params/response_format json_schema anthropic.claude-fable-5-1":                   true,
 	"response/json mode tool": true,
 }
 
@@ -91,6 +89,7 @@ func goldenNormalize(t *testing.T, v any) any {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
+	goldenParseSchemaStrings(out)
 	goldenNormalizeResponse(out)
 	if m, ok := out.(map[string]any); ok {
 		chunks, _ := m["chunks"].([]any)
@@ -99,6 +98,25 @@ func goldenNormalize(t *testing.T, v any) any {
 		}
 	}
 	return out
+}
+
+// goldenParseSchemaStrings parses every jsonSchema.schema string (see goldenKeyOrder).
+func goldenParseSchemaStrings(v any) {
+	switch x := v.(type) {
+	case map[string]any:
+		if js, ok := x["jsonSchema"].(map[string]any); ok {
+			if schema, ok := js["schema"].(string); ok {
+				js["schema"] = goldenParseJSONStrings(schema)
+			}
+		}
+		for _, e := range x {
+			goldenParseSchemaStrings(e)
+		}
+	case []any:
+		for _, e := range x {
+			goldenParseSchemaStrings(e)
+		}
+	}
 }
 
 // goldenNormalizeResponse replaces the generated parts of one response or stream chunk.

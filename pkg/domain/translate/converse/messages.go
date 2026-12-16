@@ -579,31 +579,108 @@ func cvArgumentObjects(args string) ([]map[string]any, bool, error) {
 	return objects, false, nil
 }
 
-// cvThinkingInReplayOrder is _thinking_in_replay_order: the thinking blocks (the message's
-// thinking_blocks before any thinking items of a list content).
+// cvThinkingInReplayOrder is _thinking_in_replay_order: the thinking blocks of an assistant
+// message in the order they were produced. Thinking items of a list content keep their place; the
+// message's thinking_blocks that the content does not hold are put around the ones it does (all of
+// them first when it holds none).
 func cvThinkingInReplayOrder(content, thinkingBlocks any) []map[string]any {
-	var out []map[string]any
-	add := func(v any) {
-		if b, ok := pyvalue.Object(v); ok && (b["type"] == "thinking" || b["type"] == "redacted_thinking") {
-			out = append(out, b)
-		}
-	}
+	items, _ := pyvalue.Array(content)
 	blocks, _ := pyvalue.Array(thinkingBlocks)
-	for _, b := range blocks {
-		add(b)
-	}
-	if list, ok := pyvalue.Array(content); ok {
-		for _, item := range list {
-			add(item)
+	var out []map[string]any
+	for _, item := range cvWithMissingThinkingBlocks(items, blocks) {
+		if b, ok := pyvalue.Object(item); ok && (b["type"] == "thinking" || b["type"] == "redacted_thinking") {
+			out = append(out, b)
 		}
 	}
 	return out
 }
 
-// cvIsEncryptedReasoning reports a thinking block that carries Responses API encrypted reasoning.
+// cvWithMissingThinkingBlocks is _with_missing_thinking_blocks.
+func cvWithMissingThinkingBlocks(content, blocks []any) []any {
+	positions := map[string]int{}
+	for i, item := range slices.Backward(content) {
+		if id, ok := cvThinkingIdentity(item); ok {
+			positions[id] = i
+		}
+	}
+	var anchors []int
+	ids := make([]string, len(blocks))
+	for i, b := range blocks {
+		id, ok := cvThinkingIdentity(b)
+		ids[i] = id
+		if _, found := positions[id]; ok && found {
+			anchors = append(anchors, i)
+		}
+	}
+	if len(anchors) == 0 {
+		return append(slices.Clone(blocks), content...)
+	}
+	before := map[int][]any{}
+	start := -1
+	for _, end := range anchors {
+		before[positions[ids[end]]] = blocks[start+1 : end]
+		start = end
+	}
+	last := anchors[len(anchors)-1]
+	after := map[int][]any{positions[ids[last]]: blocks[last+1:]}
+	out := make([]any, 0, len(content)+len(blocks))
+	for i, item := range content {
+		out = append(out, before[i]...)
+		out = append(out, item)
+		out = append(out, after[i]...)
+	}
+	return out
+}
+
+// cvThinkingIdentity is _thinking_identity, written as a string: a redacted block by its data, a
+// signed thinking block by its signature, any other thinking block by its text and signature.
+func cvThinkingIdentity(item any) (string, bool) {
+	b, ok := pyvalue.Object(item)
+	if !ok {
+		return "", false
+	}
+	kind, _ := b["type"].(string)
+	if kind != "thinking" && kind != "redacted_thinking" {
+		return "", false
+	}
+	if data, ok := b["data"].(string); ok && kind == "redacted_thinking" {
+		return "redacted\x00" + cvNativeRedactedData(data), true
+	}
+	if sig, ok := b["signature"].(string); ok && sig != "" && kind == "thinking" {
+		return "signed\x00" + sig, true
+	}
+	field := func(v any) (string, bool) {
+		switch x := v.(type) {
+		case nil:
+			return "N", true
+		case string:
+			return "S" + x, true
+		}
+		return "", false
+	}
+	text, ok1 := field(b["thinking"])
+	sig, ok2 := field(b["signature"])
+	if !ok1 || !ok2 {
+		return "", false
+	}
+	return "unsigned\x00" + kind + "\x00" + text + "\x00" + sig, true
+}
+
+// cvEncryptedReasoningPrefix is ENCRYPTED_REASONING_SIGNATURE_PREFIX.
+const cvEncryptedReasoningPrefix = "litellm_encrypted_reasoning:"
+
+// cvIsEncryptedReasoning is is_encrypted_reasoning_block: a thinking block whose signature, or a
+// redacted block whose data, carries Responses API encrypted reasoning.
 func cvIsEncryptedReasoning(block map[string]any) bool {
-	_, ok := block["encrypted_content"]
-	return ok
+	var field any
+	switch block["type"] {
+	case "thinking":
+		field = block["signature"]
+	case "redacted_thinking":
+		field = block["data"]
+	}
+	s, ok := field.(string)
+	return ok && strings.HasPrefix(s, cvEncryptedReasoningPrefix)
 }
 
 // cvReasoningBlock is _to_reasoning_content_block.

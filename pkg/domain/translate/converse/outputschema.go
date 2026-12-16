@@ -4,9 +4,11 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Native structured output (outputConfig.textFormat) schemas.
@@ -18,13 +20,20 @@ var cvNativeOutputStringFormats = []string{
 	"date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid",
 }
 
+// The limits AnthropicConfig.native_output_schema puts on a schema Claude takes natively.
+const (
+	cvNativeOutputMaxUnion           = 16   // NATIVE_OUTPUT_MAX_UNION_PARAMETERS
+	cvNativeOutputMaxOptional        = 24   // NATIVE_OUTPUT_MAX_OPTIONAL_PARAMETERS
+	cvNativeOutputMaxGrammarBranches = 2048 // NATIVE_OUTPUT_MAX_GRAMMAR_BRANCHES
+)
+
 // cvCleanedOutputSchema is bedrock_cleaned_output_schema for a Claude model: nil when the schema
 // cannot go native, else filter_anthropic_output_schema of it.
 func cvCleanedOutputSchema(model string, schema map[string]any) map[string]any {
 	if !cmHas(model, capAlwaysNativeOutput) && cvSchemaPropertyCount(schema) > cvNativeOutputMaxProperties {
 		return nil
 	}
-	if cvSchemaHasRef(schema) || outputschema.HasOpenObject(schema) || cvSchemaHasLookaround(schema) {
+	if cvSchemaHasUnresolvableRef(schema) || outputschema.HasOpenObject(schema) || cvSchemaHasLookaround(schema) {
 		return nil
 	}
 	for _, f := range cvSchemaStringFormats(schema) {
@@ -32,7 +41,137 @@ func cvCleanedOutputSchema(model string, schema map[string]any) map[string]any {
 			return nil
 		}
 	}
+	if cvSchemaUnionCount(schema) > cvNativeOutputMaxUnion ||
+		cvSchemaOptionalCount(schema) > cvNativeOutputMaxOptional ||
+		cvSchemaGrammarBranches(schema) > cvNativeOutputMaxGrammarBranches {
+		return nil
+	}
 	return outputschema.Filter(schema)
+}
+
+// cvSchemaHasUnresolvableRef is schema_has_unresolvable_ref: a $ref that does not name a root
+// "#/$defs/..." or "#/definitions/..." entry, or definitions that refer to each other in a cycle.
+func cvSchemaHasUnresolvableRef(schema map[string]any) bool {
+	defs := map[string]map[string]any{}
+	for _, key := range []string{"$defs", "definitions"} {
+		if block, ok := pyvalue.Object(schema[key]); ok {
+			for name, body := range block {
+				if b, ok := pyvalue.Object(body); ok {
+					defs["#/"+key+"/"+name] = b
+				}
+			}
+		}
+	}
+	for ref := range cvSchemaRefs(schema) {
+		if _, ok := defs[ref]; !ok {
+			return true
+		}
+	}
+	const (
+		unvisited = iota
+		active
+		done
+	)
+	state := map[string]int{}
+	var cyclic func(string) bool
+	cyclic = func(ptr string) bool {
+		switch state[ptr] {
+		case active:
+			return true
+		case done:
+			return false
+		}
+		state[ptr] = active
+		if body, ok := defs[ptr]; ok {
+			for ref := range cvSchemaRefs(body) {
+				if cyclic(ref) {
+					return true
+				}
+			}
+		}
+		state[ptr] = done
+		return false
+	}
+	for ptr := range defs {
+		if cyclic(ptr) {
+			return true
+		}
+	}
+	return false
+}
+
+// cvSchemaRefs is _refs_in: every string $ref in a schema, "/$defs/x" read as "#/$defs/x".
+func cvSchemaRefs(schema map[string]any) map[string]bool {
+	refs := map[string]bool{}
+	cvSchemaNodes(schema, func(node map[string]any) {
+		if ref, ok := node["$ref"].(string); ok {
+			if strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/") {
+				ref = "#" + ref
+			}
+			refs[ref] = true
+		}
+	})
+	return refs
+}
+
+// cvSchemaUnionCount is schema_union_property_count.
+func cvSchemaUnionCount(schema map[string]any) int {
+	n := 0
+	cvSchemaNodes(schema, func(node map[string]any) {
+		props, _ := pyvalue.Object(node["properties"])
+		for _, p := range props {
+			prop, ok := pyvalue.Object(p)
+			if !ok {
+				continue
+			}
+			_, anyOf := pyvalue.Array(prop["anyOf"])
+			_, oneOf := pyvalue.Array(prop["oneOf"])
+			types, _ := pyvalue.Array(prop["type"])
+			if anyOf || oneOf || len(types) > 1 {
+				n++
+			}
+		}
+	})
+	return n
+}
+
+// cvOptionalProperties is _optional_property_names: the number of properties not listed in
+// required, and the number of properties (-1 without a properties object).
+func cvOptionalProperties(node map[string]any) (optional, total int) {
+	props, ok := pyvalue.Object(node["properties"])
+	if !ok {
+		return 0, -1
+	}
+	required, _ := pyvalue.Array(node["required"])
+	for name := range props {
+		if !slices.Contains(required, any(name)) {
+			optional++
+		}
+	}
+	return optional, len(props)
+}
+
+// cvSchemaOptionalCount is schema_optional_property_count.
+func cvSchemaOptionalCount(schema map[string]any) int {
+	n := 0
+	cvSchemaNodes(schema, func(node map[string]any) {
+		optional, _ := cvOptionalProperties(node)
+		n += optional
+	})
+	return n
+}
+
+// cvSchemaGrammarBranches is schema_grammar_branch_count. It is only asked once the optional count
+// is at most cvNativeOutputMaxOptional, so the shift cannot overflow.
+func cvSchemaGrammarBranches(schema map[string]any) int {
+	n := 0
+	cvSchemaNodes(schema, func(node map[string]any) {
+		optional, total := cvOptionalProperties(node)
+		if total >= 0 {
+			n += (1 << optional) * (total - optional + 1)
+		}
+	})
+	return n
 }
 
 // cvSchemaNodes visits every subschema of a schema (the root included).
@@ -58,7 +197,8 @@ func cvSchemaNodes(v any, visit func(map[string]any)) {
 			} else {
 				cvSchemaNodes(value, visit)
 			}
-		case "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames", "unevaluatedProperties":
+		case "additionalProperties", "additionalItems", "not", "if", "then", "else", "contains", "propertyNames",
+			"unevaluatedProperties", "unevaluatedItems":
 			cvSchemaNodes(value, visit)
 		}
 	}
@@ -74,8 +214,7 @@ func cvSchemaPropertyCount(schema map[string]any) int {
 	return n
 }
 
-// cvSchemaHasRef stands in for schema_has_unresolvable_ref: any $ref keeps the schema off the
-// native path (see the package documentation).
+// cvSchemaHasRef reports whether a schema holds any $ref.
 func cvSchemaHasRef(schema map[string]any) bool {
 	found := false
 	cvSchemaNodes(schema, func(node map[string]any) {

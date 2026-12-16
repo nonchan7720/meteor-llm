@@ -7223,11 +7223,6 @@
   "optional": {
    "tools": [
     {
-     "systemTool": {
-      "name": "nova_grounding"
-     }
-    },
-    {
      "function": {
       "description": "Get the weather",
       "name": "get_weather",
@@ -7251,6 +7246,11 @@
       }
      },
      "type": "function"
+    },
+    {
+     "systemTool": {
+      "name": "nova_grounding"
+     }
     }
    ]
   },
@@ -7665,6 +7665,10084 @@
       },
       {
        "text": "[tool result for f: r]"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "$defs": {
+       "A": {
+        "type": "string"
+       }
+      },
+      "properties": {
+       "a": {
+        "$ref": "#/$defs/A"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema ref",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/A\"}}, \"$defs\": {\"A\": {\"type\": \"string\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/A\"}}, \"$defs\": {\"A\": {\"type\": \"string\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "additionalProperties": true,
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema open object",
+  "optional": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "additionalProperties": true,
+       "properties": {
+        "a": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "json_tool_call"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "json_tool_call",
+       "inputSchema": {
+        "json": {
+         "additionalProperties": true,
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "type": "object"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema nested open object",
+  "optional": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "a": {
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "json_tool_call"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "json_tool_call",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "pattern": "^(?=x).*$",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema lookaround pattern",
+  "optional": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?=x).*$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "json_tool_call"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "json_tool_call",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?=x).*$",
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "pattern": "^[a-z]+$",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema plain pattern",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"pattern\": \"^[a-z]+$\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"pattern\": \"^[a-z]+$\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "format": "date-time",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema date format",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"format\": \"date-time\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"format\": \"date-time\"}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "format": "phone",
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema odd format",
+  "optional": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "a": {
+         "format": "phone",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "json_tool_call"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "json_tool_call",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "format": "phone",
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "p0": {
+        "type": "string"
+       },
+       "p1": {
+        "type": "string"
+       },
+       "p10": {
+        "type": "string"
+       },
+       "p11": {
+        "type": "string"
+       },
+       "p12": {
+        "type": "string"
+       },
+       "p13": {
+        "type": "string"
+       },
+       "p14": {
+        "type": "string"
+       },
+       "p15": {
+        "type": "string"
+       },
+       "p16": {
+        "type": "string"
+       },
+       "p17": {
+        "type": "string"
+       },
+       "p18": {
+        "type": "string"
+       },
+       "p19": {
+        "type": "string"
+       },
+       "p2": {
+        "type": "string"
+       },
+       "p20": {
+        "type": "string"
+       },
+       "p21": {
+        "type": "string"
+       },
+       "p22": {
+        "type": "string"
+       },
+       "p23": {
+        "type": "string"
+       },
+       "p24": {
+        "type": "string"
+       },
+       "p25": {
+        "type": "string"
+       },
+       "p26": {
+        "type": "string"
+       },
+       "p27": {
+        "type": "string"
+       },
+       "p28": {
+        "type": "string"
+       },
+       "p29": {
+        "type": "string"
+       },
+       "p3": {
+        "type": "string"
+       },
+       "p30": {
+        "type": "string"
+       },
+       "p31": {
+        "type": "string"
+       },
+       "p32": {
+        "type": "string"
+       },
+       "p33": {
+        "type": "string"
+       },
+       "p34": {
+        "type": "string"
+       },
+       "p35": {
+        "type": "string"
+       },
+       "p36": {
+        "type": "string"
+       },
+       "p37": {
+        "type": "string"
+       },
+       "p38": {
+        "type": "string"
+       },
+       "p39": {
+        "type": "string"
+       },
+       "p4": {
+        "type": "string"
+       },
+       "p40": {
+        "type": "string"
+       },
+       "p41": {
+        "type": "string"
+       },
+       "p42": {
+        "type": "string"
+       },
+       "p43": {
+        "type": "string"
+       },
+       "p44": {
+        "type": "string"
+       },
+       "p45": {
+        "type": "string"
+       },
+       "p46": {
+        "type": "string"
+       },
+       "p47": {
+        "type": "string"
+       },
+       "p48": {
+        "type": "string"
+       },
+       "p49": {
+        "type": "string"
+       },
+       "p5": {
+        "type": "string"
+       },
+       "p50": {
+        "type": "string"
+       },
+       "p51": {
+        "type": "string"
+       },
+       "p52": {
+        "type": "string"
+       },
+       "p53": {
+        "type": "string"
+       },
+       "p54": {
+        "type": "string"
+       },
+       "p55": {
+        "type": "string"
+       },
+       "p56": {
+        "type": "string"
+       },
+       "p57": {
+        "type": "string"
+       },
+       "p58": {
+        "type": "string"
+       },
+       "p59": {
+        "type": "string"
+       },
+       "p6": {
+        "type": "string"
+       },
+       "p60": {
+        "type": "string"
+       },
+       "p61": {
+        "type": "string"
+       },
+       "p62": {
+        "type": "string"
+       },
+       "p63": {
+        "type": "string"
+       },
+       "p64": {
+        "type": "string"
+       },
+       "p65": {
+        "type": "string"
+       },
+       "p66": {
+        "type": "string"
+       },
+       "p67": {
+        "type": "string"
+       },
+       "p68": {
+        "type": "string"
+       },
+       "p69": {
+        "type": "string"
+       },
+       "p7": {
+        "type": "string"
+       },
+       "p8": {
+        "type": "string"
+       },
+       "p9": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema many properties",
+  "optional": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "p0": {
+         "type": "string"
+        },
+        "p1": {
+         "type": "string"
+        },
+        "p10": {
+         "type": "string"
+        },
+        "p11": {
+         "type": "string"
+        },
+        "p12": {
+         "type": "string"
+        },
+        "p13": {
+         "type": "string"
+        },
+        "p14": {
+         "type": "string"
+        },
+        "p15": {
+         "type": "string"
+        },
+        "p16": {
+         "type": "string"
+        },
+        "p17": {
+         "type": "string"
+        },
+        "p18": {
+         "type": "string"
+        },
+        "p19": {
+         "type": "string"
+        },
+        "p2": {
+         "type": "string"
+        },
+        "p20": {
+         "type": "string"
+        },
+        "p21": {
+         "type": "string"
+        },
+        "p22": {
+         "type": "string"
+        },
+        "p23": {
+         "type": "string"
+        },
+        "p24": {
+         "type": "string"
+        },
+        "p25": {
+         "type": "string"
+        },
+        "p26": {
+         "type": "string"
+        },
+        "p27": {
+         "type": "string"
+        },
+        "p28": {
+         "type": "string"
+        },
+        "p29": {
+         "type": "string"
+        },
+        "p3": {
+         "type": "string"
+        },
+        "p30": {
+         "type": "string"
+        },
+        "p31": {
+         "type": "string"
+        },
+        "p32": {
+         "type": "string"
+        },
+        "p33": {
+         "type": "string"
+        },
+        "p34": {
+         "type": "string"
+        },
+        "p35": {
+         "type": "string"
+        },
+        "p36": {
+         "type": "string"
+        },
+        "p37": {
+         "type": "string"
+        },
+        "p38": {
+         "type": "string"
+        },
+        "p39": {
+         "type": "string"
+        },
+        "p4": {
+         "type": "string"
+        },
+        "p40": {
+         "type": "string"
+        },
+        "p41": {
+         "type": "string"
+        },
+        "p42": {
+         "type": "string"
+        },
+        "p43": {
+         "type": "string"
+        },
+        "p44": {
+         "type": "string"
+        },
+        "p45": {
+         "type": "string"
+        },
+        "p46": {
+         "type": "string"
+        },
+        "p47": {
+         "type": "string"
+        },
+        "p48": {
+         "type": "string"
+        },
+        "p49": {
+         "type": "string"
+        },
+        "p5": {
+         "type": "string"
+        },
+        "p50": {
+         "type": "string"
+        },
+        "p51": {
+         "type": "string"
+        },
+        "p52": {
+         "type": "string"
+        },
+        "p53": {
+         "type": "string"
+        },
+        "p54": {
+         "type": "string"
+        },
+        "p55": {
+         "type": "string"
+        },
+        "p56": {
+         "type": "string"
+        },
+        "p57": {
+         "type": "string"
+        },
+        "p58": {
+         "type": "string"
+        },
+        "p59": {
+         "type": "string"
+        },
+        "p6": {
+         "type": "string"
+        },
+        "p60": {
+         "type": "string"
+        },
+        "p61": {
+         "type": "string"
+        },
+        "p62": {
+         "type": "string"
+        },
+        "p63": {
+         "type": "string"
+        },
+        "p64": {
+         "type": "string"
+        },
+        "p65": {
+         "type": "string"
+        },
+        "p66": {
+         "type": "string"
+        },
+        "p67": {
+         "type": "string"
+        },
+        "p68": {
+         "type": "string"
+        },
+        "p69": {
+         "type": "string"
+        },
+        "p7": {
+         "type": "string"
+        },
+        "p8": {
+         "type": "string"
+        },
+        "p9": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "json_tool_call"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "json_tool_call",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "p0": {
+           "type": "string"
+          },
+          "p1": {
+           "type": "string"
+          },
+          "p10": {
+           "type": "string"
+          },
+          "p11": {
+           "type": "string"
+          },
+          "p12": {
+           "type": "string"
+          },
+          "p13": {
+           "type": "string"
+          },
+          "p14": {
+           "type": "string"
+          },
+          "p15": {
+           "type": "string"
+          },
+          "p16": {
+           "type": "string"
+          },
+          "p17": {
+           "type": "string"
+          },
+          "p18": {
+           "type": "string"
+          },
+          "p19": {
+           "type": "string"
+          },
+          "p2": {
+           "type": "string"
+          },
+          "p20": {
+           "type": "string"
+          },
+          "p21": {
+           "type": "string"
+          },
+          "p22": {
+           "type": "string"
+          },
+          "p23": {
+           "type": "string"
+          },
+          "p24": {
+           "type": "string"
+          },
+          "p25": {
+           "type": "string"
+          },
+          "p26": {
+           "type": "string"
+          },
+          "p27": {
+           "type": "string"
+          },
+          "p28": {
+           "type": "string"
+          },
+          "p29": {
+           "type": "string"
+          },
+          "p3": {
+           "type": "string"
+          },
+          "p30": {
+           "type": "string"
+          },
+          "p31": {
+           "type": "string"
+          },
+          "p32": {
+           "type": "string"
+          },
+          "p33": {
+           "type": "string"
+          },
+          "p34": {
+           "type": "string"
+          },
+          "p35": {
+           "type": "string"
+          },
+          "p36": {
+           "type": "string"
+          },
+          "p37": {
+           "type": "string"
+          },
+          "p38": {
+           "type": "string"
+          },
+          "p39": {
+           "type": "string"
+          },
+          "p4": {
+           "type": "string"
+          },
+          "p40": {
+           "type": "string"
+          },
+          "p41": {
+           "type": "string"
+          },
+          "p42": {
+           "type": "string"
+          },
+          "p43": {
+           "type": "string"
+          },
+          "p44": {
+           "type": "string"
+          },
+          "p45": {
+           "type": "string"
+          },
+          "p46": {
+           "type": "string"
+          },
+          "p47": {
+           "type": "string"
+          },
+          "p48": {
+           "type": "string"
+          },
+          "p49": {
+           "type": "string"
+          },
+          "p5": {
+           "type": "string"
+          },
+          "p50": {
+           "type": "string"
+          },
+          "p51": {
+           "type": "string"
+          },
+          "p52": {
+           "type": "string"
+          },
+          "p53": {
+           "type": "string"
+          },
+          "p54": {
+           "type": "string"
+          },
+          "p55": {
+           "type": "string"
+          },
+          "p56": {
+           "type": "string"
+          },
+          "p57": {
+           "type": "string"
+          },
+          "p58": {
+           "type": "string"
+          },
+          "p59": {
+           "type": "string"
+          },
+          "p6": {
+           "type": "string"
+          },
+          "p60": {
+           "type": "string"
+          },
+          "p61": {
+           "type": "string"
+          },
+          "p62": {
+           "type": "string"
+          },
+          "p63": {
+           "type": "string"
+          },
+          "p64": {
+           "type": "string"
+          },
+          "p65": {
+           "type": "string"
+          },
+          "p66": {
+           "type": "string"
+          },
+          "p67": {
+           "type": "string"
+          },
+          "p68": {
+           "type": "string"
+          },
+          "p69": {
+           "type": "string"
+          },
+          "p7": {
+           "type": "string"
+          },
+          "p8": {
+           "type": "string"
+          },
+          "p9": {
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "l": {
+        "items": {
+         "type": "string"
+        },
+        "minItems": 2,
+        "type": "array"
+       },
+       "n": {
+        "maximum": 9,
+        "minimum": 1,
+        "type": "integer"
+       },
+       "s": {
+        "maxLength": 3,
+        "type": "string"
+       }
+      },
+      "required": [
+       "n"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema constraints",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"n\": {\"description\": \"Note: minimum value: 1, maximum value: 9.\", \"type\": \"integer\"}, \"l\": {\"description\": \"Note: minimum number of items: 2.\", \"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"s\": {\"description\": \"Note: maximum length: 3.\", \"type\": \"string\"}}, \"required\": [\"n\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"n\": {\"description\": \"Note: minimum value: 1, maximum value: 9.\", \"type\": \"integer\"}, \"l\": {\"description\": \"Note: minimum number of items: 2.\", \"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"s\": {\"description\": \"Note: maximum length: 3.\", \"type\": \"string\"}}, \"required\": [\"n\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema any of",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "properties": {
+       "a": {
+        "enum": [
+         "x",
+         "y"
+        ],
+        "type": "string"
+       },
+       "b": {
+        "enum": [
+         "x"
+        ],
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema enum",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"enum\": [\"x\", \"y\"]}, \"b\": {\"enum\": [\"x\"]}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"enum\": [\"x\", \"y\"]}, \"b\": {\"enum\": [\"x\"]}}, \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "name": "out",
+     "schema": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "output schema array root",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"array\", \"items\": {\"type\": \"string\"}}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "name": "out",
+       "schema": "{\"type\": \"array\", \"items\": {\"type\": \"string\"}}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   },
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "response_format with thinking claude 3.7",
+  "optional": {
+   "json_mode": true,
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 5120
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "age": {
+           "type": "integer"
+          },
+          "name": {
+           "type": "string"
+          },
+          "tags": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "name",
+          "age"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "json_tool_call"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "output_config": {
+    "effort": "low"
+   },
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "response_format native with output_config",
+  "optional": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "description": "A person",
+       "name": "person",
+       "schema": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}, \"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   },
+   "output_config": {
+    "effort": "low"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "output_config": {
+     "effort": "low"
+    }
+   },
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "description": "A person",
+       "name": "person",
+       "schema": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}, \"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking replay content parts",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "plan"
+        }
+       }
+      },
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "done"
+        }
+       }
+      },
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking replay without thinking",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "plan"
+        }
+       }
+      },
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "done"
+        }
+       }
+      },
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "type": "adaptive"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "thinking replay opus 4.7",
+  "optional": {
+   "thinking": {
+    "type": "adaptive"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "plan"
+        }
+       }
+      },
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "done"
+        }
+       }
+      },
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-fable-5-1",
+  "name": "thinking replay fable",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "plan"
+        }
+       }
+      },
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "done"
+        }
+       }
+      },
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "thinking replay nova",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "plan",
+      "type": "thinking"
+     },
+     {
+      "text": "Calling",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "r1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "noon",
+    "role": "tool",
+    "tool_call_id": "r1"
+   },
+   {
+    "content": "It is noon.",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s2",
+      "thinking": "done",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Thanks",
+    "role": "user"
+   }
+  ],
+  "model": "us.deepseek.r1-v1:0",
+  "name": "thinking replay deepseek",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Calling"
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "noon"
+         }
+        ],
+        "toolUseId": "r1"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "It is noon."
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Thanks"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": "A",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "data": "cmVkYWN0ZWQ=",
+      "type": "redacted_thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking replay redacted only",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "redactedContent": "cmVkYWN0ZWQ="
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s",
+      "thinking": "t",
+      "type": "thinking"
+     }
+    ],
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "a",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "1",
+    "role": "tool",
+    "tool_call_id": "a"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s",
+      "thinking": "t",
+      "type": "thinking"
+     }
+    ],
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "b",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "2",
+    "role": "tool",
+    "tool_call_id": "b"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking replay repeated",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s",
+         "text": "t"
+        }
+       }
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "a"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "1"
+         }
+        ],
+        "toolUseId": "a"
+       }
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s",
+         "text": "t"
+        }
+       }
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "b"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "2"
+         }
+        ],
+        "toolUseId": "b"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "type": "disabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-fable-5-1",
+  "name": "thinking disabled on fable",
+  "optional": {
+   "thinking": {
+    "type": "disabled"
+   }
+  },
+  "want": {
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "reasoning_effort": "medium"
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.amazon.nova-2-lite-v1:0",
+  "name": "thinking nova 2",
+  "optional": {
+   "maxTokens": 100,
+   "reasoningConfig": {
+    "maxReasoningEffort": "medium",
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "reasoningConfig": {
+     "maxReasoningEffort": "medium",
+     "type": "enabled"
+    }
+   },
+   "inferenceConfig": {
+    "maxTokens": 100
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "A1",
+      "type": "text"
+     },
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "A2",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "cache_control assistant parts",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      },
+      {
+       "text": "A2"
+      },
+      {
+       "cachePoint": {
+        "ttl": "1h",
+        "type": "default"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     },
+     {
+      "text": "Q",
+      "type": "text"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "cache_control image part",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "image": {
+        "format": "png",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      },
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "file": {
+       "file_data": "data:application/pdf;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      },
+      "type": "file"
+     },
+     {
+      "text": "Q",
+      "type": "text"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "cache_control file part",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "document": {
+        "format": "pdf",
+        "name": "DocumentPDFmessages_b90a48d31d0a059b_pdf",
+        "source": {
+         "bytes": "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+        }
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      },
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "cache_control": {
+     "type": "persistent"
+    },
+    "content": "Sys",
+    "role": "system"
+   },
+   {
+    "content": [
+     {
+      "cache_control": {
+       "ttl": "2h",
+       "type": "ephemeral"
+      },
+      "text": "Q",
+      "type": "text"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "cache_control non-ephemeral",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "Sys"
+    },
+    {
+     "cachePoint": {
+      "type": "default"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "cache_control": {
+      "type": "ephemeral"
+     },
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "S",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "cache_control": {
+     "type": "ephemeral"
+    },
+    "content": "Q",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "cache_control opus 4.7",
+  "optional": {
+   "tools": [
+    {
+     "cache_control": {
+      "type": "ephemeral"
+     },
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S"
+    },
+    {
+     "cachePoint": {
+      "ttl": "1h",
+      "type": "default"
+     }
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     },
+     {
+      "cachePoint": {
+       "type": "default"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Weather in Paris and the time?",
+    "role": "user"
+   },
+   {
+    "content": "Let me check.",
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{\"city\": \"Paris\"}",
+       "name": "get_weather"
+      },
+      "id": "call_1",
+      "type": "function"
+     },
+     {
+      "function": {
+       "arguments": "",
+       "name": "get_time"
+      },
+      "id": "call_2",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "Sunny",
+    "role": "tool",
+    "tool_call_id": "call_1"
+   },
+   {
+    "cache_control": {
+     "type": "ephemeral"
+    },
+    "content": [
+     {
+      "text": "12:00",
+      "type": "text"
+     },
+     {
+      "text": "UTC",
+      "type": "text"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "call_2"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "cache_control nova tool",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Weather in Paris and the time?"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Let me check."
+      },
+      {
+       "toolUse": {
+        "input": {
+         "city": "Paris"
+        },
+        "name": "get_weather",
+        "toolUseId": "call_1"
+       }
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "call_2"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "Sunny"
+         }
+        ],
+        "toolUseId": "call_1"
+       }
+      },
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "12:00"
+         },
+         {
+          "text": "UTC"
+         }
+        ],
+        "toolUseId": "call_2"
+       }
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     },
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "signature": "s",
+      "thinking": "t",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "cache_control thinking block",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s",
+         "text": "t"
+        }
+       }
+      },
+      {
+       "text": "A"
+      },
+      {
+       "cachePoint": {
+        "type": "default"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "cache_control": {
+     "type": "ephemeral"
+    },
+    "content": "S",
+    "role": "system"
+   },
+   {
+    "content": "Q",
+    "role": "user"
+   }
+  ],
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "cache_control mistral",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/gif;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "image gif",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "image": {
+        "format": "gif",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/webp;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "image webp",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "image": {
+        "format": "webp",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "error": {
+   "message": "litellm.APIConnectionError: Unsupported image format: jpg. Supported formats: ['mp4', 'mov', 'mkv', 'webm', 'flv', 'mpeg', 'mpg', 'wmv', '3gp', 'png', 'jpeg', 'gif', 'webp']",
+   "status": 500,
+   "type": "APIConnectionError"
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/jpg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "image jpg",
+  "optional": {}
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/3gpp;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/3gpp",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/quicktime;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/quicktime",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/webm;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/webm",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/x-flv;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/x-flv",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/mpeg;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/mpeg",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "type": "video_url",
+      "video_url": {
+       "url": "data:video/x-matroska;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      }
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "video video/x-matroska",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": []
+  }
+ },
+ {
+  "chat": {},
+  "error": {
+   "message": "litellm.APIConnectionError: Unsupported image type. Expected either image url or base64 encoded string",
+   "status": 500,
+   "type": "APIConnectionError"
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/png,rawbytes"
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "image not base64",
+  "optional": {}
+ },
+ {
+  "chat": {},
+  "error": {
+   "message": "litellm.APIConnectionError: list index out of range",
+   "status": 500,
+   "type": "APIConnectionError"
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "image no media type",
+  "optional": {}
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Read",
+      "type": "text"
+     },
+     {
+      "file": {
+       "file_data": "data:application/pdf;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK",
+       "filename": "report.final.pdf"
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "file with filename",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Read"
+      },
+      {
+       "document": {
+        "format": "pdf",
+        "name": "DocumentPDFmessages_b90a48d31d0a059b_pdf",
+        "source": {
+         "bytes": "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Read",
+      "type": "text"
+     },
+     {
+      "file": {
+       "file_data": "data:application/octet-stream;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK",
+       "format": "application/pdf"
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "file with format",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Read"
+      },
+      {
+       "document": {
+        "format": "pdf",
+        "name": "DocumentPDFmessages_b90a48d31d0a059b_pdf",
+        "source": {
+         "bytes": "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "file": {
+       "file_data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "file image",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "image": {
+        "format": "png",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "error": {
+   "message": "litellm.APIConnectionError: Unsupported image type. Expected either image url or base64 encoded string",
+   "status": 500,
+   "type": "APIConnectionError"
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "file": {
+       "file_id": "file-abc"
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "file id only",
+  "optional": {}
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "file": {
+       "file_data": "data:text/plain;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "file only no text",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "document": {
+        "format": "txt",
+        "name": "DocumentPDFmessages_b90a48d31d0a059b_txt",
+        "source": {
+         "bytes": "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+        }
+       }
+      },
+      {
+       "text": "."
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Compare",
+      "type": "text"
+     },
+     {
+      "file": {
+       "file_data": "data:application/pdf;base64,JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+      },
+      "type": "file"
+     },
+     {
+      "file": {
+       "file_data": "data:text/plain;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "file"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "two documents",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Compare"
+      },
+      {
+       "document": {
+        "format": "pdf",
+        "name": "DocumentPDFmessages_b90a48d31d0a059b_pdf",
+        "source": {
+         "bytes": "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK"
+        }
+       }
+      },
+      {
+       "document": {
+        "format": "txt",
+        "name": "DocumentPDFmessages_caf7da829ecbb558_txt",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "error": {
+   "message": "litellm.APIConnectionError: Bedrock Converse only supports base64-encoded document sources, got 'text'. Please convert the document to base64 before sending to Bedrock.",
+   "status": 500,
+   "type": "APIConnectionError"
+  },
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Read",
+      "type": "text"
+     },
+     {
+      "source": {
+       "data": "hello",
+       "media_type": "text/plain",
+       "type": "text"
+      },
+      "title": "T",
+      "type": "document"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "document text source",
+  "optional": {}
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "S",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "system with image",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     },
+     {
+      "text": "between",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   },
+   {
+    "content": "And?",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool result images mixed",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         },
+         {
+          "text": "between"
+         },
+         {
+          "image": {
+           "format": "jpeg",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "text": "And?"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   }
+  ],
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "tool result image meta.llama3-1-8b-instruct-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   }
+  ],
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "tool result image mistral.mistral-large-2407-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "tVpR0210g"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "tVpR0210g"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   }
+  ],
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "tool result image openai.gpt-oss-120b-1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "tool result image anthropic.claude-opus-4-7",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "j1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "{\"a\": 1}",
+      "type": "text"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "j1"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "tool result json content",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "j1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "{\"a\": 1}"
+         }
+        ],
+        "toolUseId": "j1"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "",
+       "name": "get_time"
+      },
+      "id": "e1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": "",
+    "role": "tool",
+    "tool_call_id": "e1"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "tool result empty",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "e1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": ""
+         }
+        ],
+        "toolUseId": "e1"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool lookaround us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "tool lookaround anthropic.claude-opus-4-7",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "tool lookaround amazon.nova-pro-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "tool lookaround mistral.mistral-large-2407-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "tool lookaround openai.gpt-oss-120b-1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "deepseek.v3-v1:0",
+  "name": "tool lookaround deepseek.v3-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "n": {
+         "properties": {
+          "b": {
+           "pattern": "(?<=a)b",
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "pattern": "^(?!x).*$",
+           "type": "string"
+          },
+          "n": {
+           "properties": {
+            "b": {
+             "pattern": "(?<=a)b",
+             "type": "string"
+            }
+           },
+           "type": "object"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "parallel_tool_calls": false,
+   "tool_choice": "required",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "parallel_tool_calls with tool_choice any",
+  "optional": {
+   "_parallel_tool_use_config": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true,
+     "type": "auto"
+    }
+   },
+   "tool_choice": {
+    "any": {}
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true
+    }
+   },
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "any": {}
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "parallel_tool_calls": false,
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "parallel_tool_calls opus 4.7",
+  "optional": {
+   "_parallel_tool_use_config": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true,
+     "type": "auto"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true,
+     "type": "auto"
+    }
+   },
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "",
+      "parameters": {
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "tool unnamed",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "",
+      "parameters": {
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "litellm_unnamed_tool_0",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "litellm_unnamed_tool_0"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "description": "Does d",
+      "name": "d",
+      "parameters": {
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "tool description",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "description": "Does d",
+      "name": "d",
+      "parameters": {
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Does d",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "d"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.xai.grok-4.6",
+  "name": "tool lookaround us.xai.grok-4.6",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "c": {
+           "pattern": "^ok$",
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     },
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "moonshotai.kimi-k3",
+  "name": "tool lookaround moonshotai.kimi-k3",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "c": {
+           "pattern": "^ok$",
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     },
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "acme.zz-unlisted-v1:0",
+  "name": "tool lookaround acme.zz-unlisted-v1:0",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "f",
+      "parameters": {
+       "properties": {
+        "a": {
+         "pattern": "^(?!x).*$",
+         "type": "string"
+        },
+        "b": {
+         "items": {
+          "pattern": "(?<=a)b",
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "c": {
+         "pattern": "^ok$",
+         "type": "string"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "f",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "c": {
+           "pattern": "^ok$",
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "f"
+      }
+     },
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   },
+   {
+    "content": "And?",
+    "role": "user"
+   }
+  ],
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "tool result image us.openai.gpt-5.6-sol",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "image": {
+        "format": "png",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      },
+      {
+       "text": "And?"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   },
+   {
+    "content": "And?",
+    "role": "user"
+   }
+  ],
+  "model": "us.xai.grok-4.6",
+  "name": "tool result image us.xai.grok-4.6",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "text": "And?"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "text": "see",
+      "type": "text"
+     },
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   },
+   {
+    "content": "And?",
+    "role": "user"
+   }
+  ],
+  "model": "moonshotai.kimi-k3",
+  "name": "tool result image moonshotai.kimi-k3",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "see"
+         },
+         {
+          "image": {
+           "format": "png",
+           "source": {
+            "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+           }
+          }
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "text": "And?"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "x",
+    "role": "user"
+   },
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m1",
+      "type": "function"
+     },
+     {
+      "function": {
+       "arguments": "{}",
+       "name": "get_time"
+      },
+      "id": "m2",
+      "type": "function"
+     }
+    ]
+   },
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "tool",
+    "tool_call_id": "m1"
+   },
+   {
+    "content": "plain",
+    "role": "tool",
+    "tool_call_id": "m2"
+   }
+  ],
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "tool result only image us.openai.gpt-5.6-sol",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "x"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "m2"
+       }
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "[Tool returned an image - see the following user message]"
+         }
+        ],
+        "toolUseId": "m1"
+       }
+      },
+      {
+       "image": {
+        "format": "png",
+        "source": {
+         "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        }
+       }
+      },
+      {
+       "toolResult": {
+        "content": [
+         {
+          "text": "plain"
+         }
+        ],
+        "toolUseId": "m2"
+       }
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "get_time",
+       "inputSchema": {
+        "json": {
+         "properties": {},
+         "required": [],
+         "type": "object"
+        }
+       },
+       "name": "get_time"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "S1",
+    "role": "system"
+   },
+   {
+    "content": "Q1",
+    "role": "user"
+   },
+   {
+    "content": "A1",
+    "role": "assistant"
+   },
+   {
+    "content": [
+     {
+      "text": "Reminder",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "mid conversation system amazon.nova-pro-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q1"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+      },
+      {
+       "text": "Reminder"
+      },
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "Sure:  ",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "assistant prefill amazon.nova-pro-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Sure:  "
+      }
+     ],
+     "role": "assistant"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "S1",
+    "role": "system"
+   },
+   {
+    "content": "Q1",
+    "role": "user"
+   },
+   {
+    "content": "A1",
+    "role": "assistant"
+   },
+   {
+    "content": [
+     {
+      "text": "Reminder",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "mid conversation system meta.llama3-1-8b-instruct-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q1"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+      },
+      {
+       "text": "Reminder"
+      },
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "Sure:  ",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   }
+  ],
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "assistant prefill meta.llama3-1-8b-instruct-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Sure:  "
+      }
+     ],
+     "role": "assistant"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "S1",
+    "role": "system"
+   },
+   {
+    "content": "Q1",
+    "role": "user"
+   },
+   {
+    "content": "A1",
+    "role": "assistant"
+   },
+   {
+    "content": [
+     {
+      "text": "Reminder",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "mid conversation system mistral.mistral-large-2407-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q1"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+      },
+      {
+       "text": "Reminder"
+      },
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "Sure:  ",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   }
+  ],
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "assistant prefill mistral.mistral-large-2407-v1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Sure:  "
+      }
+     ],
+     "role": "assistant"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "S1",
+    "role": "system"
+   },
+   {
+    "content": "Q1",
+    "role": "user"
+   },
+   {
+    "content": "A1",
+    "role": "assistant"
+   },
+   {
+    "content": [
+     {
+      "text": "Reminder",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "mid conversation system anthropic.claude-opus-4-7",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q1"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+      },
+      {
+       "text": "Reminder"
+      },
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "Sure:  ",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   }
+  ],
+  "model": "anthropic.claude-opus-4-7",
+  "name": "assistant prefill anthropic.claude-opus-4-7",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Sure:"
+      }
+     ],
+     "role": "assistant"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "S1",
+    "role": "system"
+   },
+   {
+    "content": "Q1",
+    "role": "user"
+   },
+   {
+    "content": "A1",
+    "role": "assistant"
+   },
+   {
+    "content": [
+     {
+      "text": "Reminder",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "mid conversation system openai.gpt-oss-120b-1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q1"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A1"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+      },
+      {
+       "text": "Reminder"
+      },
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "S1"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "text": "Sure:  ",
+      "type": "text"
+     }
+    ],
+    "role": "assistant"
+   }
+  ],
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "assistant prefill openai.gpt-oss-120b-1:0",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "Sure:  "
+      }
+     ],
+     "role": "assistant"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "cache_control": {
+       "type": "ephemeral"
+      },
+      "text": "A",
+      "type": "text"
+     },
+     {
+      "text": "B",
+      "type": "text"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "system part cache_control nova",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "system": [
+    {
+     "text": "A"
+    },
+    {
+     "cachePoint": {
+      "type": "default"
+     }
+    },
+    {
+     "text": "B"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {},
+  "messages": [
+   {
+    "content": [
+     {
+      "input_audio": {},
+      "type": "input_audio"
+     }
+    ],
+    "role": "system"
+   },
+   {
+    "content": "Q",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "system unknown part",
+  "optional": {},
+  "want": {
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "parallel_tool_calls": true,
+   "tool_choice": {
+    "function": {
+     "name": "get_weather"
+    },
+    "type": "function"
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "parallel_tool_calls with named tool_choice",
+  "optional": {
+   "_parallel_tool_use_config": {
+    "tool_choice": {
+     "disable_parallel_tool_use": false,
+     "type": "auto"
+    }
+   },
+   "tool_choice": {
+    "tool": {
+     "name": "get_weather"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "tool_choice": {
+     "disable_parallel_tool_use": false
+    }
+   },
+   "inferenceConfig": {},
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "toolChoice": {
+     "tool": {
+      "name": "get_weather"
+     }
+    },
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "parallel_tool_calls": false,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "Hello",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "parallel_tool_calls with thinking",
+  "optional": {
+   "_parallel_tool_use_config": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true,
+     "type": "auto"
+    }
+   },
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 5120
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "toolConfig": {
+    "tools": [
+     {
+      "toolSpec": {
+       "description": "Get the weather",
+       "inputSchema": {
+        "json": {
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "unit": {
+           "enum": [
+            "c",
+            "f"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ],
+         "type": "object"
+        }
+       },
+       "name": "get_weather"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay anchored middle us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "two"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s3",
+         "text": "three"
+        }
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     },
+     {
+      "data": "cmVkYWN0ZWQ=",
+      "type": "redacted_thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay two anchors us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "two"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s3",
+         "text": "three"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "redactedContent": "cmVkYWN0ZWQ="
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "data": "redacted",
+      "type": "redacted_thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "data": "cmVkYWN0ZWQ=",
+      "type": "redacted_thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay redacted anchor us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "redactedContent": "cmVkYWN0ZWQ="
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "thinking": "plain",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "thinking": "plain",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay unsigned anchor us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "text": "plain"
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay no anchor us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "two"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s3",
+         "text": "three"
+        }
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay duplicate in content us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s2",
+         "text": "two"
+        }
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": "A",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "litellm_encrypted_reasoning:abc",
+      "thinking": "summary",
+      "type": "thinking"
+     },
+     {
+      "data": "litellm_encrypted_reasoning:xyz",
+      "type": "redacted_thinking"
+     },
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "replay encrypted reasoning us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "signature": "s1",
+         "text": "one"
+        }
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay anchored middle amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     },
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     },
+     {
+      "data": "cmVkYWN0ZWQ=",
+      "type": "redacted_thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay two anchors amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "data": "redacted",
+      "type": "redacted_thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "data": "cmVkYWN0ZWQ=",
+      "type": "redacted_thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay redacted anchor amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "thinking": "plain",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "thinking": "plain",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay unsigned anchor amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "plain"
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s3",
+      "thinking": "three",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay no anchor amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "text": "A",
+      "type": "text"
+     }
+    ],
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     },
+     {
+      "signature": "s2",
+      "thinking": "two",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay duplicate in content amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
+      }
+     ],
+     "role": "user"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "messages": [
+   {
+    "content": "Q",
+    "role": "user"
+   },
+   {
+    "content": "A",
+    "role": "assistant",
+    "thinking_blocks": [
+     {
+      "signature": "litellm_encrypted_reasoning:abc",
+      "thinking": "summary",
+      "type": "thinking"
+     },
+     {
+      "data": "litellm_encrypted_reasoning:xyz",
+      "type": "redacted_thinking"
+     },
+     {
+      "signature": "s1",
+      "thinking": "one",
+      "type": "thinking"
+     }
+    ]
+   },
+   {
+    "content": "Q2",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "replay encrypted reasoning amazon.nova-pro-v1:0",
+  "optional": {
+   "maxTokens": 4000,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "want": {
+   "additionalModelRequestFields": {
+    "thinking": {
+     "budget_tokens": 1024,
+     "type": "enabled"
+    }
+   },
+   "additionalModelResponseFieldPaths": [
+    "/usage/output_tokens_details"
+   ],
+   "inferenceConfig": {
+    "maxTokens": 4000
+   },
+   "messages": [
+    {
+     "content": [
+      {
+       "text": "Q"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "content": [
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    },
+    {
+     "content": [
+      {
+       "text": "Q2"
       }
      ],
      "role": "user"

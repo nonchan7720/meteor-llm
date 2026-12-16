@@ -1663,5 +1663,782 @@
     }
    }
   ]
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "json mode with real tool",
+  "optional": {
+   "json_mode": true,
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "payloads": [
+   {
+    "contentBlockIndex": 0,
+    "start": {
+     "toolUse": {
+      "name": "json_tool_call",
+      "toolUseId": "j1"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 0,
+    "delta": {
+     "toolUse": {
+      "input": "{\"a\":1}"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 0
+   },
+   {
+    "contentBlockIndex": 1,
+    "start": {
+     "toolUse": {
+      "name": "get_time",
+      "toolUseId": "t1"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 1
+   },
+   {
+    "stopReason": "tool_use"
+   }
+  ],
+  "want": [
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "{\"a\":1}",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "",
+          "name": "get_time"
+         },
+         "id": "t1",
+         "index": 0,
+         "type": "function"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "finish_reason": "tool_calls",
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "anthropic.claude-3-haiku-20240307-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   }
+  ]
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning start then deltas",
+  "optional": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "payloads": [
+   {
+    "contentBlockIndex": 0,
+    "start": {
+     "reasoningContent": {
+      "text": ""
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 0,
+    "delta": {
+     "reasoningContent": {
+      "text": "a"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 0
+   },
+   {
+    "contentBlockIndex": 1,
+    "delta": {
+     "reasoningContent": {
+      "text": "b"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 1,
+    "delta": {
+     "reasoningContent": {
+      "signature": "s"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 2,
+    "start": {
+     "toolUse": {
+      "name": "get_time",
+      "toolUseId": "t"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 2,
+    "delta": {
+     "toolUse": {
+      "input": "{}"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 2
+   },
+   {
+    "additionalModelResponseFields": {
+     "usage": {
+      "output_tokens_details": {
+       "thinking_tokens": -3
+      }
+     }
+    },
+    "stopReason": "tool_use"
+   },
+   {
+    "usage": {
+     "cacheDetails": [
+      {
+       "inputTokens": 0,
+       "ttl": "5m"
+      }
+     ],
+     "inputTokens": 1,
+     "outputTokens": 2,
+     "totalTokens": 3
+    }
+   }
+  ],
+  "want": [
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "provider_specific_fields": {
+        "reasoningContent": {
+         "text": ""
+        }
+       },
+       "role": "assistant",
+       "thinking_blocks": [
+        {
+         "index": 0,
+         "thinking": "",
+         "type": "thinking"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "provider_specific_fields": {
+        "reasoningContent": {
+         "text": "a"
+        }
+       },
+       "reasoning_content": "a",
+       "role": "assistant",
+       "thinking_blocks": [
+        {
+         "index": 0,
+         "thinking": "a",
+         "type": "thinking"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "provider_specific_fields": {
+        "reasoningContent": {
+         "text": "b"
+        }
+       },
+       "reasoning_content": "b",
+       "role": "assistant",
+       "thinking_blocks": [
+        {
+         "index": 1,
+         "thinking": "b",
+         "type": "thinking"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "provider_specific_fields": {
+        "reasoningContent": {
+         "signature": "s"
+        }
+       },
+       "reasoning_content": "",
+       "role": "assistant",
+       "thinking_blocks": [
+        {
+         "index": 1,
+         "signature": "s",
+         "thinking": "",
+         "type": "thinking"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "",
+          "name": "get_time"
+         },
+         "id": "t",
+         "index": 0,
+         "type": "function"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{}"
+         },
+         "index": 0,
+         "type": "function"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "finish_reason": "tool_calls",
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {},
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {},
+    "usage": {
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "completion_tokens": 2,
+     "completion_tokens_details": {},
+     "prompt_tokens": 1,
+     "prompt_tokens_details": {
+      "cache_creation_token_details": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "text_tokens": 1
+     },
+     "total_tokens": 3
+    }
+   }
+  ]
+ },
+ {
+  "chat": {},
+  "model": "amazon.nova-pro-v1:0",
+  "name": "content block index forms",
+  "optional": {},
+  "payloads": [
+   {
+    "contentBlockIndex": "2",
+    "delta": {
+     "toolUse": {
+      "input": "{"
+     }
+    }
+   },
+   {
+    "contentBlockIndex": 1.0,
+    "delta": {
+     "text": "a"
+    }
+   },
+   {
+    "contentBlockIndex": true,
+    "delta": {
+     "text": "b"
+    }
+   },
+   {
+    "contentBlockIndex": null,
+    "delta": {
+     "text": "c"
+    }
+   }
+  ],
+  "want": [
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{"
+         },
+         "index": 2,
+         "type": "function"
+        }
+       ]
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "a",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "b",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "error": {
+     "message": "litellm.APIConnectionError: Received streaming error - int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+     "status": 500,
+     "type": "APIConnectionError"
+    }
+   }
+  ]
+ },
+ {
+  "chat": {},
+  "model": "amazon.nova-pro-v1:0",
+  "name": "unknown event",
+  "optional": {},
+  "payloads": [
+   {
+    "other": 1
+   },
+   {
+    "contentBlockIndex": 0,
+    "delta": {
+     "other": 1
+    }
+   },
+   {
+    "contentBlockIndex": 0,
+    "start": {
+     "other": 1
+    }
+   }
+  ],
+  "want": [
+   {
+    "choices": [
+     {
+      "delta": {},
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   },
+   {
+    "choices": [
+     {
+      "delta": {
+       "content": "",
+       "role": "assistant"
+      },
+      "index": 0
+     }
+    ],
+    "created": 0,
+    "id": "<id>",
+    "model": "amazon.nova-pro-v1:0",
+    "object": "chat.completion.chunk",
+    "provider_specific_fields": {}
+   }
+  ]
  }
 ]

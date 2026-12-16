@@ -27,6 +27,10 @@ var cvConverseParams = []string{
 // fake_stream and model_id are left out, and, as litellm.completion does before the provider sees
 // them, developer messages become system messages.
 func Request(model string, messages []any, optional map[string]any) (map[string]any, error) {
+	if _, ok := optional["guardrailConfig"]; ok {
+		return nil, cvBadRequest("guardrailConfig is not supported by this gateway on Bedrock Converse: " +
+			"configure a guardrail on the gateway instead.")
+	}
 	opt := pyvalue.CloneObject(optional)
 	if opt == nil {
 		opt = map[string]any{}

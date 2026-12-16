@@ -22,6 +22,7 @@ LiteLLM appends to that message is left out).
 """
 
 import copy
+import inspect
 import json
 import os
 import re
@@ -39,6 +40,7 @@ from litellm.llms.bedrock.base_aws_llm import BaseAWSLLM
 from litellm.llms.bedrock.chat.converse_transformation import AmazonConverseConfig
 from litellm.llms.bedrock.chat.invoke_handler import AWSEventStreamDecoder
 from litellm.types.utils import ModelResponse
+from litellm.utils import get_optional_params
 
 PKG = sys.argv[1] if len(sys.argv) > 1 else "/pkg"
 GOLDEN = os.path.join(PKG, "testdata", "golden")
@@ -195,9 +197,20 @@ def reset():
     litellm.bedrock_tool_name_mappings.flush_cache()
 
 
+# get_optional_params builds non_default_params from its own arguments, so map_openai_params sees the
+# OpenAI parameters in get_optional_params' signature order (not the client's), followed by the
+# provider-specific ones (output_config, requestMetadata, ...) in the order the client sent them.
+SIGNATURE_ORDER = list(inspect.signature(get_optional_params).parameters)
+
+
+def in_signature_order(chat):
+    known = [k for k in SIGNATURE_ORDER if k in chat]
+    return {**{k: chat[k] for k in known}, **{k: v for k, v in chat.items() if k not in known}}
+
+
 def map_params(model, chat):
     return AmazonConverseConfig().map_openai_params(
-        non_default_params=copy.deepcopy(chat), optional_params={}, model=model, drop_params=False
+        non_default_params=in_signature_order(copy.deepcopy(chat)), optional_params={}, model=model, drop_params=False
     )
 
 
@@ -765,12 +778,334 @@ def stream_cases():
     ])
 
 
+def schema_rf(schema, name="out"):
+    return {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}
+
+
+def json_mode_cases():
+    """Structured output: which schemas Bedrock's native output takes, and the json_tool_call fallback."""
+    many = {"type": "object", "properties": {f"p{i}": {"type": "string"} for i in range(70)}}
+    schemas = {
+        "ref": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"type": "string"}}},
+        "open object": {"type": "object", "properties": {"a": {"type": "string"}}, "additionalProperties": True},
+        "nested open object": {"type": "object", "properties": {"a": {"type": "object"}}},
+        "lookaround pattern": {"type": "object", "properties": {"a": {"type": "string", "pattern": "^(?=x).*$"}}},
+        "plain pattern": {"type": "object", "properties": {"a": {"type": "string", "pattern": "^[a-z]+$"}}},
+        "date format": {"type": "object", "properties": {"a": {"type": "string", "format": "date-time"}}},
+        "odd format": {"type": "object", "properties": {"a": {"type": "string", "format": "phone"}}},
+        "many properties": many,
+        "constraints": {"type": "object", "properties": {"n": {"type": "integer", "minimum": 1, "maximum": 9}, "l": {"type": "array", "items": {"type": "string"}, "minItems": 2}, "s": {"type": "string", "maxLength": 3}}, "required": ["n"]},
+        "any of": {"type": "object", "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}}},
+        "enum": {"type": "object", "properties": {"a": {"type": "string", "enum": ["x", "y"]}, "b": {"type": "integer", "enum": ["x"]}}},
+        "array root": {"type": "array", "items": {"type": "string"}},
+    }
+    for label, schema in schemas.items():
+        for model in [SONNET45, OPUS47, NOVA_PRO]:
+            params_case(f"output schema {label} {model}", model, {"response_format": schema_rf(schema)})
+        request_case(f"output schema {label}", SONNET45, USER_HI, {"response_format": schema_rf(schema)})
+    params_case("response_format json_schema without schema", SONNET45, {"response_format": {"type": "json_schema", "json_schema": {"name": "x"}}})
+    params_case("response_format json_object with tools", HAIKU3, {"response_format": {"type": "json_object"}, "tools": [WEATHER]})
+    params_case("response_format with tool_choice", HAIKU3, {"response_format": JSON_SCHEMA_RF, "tools": [WEATHER], "tool_choice": "auto"})
+    request_case("response_format with thinking claude 3.7", SONNET37, USER_HI, {"response_format": JSON_SCHEMA_RF, "thinking": {"type": "enabled", "budget_tokens": 1024}})
+    request_case("response_format native with output_config", OPUS46, USER_HI, {"response_format": JSON_SCHEMA_RF, "output_config": {"effort": "low"}})
+    response_case("json mode only text", HAIKU3, body([{"text": "plain"}]), {"response_format": JSON_SCHEMA_RF})
+    response_case("json mode tool among text", HAIKU3, body([{"text": "lead "}, {"toolUse": {"toolUseId": "j1", "name": "json_tool_call", "input": {"a": 1}}}, {"toolUse": {"toolUseId": "w", "name": "get_time", "input": {}}}], stop="tool_use"), {"response_format": JSON_SCHEMA_RF, "tools": [TIME]})
+    stream_case("json mode with real tool", HAIKU3, [
+        {"contentBlockIndex": 0, "start": {"toolUse": {"toolUseId": "j1", "name": "json_tool_call"}}},
+        {"contentBlockIndex": 0, "delta": {"toolUse": {"input": '{"a":1}'}}},
+        {"contentBlockIndex": 0},
+        {"contentBlockIndex": 1, "start": {"toolUse": {"toolUseId": "t1", "name": "get_time"}}},
+        {"contentBlockIndex": 1},
+        {"stopReason": "tool_use"},
+    ], {"response_format": JSON_SCHEMA_RF, "tools": [TIME]})
+
+
+def thinking_cases():
+    """Extended thinking: parameters, replay of earlier thinking, and streamed reasoning."""
+    for budget in [0, 1023, 1024, 50000]:
+        params_case(f"thinking budget {budget} sonnet 4", SONNET4, {"thinking": {"type": "enabled", "budget_tokens": budget}, "max_tokens": 4000})
+    params_case("thinking disabled", SONNET37, {"thinking": {"type": "disabled"}})
+    params_case("thinking disabled fable", FABLE51, {"thinking": {"type": "disabled"}})
+    params_case("thinking enabled no budget", SONNET37, {"thinking": {"type": "enabled"}})
+    params_case("thinking nova 2", NOVA2, {"thinking": {"type": "enabled", "budget_tokens": 2048}})
+    params_case("thinking gpt-oss", GPT_OSS, {"thinking": {"type": "enabled", "budget_tokens": 2048}})
+    params_case("thinking with tool_choice named", SONNET37, {"tools": [WEATHER], "tool_choice": {"type": "function", "function": {"name": "get_weather"}}, "thinking": {"type": "enabled", "budget_tokens": 1024}})
+    params_case("thinking with max_completion_tokens", SONNET37, {"thinking": {"type": "enabled", "budget_tokens": 2048}, "max_completion_tokens": 1500})
+    params_case("reasoning_effort and thinking", SONNET37, {"reasoning_effort": "low", "thinking": {"type": "enabled", "budget_tokens": 3000}})
+    params_case("reasoning_effort opus 4.6 with max_tokens", OPUS46, {"reasoning_effort": "high", "max_tokens": 500})
+    params_case("reasoning_effort qwen", QWEN, {"reasoning_effort": "low"})
+    replay = [
+        {"role": "user", "content": "Q"},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "plan", "signature": "s1"}, {"type": "text", "text": "Calling"}],
+         "tool_calls": [{"id": "r1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "r1", "content": "noon"},
+        {"role": "assistant", "content": "It is noon.", "thinking_blocks": [{"type": "thinking", "thinking": "done", "signature": "s2"}]},
+        {"role": "user", "content": "Thanks"},
+    ]
+    thinking = {"thinking": {"type": "enabled", "budget_tokens": 1024}, "max_tokens": 4000}
+    request_case("thinking replay content parts", SONNET37, replay, {"tools": [TIME], **thinking})
+    request_case("thinking replay without thinking", SONNET37, replay, {"tools": [TIME]})
+    request_case("thinking replay opus 4.7", OPUS47, replay, {"tools": [TIME], "thinking": {"type": "adaptive"}})
+    request_case("thinking replay fable", FABLE51, replay, {"tools": [TIME]})
+    request_case("thinking replay nova", NOVA_PRO, replay, {"tools": [TIME]})
+    request_case("thinking replay deepseek", DEEPSEEK_R1, replay, {"tools": [TIME]})
+    request_case("thinking replay redacted only", SONNET37, [
+        {"role": "user", "content": "Q"},
+        {"role": "assistant", "content": "A", "thinking_blocks": [{"type": "redacted_thinking", "data": "cmVkYWN0ZWQ="}]},
+        {"role": "user", "content": "Q2"},
+    ], thinking)
+    request_case("thinking replay repeated", SONNET37, [
+        {"role": "user", "content": "Q"},
+        {"role": "assistant", "content": None, "thinking_blocks": [{"type": "thinking", "thinking": "t", "signature": "s"}],
+         "tool_calls": [{"id": "a", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "a", "content": "1"},
+        {"role": "assistant", "content": None, "thinking_blocks": [{"type": "thinking", "thinking": "t", "signature": "s"}],
+         "tool_calls": [{"id": "b", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "b", "content": "2"},
+    ], {"tools": [TIME], **thinking})
+    request_case("thinking disabled on fable", FABLE51, USER_HI, {"thinking": {"type": "disabled"}})
+    request_case("thinking nova 2", NOVA2, USER_HI, {"reasoning_effort": "medium", "max_tokens": 100})
+    response_case("reasoning only redacted", SONNET37, body([{"reasoningContent": {"redactedContent": "b3BhcXVl"}}, {"text": "A"}]))
+    response_case("reasoning text without signature", NOVA2, body([{"reasoningContent": {"reasoningText": {"text": "hm"}}}, {"text": "A"}],
+        additionalModelResponseFields={"usage": {"output_tokens_details": {"thinking_tokens": 2}}}))
+    response_case("reasoning tag thinking", DEEPSEEK_R1, body([{"text": "<thinking></thinking>Final"}]))
+    response_case("reasoning tag not at start", DEEPSEEK_R1, body([{"text": "x <think>a</think>b"}]))
+    stream_case("reasoning start then deltas", SONNET37, [
+        {"contentBlockIndex": 0, "start": {"reasoningContent": {"text": ""}}},
+        {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "a"}}},
+        {"contentBlockIndex": 0},
+        {"contentBlockIndex": 1, "delta": {"reasoningContent": {"text": "b"}}},
+        {"contentBlockIndex": 1, "delta": {"reasoningContent": {"signature": "s"}}},
+        {"contentBlockIndex": 2, "start": {"toolUse": {"toolUseId": "t", "name": "get_time"}}},
+        {"contentBlockIndex": 2, "delta": {"toolUse": {"input": "{}"}}},
+        {"contentBlockIndex": 2},
+        {"stopReason": "tool_use", "additionalModelResponseFields": {"usage": {"output_tokens_details": {"thinking_tokens": -3}}}},
+        {"usage": {"inputTokens": 1, "outputTokens": 2, "totalTokens": 3, "cacheDetails": [{"ttl": "5m", "inputTokens": 0}]}},
+    ], {"tools": [TIME], "thinking": {"type": "enabled", "budget_tokens": 1024}})
+    stream_case("content block index forms", NOVA_PRO, [
+        {"contentBlockIndex": "2", "delta": {"toolUse": {"input": "{"}}},
+        {"contentBlockIndex": 1.0, "delta": {"text": "a"}},
+        {"contentBlockIndex": True, "delta": {"text": "b"}},
+        {"contentBlockIndex": None, "delta": {"text": "c"}},
+    ])
+    stream_case("unknown event", NOVA_PRO, [{"other": 1}, {"contentBlockIndex": 0, "delta": {"other": 1}}, {"contentBlockIndex": 0, "start": {"other": 1}}])
+
+
+def cache_point_cases():
+    """cache_control to Bedrock cachePoint blocks."""
+    request_case("cache_control assistant parts", SONNET45, [
+        {"role": "user", "content": "Q"},
+        {"role": "assistant", "content": [{"type": "text", "text": "A1"}, {"type": "text", "text": "A2", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]},
+        {"role": "user", "content": "Q2"},
+    ])
+    request_case("cache_control image part", SONNET45, [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}, "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "Q"},
+    ]}])
+    request_case("cache_control file part", SONNET45, [{"role": "user", "content": [
+        {"type": "file", "file": {"file_data": f"data:application/pdf;base64,{PDF}"}, "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "Q"},
+    ]}])
+    request_case("cache_control non-ephemeral", SONNET45, [
+        {"role": "system", "content": "Sys", "cache_control": {"type": "persistent"}},
+        {"role": "user", "content": [{"type": "text", "text": "Q", "cache_control": {"type": "ephemeral", "ttl": "2h"}}]},
+    ])
+    request_case("cache_control opus 4.7", OPUS47, [
+        {"role": "system", "content": [{"type": "text", "text": "S", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]},
+        {"role": "user", "content": "Q", "cache_control": {"type": "ephemeral"}},
+    ], {"tools": [CACHED_TOOL]})
+    request_case("cache_control nova tool", NOVA_PRO, TOOL_TURNS[:3] + [{**TOOL_TURNS[3], "cache_control": {"type": "ephemeral"}}], {"tools": [WEATHER, TIME]})
+    request_case("cache_control thinking block", SONNET37, [
+        {"role": "user", "content": "Q"},
+        {"role": "assistant", "content": [{"type": "thinking", "thinking": "t", "signature": "s", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "A"}]},
+        {"role": "user", "content": "Q2"},
+    ], {"thinking": {"type": "enabled", "budget_tokens": 1024}, "max_tokens": 4000})
+    request_case("cache_control mistral", MISTRAL, [{"role": "system", "content": "S", "cache_control": {"type": "ephemeral"}}, {"role": "user", "content": "Q"}])
+
+
+def media_cases():
+    """Images, documents and video."""
+    for fmt in ["gif", "webp", "jpg"]:
+        request_case(f"image {fmt}", NOVA_PRO, [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:image/{fmt};base64,{PNG}"}}]}])
+    for mime in ["video/3gpp", "video/quicktime", "video/webm", "video/x-flv", "video/mpeg", "video/x-matroska"]:
+        request_case(f"video {mime}", NOVA_PRO, [{"role": "user", "content": [{"type": "video_url", "video_url": {"url": f"data:{mime};base64,{PDF}"}}]}])
+    request_case("image not base64", NOVA_PRO, [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png,rawbytes"}}]}])
+    request_case("image no media type", NOVA_PRO, [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:;base64,{PNG}"}}]}])
+    request_case("file with filename", SONNET45, [{"role": "user", "content": [
+        {"type": "text", "text": "Read"},
+        {"type": "file", "file": {"file_data": f"data:application/pdf;base64,{PDF}", "filename": "report.final.pdf"}},
+    ]}])
+    request_case("file with format", NOVA_PRO, [{"role": "user", "content": [
+        {"type": "text", "text": "Read"},
+        {"type": "file", "file": {"file_data": f"data:application/octet-stream;base64,{PDF}", "format": "application/pdf"}},
+    ]}])
+    request_case("file image", NOVA_PRO, [{"role": "user", "content": [{"type": "file", "file": {"file_data": f"data:image/png;base64,{PNG}"}}]}])
+    request_case("file id only", NOVA_PRO, [{"role": "user", "content": [{"type": "file", "file": {"file_id": "file-abc"}}]}])
+    request_case("file only no text", NOVA_PRO, [{"role": "user", "content": [{"type": "file", "file": {"file_data": f"data:text/plain;base64,{PDF}"}}]}])
+    request_case("two documents", SONNET45, [{"role": "user", "content": [
+        {"type": "text", "text": "Compare"},
+        {"type": "file", "file": {"file_data": f"data:application/pdf;base64,{PDF}"}},
+        {"type": "file", "file": {"file_data": f"data:text/plain;base64,{PNG}"}},
+    ]}])
+    request_case("document text source", SONNET45, [{"role": "user", "content": [
+        {"type": "text", "text": "Read"},
+        {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "hello"}, "title": "T"},
+    ]}])
+    request_case("system with image", SONNET45, [
+        {"role": "system", "content": [{"type": "text", "text": "S"}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}}]},
+        {"role": "user", "content": "Q"},
+    ])
+    request_case("tool result images mixed", SONNET45, [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "m1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "m1", "content": [
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}},
+            {"type": "text", "text": "between"},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{PNG}"}},
+        ]},
+        {"role": "user", "content": "And?"},
+    ], {"tools": [TIME]})
+    for model in [LLAMA31, MISTRAL, GPT_OSS, OPUS47]:
+        request_case(f"tool result image {model}", model, [
+            {"role": "user", "content": "x"},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "m1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "m1", "content": [{"type": "text", "text": "see"}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}}]},
+        ], {"tools": [TIME]})
+    request_case("tool result json content", NOVA_PRO, [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "j1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "j1", "content": [{"type": "text", "text": '{"a": 1}'}]},
+    ], {"tools": [TIME]})
+    request_case("tool result empty", NOVA_PRO, [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "e1", "type": "function", "function": {"name": "get_time", "arguments": ""}}]},
+        {"role": "tool", "tool_call_id": "e1", "content": ""},
+    ], {"tools": [TIME]})
+
+
+def tool_cases():
+    """Tool schemas and choices on more model families."""
+    lookaround = {"type": "function", "function": {"name": "f", "parameters": {"type": "object", "properties": {"a": {"type": "string", "pattern": "^(?!x).*$"}, "n": {"type": "object", "properties": {"b": {"type": "string", "pattern": "(?<=a)b"}}}}}}}
+    for model in [SONNET45, OPUS47, NOVA_PRO, MISTRAL, GPT_OSS, DEEPSEEK_V3]:
+        request_case(f"tool lookaround {model}", model, USER_HI, {"tools": [lookaround]})
+    for model in [NOVA_PRO, LLAMA33, MISTRAL, GPT_OSS, COHERE]:
+        params_case(f"tool_choice required {model}", model, {"tools": [WEATHER], "tool_choice": "required"})
+        params_case(f"tool_choice named {model}", model, {"tools": [WEATHER], "tool_choice": {"type": "function", "function": {"name": "get_weather"}}})
+    request_case("parallel_tool_calls with tool_choice any", SONNET45, USER_HI, {"tools": [WEATHER], "parallel_tool_calls": False, "tool_choice": "required"})
+    request_case("parallel_tool_calls opus 4.7", OPUS47, USER_HI, {"tools": [WEATHER], "parallel_tool_calls": False})
+    request_case("tool unnamed", NOVA_PRO, USER_HI, {"tools": [{"type": "function", "function": {"name": "", "parameters": {"type": "object"}}}]})
+    request_case("tool description", NOVA_PRO, USER_HI, {"tools": [{"type": "function", "function": {"name": "d", "description": "Does d", "parameters": {"type": "object"}}}]})
+
+
+GROK = "us.xai.grok-4.6"
+KIMI = "moonshotai.kimi-k3"
+
+
+def more_cases():
+    """Model families with their own rules, and edge cases of the schema and message checks."""
+    lookaround = {"type": "function", "function": {"name": "f", "parameters": {"type": "object", "properties": {"a": {"type": "string", "pattern": "^(?!x).*$"}, "b": {"type": "array", "items": {"type": "string", "pattern": "(?<=a)b"}}, "c": {"type": "string", "pattern": "^ok$"}}}}}
+    for model in [GROK, KIMI, UNKNOWN]:
+        request_case(f"tool lookaround {model}", model, USER_HI, {"tools": [lookaround, WEATHER]})
+        params_case(f"sampling {model}", model, {"temperature": 0.2, "max_tokens": 10, "stop": ["s"]})
+    for model in [GPT56, GROK, KIMI]:
+        request_case(f"tool result image {model}", model, [
+            {"role": "user", "content": "x"},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "m1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "m1", "content": [{"type": "text", "text": "see"}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}}]},
+            {"role": "user", "content": "And?"},
+        ], {"tools": [TIME]})
+    request_case(f"tool result only image {GPT56}", GPT56, [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "m1", "type": "function", "function": {"name": "get_time", "arguments": "{}"}},
+            {"id": "m2", "type": "function", "function": {"name": "get_time", "arguments": "{}"}},
+        ]},
+        {"role": "tool", "tool_call_id": "m1", "content": [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}}]},
+        {"role": "tool", "tool_call_id": "m2", "content": "plain"},
+    ], {"tools": [TIME]})
+    params_case("response_format without type", SONNET45, {"response_format": {"json_schema": {"schema": SCHEMA}}})
+    unions = {"type": "object", "properties": {f"u{i}": {"type": ["string", "null"]} for i in range(17)}, "required": [f"u{i}" for i in range(17)]}
+    branches = {"type": "object", "properties": {**{f"o{i}": {"type": "string"} for i in range(8)}, **{f"r{i}": {"type": "string"} for i in range(8)}}, "required": [f"r{i}" for i in range(8)]}
+    schemas = {
+        "unresolvable ref": {"type": "object", "properties": {"a": {"$ref": "#/$defs/Missing"}}, "$defs": {"A": {"type": "string"}}},
+        "cyclic refs": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"type": "object", "properties": {"b": {"$ref": "#/$defs/B"}}, "required": ["b"]}, "B": {"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}, "required": ["a"]}}},
+        "self ref": {"type": "object", "properties": {"n": {"$ref": "#/$defs/Node"}}, "$defs": {"Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}}},
+        "definitions ref": {"type": "object", "properties": {"a": {"$ref": "#/definitions/A"}}, "definitions": {"A": {"type": "string"}}, "required": ["a"]},
+        "unions": unions,
+        "grammar branches": branches,
+        "optional 25": {"type": "object", "properties": {f"o{i}": {"type": "integer"} for i in range(25)}},
+    }
+    for label, schema in schemas.items():
+        for model in [SONNET45, OPUS47]:
+            params_case(f"output schema {label} {model}", model, {"response_format": schema_rf(schema)})
+    for model in [NOVA_PRO, LLAMA31, MISTRAL, OPUS47, GPT_OSS]:
+        request_case(f"mid conversation system {model}", model, [
+            {"role": "system", "content": "S1"},
+            {"role": "user", "content": "Q1"},
+            {"role": "assistant", "content": "A1"},
+            {"role": "system", "content": [{"type": "text", "text": "Reminder"}]},
+            {"role": "user", "content": "Q2"},
+        ])
+        request_case(f"assistant prefill {model}", model, [{"role": "user", "content": "Q"}, {"role": "assistant", "content": [{"type": "text", "text": "Sure:  "}]}])
+    request_case("system part cache_control nova", NOVA_PRO, [
+        {"role": "system", "content": [{"type": "text", "text": "A", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "B"}]},
+        {"role": "user", "content": "Q"},
+    ])
+    request_case("system unknown part", SONNET45, [{"role": "system", "content": [{"type": "input_audio", "input_audio": {}}]}, {"role": "user", "content": "Q"}])
+    request_case("parallel_tool_calls with named tool_choice", SONNET45, USER_HI, {"tools": [WEATHER], "parallel_tool_calls": True, "tool_choice": {"type": "function", "function": {"name": "get_weather"}}})
+    request_case("parallel_tool_calls with thinking", SONNET37, USER_HI, {"tools": [WEATHER], "parallel_tool_calls": False, "thinking": {"type": "enabled", "budget_tokens": 1024}})
+    for model in [SONNET4, OPUS46, HAIKU3]:
+        params_case(f"thinking budget over max_tokens {model}", model, {"thinking": {"type": "enabled", "budget_tokens": 5000}, "max_tokens": 3000})
+        params_case(f"thinking adaptive {model}", model, {"thinking": {"type": "adaptive"}, "max_tokens": 20000})
+    params_case("thinking legacy on opus 4.7 with max_tokens", OPUS47, {"thinking": {"type": "enabled", "budget_tokens": 8000}, "max_tokens": 4000})
+    params_case("thinking legacy on opus 4.7 small", OPUS47, {"thinking": {"type": "enabled", "budget_tokens": 1024}})
+    params_case("thinking legacy on fable", FABLE51, {"thinking": {"type": "enabled", "budget_tokens": 30000}})
+    params_case("reasoning_effort opus 4.6 output_config", OPUS46, {"reasoning_effort": "low", "output_config": {"effort": "high"}})
+    response_case("tool use unicode name restore miss", SONNET45, body([{"toolUse": {"toolUseId": "x", "name": "unknown_tool", "input": {}}}], stop="tool_use"), {"tools": [ODD_NAME]})
+    response_case("tool call in content unknown tool", LLAMA31, body([{"text": '{"type": "function", "name": "nope", "parameters": {}}'}]), {"tools": [WEATHER]})
+    response_case("tool call in content arguments", LLAMA31, body([{"text": '{"type": "function", "name": "get_weather", "arguments": {"city": "Y"}}'}]), {"tools": [WEATHER]})
+    response_case("citations with text", NOVA_PRO, body([
+        {"text": "Answer 1."},
+        {"citationsContent": {"content": [{"text": "A"}, {"text": "B"}], "citations": [{"location": {"searchResultLocation": {"start": 1, "end": 2}}}, {"location": {"web": {"url": "u"}}}]}},
+    ]))
+
+
+def replay_cases():
+    """Thinking replay: blocks in content and in thinking_blocks, and encrypted reasoning."""
+    thinking = {"thinking": {"type": "enabled", "budget_tokens": 1024}, "max_tokens": 4000}
+    t1 = {"type": "thinking", "thinking": "one", "signature": "s1"}
+    t2 = {"type": "thinking", "thinking": "two", "signature": "s2"}
+    t3 = {"type": "thinking", "thinking": "three", "signature": "s3"}
+    red = {"type": "redacted_thinking", "data": "cmVkYWN0ZWQ="}
+    unsigned = {"type": "thinking", "thinking": "plain"}
+    def turn(content, blocks):
+        return [{"role": "user", "content": "Q"}, {"role": "assistant", "content": content, "thinking_blocks": blocks}, {"role": "user", "content": "Q2"}]
+    text = {"type": "text", "text": "A"}
+    for model in [SONNET37, NOVA_PRO]:
+        request_case(f"replay anchored middle {model}", model, turn([t2, text], [t1, t2, t3]), thinking)
+        request_case(f"replay two anchors {model}", model, turn([t1, text, t3], [t1, t2, t3, red]), thinking)
+        request_case(f"replay redacted anchor {model}", model, turn([{"type": "redacted_thinking", "data": "redacted"}, text], [t1, red]), thinking)
+        request_case(f"replay unsigned anchor {model}", model, turn([unsigned, text], [t1, unsigned]), thinking)
+        request_case(f"replay no anchor {model}", model, turn([t3, text], [t1, t2]), thinking)
+        request_case(f"replay duplicate in content {model}", model, turn([t1, t1, text], [t1, t2]), thinking)
+        enc = {"type": "thinking", "thinking": "summary", "signature": "litellm_encrypted_reasoning:abc"}
+        enc_red = {"type": "redacted_thinking", "data": "litellm_encrypted_reasoning:xyz"}
+        request_case(f"replay encrypted reasoning {model}", model, turn("A", [enc, enc_red, t1]), thinking)
+
+
 def main():
     write_capabilities(snapshot_model_ids())
     params_cases()
     request_cases()
     response_cases()
     stream_cases()
+    json_mode_cases()
+    thinking_cases()
+    cache_point_cases()
+    media_cases()
+    tool_cases()
+    more_cases()
+    replay_cases()
     os.makedirs(GOLDEN, exist_ok=True)
     for name, cases in (("params", PARAMS), ("request", REQUESTS), ("response", RESPONSES), ("stream", STREAMS)):
         with open(os.path.join(GOLDEN, f"{name}.json"), "w") as f:

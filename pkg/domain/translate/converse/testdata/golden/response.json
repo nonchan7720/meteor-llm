@@ -2922,5 +2922,1125 @@
     "total_tokens": 8
    }
   }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "plain"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "json mode only text",
+  "optional": {
+   "json_mode": true,
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "plain",
+      "role": "assistant"
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "lead "
+      },
+      {
+       "toolUse": {
+        "input": {
+         "a": 1
+        },
+        "name": "json_tool_call",
+        "toolUseId": "j1"
+       }
+      },
+      {
+       "toolUse": {
+        "input": {},
+        "name": "get_time",
+        "toolUseId": "w"
+       }
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "tool_use",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "json mode tool among text",
+  "optional": {
+   "json_mode": true,
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "content": "lead {\"a\": 1}",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "get_time"
+        },
+        "id": "w",
+        "index": 2,
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "reasoningContent": {
+        "redactedContent": "b3BhcXVl"
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {},
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning only redacted",
+  "optional": {},
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "A",
+      "provider_specific_fields": {
+       "reasoningContentBlocks": [
+        {
+         "redactedContent": "b3BhcXVl"
+        }
+       ]
+      },
+      "reasoning_content": "",
+      "role": "assistant",
+      "thinking_blocks": [
+       {
+        "data": "b3BhcXVl",
+        "type": "redacted_thinking"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {},
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "additionalModelResponseFields": {
+    "usage": {
+     "output_tokens_details": {
+      "thinking_tokens": 2
+     }
+    }
+   },
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "reasoningContent": {
+        "reasoningText": {
+         "text": "hm"
+        }
+       }
+      },
+      {
+       "text": "A"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {},
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "us.amazon.nova-2-lite-v1:0",
+  "name": "reasoning text without signature",
+  "optional": {},
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "A",
+      "provider_specific_fields": {
+       "reasoningContentBlocks": [
+        {
+         "reasoningText": {
+          "text": "hm"
+         }
+        }
+       ]
+      },
+      "reasoning_content": "hm",
+      "role": "assistant",
+      "thinking_blocks": [
+       {
+        "thinking": "hm",
+        "type": "thinking"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "us.amazon.nova-2-lite-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 2,
+     "text_tokens": 1
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "<thinking></thinking>Final"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {},
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "us.deepseek.r1-v1:0",
+  "name": "reasoning tag thinking",
+  "optional": {},
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Final",
+      "provider_specific_fields": {
+       "reasoningContentBlocks": [
+        {
+         "reasoningText": {
+          "text": ""
+         }
+        }
+       ]
+      },
+      "reasoning_content": "",
+      "role": "assistant",
+      "thinking_blocks": [
+       {
+        "thinking": "",
+        "type": "thinking"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "us.deepseek.r1-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {},
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "x <think>a</think>b"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {},
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "us.deepseek.r1-v1:0",
+  "name": "reasoning tag not at start",
+  "optional": {},
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "x <think>a</think>b",
+      "role": "assistant"
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "us.deepseek.r1-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "toolUse": {
+        "input": {},
+        "name": "unknown_tool",
+        "toolUseId": "x"
+       }
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "tool_use",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "name": "1 lookup.user!",
+      "parameters": {
+       "properties": {
+        "id": {
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool use unicode name restore miss",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "name": "1 lookup.user!",
+      "parameters": {
+       "properties": {
+        "id": {
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "content": "",
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{}",
+         "name": "unknown_tool"
+        },
+        "id": "x",
+        "index": 0,
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "{\"type\": \"function\", \"name\": \"nope\", \"parameters\": {}}"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "tool call in content unknown tool",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "{\"type\": \"function\", \"name\": \"nope\", \"parameters\": {}}",
+      "role": "assistant"
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "meta.llama3-1-8b-instruct-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "{\"type\": \"function\", \"name\": \"get_weather\", \"arguments\": {\"city\": \"Y\"}}"
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "tool call in content arguments",
+  "optional": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "tool_calls",
+     "index": 0,
+     "message": {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "function": {
+         "arguments": "{\"city\": \"Y\"}",
+         "name": "get_weather"
+        },
+        "id": "<uuid>",
+        "type": "function"
+       }
+      ]
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "meta.llama3-1-8b-instruct-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
+ },
+ {
+  "body": {
+   "metrics": {
+    "latencyMs": 1
+   },
+   "output": {
+    "message": {
+     "content": [
+      {
+       "text": "Answer 1."
+      },
+      {
+       "citationsContent": {
+        "citations": [
+         {
+          "location": {
+           "searchResultLocation": {
+            "end": 2,
+            "start": 1
+           }
+          }
+         },
+         {
+          "location": {
+           "web": {
+            "url": "u"
+           }
+          }
+         }
+        ],
+        "content": [
+         {
+          "text": "A"
+         },
+         {
+          "text": "B"
+         }
+        ]
+       }
+      }
+     ],
+     "role": "assistant"
+    }
+   },
+   "stopReason": "end_turn",
+   "usage": {
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "totalTokens": 8
+   }
+  },
+  "chat": {},
+  "messages": [
+   {
+    "content": "hi",
+    "role": "user"
+   }
+  ],
+  "model": "amazon.nova-pro-v1:0",
+  "name": "citations with text",
+  "optional": {},
+  "want": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Answer 1.",
+      "provider_specific_fields": {
+       "citationsContent": [
+        {
+         "citations": [
+          {
+           "location": {
+            "searchResultLocation": {
+             "end": 2,
+             "start": 1
+            }
+           }
+          },
+          {
+           "location": {
+            "web": {
+             "url": "u"
+            }
+           }
+          }
+         ],
+         "content": [
+          {
+           "text": "A"
+          },
+          {
+           "text": "B"
+          }
+         ]
+        }
+       ]
+      },
+      "role": "assistant"
+     }
+    }
+   ],
+   "created": 0,
+   "id": "<id>",
+   "model": "amazon.nova-pro-v1:0",
+   "object": "chat.completion",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "completion_tokens": 3,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0,
+     "text_tokens": 3
+    },
+    "prompt_tokens": 5,
+    "prompt_tokens_details": {
+     "cache_creation_tokens": 0,
+     "cache_write_tokens": 0,
+     "cached_tokens": 0,
+     "text_tokens": 5
+    },
+    "total_tokens": 8
+   }
+  }
  }
 ]
