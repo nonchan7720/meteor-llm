@@ -3,6 +3,7 @@ package apierror_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -86,5 +87,18 @@ func TestProviderErrorPassesThrough(t *testing.T) {
 		if w.Code != 429 || w.Body.String() != `{"error":{"message":"slow"}}` || w.Header().Get("Retry-After") != "3" || w.Header().Get("Content-Type") != "application/json" {
 			t.Errorf("%d %s %v", w.Code, w.Body.String(), w.Header())
 		}
+	}
+}
+
+func TestProxyError(t *testing.T) {
+	status, body := apierror.OpenAIBody(fmt.Errorf("wrapped: %w", &hook.ProxyError{StatusCode: 404, Message: "Key not found in database", Type: "not_found_error", Param: "key"}))
+	e := body["error"].(map[string]any)
+	if status != 404 || e["message"] != "Key not found in database" || e["type"] != "not_found_error" || e["param"] != "key" || e["code"] != "404" {
+		t.Errorf("OpenAIBody = %d %v", status, body)
+	}
+	// without a type, the status's
+	_, body = apierror.OpenAIBody(&hook.ProxyError{StatusCode: 401, Message: "no"})
+	if e := body["error"].(map[string]any); e["type"] != "auth_error" || e["param"] != nil {
+		t.Errorf("OpenAIBody = %v", body)
 	}
 }

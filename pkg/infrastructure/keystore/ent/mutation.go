@@ -426,7 +426,7 @@ func (m *APIKeyMutation) Blocked() (r bool, exists bool) {
 // OldBlocked returns the old "blocked" field's value of the APIKey entity.
 // If the APIKey object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldBlocked(ctx context.Context) (v bool, err error) {
+func (m *APIKeyMutation) OldBlocked(ctx context.Context) (v *bool, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldBlocked is only allowed on UpdateOne operations")
 	}
@@ -440,9 +440,22 @@ func (m *APIKeyMutation) OldBlocked(ctx context.Context) (v bool, err error) {
 	return oldValue.Blocked, nil
 }
 
+// ClearBlocked clears the value of the "blocked" field.
+func (m *APIKeyMutation) ClearBlocked() {
+	m.blocked = nil
+	m.clearedFields[apikey.FieldBlocked] = struct{}{}
+}
+
+// BlockedCleared returns if the "blocked" field was cleared in this mutation.
+func (m *APIKeyMutation) BlockedCleared() bool {
+	_, ok := m.clearedFields[apikey.FieldBlocked]
+	return ok
+}
+
 // ResetBlocked resets all changes to the "blocked" field.
 func (m *APIKeyMutation) ResetBlocked() {
 	m.blocked = nil
+	delete(m.clearedFields, apikey.FieldBlocked)
 }
 
 // SetCreatedAt sets the "created_at" field.
@@ -843,6 +856,9 @@ func (m *APIKeyMutation) ClearedFields() []string {
 	if m.FieldCleared(apikey.FieldExpiresAt) {
 		fields = append(fields, apikey.FieldExpiresAt)
 	}
+	if m.FieldCleared(apikey.FieldBlocked) {
+		fields = append(fields, apikey.FieldBlocked)
+	}
 	return fields
 }
 
@@ -865,6 +881,9 @@ func (m *APIKeyMutation) ClearField(name string) error {
 		return nil
 	case apikey.FieldExpiresAt:
 		m.ClearExpiresAt()
+		return nil
+	case apikey.FieldBlocked:
+		m.ClearBlocked()
 		return nil
 	}
 	return fmt.Errorf("unknown APIKey nullable field %s", name)

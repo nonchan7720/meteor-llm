@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
 	"entgo.io/ent/schema/field"
@@ -22,6 +23,10 @@ func (APIKey) Annotations() []schema.Annotation {
 	return []schema.Annotation{entsql.Annotation{Table: "api_keys"}}
 }
 
+// precise keeps a time's fraction where the column type would drop it: MySQL's datetime is to the
+// second, and LiteLLM's times are to the millisecond.
+var precise = map[string]string{dialect.MySQL: "datetime(6)"}
+
 // Fields of a key.
 func (APIKey) Fields() []ent.Field {
 	return []ent.Field{
@@ -32,10 +37,11 @@ func (APIKey) Fields() []ent.Field {
 		field.String("user_id").MaxLen(255).Default(""),
 		field.String("team_id").MaxLen(255).Default(""),
 		field.JSON("metadata", map[string]any{}).Optional(),
-		field.Time("expires_at").Optional().Nillable(),
-		field.Bool("blocked").Default(false),
-		field.Time("created_at").Default(time.Now).Immutable(),
-		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now),
+		field.Time("expires_at").Optional().Nillable().SchemaType(precise),
+		// nil for a key never blocked or unblocked (LiteLLM shows null)
+		field.Bool("blocked").Optional().Nillable(),
+		field.Time("created_at").Default(time.Now).Immutable().SchemaType(precise),
+		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
 		field.String("created_by").MaxLen(255).Default(""),
 		field.String("updated_by").MaxLen(255).Default(""),
 	}

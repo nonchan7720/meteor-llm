@@ -80,8 +80,6 @@ var (
 	DefaultTeamID string
 	// TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	TeamIDValidator func(string) error
-	// DefaultBlocked holds the default value on creation for the "blocked" field.
-	DefaultBlocked bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.

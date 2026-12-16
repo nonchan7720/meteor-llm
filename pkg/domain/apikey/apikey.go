@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -23,8 +25,8 @@ type Key struct {
 	Metadata map[string]any
 	// ExpiresAt is when the key stops working; nil for never.
 	ExpiresAt *time.Time
-	// Blocked keys do not authenticate.
-	Blocked   bool
+	// Blocked keys do not authenticate; nil for a key never blocked or unblocked (LiteLLM's null).
+	Blocked   *bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	CreatedBy string
@@ -36,20 +38,138 @@ func (k Key) Expired(now time.Time) bool {
 	return k.ExpiresAt != nil && k.ExpiresAt.Before(now)
 }
 
+// IsBlocked reports whether the key is blocked.
+func (k Key) IsBlocked() bool {
+	return k.Blocked != nil && *k.Blocked
+}
+
+// The statuses of a key (LiteLLM's KeyStatus, without its archive of deleted keys).
+const (
+	StatusActive  = "active"
+	StatusExpired = "expired"
+	StatusRevoked = "revoked"
+)
+
+// Status is the key's status at now: revoked when blocked, else expired or active.
+func (k Key) Status(now time.Time) string {
+	switch {
+	case k.IsBlocked():
+		return StatusRevoked
+	case k.Expired(now):
+		return StatusExpired
+	}
+	return StatusActive
+}
+
 // ErrNotFound is the error of a key that is not stored.
 var ErrNotFound = errors.New("api key not found")
 
 // ErrAliasTaken is the error of a key alias another key already has.
 var ErrAliasTaken = errors.New("api key alias already exists")
 
-// Filter selects the keys List returns.
+// Filter selects the keys List returns (LiteLLM's /key/list filters); empty fields select every key.
 type Filter struct {
-	UserID   string
-	TeamID   string
-	KeyAlias string
-	// Offset and Limit page the keys, newest first; a Limit of 0 is no limit.
+	// UserID and KeyAlias match exactly, or as case-insensitive substrings with Substring.
+	UserID    string
+	KeyAlias  string
+	Substring bool
+	TeamID    string
+	// KeyAliases match exactly: a key with any of them is selected (when not nil).
+	KeyAliases []string
+	// Token is the key's hash.
+	Token string
+	// Search selects the key with this hash and the keys whose alias contains it (case-insensitive).
+	Search string
+	// Status (StatusActive, StatusExpired or StatusRevoked) and Expires (StatusActive: never or not
+	// yet expired; StatusExpired) are the key's state at Now.
+	Status  string
+	Expires string
+	Now     time.Time
+	// Order sorts the keys; newest first when empty.
+	Order []Order
+	// Offset and Limit page the keys; a Limit of 0 is no limit.
 	Offset int
 	Limit  int
+}
+
+// Order is a field to sort keys by.
+type Order struct {
+	// Field is one of the Order* fields.
+	Field string
+	Desc  bool
+}
+
+// The fields keys sort by.
+const (
+	OrderCreatedAt = "created_at"
+	OrderUpdatedAt = "updated_at"
+	OrderToken     = "token"
+	OrderKeyAlias  = "key_alias"
+	// OrderExpires sorts keys that never expire last.
+	OrderExpires = "expires"
+)
+
+// DefaultOrder is the order of keys when the filter has none: newest first (LiteLLM's).
+var DefaultOrder = []Order{{Field: OrderCreatedAt, Desc: true}, {Field: OrderToken, Desc: true}}
+
+// Matches reports whether the filter selects k (pages aside): what a Repository's List does.
+func (f Filter) Matches(k Key) bool {
+	is := func(want, got string) bool {
+		if want == "" {
+			return true
+		}
+		if f.Substring {
+			return strings.Contains(strings.ToLower(got), strings.ToLower(want))
+		}
+		return got == want
+	}
+	switch {
+	case !is(f.UserID, k.UserID), !is(f.KeyAlias, k.KeyAlias),
+		f.TeamID != "" && k.TeamID != f.TeamID,
+		f.KeyAliases != nil && (k.KeyAlias == "" || !slices.Contains(f.KeyAliases, k.KeyAlias)),
+		f.Token != "" && k.Token != f.Token,
+		f.Search != "" && k.Token != f.Search && !strings.Contains(strings.ToLower(k.KeyAlias), strings.ToLower(f.Search)),
+		f.Status != "" && k.Status(f.Now) != f.Status,
+		f.Expires == StatusExpired && !k.Expired(f.Now),
+		f.Expires == StatusActive && k.Expired(f.Now):
+		return false
+	}
+	return true
+}
+
+// Compare orders a before b (negative), after it (positive) or the same (0) by the orders.
+func Compare(a, b Key, orders []Order) int {
+	for _, o := range orders {
+		var c int
+		switch o.Field {
+		case OrderCreatedAt:
+			c = a.CreatedAt.Compare(b.CreatedAt)
+		case OrderUpdatedAt:
+			c = a.UpdatedAt.Compare(b.UpdatedAt)
+		case OrderToken:
+			c = strings.Compare(a.Token, b.Token)
+		case OrderKeyAlias:
+			c = strings.Compare(a.KeyAlias, b.KeyAlias)
+		case OrderExpires:
+			// never expiring keys last, whichever the direction
+			switch {
+			case a.ExpiresAt == nil && b.ExpiresAt == nil:
+			case a.ExpiresAt == nil:
+				return 1
+			case b.ExpiresAt == nil:
+				return -1
+			default:
+				c = a.ExpiresAt.Compare(*b.ExpiresAt)
+			}
+		}
+		if o.Desc {
+			c = -c
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return 0
 }
 
 // Repository stores the keys.

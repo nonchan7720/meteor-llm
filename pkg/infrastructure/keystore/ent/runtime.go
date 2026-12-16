@@ -37,10 +37,6 @@ func init() {
 	apikey.DefaultTeamID = apikeyDescTeamID.Default.(string)
 	// apikey.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	apikey.TeamIDValidator = apikeyDescTeamID.Validators[0].(func(string) error)
-	// apikeyDescBlocked is the schema descriptor for blocked field.
-	apikeyDescBlocked := apikeyFields[7].Descriptor()
-	// apikey.DefaultBlocked holds the default value on creation for the blocked field.
-	apikey.DefaultBlocked = apikeyDescBlocked.Default.(bool)
 	// apikeyDescCreatedAt is the schema descriptor for created_at field.
 	apikeyDescCreatedAt := apikeyFields[8].Descriptor()
 	// apikey.DefaultCreatedAt holds the default value on creation for the created_at field.

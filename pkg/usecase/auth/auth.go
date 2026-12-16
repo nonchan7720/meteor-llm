@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
@@ -18,17 +19,27 @@ import (
 // ProxyAdminName is the user id of a master key's caller (LiteLLM's litellm_proxy_admin_name).
 const ProxyAdminName = "default_user_id"
 
+// Credential is the key a request carries.
+type Credential struct {
+	// Key is the key, "" when none could be read.
+	Key string
+	// Presented reports whether the request had a key header at all: one with a value that is not a
+	// key is a malformed key, not a missing one.
+	Presented bool
+}
+
 // Authenticator checks a caller's key.
 type Authenticator struct {
 	hashes [][sha256.Size]byte
 	keys   apikey.Repository
-	now    func() time.Time
+	// Now is the clock keys expire by.
+	Now func() time.Time
 }
 
 // New returns an Authenticator that accepts the given master keys and the keys stored in keys (nil
 // for none). With no master key every caller is accepted, as in LiteLLM without a master key.
 func New(masterKeys []string, keys apikey.Repository) *Authenticator {
-	a := &Authenticator{keys: keys, now: time.Now}
+	a := &Authenticator{keys: keys, Now: time.Now}
 	for _, k := range masterKeys {
 		a.hashes = append(a.hashes, sha256.Sum256([]byte(k)))
 	}
@@ -40,16 +51,21 @@ func (a *Authenticator) Enabled() bool {
 	return len(a.hashes) > 0
 }
 
-// Authenticate returns who holds key, or a 401 *hook.HTTPError if the key is missing or not valid.
-func (a *Authenticator) Authenticate(ctx context.Context, key string) (hook.UserAPIKeyAuth, error) {
+// Authenticate returns who holds the key, or a 401 *hook.ProxyError that is LiteLLM's if the key is
+// missing or not valid.
+func (a *Authenticator) Authenticate(ctx context.Context, c Credential) (hook.UserAPIKeyAuth, error) {
+	key := c.Key
 	if !a.Enabled() {
 		if key == "" {
 			return hook.UserAPIKeyAuth{}, nil
 		}
 		return hook.UserAPIKeyAuth{APIKeyHash: apikey.Hash(key)}, nil
 	}
-	if key == "" {
-		return hook.UserAPIKeyAuth{}, unauthorized("Authentication Error, No api key passed in.")
+	switch {
+	case !c.Presented:
+		return hook.UserAPIKeyAuth{}, authError("Authentication Error, No api key passed in.")
+	case key == "":
+		return hook.UserAPIKeyAuth{}, authError("Authentication Error, Malformed API Key passed in. Ensure Key has `Bearer ` prefix.")
 	}
 	sum := sha256.Sum256([]byte(key))
 	master := 0
@@ -61,38 +77,62 @@ func (a *Authenticator) Authenticate(ctx context.Context, key string) (hook.User
 		return hook.UserAPIKeyAuth{APIKeyHash: token, UserID: ProxyAdminName, UserRole: hook.RoleProxyAdmin}, nil
 	}
 	if a.keys == nil {
-		return hook.UserAPIKeyAuth{}, invalidToken()
+		return hook.UserAPIKeyAuth{}, authError("Authentication Error, Invalid proxy server token passed. The key does not match " +
+			"the master key, and no database is configured to look up virtual keys. Set DATABASE_URL to use virtual keys.")
+	}
+	if !strings.HasPrefix(key, "sk-") {
+		return hook.UserAPIKeyAuth{}, notVirtualKey(key)
 	}
 	k, err := a.keys.Get(ctx, token)
 	switch {
 	case errors.Is(err, apikey.ErrNotFound):
-		return hook.UserAPIKeyAuth{}, invalidToken()
+		return hook.UserAPIKeyAuth{}, &hook.ProxyError{StatusCode: http.StatusUnauthorized,
+			Message: "Authentication Error, Invalid API key provided.", Type: "token_not_found_in_db", Param: "key"}
 	case err != nil:
 		return hook.UserAPIKeyAuth{}, fmt.Errorf("look up the api key: %w", err)
-	case k.Blocked:
-		return hook.UserAPIKeyAuth{}, unauthorized("Authentication Error, Key is blocked. Update via `/key/unblock` if you're an admin.")
+	case k.IsBlocked():
+		return hook.UserAPIKeyAuth{}, authError("Authentication Error, Key is blocked. Update via `/key/unblock` if you're an admin.")
 	}
-	if now := a.now(); k.Expired(now) {
-		return hook.UserAPIKeyAuth{}, unauthorized(fmt.Sprintf("Authentication Error - Expired Key. Key Expiry time %s and current time %s",
-			pyTime(*k.ExpiresAt), pyTime(now)))
+	if now := a.Now(); k.Expired(now) {
+		return hook.UserAPIKeyAuth{}, &hook.ProxyError{StatusCode: http.StatusUnauthorized,
+			Message: fmt.Sprintf("Authentication Error - Expired Key. Key Expiry time %s and current time %s",
+				ExpiryTime(*k.ExpiresAt), ExpiryTime(now.Truncate(time.Microsecond))),
+			Type: "expired_key", Param: "sk-..." + token[len(token)-4:]}
 	}
 	return hook.UserAPIKeyAuth{APIKeyHash: token, KeyAlias: k.KeyAlias, UserID: k.UserID, TeamID: k.TeamID}, nil
 }
 
-func invalidToken() error {
-	return unauthorized("Authentication Error, Invalid proxy server token passed.")
-}
-
-func unauthorized(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusUnauthorized, Detail: message}
-}
-
-// pyTime is t as Python's str() of an aware UTC datetime writes it.
-func pyTime(t time.Time) string {
-	t = t.UTC()
-	s := t.Format("2006-01-02 15:04:05")
-	if us := t.Nanosecond() / 1000; us != 0 {
-		s += fmt.Sprintf(".%06d", us)
+// notVirtualKey is LiteLLM's refusal of a key that is neither the master key nor a virtual key.
+func notVirtualKey(key string) error {
+	masked := "****"
+	if len(key) > 8 {
+		masked = key[:4] + "****" + key[len(key)-4:]
 	}
-	return s + "+00:00"
+	message := fmt.Sprintf("LiteLLM Virtual Key expected. Received=%s, expected to start with 'sk-'.", masked)
+	if strings.Count(key, ".") == 2 {
+		message += " This key has the structure of a JWT, but JWT auth is not enabled on this proxy, so it was treated " +
+			"as a virtual key. Set `enable_jwt_auth: true` under `general_settings` in your proxy config to authenticate with JWTs."
+	}
+	return authError(message)
+}
+
+func authError(message string) error {
+	return &hook.ProxyError{StatusCode: http.StatusUnauthorized, Message: message, Type: "auth_error"}
+}
+
+// ExpiryTime is t in UTC as LiteLLM's auth core writes it: RFC 3339 with "Z", the fraction to 0, 3, 6
+// or 9 digits, as few as hold it.
+func ExpiryTime(t time.Time) string {
+	t = t.UTC()
+	s := t.Format("2006-01-02T15:04:05")
+	switch ns := t.Nanosecond(); {
+	case ns == 0:
+	case ns%1e6 == 0:
+		s += fmt.Sprintf(".%03d", ns/1e6)
+	case ns%1e3 == 0:
+		s += fmt.Sprintf(".%06d", ns/1e3)
+	default:
+		s += fmt.Sprintf(".%09d", ns)
+	}
+	return s + "Z"
 }

@@ -49,26 +49,26 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `POST /guardrails/apply_guardrail`（`/apply_guardrail` も可） | ガードレールを単体で適用 |
 | `GET /health/liveliness`、`GET /health/readiness` | ヘルスチェック |
 
-認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization: Bearer`、`x-api-key`、`api-key` の順にキーを読みます。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
+認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization`（`Bearer` / `Basic` / AWS SigV4 の `Credential=`）、`API-Key`、`x-api-key`、`x-goog-api-key`、`Ocp-Apim-Subscription-Key` の順にキーを読みます。空のヘッダはないものとして扱います。キーがない・形式が違う・見つからない・期限切れ・停止中の 401 は、メッセージ・`type`・`param` とも LiteLLM と同じです。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
 
 ### 仮想キー
 
 `general_settings.database_url`（または環境変数 `DATABASE_URL`）を設定すると、master key に加えて DB に保存した仮想キーで認証できます。DB は ent で SQLite（`sqlite://path` / `file:path`）、MySQL（`mysql://user:pass@host:3306/db`）、PostgreSQL（`postgresql://user:pass@host:5432/db`）に対応し、起動時にスキーマを作成・移行します。`master_key` なしで `database_url` を設定すると起動時にエラーになります。
 
 - キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
-- 期限切れ（`expires_at`）とブロック済み（`blocked`）のキーは LiteLLM と同じメッセージの 401 になります。
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
-- モデル制限・予算・レート制限・チームは持ちません。
+- モデル制限・予算・レート制限・チームは持ちません。LiteLLM は存在しないチームの `team_id` を持つキーを拒否しますが、ここではチームを確かめません。
+- 削除したキーの記録は残しません（`GET /key/list?status=deleted` は常に空です）。
 
-キーは master key で LiteLLM と同じエンドポイントから管理します（仮想キーでは 401）。`key` 引数はキーそのもの（`sk-...`）でもそのハッシュでも構いません。
+キーは master key で LiteLLM と同じエンドポイントから管理します。仮想キーは自分の `/key/info` だけを読めます（ほかは LiteLLM と同じ 401 / 403）。`key` 引数はキーそのもの（`sk-...`）でもそのハッシュでも構いません。応答の形（項目・時刻の書式・`null`）とエラー（FastAPI と同じ 422 の `detail` を含む）は LiteLLM に合わせ、LiteLLM の Docker イメージとの差分テスト（`test/compat`）で確かめています。
 
 | メソッドとパス | 内容 |
 | --- | --- |
-| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します |
-| `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` で無期限 |
-| `POST /key/delete` | `keys` / `key_aliases` のキーを削除（すべて見つかったときだけ削除） |
-| `GET /key/info?key=...` | キーの情報 |
-| `GET /key/list` | キーの一覧（`page`、`size`、`user_id`、`team_id`、`key_alias`、`return_full_object`） |
+| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる 16 文字以上の任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します。すでにあるキーを指定すると 400 です（LiteLLM は上書きします） |
+| `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` か `"-1"` で無期限、`""` で変更なし |
+| `POST /key/delete` | `keys`（なければ `key_aliases`）のキーを削除。ひとつも見つからなければ 404 |
+| `GET /key/info?key=...` | キーの情報と `status`（`active` / `expired` / `revoked`）。`key` を省くと呼び出したキー自身 |
+| `GET /key/list` | キーの一覧（`page`、`size`、`user_id`、`team_id`、`key_alias`、`substring_matching`、`key_hash`、`search`、`status`、`expires`、`sort_by`、`sort_order`、`return_full_object`） |
 | `POST /key/block`、`POST /key/unblock` | キーの停止と再開 |
 
 `models`・`max_budget`・`tpm_limit` など、ここで扱わない制限を指定したリクエストは 400 にします（指定が黙って無視されないように）。

@@ -43,7 +43,7 @@ func (h *LLMProxy) Register(mux *http.ServeMux) {
 }
 
 func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallType, writeErr errorWriter) (proxy.CallInput, bool) {
-	who, err := h.auth.Authenticate(r.Context(), APIKey(r))
+	who, err := h.auth.Authenticate(r.Context(), KeyCredential(r))
 	if err != nil {
 		writeErr(w, err)
 		return proxy.CallInput{}, false
@@ -82,7 +82,7 @@ func (h *LLMProxy) countTokens(w http.ResponseWriter, r *http.Request) {
 
 func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		who, err := h.auth.Authenticate(r.Context(), APIKey(r))
+		who, err := h.auth.Authenticate(r.Context(), KeyCredential(r))
 		if err != nil {
 			apierror.WriteOpenAI(w, err)
 			return
@@ -99,7 +99,7 @@ func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 
 // models is OpenAI's model list of the configured model groups.
 func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.auth.Authenticate(r.Context(), APIKey(r)); err != nil {
+	if _, err := h.auth.Authenticate(r.Context(), KeyCredential(r)); err != nil {
 		apierror.WriteOpenAI(w, err)
 		return
 	}
