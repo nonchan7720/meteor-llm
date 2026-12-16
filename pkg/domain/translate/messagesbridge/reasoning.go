@@ -2,6 +2,8 @@ package messagesbridge
 
 import (
 	"slices"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 const (
@@ -137,7 +139,7 @@ func mbReasoning(body map[string]any) (map[string]any, error) {
 	}
 	reasoning := map[string]any{}
 	if effort != nil {
-		reasoning["effort"] = mbDeepCopy(effort)
+		reasoning["effort"] = pyvalue.Clone(effort)
 	}
 	if summary := mbRequestedSummary(thinking); mbTruthy(summary) {
 		reasoning["summary"] = summary

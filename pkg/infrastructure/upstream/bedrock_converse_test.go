@@ -88,7 +88,7 @@ func sendConverse(t *testing.T, g *upstream.Gateway, d llm.Deployment, body stri
 
 // TestBedrockConverse: a Converse request goes to the model's converse, signed for bedrock, with the
 // body as it is but model and stream; Bedrock's answer comes back as it is.
-func TestBedrockConverse(t *testing.T) {
+func TestBedrockConverseText(t *testing.T) {
 	answer := `{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn","usage":{"inputTokens":3,"outputTokens":1,"totalTokens":4}}`
 	f := &fakeConverse{message: answer}
 	srv := httptest.NewServer(f)

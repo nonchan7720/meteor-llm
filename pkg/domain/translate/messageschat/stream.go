@@ -11,12 +11,14 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// Stream translates a Chat Completions stream (LiteLLM's ModelResponseStream chunks, as dumped) into the
+// StreamWrapper translates a Chat Completions stream (LiteLLM's ModelResponseStream chunks, as dumped) into the
 // Anthropic Messages server-sent events LiteLLM's AnthropicStreamWrapper writes, with its _CombinedChunkSplitter
 // in front: Chunk takes one upstream chunk, Close ends the stream.
-type Stream struct {
+type StreamWrapper struct {
 	model   string
 	id      string
 	mapping map[string]string
@@ -54,10 +56,10 @@ type mcHeldCall struct {
 	part     mcToolCallPart
 }
 
-// NewMessagesStream starts the translation of the stream answering the Messages request body; requestModel is
+// NewStreamWrapper starts the translation of the stream answering the Messages request body; requestModel is
 // the client's model, reported on message_start as LiteLLM's proxy restamps it.
-func NewMessagesStream(body map[string]any, requestModel string) *Stream {
-	return &Stream{
+func NewStreamWrapper(body map[string]any, requestModel string) *StreamWrapper {
+	return &StreamWrapper{
 		model:      requestModel,
 		id:         "msg_" + ids.UUID(),
 		mapping:    mcToolNameMapping(body["tools"]),
@@ -68,7 +70,7 @@ func NewMessagesStream(body map[string]any, requestModel string) *Stream {
 }
 
 // Chunk translates one upstream chunk and emits the events it completes.
-func (s *Stream) Chunk(chunk map[string]any, emit translate.Emit) error {
+func (s *StreamWrapper) Chunk(chunk map[string]any, emit translate.Emit) error {
 	if s.closed {
 		return nil
 	}
@@ -80,7 +82,7 @@ func (s *Stream) Chunk(chunk map[string]any, emit translate.Emit) error {
 }
 
 // Close ends the stream: what the splitter still holds, the held message_delta and message_stop.
-func (s *Stream) Close(emit translate.Emit) error {
+func (s *StreamWrapper) Close(emit translate.Emit) error {
 	if s.closed {
 		return nil
 	}
@@ -104,9 +106,9 @@ func (s *Stream) Close(emit translate.Emit) error {
 	return s.flush(emit)
 }
 
-func (s *Stream) push(event map[string]any) { s.queue = append(s.queue, event) }
+func (s *StreamWrapper) push(event map[string]any) { s.queue = append(s.queue, event) }
 
-func (s *Stream) start() {
+func (s *StreamWrapper) start() {
 	if s.started {
 		return
 	}
@@ -132,7 +134,7 @@ func (s *Stream) start() {
 }
 
 // flush emits the queued events, each under its type, through _signed_thinking_event.
-func (s *Stream) flush(emit translate.Emit) error {
+func (s *StreamWrapper) flush(emit translate.Emit) error {
 	for len(s.queue) > 0 {
 		event := s.queue[0]
 		s.queue = s.queue[1:]
@@ -151,7 +153,7 @@ func (s *Stream) flush(emit translate.Emit) error {
 
 // signedThinkingEvent is _signed_thinking_event: a thinking block that ends without a signature_delta gets an
 // empty one before its content_block_stop.
-func (s *Stream) signedThinkingEvent(event map[string]any) map[string]any {
+func (s *StreamWrapper) signedThinkingEvent(event map[string]any) map[string]any {
 	index, isInt := event["index"].(int64)
 	if !isInt {
 		return event
@@ -191,7 +193,7 @@ func mcIndex(value any) *int64 {
 	if _, isBool := value.(bool); isBool {
 		return nil
 	}
-	if i, ok := mcInt(value); ok {
+	if i, ok := pyvalue.PyInt(value); ok {
 		return &i
 	}
 	return nil
@@ -228,7 +230,7 @@ func mcSetDelta(chunk map[string]any, fields map[string]any) {
 	mcMap(mcChoices(chunk)[0])["delta"] = delta
 }
 
-func mcCopyChunk(chunk map[string]any) map[string]any { return mcClone(chunk).(map[string]any) }
+func mcCopyChunk(chunk map[string]any) map[string]any { return pyvalue.Clone(chunk).(map[string]any) }
 
 func mcClearUsage(chunk map[string]any) { delete(chunk, "usage") }
 
@@ -239,7 +241,7 @@ func mcIsBlankDelta(chunk map[string]any) bool {
 		return false
 	}
 	delta := mcDelta(choice)
-	if mcTruthy(delta["tool_calls"]) || mcTruthy(delta["content"]) || mcTruthy(delta["reasoning_content"]) {
+	if pyvalue.Truthy(delta["tool_calls"]) || pyvalue.Truthy(delta["content"]) || pyvalue.Truthy(delta["reasoning_content"]) {
 		return false
 	}
 	if _, ok := mcRefusalReplyText(delta); ok {
@@ -262,7 +264,7 @@ func mcIsCombined(chunk map[string]any) bool {
 		return false
 	}
 	delta := mcDelta(choice)
-	if mcTruthy(delta["content"]) || mcTruthy(delta["tool_calls"]) || mcTruthy(delta["reasoning_content"]) || mcTruthy(delta["thinking_blocks"]) {
+	if pyvalue.Truthy(delta["content"]) || pyvalue.Truthy(delta["tool_calls"]) || pyvalue.Truthy(delta["reasoning_content"]) || pyvalue.Truthy(delta["thinking_blocks"]) {
 		return true
 	}
 	_, refusal := mcRefusalReplyText(delta)
@@ -289,7 +291,7 @@ func mcSplit(chunk map[string]any) []map[string]any {
 func mcUnsignedThinkingText(blocks []any) string {
 	var b strings.Builder
 	for _, raw := range blocks {
-		if block, ok := raw.(map[string]any); ok && mcTruthy(block["signature"]) {
+		if block, ok := raw.(map[string]any); ok && pyvalue.Truthy(block["signature"]) {
 			return ""
 		}
 	}
@@ -310,18 +312,18 @@ func mcSplitByPayloadKind(chunk map[string]any) []map[string]any {
 	}
 	delta := mcDelta(mcMap(choices[0]))
 	if calls := mcList(delta["tool_calls"]); len(calls) > 0 && !slices.ContainsFunc(calls, func(call any) bool {
-		return mcTruthy(mcMap(mcMap(call)["function"])["name"])
+		return pyvalue.Truthy(mcMap(mcMap(call)["function"])["name"])
 	}) {
 		return []map[string]any{chunk}
 	}
 	var groups []string
-	if mcTruthy(delta["reasoning_content"]) || mcTruthy(delta["thinking_blocks"]) {
+	if pyvalue.Truthy(delta["reasoning_content"]) || pyvalue.Truthy(delta["thinking_blocks"]) {
 		groups = append(groups, "reasoning")
 	}
-	if mcTruthy(delta["content"]) {
+	if pyvalue.Truthy(delta["content"]) {
 		groups = append(groups, "content")
 	}
-	if mcTruthy(delta["tool_calls"]) {
+	if pyvalue.Truthy(delta["tool_calls"]) {
 		groups = append(groups, "tool_calls")
 	}
 	if len(groups) <= 1 {
@@ -338,15 +340,15 @@ func mcSplitByPayloadKind(chunk map[string]any) []map[string]any {
 		switch group {
 		case "reasoning":
 			reasoning, blocks := copied["reasoning_content"], copied["thinking_blocks"]
-			if mcTruthy(blocks) {
+			if pyvalue.Truthy(blocks) {
 				if unsigned := mcUnsignedThinkingText(mcList(blocks)); unsigned != "" {
 					reasoning, blocks = unsigned, nil
 				}
 			}
-			if mcTruthy(reasoning) {
+			if pyvalue.Truthy(reasoning) {
 				fields["reasoning_content"] = reasoning
 			}
-			if mcTruthy(blocks) {
+			if pyvalue.Truthy(blocks) {
 				fields["thinking_blocks"] = blocks
 			}
 		case "content":
@@ -442,7 +444,7 @@ func mcWithToolCall(chunk map[string]any, part mcToolCallPart, keepRole bool) ma
 }
 
 // releaseHeldCalls is _release_held_calls.
-func (s *Stream) releaseHeldCalls() []map[string]any {
+func (s *StreamWrapper) releaseHeldCalls() []map[string]any {
 	indexes := slices.Sorted(maps.Keys(s.heldCalls))
 	released := make([]map[string]any, 0, len(indexes))
 	for _, index := range indexes {
@@ -456,7 +458,7 @@ func (s *Stream) releaseHeldCalls() []map[string]any {
 
 // routeToolCalls is _route_tool_calls: only the first call a chunk opens streams live; later ones are held and
 // written whole on the next chunk without tool calls, or at the end.
-func (s *Stream) routeToolCalls(chunk map[string]any) []map[string]any {
+func (s *StreamWrapper) routeToolCalls(chunk map[string]any) []map[string]any {
 	choices := mcChoices(chunk)
 	var toolCalls []any
 	if len(choices) == 1 {
@@ -528,7 +530,7 @@ func mcWithThinkingBlock(chunk map[string]any, block map[string]any, keepRole bo
 	if keepRole {
 		fields["role"] = mcDelta(mcFirstChoice(piece))["role"]
 	}
-	if block["type"] == "thinking" && mcTruthy(block["thinking"]) {
+	if block["type"] == "thinking" && pyvalue.Truthy(block["thinking"]) {
 		fields["reasoning_content"] = block["thinking"]
 	}
 	mcSetDelta(piece, fields)
@@ -543,7 +545,7 @@ func mcSplitThinkingBlocks(chunk map[string]any) []map[string]any {
 	}
 	delta := mcDelta(mcMap(choices[0]))
 	blocks := mcList(delta["thinking_blocks"])
-	if len(blocks) < 2 || mcTruthy(delta["content"]) || mcTruthy(delta["tool_calls"]) {
+	if len(blocks) < 2 || pyvalue.Truthy(delta["content"]) || pyvalue.Truthy(delta["tool_calls"]) {
 		return []map[string]any{chunk}
 	}
 	out := make([]map[string]any, 0, len(blocks))
@@ -552,7 +554,7 @@ func mcSplitThinkingBlocks(chunk map[string]any) []map[string]any {
 		validated := map[string]any{}
 		for _, k := range mcThinkingBlockFields[mcString(block["type"])] {
 			if v, ok := block[k]; ok {
-				validated[k] = mcClone(v)
+				validated[k] = pyvalue.Clone(v)
 			}
 		}
 		out = append(out, mcWithThinkingBlock(chunk, validated, position == 0))
@@ -567,7 +569,7 @@ func mcWithoutSiblingFinish(chunk map[string]any) map[string]any {
 		return chunk
 	}
 	choice := mcMap(choices[0])
-	if index, ok := mcFloat(choice["index"]); choice["index"] == nil || choice["index"] == false || (ok && index == 0) || choice["finish_reason"] == nil {
+	if index, ok := pyvalue.Float(choice["index"]); choice["index"] == nil || choice["index"] == false || (ok && index == 0) || choice["finish_reason"] == nil {
 		return chunk
 	}
 	unfinished := mcCopyChunk(chunk)
@@ -579,11 +581,11 @@ func mcWithoutSiblingFinish(chunk map[string]any) map[string]any {
 func mcCarriesOnlyUnrenderableReasoningDetails(chunk map[string]any) bool {
 	choices := mcChoices(chunk)
 	return len(choices) == 1 && chunk["usage"] == nil &&
-		mcTruthy(mcDelta(mcMap(choices[0]))["reasoning_details"]) && mcIsBlankDelta(chunk)
+		pyvalue.Truthy(mcDelta(mcMap(choices[0]))["reasoning_details"]) && mcIsBlankDelta(chunk)
 }
 
 // expand is _CombinedChunkSplitter._expand.
-func (s *Stream) expand(chunk map[string]any) []map[string]any {
+func (s *StreamWrapper) expand(chunk map[string]any) []map[string]any {
 	if mcCarriesOnlyUnrenderableReasoningDetails(chunk) {
 		return nil
 	}
@@ -607,7 +609,7 @@ func (s *Stream) expand(chunk map[string]any) []map[string]any {
 }
 
 // endThinkingRun is _end_thinking_run.
-func (s *Stream) endThinkingRun() []map[string]any {
+func (s *StreamWrapper) endThinkingRun() []map[string]any {
 	held := s.heldSignature
 	s.heldSignature = nil
 	s.unsignedThinking = ""
@@ -631,7 +633,7 @@ func mcThinkingPieceOf(chunk map[string]any) *mcThinkingPiece {
 		return nil
 	}
 	delta := mcDelta(mcMap(choices[0]))
-	if mcTruthy(delta["content"]) || mcTruthy(delta["tool_calls"]) {
+	if pyvalue.Truthy(delta["content"]) || pyvalue.Truthy(delta["tool_calls"]) {
 		return nil
 	}
 	blocks := mcList(delta["thinking_blocks"])
@@ -667,7 +669,7 @@ func (p *mcThinkingPiece) block(text, signature string) map[string]any {
 
 // deferSignature is _defer_signature: a signed thinking chunk that still carries new text streams the text now
 // and its signature once the thinking block ends.
-func (s *Stream) deferSignature(chunk map[string]any) []map[string]any {
+func (s *StreamWrapper) deferSignature(chunk map[string]any) []map[string]any {
 	piece := mcThinkingPieceOf(chunk)
 	var released []map[string]any
 	if piece == nil || !mcSameIndex(piece.index, s.thinkingIndex) {
@@ -694,7 +696,7 @@ func (s *Stream) deferSignature(chunk map[string]any) []map[string]any {
 // --- AnthropicStreamWrapper ---
 
 // process is one pass of AnthropicStreamWrapper's loop (the async path) over a chunk from the splitter.
-func (s *Stream) process(chunk map[string]any) {
+func (s *StreamWrapper) process(chunk map[string]any) {
 	if len(mcChoices(chunk)) == 0 {
 		if s.holdingStop != nil && chunk["usage"] != nil {
 			s.push(s.mergeUsage(chunk))
@@ -752,7 +754,7 @@ func (s *Stream) process(chunk map[string]any) {
 }
 
 // mergeUsage is _merge_usage_into_held_stop_reason_chunk.
-func (s *Stream) mergeUsage(chunk map[string]any) map[string]any {
+func (s *StreamWrapper) mergeUsage(chunk map[string]any) map[string]any {
 	merged := mcCopy(s.holdingStop)
 	if _, ok := merged["delta"]; !ok {
 		merged["delta"] = map[string]any{}
@@ -762,7 +764,7 @@ func (s *Stream) mergeUsage(chunk map[string]any) map[string]any {
 }
 
 // withStopReasonFields is _with_stop_reason_fields.
-func (s *Stream) withStopReasonFields(processed map[string]any) map[string]any {
+func (s *StreamWrapper) withStopReasonFields(processed map[string]any) map[string]any {
 	if processed["type"] != "message_delta" {
 		return processed
 	}
@@ -797,11 +799,11 @@ func mcDeltaHasContent(processed map[string]any) bool {
 		return false
 	}
 	field, known := mcDeltaPayloadFields[mcString(delta["type"])]
-	return known && mcTruthy(delta[field])
+	return known && pyvalue.Truthy(delta[field])
 }
 
 // recordStopFields is _record_anthropic_stop_fields.
-func (s *Stream) recordStopFields(delta map[string]any) {
+func (s *StreamWrapper) recordStopFields(delta map[string]any) {
 	if mcAnthropicStopReason(delta) == "pause_turn" {
 		s.pausedTurn = true
 	}
@@ -825,7 +827,7 @@ func mcFirstThinkingBlock(chunk map[string]any) map[string]any {
 }
 
 // shouldStartNewContentBlock is _should_start_new_content_block.
-func (s *Stream) shouldStartNewContentBlock(chunk map[string]any) bool {
+func (s *StreamWrapper) shouldStartNewContentBlock(chunk map[string]any) bool {
 	choice := mcFirstChoice(chunk)
 	delta := mcDelta(choice)
 	s.recordStopFields(delta)
@@ -850,7 +852,7 @@ func (s *Stream) shouldStartNewContentBlock(chunk map[string]any) bool {
 	}
 	previous := s.thinkingBlockIndex
 	followsClosed := s.thinkingBlockClosed && blockType == "thinking"
-	s.thinkingBlockClosed = thinkingIndex != nil && mcTruthy(thinkingBlock["signature"])
+	s.thinkingBlockClosed = thinkingIndex != nil && pyvalue.Truthy(thinkingBlock["signature"])
 	if thinkingIndex != nil || blockType != s.blockType || followsClosed {
 		s.thinkingBlockIndex = thinkingIndex
 	}
@@ -863,7 +865,7 @@ func (s *Stream) shouldStartNewContentBlock(chunk map[string]any) bool {
 		s.blockStart = start
 		return true
 	}
-	if blockType == "tool_use" && mcTruthy(start["name"]) {
+	if blockType == "tool_use" && pyvalue.Truthy(start["name"]) {
 		s.blockStart = start
 		return true
 	}
@@ -917,7 +919,7 @@ func mcStreamContentBlockStart(choices []any) (string, map[string]any) {
 			}
 			continue
 		}
-		if mcTruthy(delta["reasoning_content"]) {
+		if pyvalue.Truthy(delta["reasoning_content"]) {
 			return "thinking", map[string]any{"type": "thinking", "thinking": "", "signature": ""}
 		}
 	}
@@ -936,7 +938,7 @@ func mcStreamedThinkingBlocks(delta map[string]any) []map[string]any {
 }
 
 // translateChunk is translate_streaming_openai_response_to_anthropic.
-func (s *Stream) translateChunk(chunk map[string]any) map[string]any {
+func (s *StreamWrapper) translateChunk(chunk map[string]any) map[string]any {
 	choice := mcFirstChoice(chunk)
 	if finish := choice["finish_reason"]; finish != nil {
 		usage := map[string]any{"input_tokens": 0, "output_tokens": 0}

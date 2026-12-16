@@ -6,6 +6,8 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbIncludeEncryptedReasoning asks the Responses API for each reasoning item's encrypted content, so a later turn
@@ -25,7 +27,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 		return nil, mbBadRequest("messages: Field required")
 	}
 	// Work on a copy, so neither the translation nor the caller's later changes to the output reach the input.
-	body = mbDeepCopy(body).(map[string]any)
+	body = pyvalue.Clone(body).(map[string]any)
 	rawMessages, present := body["messages"]
 	if !present {
 		return nil, mbBadRequest("messages: Field required")

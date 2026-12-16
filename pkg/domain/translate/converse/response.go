@@ -270,8 +270,8 @@ func cvCitationsToAnnotations(blocks []any) (string, []any) {
 			if !ok {
 				continue
 			}
-			start, ok1 := cvPyInt(search["start"])
-			end, ok2 := cvPyInt(search["end"])
+			start, ok1 := pyvalue.PyInt(search["start"])
+			end, ok2 := pyvalue.PyInt(search["end"])
 			if !ok1 || !ok2 {
 				continue
 			}
@@ -423,7 +423,7 @@ func cvThinkingTokens(fields any) *int64 {
 	if !ok {
 		return nil
 	}
-	n, ok := cvPyInt(details["thinking_tokens"])
+	n, ok := pyvalue.PyInt(details["thinking_tokens"])
 	if !ok {
 		return nil
 	}
@@ -452,8 +452,8 @@ func cvUsage(usage map[string]any, reasoningText *string, thinkingRan bool, prov
 	if !ok {
 		return nil, cvKeyError("outputTokens")
 	}
-	input, _ := cvPyInt(rawInput)
-	output, _ := cvPyInt(rawOutput)
+	input, _ := pyvalue.PyInt(rawInput)
+	output, _ := pyvalue.PyInt(rawOutput)
 	cacheRead := cvUsageCount(usage, "cacheReadInputTokens", "cacheReadInputTokenCount")
 	cacheWrite := cvUsageCount(usage, "cacheWriteInputTokens", "cacheWriteInputTokenCount")
 	prompt := input + cacheRead + cacheWrite
@@ -503,7 +503,7 @@ func cvCacheDetails(usage map[string]any, cacheWrite int64) map[string]any {
 	var t5, t1 int64
 	for _, d := range details {
 		detail, _ := pyvalue.Object(d)
-		n, _ := cvPyInt(detail["inputTokens"])
+		n, _ := pyvalue.PyInt(detail["inputTokens"])
 		switch detail["ttl"] {
 		case "5m":
 			t5 += n

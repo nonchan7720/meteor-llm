@@ -99,7 +99,7 @@ async def _call(model, body):
     return await litellm.anthropic.messages.acreate(model=model, model_info=dict(MODEL_INFO), **kwargs)
 
 
-async def request_case(case):
+async def messages_request_case(case):
     model = case.get("model", NOVA)
     _answer.clear()
     try:
@@ -117,7 +117,7 @@ def _restamped_chat(chat):
     return ModelResponse(**copy.deepcopy(chat)).model_dump(exclude_none=True)
 
 
-async def response_case(case):
+async def messages_response_case(case):
     model = case.get("model", NOVA)
     chat = _restamped_chat(case["chat"])
     _answer.clear()
@@ -142,7 +142,7 @@ def _frames(raw):
     return events
 
 
-async def stream_case(case):
+async def messages_stream_case(case):
     model = case.get("model", NOVA)
     chunks = [ModelResponseStream(**copy.deepcopy(c)).model_dump(exclude_none=True) for c in case["chunks"]]
     _answer.clear()
@@ -163,17 +163,17 @@ async def stream_case(case):
 async def main():
     requests = []
     for case in REQUEST_CASES:
-        want = await request_case(case)
+        want = await messages_request_case(case)
         requests.append({"name": case["name"], "model": case.get("model", NOVA), "body": case["body"], "want": want})
     responses = []
     for case in RESPONSE_CASES:
-        chat, want = await response_case(case)
+        chat, want = await messages_response_case(case)
         responses.append(
             {"name": case["name"], "model": case.get("model", NOVA), "body": case["body"], "chat": chat, "want": want}
         )
     streams = []
     for case in STREAM_CASES:
-        chunks, want = await stream_case(case)
+        chunks, want = await messages_stream_case(case)
         streams.append(
             {"name": case["name"], "model": case.get("model", NOVA), "body": case["body"], "chunks": chunks, "want": want}
         )

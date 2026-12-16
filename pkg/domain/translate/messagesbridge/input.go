@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 const (
@@ -25,7 +27,7 @@ func mbWithBreakpoint(target map[string]any, marker any) map[string]any {
 	}
 	marked := make(map[string]any, len(target)+1)
 	maps.Copy(marked, target)
-	marked["prompt_cache_breakpoint"] = mbDeepCopy(marker)
+	marked["prompt_cache_breakpoint"] = pyvalue.Clone(marker)
 	return marked
 }
 
@@ -266,7 +268,7 @@ func mbToolResultItems(items []any, block map[string]any, pending []any) ([]any,
 	}
 	items = append(items, map[string]any{
 		"type":    "function_call_output",
-		"call_id": mbDeepCopy(mbGet(block, "tool_use_id", "")),
+		"call_id": pyvalue.Clone(mbGet(block, "tool_use_id", "")),
 		"output":  mbToolResultOutputValue(text, fileParts, outputBreakpoint),
 	})
 	if len(inside) > 0 {
@@ -395,16 +397,16 @@ func mbAssistantItems(content []any) []any {
 		case "tool_use":
 			items = append(items, map[string]any{
 				"type":      "function_call",
-				"call_id":   mbDeepCopy(mbGet(block, "id", "")),
-				"name":      mbDeepCopy(mbGet(block, "name", "")),
+				"call_id":   pyvalue.Clone(mbGet(block, "id", "")),
+				"name":      pyvalue.Clone(mbGet(block, "name", "")),
 				"arguments": mbPyDumps(mbGet(block, "input", map[string]any{})),
 			})
 		case "mcp_tool_use":
 			call := map[string]any{
 				"type":         "mcp_call",
-				"id":           mbDeepCopy(mbGet(block, "id", "")),
-				"server_label": mbDeepCopy(mbGet(block, "server_name", "")),
-				"name":         mbDeepCopy(mbGet(block, "name", "")),
+				"id":           pyvalue.Clone(mbGet(block, "id", "")),
+				"server_label": pyvalue.Clone(mbGet(block, "server_name", "")),
+				"name":         pyvalue.Clone(mbGet(block, "name", "")),
 				"arguments":    mbPyDumps(mbGet(block, "input", map[string]any{})),
 			}
 			var result map[string]any
@@ -424,7 +426,7 @@ func mbAssistantItems(content []any) []any {
 	var parts []any
 	for _, block := range blocks {
 		if block["type"] == "text" {
-			parts = append(parts, map[string]any{"type": "output_text", "text": mbDeepCopy(mbGet(block, "text", ""))})
+			parts = append(parts, map[string]any{"type": "output_text", "text": pyvalue.Clone(mbGet(block, "text", ""))})
 		}
 	}
 	if len(parts) > 0 {

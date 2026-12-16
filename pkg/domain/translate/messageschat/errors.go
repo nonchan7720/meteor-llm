@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // LiteLLM's proxy answers an exception the /v1/messages route raises as handle_llm_api_exception maps it: an
@@ -35,17 +37,17 @@ func mcServerError(message string) error {
 // mcAttributeError is Python's AttributeError for value.attr, which the proxy answers 400.
 func mcAttributeError(value any, attr string) error {
 	return mcError(http.StatusBadRequest,
-		fmt.Sprintf("Invalid request format: '%s' object has no attribute '%s'", mcPyTypeName(value), attr))
+		fmt.Sprintf("Invalid request format: '%s' object has no attribute '%s'", pyvalue.PyTypeName(value), attr))
 }
 
 // mcKeyError is Python's KeyError for a missing dict key.
 func mcKeyError(key string) error {
-	return mcServerError(mcPyStrRepr(key))
+	return mcServerError(pyvalue.PyStrRepr(key))
 }
 
 // mcNotIterable is Python's TypeError for iterating a value that is not iterable.
 func mcNotIterable(value any) error {
-	return mcServerError(fmt.Sprintf("'%s' object is not iterable", mcPyTypeName(value)))
+	return mcServerError(fmt.Sprintf("'%s' object is not iterable", pyvalue.PyTypeName(value)))
 }
 
 // mcSubscriptError is Python's TypeError for value["key"] on a value that is not a dict.
@@ -56,25 +58,25 @@ func mcSubscriptError(value any) error {
 	case []any:
 		return mcServerError("list indices must be integers or slices, not str")
 	}
-	return mcServerError(fmt.Sprintf("'%s' object is not subscriptable", mcPyTypeName(value)))
+	return mcServerError(fmt.Sprintf("'%s' object is not subscriptable", pyvalue.PyTypeName(value)))
 }
 
 // mcNoLen is Python's TypeError for len() of a value that has no length.
 func mcNoLen(value any) error {
-	return mcServerError(fmt.Sprintf("object of type '%s' has no len()", mcPyTypeName(value)))
+	return mcServerError(fmt.Sprintf("object of type '%s' has no len()", pyvalue.PyTypeName(value)))
 }
 
 // mcPydanticError is the str() of a pydantic ValidationError with one error, at field of model.
 func mcPydanticError(model, field, message, errorType string, input any) error {
 	return mcServerError(fmt.Sprintf("1 validation error for %s\n%s\n  %s [type=%s, input_value=%s, input_type=%s]\n"+
 		"    For further information visit https://errors.pydantic.dev/2.13/v/%s",
-		model, field, message, errorType, mcPydanticRepr(input), mcPyTypeName(input), errorType))
+		model, field, message, errorType, mcPydanticRepr(input), pyvalue.PyTypeName(input), errorType))
 }
 
 // mcPydanticRepr is the input_value pydantic prints: the value's repr, its middle cut when it is longer than 50
 // characters.
 func mcPydanticRepr(value any) string {
-	repr := []rune(mcPyRepr(value))
+	repr := []rune(pyvalue.PyRepr(value))
 	if len(repr) <= 50 {
 		return string(repr)
 	}

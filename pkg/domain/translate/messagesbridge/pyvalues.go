@@ -311,26 +311,6 @@ func mbPyDumpsString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// mbDeepCopy copies a decoded JSON value, so the output never shares a map or slice with the input.
-func mbDeepCopy(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, val := range x {
-			out[k] = mbDeepCopy(val)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, val := range x {
-			out[i] = mbDeepCopy(val)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
 // mbGet is Python's mapping.get(key, fallback).
 func mbGet(m map[string]any, key string, fallback any) any {
 	if v, ok := m[key]; ok {

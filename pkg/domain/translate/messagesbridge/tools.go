@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbTranslation is fields for the Responses body and what of the request has no Responses equivalent.
@@ -25,7 +27,7 @@ func mbWebSearchTool(tool map[string]any) map[string]any {
 	filters := map[string]any{}
 	for _, key := range []string{"allowed_domains", "blocked_domains"} {
 		if v := tool[key]; v != nil {
-			filters[key] = mbDeepCopy(v)
+			filters[key] = pyvalue.Clone(v)
 		}
 	}
 	out := map[string]any{"type": "web_search_preview"}
@@ -33,7 +35,7 @@ func mbWebSearchTool(tool map[string]any) map[string]any {
 		out = map[string]any{"type": "web_search", "filters": filters}
 	}
 	if location := tool["user_location"]; location != nil {
-		out["user_location"] = mbDeepCopy(location)
+		out["user_location"] = pyvalue.Clone(location)
 	}
 	return out
 }
@@ -44,12 +46,12 @@ func mbResponsesTool(tool map[string]any) map[string]any {
 	if mbIsWebSearchTool(tool) {
 		return mbWebSearchTool(tool)
 	}
-	out := map[string]any{"type": "function", "name": mbDeepCopy(mbGet(tool, "name", "")), "strict": mbTruthy(tool["strict"])}
+	out := map[string]any{"type": "function", "name": pyvalue.Clone(mbGet(tool, "name", "")), "strict": mbTruthy(tool["strict"])}
 	if description, ok := tool["description"]; ok {
-		out["description"] = mbDeepCopy(description)
+		out["description"] = pyvalue.Clone(description)
 	}
 	if schema, ok := tool["input_schema"]; ok {
-		out["parameters"] = mbDeepCopy(schema)
+		out["parameters"] = pyvalue.Clone(schema)
 	}
 	return mbWithBreakpoint(out, tool["prompt_cache_breakpoint"])
 }
@@ -84,7 +86,7 @@ func mbMaxToolCalls(tools []map[string]any, responsesTools []any) mbTranslation 
 		}
 	}
 	if builtIn == 1 {
-		return mbTranslation{fields: map[string]any{"max_tool_calls": mbDeepCopy(capped[0]["max_uses"])}}
+		return mbTranslation{fields: map[string]any{"max_tool_calls": pyvalue.Clone(capped[0]["max_uses"])}}
 	}
 	var unsupported []string
 	for _, tool := range capped {
@@ -408,7 +410,7 @@ func mbToolChoice(choice map[string]any) any {
 	case "any":
 		return "required"
 	case "tool":
-		return map[string]any{"type": "function", "name": mbDeepCopy(mbGet(choice, "name", ""))}
+		return map[string]any{"type": "function", "name": pyvalue.Clone(mbGet(choice, "name", ""))}
 	case "none":
 		return "none"
 	}

@@ -24,4 +24,6 @@ rules:
     # directory, which depgraph does not count as a use (it only counts files the manifest governs)
     ignore: ["npm:test/live/codex/package\\.json:@openai/codex"]
 # Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
-ignore: ["pkg/infrastructure/keystore/ent/**"]
+# testdata/gen: scripts that generate golden data by running LiteLLM inside its image (docker run --network none);
+# they import LiteLLM, which is no dependency of this repository.
+ignore: ["pkg/infrastructure/keystore/ent/**", "pkg/**/testdata/gen/**"]

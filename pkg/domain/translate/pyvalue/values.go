@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are
@@ -149,7 +150,7 @@ func PyTypeName(v any) string {
 			return "int"
 		}
 		return "float"
-	case float64:
+	case float64, float32:
 		return "float"
 	case int, int64, int32:
 		return "int"
@@ -284,4 +285,28 @@ func PyStr(v any) string {
 		return s
 	}
 	return PyRepr(v)
+}
+
+// PyInt reads a value Python holds as an int: an integral number written without a fraction or exponent.
+// A float, even an integral one, is not an int.
+func PyInt(v any) (int64, bool) {
+	if _, ok := v.(float64); ok {
+		return 0, false
+	}
+	return Integer(v)
+}
+
+// pyIsSpace is Python's str.isspace() for one character.
+func pyIsSpace(r rune) bool {
+	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
+}
+
+// PyStrip is Python's str.strip().
+func PyStrip(s string) string {
+	return strings.TrimFunc(s, pyIsSpace)
+}
+
+// PyRStrip is Python's str.rstrip().
+func PyRStrip(s string) string {
+	return strings.TrimRightFunc(s, pyIsSpace)
 }

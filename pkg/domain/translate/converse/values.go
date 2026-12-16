@@ -28,15 +28,6 @@ func cvReprKeys(m map[string]any) []string {
 	return keys
 }
 
-// cvPyInt reads a Python int: an integral JSON number written without a fraction or exponent (or a
-// Go integer), not a bool.
-func cvPyInt(v any) (int64, bool) {
-	if _, ok := v.(float64); ok {
-		return 0, false
-	}
-	return pyvalue.Integer(v)
-}
-
 // cvParsePyInt is Python's int(s) for a string.
 func cvParsePyInt(s string) (int64, bool) {
 	i, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(s), "_", ""), 10, 64)

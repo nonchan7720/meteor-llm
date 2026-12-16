@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mcHandlerParams are the request fields LiteLLM's /v1/messages handlers take as named parameters, so they never
@@ -24,12 +26,12 @@ var mcHandlerParams = map[string]bool{
 // and mcp_servers on Bedrock, which strips it.
 var mcExcludedExtraKeys = map[string]bool{"output_config": true, "safeguards": true, "anthropic_messages": true, "mcp_servers": true}
 
-// ToChatRequest translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
+// RequestToChat translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
 // (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions): the messages and the
 // other parameters, without model and stream. model is the LiteLLM model, such as "bedrock/amazon.nova-pro-v1:0".
 // A request LiteLLM refuses answers *hook.HTTPError with the status and message LiteLLM's proxy answers.
-func ToChatRequest(body map[string]any, model string) (messages []any, params map[string]any, err error) {
-	body, _ = mcClone(body).(map[string]any)
+func RequestToChat(body map[string]any, model string) (messages []any, params map[string]any, err error) {
+	body, _ = pyvalue.Clone(body).(map[string]any)
 	if body == nil {
 		body = map[string]any{}
 	}
@@ -37,7 +39,7 @@ func ToChatRequest(body map[string]any, model string) (messages []any, params ma
 		return nil, nil, err
 	}
 	// function_setup reads metadata.get before anything else.
-	if md := body["metadata"]; mcTruthy(md) {
+	if md := body["metadata"]; pyvalue.Truthy(md) {
 		if _, ok := md.(map[string]any); !ok {
 			return nil, nil, mcAttributeError(md, "get")
 		}
@@ -117,7 +119,7 @@ var mcProxyMCPPath = regexp.MustCompile(`^https?://.+/mcp/([^/]+)$`)
 // and refuses the tools LiteLLM serves with machinery this package does not port: the advisor tool, which LiteLLM
 // runs as an orchestration loop, and MCP tools naming LiteLLM's MCP gateway.
 func mcRefuseUnportedTools(tools any) error {
-	if !mcTruthy(tools) {
+	if !pyvalue.Truthy(tools) {
 		return nil
 	}
 	items, err := mcIter(tools)
@@ -152,7 +154,7 @@ func mcValidateMetadata(metadata any) (map[string]any, error) {
 	m, ok := metadata.(map[string]any)
 	if !ok {
 		return nil, mcServerError("litellm.types.llms.anthropic_messages.anthropic_request.AnthropicMetadata() " +
-			"argument after ** must be a mapping, not " + mcPyTypeName(metadata))
+			"argument after ** must be a mapping, not " + pyvalue.PyTypeName(metadata))
 	}
 	out := map[string]any{}
 	switch userID := m["user_id"].(type) {
@@ -182,8 +184,8 @@ func mcRefuseThread(thread any) error {
 
 // mcThreadErrorBody is json.dumps of the Anthropic error body LiteLLM raises for a thread, in its key order.
 func mcThreadErrorBody(errorType, message, code string) string {
-	return `{"type": "error", "error": {"type": ` + mcPyDumps(errorType) + `, "message": ` + mcPyDumps(message) +
-		`, "details": {"error_code": ` + mcPyDumps(code) + `}}}`
+	return `{"type": "error", "error": {"type": ` + pyvalue.PyDumps(errorType) + `, "message": ` + pyvalue.PyDumps(message) +
+		`, "details": {"error_code": ` + pyvalue.PyDumps(code) + `}}}`
 }
 
 // mcContinuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
@@ -237,7 +239,7 @@ func mcRefuseAudioOutput(body map[string]any, model string) error {
 
 // mcMCPServerNames is _mcp_server_names.
 func mcMCPServerNames(servers any) []string {
-	if !mcTruthy(servers) {
+	if !pyvalue.Truthy(servers) {
 		return nil
 	}
 	list, ok := servers.([]any)
@@ -284,7 +286,7 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 		"messages":   mcStripUnsignableThinkingForClaude(messages, model),
 		"max_tokens": body["max_tokens"],
 	}
-	if mcTruthy(metadata) {
+	if pyvalue.Truthy(metadata) {
 		request["metadata"] = metadata
 	}
 	for _, k := range []string{"stop_sequences", "system", "thinking", "output_format"} {
@@ -292,7 +294,7 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 		if k == "system" {
 			v = system
 		}
-		if mcTruthy(v) {
+		if pyvalue.Truthy(v) {
 			request[k] = v
 		}
 	}
@@ -301,10 +303,10 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 			request[k] = v
 		}
 	}
-	if mcTruthy(body["tool_choice"]) {
+	if pyvalue.Truthy(body["tool_choice"]) {
 		request["tool_choice"] = body["tool_choice"]
 	}
-	if mcTruthy(tools) {
+	if pyvalue.Truthy(tools) {
 		request["tools"] = tools
 	}
 	if v, ok := body["output_config"]; ok {
@@ -315,11 +317,11 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 	if err != nil {
 		return nil, err
 	}
-	if mcTruthy(body["stream"]) {
+	if pyvalue.Truthy(body["stream"]) {
 		chat["stream"] = body["stream"]
 		chat["stream_options"] = map[string]any{"include_usage": true}
 	}
-	for _, k := range mcSortedKeys(body) {
+	for _, k := range pyvalue.SortedKeys(body) {
 		v := body[k]
 		if mcHandlerParams[k] || mcExcludedExtraKeys[k] || v == nil || strings.HasSuffix(k, "_converted_stream") {
 			continue
@@ -362,7 +364,7 @@ func mcNormalizeReasoningEffort(chat map[string]any) {
 // mcChatTargetReasoning is _chat_target_reasoning for Bedrock, which takes no reasoning summary: an effort wrapped
 // with a summary is sent as the bare effort.
 func mcChatTargetReasoning(chat map[string]any, thinking any) {
-	if !mcTruthy(thinking) || chat["reasoning_effort"] == "none" {
+	if !pyvalue.Truthy(thinking) || chat["reasoning_effort"] == "none" {
 		return
 	}
 	wrapped, isMap := chat["reasoning_effort"].(map[string]any)
@@ -390,14 +392,14 @@ func mcTranslateRequest(request map[string]any) (map[string]any, error) {
 			chat["user"] = userID
 		}
 	}
-	if tc := request["tool_choice"]; mcTruthy(tc) {
+	if tc := request["tool_choice"]; pyvalue.Truthy(tc) {
 		choice, err := mcTranslateToolChoice(tc)
 		if err != nil {
 			return nil, err
 		}
 		chat["tool_choice"] = choice
 	}
-	if tools := request["tools"]; mcTruthy(tools) {
+	if tools := request["tools"]; pyvalue.Truthy(tools) {
 		if err := mcTranslateTools(tools, model, chat); err != nil {
 			return nil, err
 		}
@@ -413,7 +415,7 @@ func mcTranslateRequest(request map[string]any) (map[string]any, error) {
 		translated = append([]any{system}, translated...)
 	}
 	chat["messages"] = translated
-	if stop := request["stop_sequences"]; mcTruthy(stop) {
+	if stop := request["stop_sequences"]; pyvalue.Truthy(stop) {
 		chat["stop"] = stop
 	}
 	mcTranslateOutputFormat(request, chat)
@@ -485,7 +487,7 @@ func mcTranslateToolChoice(toolChoice any) (any, error) {
 	case "none":
 		return "none", nil
 	}
-	return nil, mcServerError("Incompatible tool choice param submitted - " + mcPyRepr(m))
+	return nil, mcServerError("Incompatible tool choice param submitted - " + pyvalue.PyRepr(m))
 }
 
 // mcHostedToolPrefixes are ANTHROPIC_HOSTED_TOOLS: tool types kept in Anthropic's own shape.
@@ -583,7 +585,7 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 	out := make([]any, 0, len(tools))
 	mapping := map[string]string{}
 	for idx, raw := range tools {
-		tool := mcClone(raw).(map[string]any)
+		tool := pyvalue.Clone(raw).(map[string]any)
 		toolType := mcGet(tool, "type", "")
 		typeStr, isStr := toolType.(string)
 		if !isStr {
@@ -599,10 +601,10 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 		}
 		rawName := tool["name"]
 		var original string
-		if s, isStr := rawName.(string); rawName == nil || (isStr && mcPyStrip(s) == "") {
+		if s, isStr := rawName.(string); rawName == nil || (isStr && pyvalue.PyStrip(s) == "") {
 			original = fmt.Sprintf("litellm_unnamed_tool_%d", idx)
 		} else {
-			original = mcPyStr(rawName)
+			original = pyvalue.PyStr(rawName)
 		}
 		truncated := mcTruncateToolName(original)
 		if truncated != original {
@@ -616,9 +618,9 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 			function["description"] = v
 		}
 		if v, ok := tool["strict"]; ok {
-			function["strict"] = mcTruthy(v)
+			function["strict"] = pyvalue.Truthy(v)
 		}
-		for _, k := range mcSortedKeys(tool) {
+		for _, k := range pyvalue.SortedKeys(tool) {
 			if mcMappedToolParams[k] {
 				continue
 			}
@@ -696,7 +698,7 @@ func mcConsumesCacheControl(model string) bool {
 
 // mcAddCacheControl is _add_cache_control_if_applicable: a target that reads cache_control keeps it.
 func mcAddCacheControl(source map[string]any, target map[string]any, model string) {
-	if cc := source["cache_control"]; mcTruthy(cc) && model != "" && mcConsumesCacheControl(model) {
+	if cc := source["cache_control"]; pyvalue.Truthy(cc) && model != "" && mcConsumesCacheControl(model) {
 		target["cache_control"] = cc
 	}
 }
@@ -735,9 +737,9 @@ func mcThinkingToReasoningEffort(thinking any) (string, error) {
 		return "none", nil
 	case "enabled":
 		budget := mcGet(t, "budget_tokens", 0)
-		f, isNumber := mcFloat(budget)
+		f, isNumber := pyvalue.Float(budget)
 		if _, isBool := budget.(bool); !isNumber || isBool {
-			return "", mcUnsupportedParams("thinking.budget_tokens must be a number, got " + mcPyTypeName(budget) +
+			return "", mcUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(budget) +
 				". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
 		}
 		return mcEffortFromBudget(f), nil
@@ -781,7 +783,7 @@ func mcTranslateThinking(request, chat map[string]any, model string) error {
 	}
 	thinking := request["thinking"]
 	claude := mcIsClaudeTarget(model)
-	if mcTruthy(thinking) && claude {
+	if pyvalue.Truthy(thinking) && claude {
 		chat["thinking"] = thinking
 		if outputConfig != nil {
 			effortConfig := map[string]any{}
@@ -802,14 +804,14 @@ func mcTranslateThinking(request, chat map[string]any, model string) error {
 		thinkingType = t["type"]
 	}
 	var declared any
-	if thinkingType == "adaptive" && mcTruthy(outputEffort) {
+	if thinkingType == "adaptive" && pyvalue.Truthy(outputEffort) {
 		declared = outputEffort
 	}
 	if claude && declared == nil {
 		return nil
 	}
 	reasoningEffort := declared
-	if reasoningEffort == nil && mcTruthy(thinking) {
+	if reasoningEffort == nil && pyvalue.Truthy(thinking) {
 		budget, err := mcThinkingToReasoningEffort(thinking)
 		if err != nil {
 			return err
@@ -818,12 +820,12 @@ func mcTranslateThinking(request, chat map[string]any, model string) error {
 			reasoningEffort = effort
 		}
 	}
-	if !mcTruthy(reasoningEffort) {
+	if !pyvalue.Truthy(reasoningEffort) {
 		return nil
 	}
 	sent := reasoningEffort
-	if !claude && mcTruthy(thinking) && thinkingType != "disabled" && reasoningEffort != "none" {
-		if summary := t["summary"]; mcTruthy(summary) {
+	if !claude && pyvalue.Truthy(thinking) && thinkingType != "disabled" && reasoningEffort != "none" {
+		if summary := t["summary"]; pyvalue.Truthy(summary) {
 			sent = map[string]any{"effort": reasoningEffort, "summary": summary}
 		}
 	}
@@ -834,16 +836,16 @@ func mcTranslateThinking(request, chat map[string]any, model string) error {
 // mcTranslateOutputFormat is _translate_output_format_to_openai.
 func mcTranslateOutputFormat(request, chat map[string]any) {
 	format := request["output_format"]
-	if !mcTruthy(format) {
+	if !pyvalue.Truthy(format) {
 		if oc, ok := request["output_config"].(map[string]any); ok {
 			format = oc["format"]
 		}
 	}
-	if !mcTruthy(format) {
+	if !pyvalue.Truthy(format) {
 		return
 	}
 	f, ok := format.(map[string]any)
-	if !ok || f["type"] != "json_schema" || !mcTruthy(f["schema"]) {
+	if !ok || f["type"] != "json_schema" || !pyvalue.Truthy(f["schema"]) {
 		return
 	}
 	chat["response_format"] = map[string]any{
@@ -860,7 +862,7 @@ func mcTranslateOutputFormat(request, chat map[string]any) {
 func mcStrictJSONSchema(schema any) any {
 	source, ok := schema.(map[string]any)
 	if !ok {
-		return mcClone(schema)
+		return pyvalue.Clone(schema)
 	}
 	out := make(map[string]any, len(source)+2)
 	for k, v := range source {
@@ -873,7 +875,7 @@ func mcStrictJSONSchema(schema any) any {
 	}
 	if hasProperties && isObject {
 		required := make([]any, 0, len(properties))
-		for _, k := range mcSortedKeys(properties) {
+		for _, k := range pyvalue.SortedKeys(properties) {
 			required = append(required, k)
 		}
 		out["required"] = required
@@ -889,7 +891,7 @@ func mcStrictSubschema(key string, value any) any {
 	case "properties", "$defs", "definitions":
 		named, ok := value.(map[string]any)
 		if !ok {
-			return mcClone(value)
+			return pyvalue.Clone(value)
 		}
 		out := make(map[string]any, len(named))
 		for k, v := range named {
@@ -899,7 +901,7 @@ func mcStrictSubschema(key string, value any) any {
 	case "anyOf", "oneOf", "allOf":
 		variants, ok := value.([]any)
 		if !ok {
-			return mcClone(value)
+			return pyvalue.Clone(value)
 		}
 		out := make([]any, len(variants))
 		for i, v := range variants {
@@ -907,5 +909,5 @@ func mcStrictSubschema(key string, value any) any {
 		}
 		return out
 	}
-	return mcClone(value)
+	return pyvalue.Clone(value)
 }

@@ -108,7 +108,7 @@ func (m *cvMapper) apply(param string, value any) error {
 			return m.responseFormat(rf)
 		}
 	case "max_tokens", "max_completion_tokens":
-		if n, ok := cvPyInt(value); ok && cmMinMaxTokens.MatchString(model) {
+		if n, ok := pyvalue.PyInt(value); ok && cmMinMaxTokens.MatchString(model) {
 			out["maxTokens"] = max(n, cvOpenAICompatMinMaxTokens)
 		} else {
 			out["maxTokens"] = value
@@ -279,8 +279,8 @@ func (m *cvMapper) thinking(value any) error {
 
 // cvCapThinkingBudget is cap_thinking_budget_to_max_tokens; false means thinking is dropped.
 func cvCapThinkingBudget(thinking map[string]any, maxTokens any) (map[string]any, bool) {
-	budget, ok := cvPyInt(thinking["budget_tokens"])
-	maxN, isInt := cvPyInt(maxTokens)
+	budget, ok := pyvalue.PyInt(thinking["budget_tokens"])
+	maxN, isInt := pyvalue.PyInt(maxTokens)
 	if maxTokens == nil || !ok || !isInt {
 		return thinking, true
 	}
@@ -512,7 +512,7 @@ func cvClampThinkingBudget(out map[string]any) {
 	if !ok {
 		return
 	}
-	if budget, ok := cvPyInt(thinking["budget_tokens"]); ok && budget < cvMinThinkingBudget {
+	if budget, ok := pyvalue.PyInt(thinking["budget_tokens"]); ok && budget < cvMinThinkingBudget {
 		thinking["budget_tokens"] = int64(cvMinThinkingBudget)
 	}
 }

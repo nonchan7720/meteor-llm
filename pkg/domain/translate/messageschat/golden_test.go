@@ -130,9 +130,9 @@ func TestGoldenRequests(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			before := mcCanon(t, c.Body)
-			messages, params, err := ToChatRequest(c.Body, c.Model)
+			messages, params, err := RequestToChat(c.Body, c.Model)
 			if mcCanon(t, c.Body) != before {
-				t.Fatal("ToChatRequest changed the body")
+				t.Fatal("RequestToChat changed the body")
 			}
 			if c.Want.Error != nil {
 				mcCheckError(t, err, c.Want.Error)
@@ -156,7 +156,7 @@ func TestGoldenResponses(t *testing.T) {
 	mcLoad(t, "responses.json", &cases)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			got, err := ToMessagesResponse(c.Chat, c.Body, c.Body["model"].(string))
+			got, err := ResponseFromChat(c.Chat, c.Body, c.Body["model"].(string))
 			if raw, ok := c.Want["error"]; ok {
 				var want mcGoldenError
 				if err := json.Unmarshal([]byte(mcCanon(t, raw)), &want); err != nil {
@@ -190,7 +190,7 @@ func TestGoldenStreams(t *testing.T) {
 				}
 				got = append(got, mcStreamEvent{Event: event, Data: v})
 			}
-			stream := NewMessagesStream(c.Body, c.Body["model"].(string))
+			stream := NewStreamWrapper(c.Body, c.Body["model"].(string))
 			for _, chunk := range c.Chunks {
 				if err := stream.Chunk(chunk, emit); err != nil {
 					t.Fatalf("Chunk: %v", err)

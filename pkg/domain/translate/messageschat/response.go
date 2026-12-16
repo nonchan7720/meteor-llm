@@ -9,13 +9,15 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// ToMessagesResponse translates a Chat Completions response (LiteLLM's ModelResponse as
+// ResponseFromChat translates a Chat Completions response (LiteLLM's ModelResponse as
 // model_dump(exclude_none=True) gives it) into the Anthropic Messages response LiteLLM's proxy answers for the
 // request body: translate_openai_response_to_anthropic, with the client's requestModel reported as the proxy
 // restamps it.
-func ToMessagesResponse(chat map[string]any, body map[string]any, requestModel string) (map[string]any, error) {
+func ResponseFromChat(chat map[string]any, body map[string]any, requestModel string) (map[string]any, error) {
 	mapping := mcToolNameMapping(body["tools"])
 	choices := mcList(chat["choices"])
 	content := []any{}
@@ -138,7 +140,7 @@ func mcAnthropicRefusalStopDetails(message map[string]any) map[string]any {
 		return nil
 	}
 	if details, ok := mcMap(message["provider_specific_fields"])["stop_details"].(map[string]any); ok && mcValidStopDetails(details) {
-		return mcClone(details).(map[string]any)
+		return pyvalue.Clone(details).(map[string]any)
 	}
 	text, found := mcOpenAIChatRefusalText(message)
 	return mcRefusalStopDetails(text, found)
@@ -164,7 +166,7 @@ func mcCompactionBlocks(message map[string]any) []any {
 	var out []any
 	for _, raw := range mcList(mcMap(message["provider_specific_fields"])["compaction_blocks"]) {
 		if b, ok := raw.(map[string]any); ok && b["type"] == "compaction" {
-			out = append(out, mcClone(b))
+			out = append(out, pyvalue.Clone(b))
 		}
 	}
 	return out
@@ -175,7 +177,7 @@ func mcPyStrOrEmpty(value any) string {
 	if value == nil {
 		return ""
 	}
-	return mcPyStr(value)
+	return pyvalue.PyStr(value)
 }
 
 // mcChoiceContent is _translate_openai_content_to_anthropic for one choice.
@@ -204,8 +206,8 @@ func mcChoiceContent(message map[string]any, mapping map[string]string) ([]any, 
 				out = append(out, map[string]any{"type": "redacted_thinking", "data": mcPyStrOrEmpty(mcGet(b, "data", ""))})
 			}
 		}
-	} else if reasoning := message["reasoning_content"]; mcTruthy(reasoning) {
-		out = append(out, map[string]any{"type": "thinking", "thinking": mcPyStr(reasoning), "signature": ""})
+	} else if reasoning := message["reasoning_content"]; pyvalue.Truthy(reasoning) {
+		out = append(out, map[string]any{"type": "thinking", "thinking": pyvalue.PyStr(reasoning), "signature": ""})
 	}
 	if text, present := message["content"]; present && text != nil && (text != "" || len(compaction) == 0) {
 		out = append(out, map[string]any{"type": "text", "text": text})
@@ -226,9 +228,9 @@ func mcChoiceContent(message map[string]any, mapping map[string]string) ([]any, 
 // mcToolCallSignature is _extract_signature_from_tool_call.
 func mcToolCallSignature(call map[string]any) string {
 	fields := call["provider_specific_fields"]
-	if !mcTruthy(fields) {
+	if !pyvalue.Truthy(fields) {
 		fields = mcMap(call["function"])["provider_specific_fields"]
-		if !mcTruthy(fields) {
+		if !pyvalue.Truthy(fields) {
 			return ""
 		}
 	}
@@ -284,7 +286,7 @@ func mcDecodeJSON(s string) (any, error) {
 
 // mcParseToolCallArguments is parse_tool_call_arguments: JSON, repaired when it was cut short.
 func mcParseToolCallArguments(arguments, toolName string) (any, error) {
-	if mcPyStrip(arguments) == "" {
+	if pyvalue.PyStrip(arguments) == "" {
 		return map[string]any{}, nil
 	}
 	v, err := mcDecodeJSON(arguments)
@@ -304,7 +306,7 @@ func mcParseToolCallArguments(arguments, toolName string) (any, error) {
 
 // mcRepairJSON is _attempt_json_repair: the brackets and braces left open closed, a trailing comma dropped.
 func mcRepairJSON(s string) (any, bool) {
-	stripped := mcPyRStrip(s)
+	stripped := pyvalue.PyRStrip(s)
 	if stripped == "" {
 		return nil, false
 	}
@@ -346,10 +348,10 @@ func mcPositiveInt(value any) int64 {
 	if _, isBool := value.(bool); isBool {
 		return 0
 	}
-	if i, ok := mcInt(value); ok {
+	if i, ok := pyvalue.PyInt(value); ok {
 		return max(i, 0)
 	}
-	if f, ok := mcFloat(value); ok && f > 0 && f == math.Trunc(f) && f < math.MaxInt64 {
+	if f, ok := pyvalue.Float(value); ok && f > 0 && f == math.Trunc(f) && f < math.MaxInt64 {
 		return int64(f)
 	}
 	return 0
@@ -397,10 +399,10 @@ func mcUsage(usage map[string]any) map[string]any {
 
 // mcTokensMinus is max(prompt_tokens - cached, 0).
 func mcTokensMinus(prompt any, cached int64) any {
-	if i, ok := mcInt(prompt); ok {
+	if i, ok := pyvalue.PyInt(prompt); ok {
 		return max(i-cached, 0)
 	}
-	if f, ok := mcFloat(prompt); ok {
+	if f, ok := pyvalue.Float(prompt); ok {
 		return math.Max(f-float64(cached), 0)
 	}
 	return 0

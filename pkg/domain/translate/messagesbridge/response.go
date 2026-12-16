@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mbReasoningSummarySeparator joins the summary parts of one reasoning item into one thinking block.
@@ -72,7 +74,7 @@ func ToMessagesResponse(resp map[string]any, requestModel string) (map[string]an
 		model = mbPyStr(mbOr(resp["model"], "unknown-model"))
 	}
 	return map[string]any{
-		"id":            mbDeepCopy(resp["id"]),
+		"id":            pyvalue.Clone(resp["id"]),
 		"type":          "message",
 		"role":          "assistant",
 		"model":         model,

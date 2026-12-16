@@ -6,24 +6,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // The block rewrites and checks LiteLLM's native /v1/messages entry (prepare_native_messages) applies to every
 // request before it picks the Chat Completions route.
-
-// mcNonStrText reports whether block is a text block whose text is present but not a string (_non_str_text).
-func mcNonStrText(block any) bool {
-	m, ok := block.(map[string]any)
-	if !ok || m["type"] != "text" {
-		return false
-	}
-	text, present := m["text"]
-	if !present {
-		return false
-	}
-	_, isStr := text.(string)
-	return !isStr
-}
 
 // mcUserContentBlocks is _user_content_blocks: the content blocks of a user message whose content is a list.
 func mcUserContentBlocks(message any) []any {
@@ -42,7 +31,7 @@ func mcUserContentBlocks(message any) []any {
 func mcNonStringUserTextError(messages []any) string {
 	for i, message := range messages {
 		for j, block := range mcUserContentBlocks(message) {
-			if mcNonStrText(block) {
+			if anthropicmsg.NonStringText(block) {
 				return fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j)
 			}
 		}
@@ -54,7 +43,7 @@ func mcNonStringUserTextError(messages []any) string {
 func mcMalformedTextError(messages []any) string {
 	for i, message := range messages {
 		for j, block := range mcUserContentBlocks(message) {
-			if mcNonStrText(block) {
+			if anthropicmsg.NonStringText(block) {
 				return fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j)
 			}
 			m, ok := block.(map[string]any)
@@ -67,10 +56,10 @@ func mcMalformedTextError(messages []any) string {
 			}
 			label := "tool_result"
 			if id, has := m["tool_use_id"]; has {
-				label = "tool_result " + mcPyStr(id)
+				label = "tool_result " + pyvalue.PyStr(id)
 			}
 			for k, part := range mcList(content) {
-				if mcNonStrText(part) {
+				if anthropicmsg.NonStringText(part) {
 					return fmt.Sprintf("%s content.%d.text: Input should be a valid string", label, k)
 				}
 			}
@@ -82,7 +71,7 @@ func mcMalformedTextError(messages []any) string {
 // mcNonStringSystemTextError is non_string_system_text_error.
 func mcNonStringSystemTextError(system any) string {
 	for i, block := range mcList(system) {
-		if mcNonStrText(block) {
+		if anthropicmsg.NonStringText(block) {
 			return fmt.Sprintf("system.%d.text: Input should be a valid string", i)
 		}
 	}
@@ -100,7 +89,7 @@ func mcIsEmptyTextBlock(block any, fromUser bool) bool {
 		return true
 	}
 	if s, isStr := text.(string); isStr {
-		return mcPyStrip(s) == ""
+		return pyvalue.PyStrip(s) == ""
 	}
 	return !fromUser
 }
@@ -111,10 +100,10 @@ func mcIsEmptyUnsignedThinkingBlock(block any) bool {
 	if !ok || m["type"] != "thinking" {
 		return false
 	}
-	if s, isStr := m["thinking"].(string); isStr && mcPyStrip(s) != "" {
+	if s, isStr := m["thinking"].(string); isStr && pyvalue.PyStrip(s) != "" {
 		return false
 	}
-	return !mcTruthy(m["signature"])
+	return !pyvalue.Truthy(m["signature"])
 }
 
 // mcStripEmptyContentBlocks is strip_empty_content_blocks_from_anthropic_messages.
@@ -557,7 +546,7 @@ func mcAugmentSystemWithSummary(system any, summary string) (any, error) {
 	prefix := mcCompactSummaryPrefix + summary + "\n\n"
 	switch s := system.(type) {
 	case nil:
-		return mcPyRStrip(prefix), nil
+		return pyvalue.PyRStrip(prefix), nil
 	case string:
 		return prefix + s, nil
 	case []any:
@@ -568,17 +557,17 @@ func mcAugmentSystemWithSummary(system any, summary string) (any, error) {
 			}
 			existing := mcOr(mcGet(b, "text", ""), "")
 			out := append([]any{}, s...)
-			out[i] = mcWith(b, "text", prefix+mcPyStr(existing))
+			out[i] = mcWith(b, "text", prefix+pyvalue.PyStr(existing))
 			return out, nil
 		}
-		return append([]any{map[string]any{"type": "text", "text": mcPyRStrip(prefix)}}, s...), nil
+		return append([]any{map[string]any{"type": "text", "text": pyvalue.PyRStrip(prefix)}}, s...), nil
 	}
 	// Python iterates any other system value as its blocks: a dict's keys, none of them a text block.
 	items, err := mcIter(system)
 	if err != nil {
 		return nil, err
 	}
-	return append([]any{map[string]any{"type": "text", "text": mcPyRStrip(prefix)}}, items...), nil
+	return append([]any{map[string]any{"type": "text", "text": pyvalue.PyRStrip(prefix)}}, items...), nil
 }
 
 // mcSelectLastUserQuestion is _select_last_user_question.

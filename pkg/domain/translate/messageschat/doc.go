@@ -1,8 +1,8 @@
 // Package messageschat serves the Anthropic Messages API from a model reached through OpenAI Chat Completions: it
-// translates a Messages request into Chat Completions messages and parameters (ToChatRequest) and the Chat
-// Completions reply back into a Messages response (ToMessagesResponse), as LiteLLM's
+// translates a Messages request into Chat Completions messages and parameters (RequestToChat) and the Chat
+// Completions reply back into a Messages response (ResponseFromChat), as LiteLLM's
 // LiteLLMMessagesToCompletionTransformationHandler and LiteLLMAnthropicMessagesAdapter do, and translates the Chat
-// Completions stream into the Messages API's server-sent events (NewMessagesStream), as LiteLLM's
+// Completions stream into the Messages API's server-sent events (NewStreamWrapper), as LiteLLM's
 // AnthropicStreamWrapper with its _CombinedChunkSplitter does.
 //
 // The target is a Bedrock model LiteLLM reaches through Converse (Amazon Nova, Meta Llama, Mistral, and Claude where

@@ -3,6 +3,9 @@ package messageschat
 import (
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // mcConvertedSystemNote is CONVERTED_SYSTEM_NOTE: the note a mid-conversation system turn is sent behind, as a user
@@ -100,7 +103,7 @@ func mcTranslateMidturnSystemMessage(message map[string]any, model string) map[s
 		var parts []any
 		for _, block := range content {
 			b, ok := block.(map[string]any)
-			if !ok || b["type"] != "text" || !mcTruthy(b["text"]) {
+			if !ok || b["type"] != "text" || !pyvalue.Truthy(b["text"]) {
 				continue
 			}
 			part := map[string]any{"type": "text", "text": b["text"]}
@@ -232,10 +235,10 @@ func mcImageSourceURL(source map[string]any) string {
 	switch source["type"] {
 	case "base64":
 		data := mcOr(source["data"], "")
-		if !mcTruthy(data) {
+		if !pyvalue.Truthy(data) {
 			return ""
 		}
-		return "data:" + mcPyStr(mcOr(source["media_type"], "image/jpeg")) + ";base64," + mcPyStr(data)
+		return "data:" + pyvalue.PyStr(mcOr(source["media_type"], "image/jpeg")) + ";base64," + pyvalue.PyStr(data)
 	case "url":
 		url, _ := source["url"].(string)
 		return url
@@ -330,7 +333,7 @@ func mcToolResultPart(item any) map[string]any {
 	case "image", "document":
 		return mcSourceImageURLPart(block["source"])
 	case "tool_reference":
-		return map[string]any{"type": "tool_reference", "tool_name": mcPyStr(mcOr(block["tool_name"], ""))}
+		return map[string]any{"type": "tool_reference", "tool_name": pyvalue.PyStr(mcOr(block["tool_name"], ""))}
 	}
 	return nil
 }
@@ -367,7 +370,7 @@ func mcTranslateAssistantMessage(m map[string]any, model string) (map[string]any
 				if err != nil {
 					return nil, err
 				}
-				function := map[string]any{"name": name, "arguments": mcPyDumps(mcGet(block, "input", map[string]any{}))}
+				function := map[string]any{"name": name, "arguments": pyvalue.PyDumps(mcGet(block, "input", map[string]any{}))}
 				if psf, ok := mcGet(block, "provider_specific_fields", map[string]any{}).(map[string]any); ok && len(psf) > 0 {
 					if signature, isStr := psf["signature"].(string); isStr && signature != "" {
 						function["provider_specific_fields"] = map[string]any{"thought_signature": signature}
@@ -397,7 +400,7 @@ func mcTranslateAssistantMessage(m map[string]any, model string) (map[string]any
 	case len(parts) > 0:
 		var b strings.Builder
 		for _, p := range parts {
-			b.WriteString(mcPyStr(mcGet(p.(map[string]any), "text", "")))
+			b.WriteString(pyvalue.PyStr(mcGet(p.(map[string]any), "text", "")))
 		}
 		content = b.String()
 	case text != nil:
@@ -415,7 +418,7 @@ func mcTranslateAssistantMessage(m map[string]any, model string) (map[string]any
 			if b["type"] != "thinking" {
 				continue
 			}
-			if t := mcPyStr(mcOr(b["thinking"], "")); t != "" {
+			if t := pyvalue.PyStr(mcOr(b["thinking"], "")); t != "" {
 				texts = append(texts, t)
 			}
 		}
@@ -426,43 +429,12 @@ func mcTranslateAssistantMessage(m map[string]any, model string) (map[string]any
 	return message, nil
 }
 
-// mcBillingHeaderPrefix starts the per-turn billing header Claude Code writes as the first system line.
-const mcBillingHeaderPrefix = "x-anthropic-billing-header:"
-
-// mcIsClaudeCodeBillingHeader is is_claude_code_billing_header.
-func mcIsClaudeCodeBillingHeader(text any) bool {
-	s, ok := text.(string)
-	if !ok {
-		return false
-	}
-	stripped := mcPyStrip(s)
-	if strings.ContainsAny(stripped, "\n\r") || !strings.HasPrefix(stripped, mcBillingHeaderPrefix) {
-		return false
-	}
-	keys := map[string]bool{}
-	fields := 0
-	for raw := range strings.SplitSeq(strings.TrimPrefix(stripped, mcBillingHeaderPrefix), ";") {
-		field := mcPyStrip(raw)
-		if field == "" {
-			continue
-		}
-		fields++
-		key, value, found := strings.Cut(field, "=")
-		key, value = mcPyStrip(key), mcPyStrip(value)
-		if !found || key == "" || value == "" {
-			return false
-		}
-		keys[key] = true
-	}
-	return fields > 0 && keys["cc_version"] && keys["cc_entrypoint"]
-}
-
 // mcTranslateSystem is _add_system_message_to_messages: the system prompt as a leading system message, without
 // Claude Code's billing header.
 func mcTranslateSystem(system any, model string) map[string]any {
 	switch s := system.(type) {
 	case string:
-		if first, rest, _ := strings.Cut(s, "\n"); mcIsClaudeCodeBillingHeader(first) {
+		if first, rest, _ := strings.Cut(s, "\n"); anthropicmsg.IsClaudeCodeBillingHeader(first) {
 			s = rest
 		}
 		if s == "" {
@@ -472,7 +444,7 @@ func mcTranslateSystem(system any, model string) map[string]any {
 	case []any:
 		blocks := s
 		if len(blocks) > 0 {
-			if first, ok := blocks[0].(map[string]any); ok && first["type"] == "text" && mcIsClaudeCodeBillingHeader(first["text"]) {
+			if first, ok := blocks[0].(map[string]any); ok && first["type"] == "text" && anthropicmsg.IsClaudeCodeBillingHeader(first["text"]) {
 				blocks = blocks[1:]
 			}
 		}
