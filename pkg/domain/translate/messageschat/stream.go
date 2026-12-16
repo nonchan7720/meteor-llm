@@ -1,8 +1,6 @@
 package messageschat
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -139,14 +137,12 @@ func (s *StreamWrapper) flush(emit translate.Emit) error {
 		event := s.queue[0]
 		s.queue = s.queue[1:]
 		event = s.signedThinkingEvent(event)
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(event); err != nil {
+		data, err := translate.Marshal(event)
+		if err != nil {
 			return fmt.Errorf("messageschat: encode %v event: %w", event["type"], err)
 		}
 		name, _ := event["type"].(string)
-		emit(name, bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+		emit(name, data)
 	}
 	return nil
 }

@@ -199,14 +199,12 @@ func (s *rbResponsesStream) feed(c *rbChatChunk, emit translate.Emit) {
 func (s *rbResponsesStream) send(emit translate.Emit, event map[string]any) {
 	event["sequence_number"] = s.sequence
 	s.sequence++
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(event); err != nil {
+	data, err := translate.Marshal(event)
+	if err != nil {
 		// Every value comes from decoded JSON or from this package.
 		panic(fmt.Sprintf("responsesbridge: encoding a stream event: %v", err))
 	}
-	emit(pyvalue.TextOr(event["type"], ""), bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+	emit(pyvalue.TextOr(event["type"], ""), data)
 }
 
 func (s *rbResponsesStream) flush(emit translate.Emit) {

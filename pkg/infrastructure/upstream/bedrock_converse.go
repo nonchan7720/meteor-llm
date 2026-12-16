@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 )
 
 // converseRoutes are the routing prefixes LiteLLM's converse handler takes off a model (the first
@@ -75,13 +76,10 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	stream, _ := body["stream"].(bool)
 	delete(body, "stream")
 	delete(body, "model")
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(body); err != nil {
+	payload, err := translate.Marshal(body)
+	if err != nil {
 		return nil, err
 	}
-	payload := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 
 	modelID, modelRegion := BedrockConverseModel(d.UpstreamModel)
 	conn, err := g.bedrockConn(ctx, d, modelRegion)
@@ -213,11 +211,8 @@ func exceptionMessage(payload []byte) string {
 
 // converseException is the server-sent event of an exception in a ConverseStream.
 func converseException(typ, msg, body string) []byte {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(ConverseException{ExceptionType: typ, Message: msg, Body: body})
-	return fmt.Appendf(nil, "event: exception\ndata: %s\n\n", bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	data, _ := translate.Marshal(ConverseException{ExceptionType: typ, Message: msg, Body: body})
+	return fmt.Appendf(nil, "event: exception\ndata: %s\n\n", data)
 }
 
 // ConverseException is the data of the "exception" event of a ConverseStream.
