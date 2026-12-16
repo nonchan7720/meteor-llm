@@ -37,7 +37,14 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 
 ### 仮想キー
 
-`general_settings.database_url`（または環境変数 `DATABASE_URL`）を設定すると、master key に加えて DB に保存した仮想キーで認証できます。DB は ent で SQLite（`sqlite://path` / `file:path`）、MySQL（`mysql://user:pass@host:3306/db`）、PostgreSQL（`postgresql://user:pass@host:5432/db`）に対応し、起動時にスキーマを作成・移行します。`master_key` なしで `database_url` を設定すると起動時にエラーになります。
+`general_settings.database_url`（または環境変数 `DATABASE_URL`）を設定すると、master key に加えて DB に保存した仮想キーで認証できます。DB は ent で SQLite（`sqlite://path` / `file:path`）、MySQL（`mysql://user:pass@host:3306/db`）、PostgreSQL（`postgresql://user:pass@host:5432/db`）に対応し、起動時にスキーマを作成・移行します。
+
+- SQLite は WAL・書き込みロックの先取り（`_txlock=immediate`）・`busy_timeout` 5 秒で開くため、同時に書き込んでも `SQLITE_BUSY` になりません。`sqlite://:memory:` は 1 接続で開きます（接続ごとに別の DB になるため）。
+- LiteLLM が Prisma に渡す PostgreSQL の URL をそのまま使えます。`schema=` は `search_path` にして、スキーマがなければ作成します。`connection_limit=` は接続数の上限、`pgbouncer=true` はプリペアドステートメントを使わない設定、`sslcert=`（Prisma ではサーバーの CA 証明書）は `sslrootcert` に読み替えます。`pool_timeout` / `socket_timeout` / `statement_cache_size` / `sslaccept` は無視します。PKCS#12 の `sslidentity` には対応していません。
+- MySQL では時刻をマイクロ秒まで、`key_alias` / `user_id` / `team_id` を大文字と小文字を区別して保存します（LiteLLM の PostgreSQL と同じ）。
+- URL として読めない値（`user:pass@tcp(host:3306)/db` のような Go の DSN など）はパスワードを含む可能性があるため、エラーに表示しません。
+
+`master_key` なしで `database_url` を設定すると起動時にエラーになります。
 
 - キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。

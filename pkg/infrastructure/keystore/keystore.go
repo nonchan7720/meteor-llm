@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,17 +34,27 @@ type Store struct {
 var _ apikey.Repository = (*Store)(nil)
 
 // Open connects to the database at databaseURL (sqlite://path, file:path, mysql://user:pass@host:port/db
-// or postgres[ql]://...) and migrates its schema.
+// or postgres[ql]://..., also as LiteLLM gives it to Prisma) and migrates its schema.
 func Open(ctx context.Context, databaseURL string) (*Store, error) {
-	driver, dsn, err := DSN(databaseURL)
+	t, err := parse(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open(driver, dsn)
+	db, err := sql.Open(t.driver, t.dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialects[driver], db)))
+	if t.maxOpen > 0 {
+		db.SetMaxOpenConns(t.maxOpen)
+	}
+	if t.schema != "" {
+		// Prisma creates the schema it is given; search_path names it for the tables
+		if _, err := db.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+quoteIdent(t.schema)); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("create the schema %q: %w", t.schema, err)
+		}
+	}
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialects[t.driver], db)))
 	if err := client.Schema.Create(ctx); err != nil {
 		_ = client.Close()
 		return nil, fmt.Errorf("migrate the database: %w", err)
@@ -53,32 +64,109 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 
 var dialects = map[string]string{"sqlite": dialect.SQLite, "mysql": dialect.MySQL, "pgx": dialect.Postgres}
 
-// sqlitePragmas are the connection settings of SQLite: ent's migration needs foreign keys, and a
-// writer waits for another instead of failing.
-var sqlitePragmas = []string{"_pragma=foreign_keys(1)", "_pragma=busy_timeout(5000)"}
+// sqlitePragmas are the connection settings of SQLite: ent's migration needs foreign keys; a writer
+// waits for another instead of failing, and takes the write lock when its transaction begins (a
+// transaction that reads first could not take it later); readers do not wait for a writer (WAL).
+var sqlitePragmas = []string{"_pragma=foreign_keys(1)", "_pragma=busy_timeout(5000)", "_journal_mode=WAL", "_txlock=immediate"}
+
+// target is where a database URL connects.
+type target struct {
+	driver, dsn string
+	// maxOpen limits the connections when above 0
+	maxOpen int
+	// schema is a PostgreSQL schema to create
+	schema string
+}
 
 // DSN is the database/sql driver and data source name of a database URL.
 func DSN(databaseURL string) (driver, dsn string, err error) {
-	scheme, rest, _ := strings.Cut(databaseURL, "://")
+	t, err := parse(databaseURL)
+	return t.driver, t.dsn, err
+}
+
+func parse(databaseURL string) (target, error) {
+	scheme, rest, found := strings.Cut(databaseURL, "://")
 	switch {
 	case strings.HasPrefix(databaseURL, "file:"):
-		return "sqlite", withQuery(databaseURL, sqlitePragmas...), nil
+		return sqliteTarget(databaseURL), nil
 	case scheme == "sqlite" || scheme == "sqlite3":
 		if rest == "" {
-			return "", "", errors.New("database_url: a sqlite URL needs a path (sqlite://path/to/file.db)")
+			return target{}, errors.New("database_url: a sqlite URL needs a path (sqlite://path/to/file.db)")
 		}
-		return "sqlite", withQuery("file:"+rest, sqlitePragmas...), nil
+		return sqliteTarget("file:" + rest), nil
 	case scheme == "mysql":
 		dsn, err := mysqlDSN(databaseURL)
-		return "mysql", dsn, err
+		return target{driver: "mysql", dsn: dsn}, err
 	case scheme == "postgres" || scheme == "postgresql":
-		u, err := url.Parse(databaseURL)
-		if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-			return "", "", errors.New("database_url: a PostgreSQL URL needs a host and a database (postgresql://user:pass@host:5432/db)")
-		}
-		return "pgx", databaseURL, nil
+		return postgresTarget(databaseURL)
+	case found:
+		return target{}, fmt.Errorf("database_url: %s:// is not sqlite://, file:, mysql:// or postgresql://", redact(scheme))
 	}
-	return "", "", fmt.Errorf("database_url: %q is not a sqlite://, file:, mysql:// or postgresql:// URL", redact(databaseURL))
+	// never shown: what is not a URL may be a DSN with its password where a URL has none
+	return target{}, errors.New("database_url is not a sqlite://, file:, mysql:// or postgresql:// URL " +
+		"(a MySQL DSN such as user:pass@tcp(host:3306)/db is written mysql://user:pass@host:3306/db)")
+}
+
+// sqliteTarget is the SQLite database of a file: DSN. An in-memory database is one connection: each
+// connection would have a database of its own.
+func sqliteTarget(dsn string) target {
+	path, query, _ := strings.Cut(strings.TrimPrefix(dsn, "file:"), "?")
+	memory := path == ":memory:" || slices.Contains(strings.Split(query, "&"), "mode=memory")
+	pragmas := sqlitePragmas
+	if memory {
+		pragmas = slices.DeleteFunc(slices.Clone(pragmas), func(p string) bool { return strings.HasPrefix(p, "_journal_mode=") })
+		return target{driver: "sqlite", dsn: withQuery(dsn, pragmas...), maxOpen: 1}
+	}
+	return target{driver: "sqlite", dsn: withQuery(dsn, pragmas...)}
+}
+
+// postgresTarget is the PostgreSQL database of a URL. LiteLLM gives the URL to Prisma, whose
+// parameters (https://www.prisma.io/docs/orm/overview/databases/postgresql) are not the server's:
+// pgx would send them to the server, which refuses them.
+func postgresTarget(databaseURL string) (target, error) {
+	u, err := url.Parse(databaseURL)
+	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
+		return target{}, errors.New("database_url: a PostgreSQL URL needs a host and a database (postgresql://user:pass@host:5432/db)")
+	}
+	t := target{driver: "pgx"}
+	if u.RawQuery == "" {
+		t.dsn = databaseURL
+		return t, nil
+	}
+	q := u.Query()
+	if q.Has("sslidentity") {
+		return target{}, errors.New("database_url: sslidentity (a PKCS#12 client certificate) is not supported: give the certificate and its key as sslcert's PEM files with sslkey")
+	}
+	if v := q.Get("schema"); v != "" {
+		t.schema = v
+		q.Set("search_path", v)
+	}
+	if v := q.Get("connection_limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return target{}, fmt.Errorf("database_url: connection_limit %q is not a number above 0", v)
+		}
+		t.maxOpen = n
+	}
+	if v := q.Get("pgbouncer"); v == "true" {
+		// no prepared statements, which PgBouncer's transaction pooling cannot keep
+		q.Set("default_query_exec_mode", "simple_protocol")
+	}
+	if v := q.Get("sslcert"); v != "" && !q.Has("sslkey") {
+		// Prisma's sslcert is the server's CA certificate; libpq's is the client's
+		q.Set("sslrootcert", v)
+		q.Del("sslcert")
+	}
+	for _, prisma := range []string{"schema", "connection_limit", "pgbouncer", "pool_timeout", "socket_timeout", "statement_cache_size", "sslaccept", "sslpassword"} {
+		q.Del(prisma)
+	}
+	u.RawQuery = q.Encode()
+	t.dsn = u.String()
+	return t, nil
+}
+
+func quoteIdent(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
 func withQuery(dsn string, params ...string) string {
@@ -113,12 +201,12 @@ func mysqlDSN(databaseURL string) (string, error) {
 	return cfg.FormatDSN(), nil
 }
 
-// redact is a URL without its password.
-func redact(databaseURL string) string {
-	if u, err := url.Parse(databaseURL); err == nil {
-		return u.Redacted()
+// redact is a scheme as it can be shown: at most a short word.
+func redact(scheme string) string {
+	if len(scheme) > 16 || strings.ContainsAny(scheme, ":@/") {
+		return "(the scheme)"
 	}
-	return "(unparsable URL)"
+	return strconv.Quote(scheme)
 }
 
 // Close closes the database.
@@ -163,52 +251,52 @@ func (s *Store) Get(ctx context.Context, token string) (apikey.Key, error) {
 	return toKey(row), nil
 }
 
-// Update replaces the stored key of k.Token.
-func (s *Store) Update(ctx context.Context, k apikey.Key) error {
-	q := s.client.APIKey.UpdateOneID(k.Token).
-		SetKeyName(k.KeyName).
-		SetUserID(k.UserID).
-		SetTeamID(k.TeamID).
-		SetUpdatedAt(k.UpdatedAt.UTC()).
-		SetUpdatedBy(k.UpdatedBy)
-	if k.Blocked == nil {
-		q.ClearBlocked()
-	} else {
-		q.SetBlocked(*k.Blocked)
-	}
-	if k.KeyAlias == "" {
+// Update writes the change to the key with the token, and only the change: a write to another
+// field at the same time is kept.
+func (s *Store) Update(ctx context.Context, token string, c apikey.Change) (apikey.Key, error) {
+	q := s.client.APIKey.UpdateOneID(token).
+		SetUpdatedAt(orNow(c.UpdatedAt)).
+		SetUpdatedBy(c.UpdatedBy).
+		SetNillableUserID(c.UserID).
+		SetNillableTeamID(c.TeamID).
+		SetNillableBlocked(c.Blocked)
+	switch {
+	case c.KeyAlias == nil:
+	case *c.KeyAlias == "":
 		q.ClearKeyAlias()
-	} else {
-		q.SetKeyAlias(k.KeyAlias)
+	default:
+		q.SetKeyAlias(*c.KeyAlias)
 	}
-	if k.ExpiresAt == nil {
+	switch {
+	case c.ClearExpiresAt:
 		q.ClearExpiresAt()
-	} else {
-		q.SetExpiresAt(k.ExpiresAt.UTC())
+	case c.ExpiresAt != nil:
+		q.SetExpiresAt(c.ExpiresAt.UTC())
 	}
-	if k.Metadata == nil {
-		q.ClearMetadata()
-	} else {
-		q.SetMetadata(k.Metadata)
+	if c.Metadata != nil {
+		q.SetMetadata(c.Metadata)
 	}
-	return storeError(q.Exec(ctx))
+	row, err := q.Save(ctx)
+	if err != nil {
+		return apikey.Key{}, storeError(err)
+	}
+	return toKey(row), nil
 }
 
-// Delete removes the keys with the tokens and returns those that were stored.
+// Delete removes the keys with the tokens and returns those that were stored. Each is a delete of
+// its own, so that no transaction reads before it writes (SQLite would refuse to upgrade its lock).
 func (s *Store) Delete(ctx context.Context, tokens []string) ([]string, error) {
-	tx, err := s.client.Tx(ctx)
-	if err != nil {
-		return nil, err
+	var deleted []string
+	for _, token := range slices.Compact(slices.Sorted(slices.Values(tokens))) {
+		n, err := s.client.APIKey.Delete().Where(entapikey.ID(token)).Exec(ctx)
+		if err != nil {
+			return deleted, err
+		}
+		if n > 0 {
+			deleted = append(deleted, token)
+		}
 	}
-	found, err := tx.APIKey.Query().Where(entapikey.IDIn(tokens...)).IDs(ctx)
-	if err == nil && len(found) > 0 {
-		_, err = tx.APIKey.Delete().Where(entapikey.IDIn(found...)).Exec(ctx)
-	}
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	return found, tx.Commit()
+	return deleted, nil
 }
 
 // List returns the keys the filter selects, in its order, and how many there are in all.
