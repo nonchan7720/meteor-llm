@@ -39,6 +39,10 @@ const dropParamsHint = "To drop unsupported params, set `litellm.drop_params = T
 // anthropic-beta in header, as LiteLLM's AmazonAnthropicClaudeMessagesConfig makes it. A request LiteLLM
 // refuses is a *hook.HTTPError with LiteLLM's status and message. body is not changed.
 func Request(model string, body map[string]any, header http.Header) (map[string]any, error) {
+	if body["max_tokens"] == nil {
+		// the proxy's own check, before it routes the request
+		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "anthropic_messages: Missing required parameter: 'max_tokens'."}
+	}
 	if err := refuseUnsupported(body); err != nil {
 		return nil, err
 	}
@@ -63,11 +67,8 @@ func Request(model string, body map[string]any, header http.Header) (map[string]
 	requestedThinking := params["thinking"]
 
 	clampReasoningEffort(c, params)
-	maxTokens, ok := params["max_tokens"]
+	maxTokens := params["max_tokens"]
 	delete(params, "max_tokens")
-	if !ok {
-		return nil, bedrockBadRequest("max_tokens is required for Anthropic /v1/messages API")
-	}
 	if err := translateThinking(model, c, params, maxTokens); err != nil {
 		return nil, err
 	}

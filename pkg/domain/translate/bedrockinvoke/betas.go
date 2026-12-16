@@ -36,7 +36,7 @@ const (
 func betas(model string, c capabilities, params, req map[string]any, header http.Header) ([]string, error) {
 	tools := pyvalue.Maps(params["tools"])
 	var user []string
-	if h := header.Get("Anthropic-Beta"); h != "" {
+	if h := strings.Join(header.Values("Anthropic-Beta"), ","); h != "" {
 		for b := range strings.SplitSeq(h, ",") {
 			user = append(user, strings.TrimSpace(b))
 		}

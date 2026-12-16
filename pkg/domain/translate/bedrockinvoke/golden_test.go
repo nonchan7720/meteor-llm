@@ -233,3 +233,18 @@ func TestRequestKeepsCacheTTL(t *testing.T) {
 		t.Fatalf("system %s, want %s", b, want)
 	}
 }
+
+func TestRequestWithoutMaxTokens(t *testing.T) {
+	// the proxy's own check, before any transformation (test/compat messages/no-max-tokens)
+	for _, maxTokens := range []any{nil, "absent"} {
+		body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi"}}}
+		if maxTokens == nil {
+			body["max_tokens"] = nil
+		}
+		_, err := Request("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+		e, ok := errors.AsType[*hook.HTTPError](err)
+		if !ok || e.StatusCode != http.StatusBadRequest || e.Detail != "anthropic_messages: Missing required parameter: 'max_tokens'." {
+			t.Errorf("max_tokens %v: %v", maxTokens, err)
+		}
+	}
+}
