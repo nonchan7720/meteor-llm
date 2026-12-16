@@ -1,5 +1,87 @@
 # meteor-llm
-軽量LLM proxy
+
+軽量 LLM proxy。[LiteLLM Proxy](https://github.com/BerriAI/litellm) の **LLM proxy・ガードレール・コールバック** を Go に移植したもので、LiteLLM の `config.yaml` をそのまま（対応範囲内で）読めます。
+
+- **LLM proxy**: OpenAI Responses API と Anthropic Messages API をプロバイダへ転送します。
+- **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と、AWS Bedrock Guardrails。
+- **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
+
+## 使い方
+
+```bash
+mise run build
+CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM proxy（:4000）
+./bin/meteor-llm guardrail serve -c config.example.yaml --port 4001     # ガードレール専用サーバー
+```
+
+| コマンド | 内容 |
+| --- | --- |
+| `meteor-llm proxy` | LLM proxy。ガードレール・コールバック・`/guardrails/apply_guardrail` を含む |
+| `meteor-llm guardrail serve` | 設定したガードレールだけを `/guardrails/apply_guardrail` で提供（モデルの転送はしない） |
+
+共通フラグ: `--config` / `-c`（省略時は `CONFIG_FILE_PATH`）、`--host`（既定 `0.0.0.0`）、`--port`（既定 `4000`）、`--log-level`（`debug` / `info` / `warn` / `error`）。ログは標準エラーに JSON で出力します。SIGINT / SIGTERM でグレースフルに停止し、停止時にコールバックのキューを送り切ります。
+
+### エンドポイント
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `POST /v1/responses`（`/responses` も可） | OpenAI Responses API。ストリーミング対応 |
+| `GET` / `DELETE /v1/responses/{id}`、`POST /v1/responses/{id}/cancel`、`GET /v1/responses/{id}/input_items` | レスポンス ID を作ったデプロイメントへ転送 |
+| `GET /v1/models` | 設定したモデル名の一覧 |
+| `POST /v1/messages` | Anthropic Messages API。ストリーミング対応 |
+| `POST /v1/messages/count_tokens` | Anthropic のトークン数計測 |
+| `POST /guardrails/apply_guardrail`（`/apply_guardrail` も可） | ガードレールを単体で適用 |
+| `GET /health/liveliness`、`GET /health/readiness` | ヘルスチェック |
+
+認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization: Bearer`、`x-api-key`、`api-key` の順にキーを読みます。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
+
+レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`previous_response_id` と `/v1/responses/{id}` は元のデプロイメントへ届きます。
+
+## 設定
+
+[`config.example.yaml`](config.example.yaml) が一通りの例です（テストで読み込みを検証しています）。
+
+- `os.environ/NAME` は環境変数 NAME の値に置き換わります（未設定はエラー）。
+- リスト項目（`master_key`、`callbacks`、`success_callback`、`failure_callback`）はカンマ区切りの文字列も受け付けるので、`master_key: os.environ/MASTER_KEYS`（`MASTER_KEYS=sk-a,sk-b`）のように 1 つの環境変数で複数の値を渡せます。
+- `master_key` がなければ `LITELLM_MASTER_KEY`（カンマ区切り可）を使います。
+- 対応していないキーは起動時に警告します。`model_list` は `openai/...` と `anthropic/...` のみです。
+
+### ガードレール
+
+`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は `pre_call` / `during_call` / `post_call`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails`（または `litellm_metadata.guardrails`）に名前があるときだけ実行します。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。
+
+Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。
+
+### コールバック
+
+`litellm_settings.callbacks` は成功・失敗の両方、`success_callback` は成功のみ、`failure_callback` は失敗のみを記録します。設定は LiteLLM と同じくトップレベルの `callback_settings.<名前>` に書きます。どのコールバックもバッチで送り、停止時に残りを送ります。
+
+| 名前 | 送り先 | 設定 |
+| --- | --- | --- |
+| `generic_api` | 任意の HTTP エンドポイント | 環境変数 `GENERIC_LOGGER_ENDPOINT` / `GENERIC_LOGGER_HEADERS`、`litellm_settings.generic_logger_headers`。`callback_settings.<任意の名前>` に `callback_type: generic_api` を書くと、その名前で `endpoint` / `headers` / `event_types` / `log_format`（`json_array` / `ndjson` / `single`）/ `max_retries` / `retry_delay` / `timeout` を持つ generic_api を定義できます |
+| `datadog` | Datadog Logs（`/api/v2/logs`） | `DD_API_KEY` と `DD_SITE`、または `LITELLM_DD_AGENT_HOST`（`LITELLM_DD_AGENT_PORT`）。`DD_BASE_URL`、`DD_SOURCE`、`DD_SERVICE`、`DD_ENV`、`DD_VERSION`、`DD_TAGS`、`DD_BATCH_SIZE` |
+| `s3` / `s3_v2` | S3（呼び出しごとに 1 オブジェクト） | `litellm_settings.s3_callback_params`（`s3_bucket_name`、`s3_path`、`s3_region_name`、`s3_endpoint_url`、`s3_aws_*`、`s3_use_key_prefix`、`s3_partition_granularity`、`s3_server_side_encryption` など） |
+| `otel` | OpenTelemetry（`litellm_request` スパン） | `OTEL_EXPORTER`（`console` / `otlp_http` / `otlp_grpc`）、`OTEL_ENDPOINT`、`OTEL_HEADERS`（`OTEL_EXPORTER_OTLP_*` も可）、`OTEL_SERVICE_NAME`。`callback_settings.otel.message_logging: false` でプロンプトと応答を載せない |
+
+LiteLLM との差分（未移植の機能）は各パッケージのドキュメントコメントに書いています。
+
+### 今後の対応（TODO）
+
+- **API 形式の相互変換**: 今は同じ形式のプロバイダへの転送のみです（Responses → `openai/...`、Messages → `anthropic/...`）。`pkg/domain/llm` の `TODO(cross-format)`。
+- **仮想キー**: 今は master key のみで認証します。LiteLLM の `/key/generate` などは ent（SQLite / MySQL / PostgreSQL）で実装予定です。`TODO(virtual-keys)`。
+
+## アーキテクチャ
+
+軽量 DDD のレイヤードアーキテクチャで、すべて `pkg/` 配下にあります。依存の向きは `.depgraph.yml` で定義し、depgraph が違反を検出します。
+
+| レイヤ | パッケージ | 内容 |
+| --- | --- | --- |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント。フレームワークに依存しない |
+| usecase | `pkg/usecase/{proxy,applyguardrail,auth}` | プロキシの処理の流れ、apply_guardrail、認証 |
+| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、Bedrock、各コールバック |
+| presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
+| composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
+| shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |
 
 ## 開発環境
 
@@ -7,14 +89,14 @@
 
 ```bash
 mise install          # ツールチェーン
-mise run ci           # tidy / vet / lint / test / build
+mise run ci           # tidy / vet / lint / test / build（GitHub Actions でも同じものを実行）
 ```
 
 ### Coding agent 向けツール
 
 - [claude-hook-gate](https://github.com/nonchan7720/claude-hook-gate) (`feedback-gate`):
   `.claude/gate.yaml` のチェック（gofmt / vet / テスト、停止時に `mise run ci`）を Claude Code の編集ごと・停止時に実行します。
-- [depgraph](https://github.com/nonchan7720/depgraph): 依存グラフを Neo4j に載せ、未使用コード・重複・循環などの負債を検出します。
+- [depgraph](https://github.com/nonchan7720/depgraph): 依存グラフを Neo4j に載せ、未使用コード・重複・循環・レイヤ違反などの負債を検出します。
 
 `.claude/settings.json` で両方のプラグインを有効にしています。depgraph は Neo4j を使います。
 

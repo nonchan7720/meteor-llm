@@ -203,3 +203,20 @@ func TestDeployment(t *testing.T) {
 		t.Errorf("deployments %+v, err %v", ds, err)
 	}
 }
+
+// The example in the repository root stays a valid config.
+func TestExampleConfig(t *testing.T) {
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
+		t.Setenv(k, "x")
+	}
+	cfg, err := config.Load("../../../config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+	if _, err := cfg.Deployments(); err != nil {
+		t.Error(err)
+	}
+}
