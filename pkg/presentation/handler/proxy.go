@@ -1,0 +1,134 @@
+package handler
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/presentation/apierror"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// maxProxyBody is the largest request body the proxy accepts (images included).
+const maxProxyBody = 64 << 20
+
+// LLMProxy serves the OpenAI Responses API and the Anthropic Messages API.
+type LLMProxy struct {
+	auth    *auth.Authenticator
+	service *proxy.Proxy
+}
+
+// NewLLMProxy returns the handler of the proxy.
+func NewLLMProxy(a *auth.Authenticator, s *proxy.Proxy) *LLMProxy {
+	return &LLMProxy{auth: a, service: s}
+}
+
+type errorWriter func(http.ResponseWriter, error)
+
+// Register adds the routes to mux, with and without the /v1 prefix as LiteLLM serves them.
+func (h *LLMProxy) Register(mux *http.ServeMux) {
+	for _, prefix := range []string{"/v1", ""} {
+		mux.HandleFunc("POST "+prefix+"/responses", h.create(hook.CallTypeResponses, apierror.WriteOpenAI))
+		mux.HandleFunc("GET "+prefix+"/responses/{id}", h.op(hook.CallTypeGetResponses, ""))
+		mux.HandleFunc("DELETE "+prefix+"/responses/{id}", h.op(hook.CallTypeDeleteResponses, ""))
+		mux.HandleFunc("POST "+prefix+"/responses/{id}/cancel", h.op(hook.CallTypeCancelResponses, "/cancel"))
+		mux.HandleFunc("GET "+prefix+"/responses/{id}/input_items", h.op(hook.CallTypeListInputItems, "/input_items"))
+		mux.HandleFunc("GET "+prefix+"/models", h.models)
+	}
+	mux.HandleFunc("POST /v1/messages", h.create(hook.CallTypeAnthropicMessages, apierror.WriteAnthropic))
+	mux.HandleFunc("POST /v1/messages/count_tokens", h.countTokens)
+}
+
+func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallType, writeErr errorWriter) (proxy.CallInput, bool) {
+	who, err := h.auth.Authenticate(APIKey(r))
+	if err != nil {
+		writeErr(w, err)
+		return proxy.CallInput{}, false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
+	if err != nil {
+		writeErr(w, &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()})
+		return proxy.CallInput{}, false
+	}
+	return proxy.CallInput{
+		CallType: ct, Route: r.URL.Path, Body: body, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
+	}, true
+}
+
+func (h *LLMProxy) create(ct hook.CallType, writeErr errorWriter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		in, ok := h.input(w, r, ct, writeErr)
+		if !ok {
+			return
+		}
+		if err := h.service.Create(r.Context(), in, newSink(w)); err != nil {
+			writeError(r.Context(), w, writeErr, err)
+		}
+	}
+}
+
+func (h *LLMProxy) countTokens(w http.ResponseWriter, r *http.Request) {
+	in, ok := h.input(w, r, hook.CallTypeAnthropicCountTokens, apierror.WriteAnthropic)
+	if !ok {
+		return
+	}
+	if err := h.service.CountTokens(r.Context(), in, newSink(w)); err != nil {
+		writeError(r.Context(), w, apierror.WriteAnthropic, err)
+	}
+}
+
+func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		who, err := h.auth.Authenticate(APIKey(r))
+		if err != nil {
+			apierror.WriteOpenAI(w, err)
+			return
+		}
+		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{
+			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery,
+			Route: r.URL.Path, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
+		}, newSink(w))
+		if err != nil {
+			writeError(r.Context(), w, apierror.WriteOpenAI, err)
+		}
+	}
+}
+
+// models is OpenAI's model list of the configured model groups.
+func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
+	if _, err := h.auth.Authenticate(APIKey(r)); err != nil {
+		apierror.WriteOpenAI(w, err)
+		return
+	}
+	created := time.Now().Unix()
+	data := []map[string]any{}
+	for _, name := range h.service.Models() {
+		data = append(data, map[string]any{"id": name, "object": "model", "created": created, "owned_by": "openai"})
+	}
+	apierror.WriteJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+// writeError writes err unless the client is gone.
+func writeError(ctx context.Context, w http.ResponseWriter, write errorWriter, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	write(w, err)
+}
+
+// sink is an http.ResponseWriter that flushes.
+type sink struct {
+	http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func newSink(w http.ResponseWriter) *sink {
+	return &sink{ResponseWriter: w, rc: http.NewResponseController(w)}
+}
+
+func (s *sink) Flush() {
+	_ = s.rc.Flush()
+}

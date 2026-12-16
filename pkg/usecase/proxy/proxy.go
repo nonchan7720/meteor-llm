@@ -1,0 +1,87 @@
+// Package proxy is the use case of the LLM proxy: a call to /v1/responses or /v1/messages goes through
+// the guardrails and callback hooks (LiteLLM's proxy hook lifecycle) and is forwarded to a deployment
+// of the same API.
+//
+// TODO(cross-format): a request is forwarded only to a deployment of the API it was written for;
+// translating between the Responses API and the Messages API is the next step.
+package proxy
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// Sink is where the response goes (an http.ResponseWriter that can flush).
+type Sink interface {
+	Header() http.Header
+	WriteHeader(status int)
+	Write(p []byte) (int, error)
+	Flush()
+}
+
+// CallInput is a client's call.
+type CallInput struct {
+	CallType hook.CallType
+	Route    string
+	Body     []byte
+	// Header is the client's request headers.
+	Header      http.Header
+	Auth        hook.UserAPIKeyAuth
+	RequesterIP string
+}
+
+// Proxy proxies calls.
+type Proxy struct {
+	deployments *llm.Deployments
+	gateway     llm.Gateway
+	guardrails  []guardrail.Guardrail
+	callbacks   *callback.Manager
+}
+
+// New returns the proxy of the deployments. Guardrails run in their order; callbacks log every call
+// and their hooks run on it.
+func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager) *Proxy {
+	return &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks}
+}
+
+// Models lists the model groups clients can ask for.
+func (s *Proxy) Models() []string {
+	return s.deployments.Names()
+}
+
+// forwardedHeaders are the client headers each API forwards upstream.
+var forwardedHeaders = map[llm.Provider][]string{
+	llm.ProviderOpenAI:    {"OpenAI-Beta"},
+	llm.ProviderAnthropic: {"Anthropic-Version", "Anthropic-Beta"},
+}
+
+func forwardHeaders(p llm.Provider, from http.Header) http.Header {
+	out := http.Header{}
+	for _, k := range forwardedHeaders[p] {
+		if vs := from.Values(k); len(vs) > 0 {
+			out[http.CanonicalHeaderKey(k)] = vs
+		}
+	}
+	return out
+}
+
+// guardrailsFor are the guardrails that run on the event of this request.
+func (s *Proxy) guardrailsFor(req *hook.Request, event guardrail.EventHook) []guardrail.Guardrail {
+	var out []guardrail.Guardrail
+	for _, g := range s.guardrails {
+		if g.Base().ShouldRun(req, event) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// contextCanceled reports whether the client went away.
+func contextCanceled(ctx context.Context) bool {
+	return ctx.Err() != nil
+}

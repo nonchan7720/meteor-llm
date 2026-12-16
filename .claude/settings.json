@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "claude-hook-gate": { "source": { "source": "github", "repo": "nonchan7720/claude-hook-gate" } },
+    "depgraph": { "source": { "source": "github", "repo": "nonchan7720/depgraph" } }
+  },
+  "enabledPlugins": {
+    "feedback-gate@claude-hook-gate": true,
+    "depgraph@depgraph": true
+  }
+}

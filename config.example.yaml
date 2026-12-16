@@ -1,0 +1,49 @@
+# meteor-llm の設定例（LiteLLM の config.yaml と同じ形）。
+# "os.environ/NAME" は環境変数 NAME の値に置き換わる（未設定ならエラー）。
+# リスト項目（master_key、callbacks など）はカンマ区切りの文字列も受け付けるので、
+# 1 つの環境変数で複数の値を渡せる（例: MASTER_KEYS=sk-a,sk-b）。
+
+model_list:
+  - model_name: gpt-4o                       # クライアントが指定する model
+    litellm_params:
+      model: openai/gpt-4o                   # openai/... → OpenAI Responses API
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: claude
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5     # anthropic/... → Anthropic Messages API
+      api_key: os.environ/ANTHROPIC_API_KEY
+      timeout: 600                           # 秒
+
+general_settings:
+  master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可
+
+litellm_settings:
+  callbacks: [otel, audit]                   # 成功・失敗の両方
+  success_callback: [s3_v2]                  # 成功のみ
+  failure_callback: [datadog]                # 失敗のみ
+  s3_callback_params:
+    s3_bucket_name: os.environ/S3_LOG_BUCKET
+    s3_region_name: ap-northeast-1
+    s3_path: litellm
+
+callback_settings:
+  otel:
+    message_logging: false                   # プロンプトと応答をスパンに載せない
+  audit:                                     # callback_type: generic_api で名前付きの generic_api
+    callback_type: generic_api
+    endpoint: os.environ/AUDIT_ENDPOINT
+    headers:
+      Authorization: os.environ/AUDIT_AUTHORIZATION
+    log_format: ndjson
+    max_retries: 3
+    retry_delay: 1
+
+guardrails:
+  - guardrail_name: bedrock-pre
+    litellm_params:
+      guardrail: bedrock
+      mode: [pre_call, post_call]
+      default_on: true
+      guardrailIdentifier: os.environ/BEDROCK_GUARDRAIL_ID
+      guardrailVersion: "1"
+      aws_region_name: ap-northeast-1

@@ -1,0 +1,222 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+)
+
+func write(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+const full = `
+model_list:
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_base: https://api.openai.com/v1
+      api_key: os.environ/OPENAI_API_KEY
+      extra_headers:
+        x-team: a
+  - model_name: claude
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+      timeout: 30
+litellm_settings:
+  callbacks: ["generic_api"]
+  success_callback: os.environ/SUCCESS_CALLBACKS
+  failure_callback: datadog
+  s3_callback_params:
+    s3_bucket_name: logs
+  generic_logger_headers:
+    x-team: a
+callback_settings:
+  generic_api:
+    endpoint: https://logs.example.com
+general_settings:
+  master_key: os.environ/MASTER_KEYS
+guardrails:
+  - guardrail_name: bedrock-pre
+    litellm_params:
+      guardrail: bedrock
+      mode: [pre_call, post_call]
+      default_on: true
+      guardrailIdentifier: gid
+      guardrailVersion: "1"
+      aws_region_name: os.environ/AWS_REGION_NAME
+`
+
+func TestLoad(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant")
+	t.Setenv("SUCCESS_CALLBACKS", "otel, s3")
+	t.Setenv("MASTER_KEYS", "sk-1,sk-2,")
+	t.Setenv("AWS_REGION_NAME", "ap-northeast-1")
+	cfg, err := config.Load(write(t, full))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ModelList[0].LiteLLMParams; got.Model != "openai/gpt-4o" || got.APIKey != "sk-openai" || got.APIBase != "https://api.openai.com/v1" || got.ExtraHeaders["x-team"] != "a" {
+		t.Errorf("model 0: %+v", got)
+	}
+	if got := cfg.ModelList[1].LiteLLMParams; got.APIKey != "sk-ant" || got.Timeout != 30 {
+		t.Errorf("model 1: %+v", got)
+	}
+	s := cfg.LiteLLMSettings
+	if !reflect.DeepEqual(s.Callbacks, config.StringList{"generic_api"}) ||
+		!reflect.DeepEqual(s.SuccessCallback, config.StringList{"otel", "s3"}) ||
+		!reflect.DeepEqual(s.FailureCallback, config.StringList{"datadog"}) {
+		t.Errorf("callbacks: %+v", s)
+	}
+	if cfg.CallbackSettings["generic_api"]["endpoint"] != "https://logs.example.com" {
+		t.Errorf("callback settings: %v", cfg.CallbackSettings)
+	}
+	if s.S3CallbackParams["s3_bucket_name"] != "logs" || s.GenericLoggerHeaders["x-team"] != "a" {
+		t.Errorf("s3 / generic settings: %+v", s)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported: %v", keys)
+	}
+	if !reflect.DeepEqual(cfg.MasterKeys(), []string{"sk-1", "sk-2"}) {
+		t.Errorf("master keys: %v", cfg.MasterKeys())
+	}
+	g := cfg.Guardrails[0]
+	if g.GuardrailName != "bedrock-pre" || g.LiteLLMParams.Guardrail != "bedrock" || !g.LiteLLMParams.DefaultOn ||
+		!reflect.DeepEqual(g.Base().Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
+		t.Errorf("guardrail: %+v", g)
+	}
+	params := g.LiteLLMParams.Params
+	if params["guardrailIdentifier"] != "gid" || params["guardrailVersion"] != "1" || params["aws_region_name"] != "ap-northeast-1" {
+		t.Errorf("guardrail params: %v", params)
+	}
+	for _, k := range []string{"guardrail", "mode", "default_on"} {
+		if _, ok := params[k]; ok {
+			t.Errorf("params keep %q", k)
+		}
+	}
+}
+
+func TestMasterKeyList(t *testing.T) {
+	t.Setenv("K2", "sk-b")
+	cfg, err := config.Load(write(t, "general_settings:\n  master_key: [sk-a, os.environ/K2]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.MasterKeys(), []string{"sk-a", "sk-b"}) {
+		t.Errorf("master keys: %v", cfg.MasterKeys())
+	}
+}
+
+func TestMasterKeyFromEnvFallback(t *testing.T) {
+	t.Setenv("LITELLM_MASTER_KEY", "sk-x,sk-y")
+	cfg, err := config.Load(write(t, "model_list: []\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.MasterKeys(), []string{"sk-x", "sk-y"}) {
+		t.Errorf("master keys: %v", cfg.MasterKeys())
+	}
+}
+
+func TestMissingEnvIsAnError(t *testing.T) {
+	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))
+	if err == nil || !strings.Contains(err.Error(), "METEOR_TEST_UNSET") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestUnknownKeysAreAnError(t *testing.T) {
+	_, err := config.Load(write(t, "model_list:\n  - model_nme: x\n"))
+	if err == nil {
+		t.Error("a misspelt key was accepted")
+	}
+}
+
+func TestGuardrailMode(t *testing.T) {
+	cfg, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, mode: during_call}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.Guardrails[0].Base().Mode, guardrail.Mode{guardrail.DuringCall}) {
+		t.Errorf("mode %v", cfg.Guardrails[0].Base().Mode)
+	}
+	for _, bad := range []string{"mode: nope", "mode: {tags: {}}"} {
+		if _, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, " + bad + "}\n")); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestPath(t *testing.T) {
+	t.Setenv("CONFIG_FILE_PATH", "/from/env.yaml")
+	if got := config.Path("/from/flag.yaml"); got != "/from/flag.yaml" {
+		t.Errorf("flag: %q", got)
+	}
+	if got := config.Path(""); got != "/from/env.yaml" {
+		t.Errorf("env: %q", got)
+	}
+}
+
+func TestDeployment(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "k")
+	t.Setenv("ANTHROPIC_API_KEY", "k")
+	t.Setenv("SUCCESS_CALLBACKS", "")
+	t.Setenv("MASTER_KEYS", "sk-1")
+	t.Setenv("AWS_REGION_NAME", "r")
+	cfg, err := config.Load(write(t, full))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
+		t.Errorf("deployments: %+v", ds)
+	}
+	if ds[0].ExtraHeaders["x-team"] != "a" || ds[0].APIBase != "https://api.openai.com/v1" {
+		t.Errorf("openai deployment: %+v", ds[0])
+	}
+
+	cfg, err = config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: azure/gpt}}\n  - {model_name: b, litellm_params: {model: openai/x}, model_info: {id: dep-b}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err = cfg.Deployments()
+	if err == nil || !strings.Contains(err.Error(), "azure/gpt") || len(ds) != 1 || ds[0].ID != "dep-b" {
+		t.Errorf("deployments %+v, err %v", ds, err)
+	}
+}
+
+// The example in the repository root stays a valid config.
+func TestExampleConfig(t *testing.T) {
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
+		t.Setenv(k, "x")
+	}
+	cfg, err := config.Load("../../../config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+	if _, err := cfg.Deployments(); err != nil {
+		t.Error(err)
+	}
+}

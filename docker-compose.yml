@@ -1,0 +1,22 @@
+# Neo4j for depgraph (the graph store of `depgraph watch` / `depgraph gate`).
+# Same release and digest as depgraph's own docker-compose.yml.
+services:
+  neo4j:
+    image: neo4j:5.26.34@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88
+    container_name: meteor-llm-neo4j
+    ports:
+      - "127.0.0.1:7474:7474" # browser UI
+      - "127.0.0.1:7687:7687" # bolt
+    environment:
+      NEO4J_AUTH: neo4j/depgraph123
+      NEO4J_dbms_memory_heap_max__size: 1G
+    volumes:
+      - depgraph-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:7474"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  depgraph-data:

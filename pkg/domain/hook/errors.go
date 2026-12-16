@@ -1,0 +1,93 @@
+package hook
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+)
+
+// HTTPError is an error with the HTTP status and detail the client receives (FastAPI's HTTPException,
+// as LiteLLM hooks raise it). Detail is a string or a JSON object.
+type HTTPError struct {
+	StatusCode int
+	Detail     any
+}
+
+func (e *HTTPError) Error() string {
+	msg, _ := e.MessageAndFields()
+	return fmt.Sprintf("%d: %s", e.StatusCode, msg)
+}
+
+// MessageAndFields splits Detail into the human-readable message and the structured fields
+// (LiteLLM's serialize_http_exception_detail): the message is detail.error (a string),
+// detail.error.message, or detail.message; a JSON object detail is kept whole as the fields.
+func (e *HTTPError) MessageAndFields() (string, map[string]any) {
+	switch d := e.Detail.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return d, nil
+	case map[string]any:
+		if s, ok := d["error"].(string); ok {
+			return s, d
+		}
+		if m, ok := d["error"].(map[string]any); ok {
+			if s, ok := m["message"].(string); ok {
+				return s, d
+			}
+		}
+		if s, ok := d["message"].(string); ok {
+			return s, d
+		}
+		b, err := json.Marshal(d)
+		if err != nil {
+			return fmt.Sprint(d), d
+		}
+		return string(b), d
+	default:
+		return fmt.Sprint(d), nil
+	}
+}
+
+// ModifyResponseError is a passthrough block: instead of an error, the client receives a successful
+// response whose output is Message (LiteLLM's ModifyResponseException).
+type ModifyResponseError struct {
+	Message       string
+	Model         string
+	GuardrailName string
+	// OriginalResponse is the upstream response the block replaced, if any; its usage is reported.
+	OriginalResponse map[string]any
+}
+
+func (e *ModifyResponseError) Error() string {
+	return fmt.Sprintf("guardrail %s modified the response: %s", e.GuardrailName, e.Message)
+}
+
+// GuardrailRaisedError is a block raised by a guardrail with a plain message (LiteLLM's
+// GuardrailRaisedException); the client receives StatusCode (400 unless set).
+type GuardrailRaisedError struct {
+	GuardrailName string
+	Message       string
+	StatusCode    int
+}
+
+func (e *GuardrailRaisedError) Error() string {
+	return e.Message
+}
+
+// ServiceError is a failure of a service the call depends on: a guardrail provider or the model
+// provider answered with an error, or could not be reached. It is not a guardrail's verdict. The
+// client receives StatusCode.
+type ServiceError struct {
+	Service    string
+	StatusCode int
+	Message    string
+	// Body, when set, is the provider's own error response, sent to the client as it is (with Header)
+	// instead of the proxy's error envelope.
+	Body   []byte
+	Header http.Header
+}
+
+func (e *ServiceError) Error() string {
+	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
+}

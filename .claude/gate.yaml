@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nonchan7720/claude-hook-gate/main/scripts/gate.schema.json
+# feedback-gate (claude-hook-gate): checks run after Claude edits files and before it stops.
+session_start:
+  # depgraph: summary of the findings already in the graph + the session's baseline for `depgraph gate`
+  - { name: depgraph, timeout: 10, cmd: "command -v depgraph >/dev/null || exit 0; depgraph hook session-start --format text" }
+
+rules:
+  # Go sources: format / vet / tests of the edited package
+  - match: ["**/*.go"]
+    per_file_dir: file # one directory = one package
+    timeout: 180
+    run:
+      - { name: fmt, cmd: "test -z \"$(gofmt -l .)\" || { gofmt -l .; exit 1; }" }
+      - { name: vet, cmd: "go vet ." }
+      - { name: test, cmd: "go test -race ." }
+    run_checks: [go-all, depgraph]
+
+  # module / toolchain changes
+  - match: ["go.mod", "go.sum", "mise.toml", ".golangci.yml"]
+    run: [{ name: mod, cmd: "go mod tidy -diff", files: false, timeout: 60 }]
+    run_checks: [go-all, depgraph]
+
+consistency_checks:
+  # same as `mise run ci`
+  - name: go-all
+    timeout: 600
+    run:
+      - { name: ci, cmd: "mise run ci", files: false }
+
+  # depgraph: debt this session added (unused code, duplicates, cycles, layer violations).
+  # Needs `depgraph watch` (mise run depgraph:watch); passes without it.
+  - name: depgraph
+    timeout: 90
+    run:
+      - { name: depgraph, cmd: "command -v depgraph >/dev/null || exit 0; depgraph gate", files: false }
