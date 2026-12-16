@@ -172,6 +172,15 @@ func (s *rbAnswerSchema) sharesAKey(candidate map[string]any) bool {
 
 // rbUnwrapEnvelope is unwrap_response_format_envelope.
 func rbUnwrapEnvelope(payload map[string]any, schema *rbAnswerSchema, toolName string) any {
+	if contents, ok := rbEnvelopeContents(payload, schema, toolName); ok {
+		return contents
+	}
+	return payload
+}
+
+// rbEnvelopeContents is response_format_envelope_contents: the answer inside an envelope; ok is
+// false when the payload is no envelope (None).
+func rbEnvelopeContents(payload map[string]any, schema *rbAnswerSchema, toolName string) (any, bool) {
 	var layers []*rbEnvelopeLayer
 	for layer := rbEnvelopeLayerOf(payload, schema, toolName); layer != nil; layer = rbEnvelopeLayerOf(layer.inner, schema, toolName) {
 		layers = append(layers, layer)
@@ -181,20 +190,20 @@ func rbUnwrapEnvelope(payload map[string]any, schema *rbAnswerSchema, toolName s
 	}
 	for _, layer := range layers {
 		if schema.sharesAKey(layer.inner) {
-			return layer.inner
+			return layer.inner, true
 		}
 	}
 	for _, layer := range layers {
 		if layer.namesTheTool {
-			return layer.inner
+			return layer.inner, true
 		}
 	}
 	if !schema.declared["values"] {
 		if values := payload["values"]; values != nil {
-			return values
+			return values, true
 		}
 	}
-	return payload
+	return nil, false
 }
 
 // rbSplitAnswer is split_response_format_answer: an answer the model spread over several calls.

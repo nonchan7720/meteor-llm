@@ -15,7 +15,6 @@
 //   - previous_response_id and the session store behind it (rejected with a 400), cold storage;
 //   - compaction items and context_management (rejected with a 400);
 //   - tool_search / client tool search and MCP tools (rejected with a 400);
-//   - streaming (the request never sets stream);
 //   - every provider other than Anthropic, and Anthropic beta headers (only the body is built);
 //   - the in-process TOOL_CALLS_CACHE that rebuilds a missing function_call from a cached response;
 //   - replaying the web search results of a turn Claude ran searches in: web_search_call items go
@@ -28,7 +27,16 @@
 //   - code_interpreter_call items for Anthropic code-execution results (those server tool calls
 //     are left out of the output) and image_generation_call items;
 //   - the prompt-caching cache_control cap, automatic cache-control injection points and
-//     tool-call-id recovery (modify_params).
+//     tool-call-id recovery (modify_params);
+//   - in the stream (NewResponsesStream): annotation (citation) events, the accumulation of event data
+//     that is not complete JSON until it parses (such data is an error here), encoded or affinity response ids, the usage billed for a client that disconnects,
+//     and the caller field of server tool calls.
+//
+// Stream approximations: events keep the nulls LiteLLM leaves out on the wire, as the
+// non-streaming response does (response.failed has none); a stream that ends before a finish
+// reason, or that sends nothing, emits response.failed with the plain message "Stream ended before
+// a finish_reason was received" and the stream's chatcmpl- id; an Anthropic error event is worded as
+// LiteLLM's InternalServerError for every error type; data that is not a JSON object is skipped.
 //
 // Approximations: JSON that LiteLLM writes with Python's json.dumps (tool-call arguments, custom
 // tool arguments, schema notes) keeps the key order of a decoded Go map, i.e. sorted keys;

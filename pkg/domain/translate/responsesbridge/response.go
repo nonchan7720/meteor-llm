@@ -35,6 +35,12 @@ func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel s
 	if model == "" {
 		model = upstreamModel
 	}
+	return rbResponseBody(result, req, model), nil
+}
+
+// rbResponseBody is transform_chat_completion_response_to_responses_api_response: the Responses
+// response for the pivot result.
+func rbResponseBody(result *rbChatResult, req map[string]any, model string) map[string]any {
 	paused := result.stopReason == "pause_turn"
 	status := rbResponsesStatus(result.finishReason, paused)
 	var incomplete any
@@ -93,7 +99,7 @@ func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel s
 		"usage":                rbResponsesUsage(result.usage),
 		"user":                 echo["user"],
 		"store":                echo["store"],
-	}, nil
+	}
 }
 
 // rbResponsesStatus is _responses_status_for_choice.

@@ -42,9 +42,8 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 - Messages API（`/v1/messages`）で `openai/...` を呼ぶと、OpenAI Responses API に変換して送ります（LiteLLM の `LiteLLMMessagesToResponsesAPIHandler`）。`pkg/domain/translate/messagesbridge`。
 - Responses API（`/v1/responses`）で `anthropic/...` を呼ぶと、Chat Completions 形式を経由して Anthropic Messages API に変換します（LiteLLM の Responses → Chat Completions ブリッジと Anthropic の変換）。`pkg/domain/translate/responsesbridge`。
 
-ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します。変換した呼び出しでは次のものを 400 にします。
+ストリーミングもイベントごとに変換します。ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します。変換した呼び出しでは次のものを 400 にします。
 
-- ストリーミング（次の PR で対応予定。`TODO(cross-format-stream)`）。
 - Responses → Anthropic の `previous_response_id`。変換したレスポンスはどこにも保存されないので、`/v1/responses/{id}` への操作も 404 です。
 - Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
 - OpenAI モデルへの `/v1/messages/count_tokens`。
@@ -81,7 +80,6 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ### 今後の対応（TODO）
 
-- **API 形式の相互変換のストリーミング**: 変換が必要な呼び出しはストリーミングできません。`TODO(cross-format-stream)`。
 - **仮想キー**: 今は master key のみで認証します。LiteLLM の `/key/generate` などは ent（SQLite / MySQL / PostgreSQL）で実装予定です。`TODO(virtual-keys)`。
 
 ## アーキテクチャ
