@@ -31,7 +31,8 @@ env_key = "METEOR_API_KEY"
 wire_api = "responses"
 `
 
-// TestCodex runs a task that needs Codex's tools (a shell command, a patch) over several turns.
+// TestCodex runs a task that needs Codex's shell tool over several turns (with this provider Codex
+// offers exec_command and no apply_patch, so the file is written through the shell).
 func TestCodex(t *testing.T) {
 	needPool(t)
 	bin, err := filepath.Abs("codex/node_modules/.bin/codex")
@@ -52,10 +53,13 @@ func TestCodex(t *testing.T) {
 		mark := logs.mark()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, bin, "exec", "--skip-git-repo-check",
+		last := filepath.Join(home, "last-message.txt")
+		cmd := exec.CommandContext(ctx, bin, "exec", "--skip-git-repo-check", "--output-last-message", last,
 			"Read the file secret.txt in the current directory, then create answer.txt whose only content is the word in secret.txt in upper case. Finally reply with: codex-tool-ok")
 		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+home, "METEOR_API_KEY="+virtualKey)
+		// a grandchild holding the output open must not keep CombinedOutput waiting past the deadline
+		cmd.WaitDelay = 10 * time.Second
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("codex exec: %w\n%s", err, tail(out))
@@ -64,8 +68,10 @@ func TestCodex(t *testing.T) {
 		if err != nil || strings.TrimSpace(string(answer)) != "PINEAPPLE" {
 			return fmt.Errorf("answer.txt %q (%v)\n%s", answer, err, tail(out))
 		}
-		if !strings.Contains(string(out), "codex-tool-ok") {
-			return fmt.Errorf("no final reply\n%s", tail(out))
+		// the combined output echoes the prompt, which holds the word: read the final reply alone
+		reply, err := os.ReadFile(last)
+		if err != nil || !strings.Contains(string(reply), "codex-tool-ok") {
+			return fmt.Errorf("final reply %q (%v)\n%s", reply, err, tail(out))
 		}
 		return checkLogged(mark, "aresponses")
 	})

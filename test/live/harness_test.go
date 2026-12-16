@@ -15,7 +15,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,6 +57,15 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	// Ctrl-C or a TERM ends the servers the tests started, which run in process groups of their own
+	// (a terminal's SIGINT does not reach them); Pdeathsig ends them if the test binary dies otherwise.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sig
+		stopAll()
+		os.Exit(1)
+	}()
 	code, err := run(m)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "live:", err)
@@ -71,21 +82,18 @@ func run(m *testing.M) (int, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
+	defer stopAll()
 	if os.Getenv("METEOR_LIVE_POOL") == "off" {
 		// the tests that need free models skip; meteor-llm's deployment of them points nowhere
 		poolURL = "http://127.0.0.1:9"
 	} else {
-		stopPool, err := startPool(dir)
-		defer stopPool()
-		if err != nil {
-			return 0, err
+		if err := startPool(dir); err != nil {
+			return 0, startFailed(err)
 		}
 		poolStarted = true
 	}
-	stopMinistack, err := startMinistack()
-	defer stopMinistack()
-	if err != nil {
-		return 0, err
+	if err := startMinistack(); err != nil {
+		return 0, startFailed(err)
 	}
 	logs = newLogSink()
 	defer logs.srv.Close()
@@ -94,10 +102,8 @@ func run(m *testing.M) (int, error) {
 	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/meteor-llm").CombinedOutput(); err != nil {
 		return 0, fmt.Errorf("go build: %w\n%s", err, out)
 	}
-	stopMeteor, err := startMeteor(dir, bin)
-	defer stopMeteor()
-	if err != nil {
-		return 0, err
+	if err := startMeteor(dir, bin); err != nil {
+		return 0, startFailed(err)
 	}
 	var key struct{ Key string }
 	r, err := post(meteorURL, masterKey, "/key/generate", map[string]any{"key_alias": keyAlias, "user_id": keyUser})
@@ -112,51 +118,50 @@ func run(m *testing.M) (int, error) {
 }
 
 // startPool starts freellmpool from test/live/pool (`uv sync` has installed it), with a home of its own.
-func startPool(dir string) (func(), error) {
+func startPool(dir string) error {
 	port, err := freePort()
 	if err != nil {
-		return func() {}, err
+		return err
 	}
 	home := filepath.Join(dir, "pool-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
-		return func() {}, err
+		return err
 	}
 	cmd := exec.Command("uv", "run", "--frozen", "--no-sync", "--project", "pool",
 		"freellmpool", "proxy", "--host", "127.0.0.1", "--port", fmt.Sprint(port), "--api-key", poolKey)
 	cmd.Env = append(os.Environ(), "HOME="+home)
-	stop, err := start(cmd, filepath.Join(dir, "pool.log"))
-	if err != nil {
-		return stop, err
+	if err := start(cmd, filepath.Join(dir, "pool.log")); err != nil {
+		return err
 	}
 	poolURL = fmt.Sprintf("http://127.0.0.1:%d", port)
-	return stop, waitFor(poolURL+"/v1/models", poolKey, time.Minute)
+	return waitFor(poolURL+"/v1/models", poolKey, time.Minute)
 }
 
 // startMinistack uses the MiniStack of METEOR_LIVE_MINISTACK_URL, or starts one with Docker.
-func startMinistack() (func(), error) {
+func startMinistack() error {
 	if u := os.Getenv("METEOR_LIVE_MINISTACK_URL"); u != "" {
 		ministackURL = strings.TrimRight(u, "/")
-		return func() {}, waitFor(ministackURL+"/_ministack/health", "", 30*time.Second)
+		return waitFor(ministackURL+"/_ministack/health", "", 30*time.Second)
 	}
 	out, err := exec.Command("docker", "run", "-d", "--rm", "-p", "127.0.0.1::4566", ministackImage).Output()
 	if err != nil {
-		return func() {}, fmt.Errorf("start MiniStack with Docker (or set METEOR_LIVE_MINISTACK_URL): %w", err)
+		return fmt.Errorf("start MiniStack with Docker (or set METEOR_LIVE_MINISTACK_URL): %w", err)
 	}
 	id := strings.TrimSpace(string(out))
-	stop := func() { _ = exec.Command("docker", "rm", "-f", id).Run() }
+	addStop(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
 	port, err := exec.Command("docker", "port", id, "4566/tcp").Output()
 	if err != nil {
-		return stop, fmt.Errorf("docker port: %w", err)
+		return fmt.Errorf("docker port: %w", err)
 	}
 	addr, _, _ := strings.Cut(strings.TrimSpace(string(port)), "\n")
 	ministackURL = "http://" + addr
-	return stop, waitFor(ministackURL+"/_ministack/health", "", time.Minute)
+	return waitFor(ministackURL+"/_ministack/health", "", time.Minute)
 }
 
-func startMeteor(dir, bin string) (func(), error) {
+func startMeteor(dir, bin string) error {
 	port, err := freePort()
 	if err != nil {
-		return func() {}, err
+		return err
 	}
 	cfg := fmt.Sprintf(`model_list:
   - model_name: %s
@@ -186,32 +191,64 @@ litellm_settings:
 `, modelName, poolModel, poolURL, poolKey, bedrockModelName, bedrockModel, ministackURL, novaModelName, novaModel, ministackURL, masterKey, filepath.Join(dir, "keys.db"))
 	path := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
-		return func() {}, err
+		return err
 	}
 	cmd := exec.Command(bin, "proxy", "-c", path, "--host", "127.0.0.1", "--port", fmt.Sprint(port))
 	cmd.Env = append(os.Environ(), "GENERIC_LOGGER_ENDPOINT="+logs.srv.URL, "DEFAULT_BATCH_SIZE=1", "DEFAULT_FLUSH_INTERVAL_SECONDS=1")
-	stop, err := start(cmd, filepath.Join(dir, "meteor.log"))
-	if err != nil {
-		return stop, err
+	if err := start(cmd, filepath.Join(dir, "meteor.log")); err != nil {
+		return err
 	}
 	meteorURL = fmt.Sprintf("http://127.0.0.1:%d", port)
-	return stop, waitFor(meteorURL+"/health/liveliness", "", 30*time.Second)
+	return waitFor(meteorURL+"/health/liveliness", "", 30*time.Second)
 }
 
-// start runs cmd in a process group of its own, its output to logPath; stop ends the group and
-// prints the log when the tests failed to start or LIVE_SHOW_LOGS is set.
-func start(cmd *exec.Cmd, logPath string) (func(), error) {
+var (
+	stopsMu sync.Mutex
+	// stops end the servers started, last first
+	stops []func()
+	// showLogs prints the servers' logs when they stop: LIVE_SHOW_LOGS is set or one failed to start
+	showLogs = os.Getenv("LIVE_SHOW_LOGS") != ""
+)
+
+// addStop records how to end something started, for stopAll.
+func addStop(stop func()) {
+	stopsMu.Lock()
+	defer stopsMu.Unlock()
+	stops = append(stops, stop)
+}
+
+// startFailed marks the run as failed to start, so the servers' logs are printed when they stop.
+func startFailed(err error) error {
+	stopsMu.Lock()
+	defer stopsMu.Unlock()
+	showLogs = true
+	return err
+}
+
+// stopAll ends every server started; it is safe to call more than once.
+func stopAll() {
+	stopsMu.Lock()
+	defer stopsMu.Unlock()
+	for _, stop := range slices.Backward(stops) {
+		stop()
+	}
+	stops = nil
+}
+
+// start runs cmd in a process group of its own, its output to logPath; stopAll ends the group
+// (and prints the log when showLogs is set).
+func start(cmd *exec.Cmd, logPath string) error {
 	f, err := os.Create(logPath)
 	if err != nil {
-		return func() {}, err
+		return err
 	}
 	cmd.Stdout, cmd.Stderr = f, f
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = childProcAttr()
 	if err := cmd.Start(); err != nil {
 		_ = f.Close()
-		return func() {}, fmt.Errorf("start %s: %w", cmd.Path, err)
+		return fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
-	return func() {
+	addStop(func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		done := make(chan struct{})
 		go func() { _ = cmd.Wait(); close(done) }()
@@ -221,11 +258,12 @@ func start(cmd *exec.Cmd, logPath string) (func(), error) {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		}
 		_ = f.Close()
-		if os.Getenv("LIVE_SHOW_LOGS") != "" {
+		if showLogs {
 			out, _ := os.ReadFile(logPath)
 			fmt.Fprintf(os.Stderr, "--- %s\n%s\n", filepath.Base(logPath), out)
 		}
-	}, nil
+	})
+	return nil
 }
 
 func waitFor(url, key string, timeout time.Duration) error {
@@ -359,7 +397,8 @@ func needPool(t *testing.T) {
 
 // attempt runs try until it succeeds, three times at most: a free model answers differently each
 // time. When it never succeeds, the test is skipped if freellmpool fails a plain request sent to it
-// directly, and fails otherwise.
+// directly, and fails otherwise. With METEOR_LIVE_STRICT=true (the scheduled CI run, which exists to
+// notice a provider going away) it fails in both cases.
 func attempt(t *testing.T, try func() error) {
 	t.Helper()
 	var errs []error
@@ -374,12 +413,20 @@ func attempt(t *testing.T, try func() error) {
 	}
 	if err := probePool(); err != nil {
 		msg := fmt.Sprintf("freellmpool fails a plain request too, so the upstream is down: %v", err)
+		if os.Getenv("METEOR_LIVE_STRICT") == "true" {
+			t.Fatalf("%s (METEOR_LIVE_STRICT): %v", msg, errors.Join(errs...))
+		}
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			fmt.Printf("::warning title=%s skipped::%s\n", t.Name(), strings.ReplaceAll(msg, "\n", " "))
+			fmt.Printf("::warning title=%s skipped::%s\n", workflowEscape(t.Name()), workflowEscape(msg))
 		}
 		t.Skip(msg)
 	}
 	t.Fatalf("fails through meteor-llm while freellmpool answers directly: %v", errors.Join(errs...))
+}
+
+// workflowEscape escapes s for a GitHub Actions workflow command.
+func workflowEscape(s string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
 }
 
 // probePool sends a plain Responses request to freellmpool.
