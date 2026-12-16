@@ -17,11 +17,6 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// mbIncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without its
-// terminal event closes with.
-const mbIncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +
-	"incomplete and any partial content (e.g. tool_use input JSON) may be truncated."
-
 // NewMessagesStream translates the Responses API event stream answering a Messages request (body is the client's
 // Messages request; requestModel the model name the client asked for) into the Messages API's events, as LiteLLM's
 // AnthropicResponsesStreamWrapper does.
@@ -80,7 +75,7 @@ func (s *mbStream) Event(_ string, data []byte, emit translate.Emit) error {
 func (s *mbStream) Close(emit translate.Emit) error {
 	s.startMessage()
 	if !s.sentMessageStop && !s.failed {
-		s.fail(500, mbIncompleteStreamMessage)
+		s.fail(500, translate.IncompleteStreamMessage)
 	}
 	return s.flush(emit)
 }

@@ -1,0 +1,235 @@
+package bedrockinvoke
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
+
+// golden is testdata/golden.json: what LiteLLM's own code makes of each case, recorded by
+// testdata/gen/gen.sh inside LiteLLM's image.
+type golden struct {
+	// Capabilities are LiteLLM's capability probes of model ids its cost map does not name.
+	Capabilities map[string]goldenCapabilities `json:"capabilities"`
+	Requests     []struct {
+		Name   string         `json:"name"`
+		Model  string         `json:"model"`
+		Header *string        `json:"header"`
+		Body   map[string]any `json:"body"`
+		Want   *struct {
+			Path string         `json:"path"`
+			Body map[string]any `json:"body"`
+		} `json:"want"`
+		Error *goldenError `json:"error"`
+	} `json:"requests"`
+	Streams []struct {
+		Name      string           `json:"name"`
+		Chunks    []map[string]any `json:"chunks"`
+		Exception []string         `json:"exception"`
+		Events    []struct {
+			Event string         `json:"event"`
+			Data  map[string]any `json:"data"`
+		} `json:"events"`
+		Error *goldenError `json:"error"`
+	} `json:"streams"`
+	Responses []struct {
+		Name string         `json:"name"`
+		Body map[string]any `json:"body"`
+		Want map[string]any `json:"want"`
+	} `json:"responses"`
+}
+
+type goldenError struct {
+	Status  int    `json:"status"`
+	Message string `json:"message"`
+}
+
+type goldenCapabilities struct {
+	Reasoning          bool     `json:"reasoning"`
+	Adaptive           bool     `json:"adaptive"`
+	AlwaysOn           bool     `json:"alwaysOn"`
+	OnByDefault        bool     `json:"onByDefault"`
+	LegacyThinking     bool     `json:"legacyThinking"`
+	Sampling           bool     `json:"sampling"`
+	MidSystem          bool     `json:"midSystem"`
+	Efforts            []string `json:"efforts"`
+	EffortParam        bool     `json:"effortParam"`
+	OutputConfig       bool     `json:"outputConfig"`
+	Ceiling            string   `json:"ceiling"`
+	ToolSearch         bool     `json:"toolSearch"`
+	PerTurnControl     bool     `json:"perTurnControl"`
+	NativeOutput       bool     `json:"nativeOutput"`
+	NativeOutputOptIn  bool     `json:"nativeOutputOptIn"`
+	NativeOutputMapped bool     `json:"nativeOutputMapped"`
+}
+
+func loadGolden(t *testing.T) golden {
+	t.Helper()
+	b, err := os.ReadFile("testdata/golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := json.NewDecoder(strings.NewReader(string(b)))
+	d.UseNumber()
+	var g golden
+	if err := d.Decode(&g); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// canon is v as compact JSON with sorted keys. A cache_control ttl is left out: LiteLLM drops it on
+// the models its cost map does not list as taking one, which is not ported (TestRequestKeepsCacheTTL).
+// A text block holding a JSON object, as the inlined output schema, is compared as JSON: LiteLLM keeps the
+// schema's key order, which a Go map does not have.
+func canon(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(normalized(pyvalue.DeepCopy(v)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func normalized(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		if cc, ok := x["cache_control"].(map[string]any); ok {
+			delete(cc, "ttl")
+		}
+		if text, ok := x["text"].(string); ok && x["type"] == "text" && strings.HasPrefix(text, "{") {
+			d := json.NewDecoder(strings.NewReader(text))
+			d.UseNumber()
+			var parsed map[string]any
+			if d.Decode(&parsed) == nil {
+				x["text"] = parsed
+			}
+		}
+		for k, val := range x {
+			x[k] = normalized(val)
+		}
+	case []any:
+		for i, val := range x {
+			x[i] = normalized(val)
+		}
+	}
+	return v
+}
+
+func TestGoldenRequests(t *testing.T) {
+	for _, c := range loadGolden(t).Requests {
+		t.Run(c.Name, func(t *testing.T) {
+			header := http.Header{}
+			if c.Header != nil {
+				header.Set("Anthropic-Beta", *c.Header)
+			}
+			got, err := Request(c.Model, pyvalue.Map(pyvalue.DeepCopy(c.Body)), header)
+			if c.Error != nil {
+				var he *hook.HTTPError
+				if !errors.As(err, &he) {
+					t.Fatalf("got %v, %v; want the error %d %s", got, err, c.Error.Status, c.Error.Message)
+				}
+				if he.StatusCode != c.Error.Status || he.Detail != c.Error.Message {
+					t.Fatalf("got the error %d %v\nwant %d %s", he.StatusCode, he.Detail, c.Error.Status, c.Error.Message)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g, w := canon(t, got), canon(t, c.Want.Body); g != w {
+				t.Fatalf("body\n got %s\nwant %s", g, w)
+			}
+		})
+	}
+}
+
+func TestGoldenStreams(t *testing.T) {
+	for _, c := range loadGolden(t).Streams {
+		t.Run(c.Name, func(t *testing.T) {
+			s := NewStream()
+			got := []Event{}
+			for _, chunk := range c.Chunks {
+				got = append(got, s.Chunk(pyvalue.Map(pyvalue.DeepCopy(chunk)))...)
+			}
+			if c.Exception != nil {
+				err := StreamException(c.Exception[0], []byte(pyvalue.Dumps(map[string]any{"message": c.Exception[1]})))
+				if err.StatusCode != c.Error.Status || err.Detail != c.Error.Message {
+					t.Fatalf("got the error %d %v\nwant %d %s", err.StatusCode, err.Detail, c.Error.Status, c.Error.Message)
+				}
+			} else {
+				got = append(got, s.Close()...)
+			}
+			want := make([]Event, 0, len(c.Events))
+			for _, e := range c.Events {
+				want = append(want, Event{Name: e.Event, Data: e.Data})
+			}
+			if g, w := canon(t, got), canon(t, want); g != w {
+				t.Fatalf("events\n got %s\nwant %s", g, w)
+			}
+		})
+	}
+}
+
+func TestGoldenResponses(t *testing.T) {
+	for _, c := range loadGolden(t).Responses {
+		t.Run(c.Name, func(t *testing.T) {
+			if g, w := canon(t, Response(pyvalue.Map(pyvalue.DeepCopy(c.Body)))), canon(t, c.Want); g != w {
+				t.Fatalf("body\n got %s\nwant %s", g, w)
+			}
+		})
+	}
+}
+
+// TestGoldenCapabilities checks the fallback rules a model id the cost map does not name gets its
+// capabilities from. An ARN is left out: LiteLLM's Python probes read it differently from the Rust
+// transformation it runs, whose output the request goldens hold.
+func TestGoldenCapabilities(t *testing.T) {
+	for model, w := range loadGolden(t).Capabilities {
+		if strings.HasPrefix(model, "arn:") {
+			continue
+		}
+		t.Run(model, func(t *testing.T) {
+			c := modelCapabilities(model)
+			got := goldenCapabilities{
+				Reasoning: c.reasoning, Adaptive: c.adaptive, AlwaysOn: c.alwaysOn, OnByDefault: c.onByDefault,
+				LegacyThinking: c.legacyThinking, Sampling: c.sampling, MidSystem: c.midSystem, Efforts: []string{},
+				EffortParam: c.effortParam, OutputConfig: c.outputConfig, Ceiling: c.ceiling, ToolSearch: c.toolSearch,
+				PerTurnControl: c.perTurnControl, NativeOutput: c.nativeOutput,
+				NativeOutputOptIn: c.nativeOutputOptIn, NativeOutputMapped: c.nativeOutputMapped,
+			}
+			for _, level := range effortLevels {
+				if c.supportsEffort(level) {
+					got.Efforts = append(got.Efforts, level)
+				}
+			}
+			if !reflect.DeepEqual(got, w) {
+				t.Fatalf("got  %+v\nwant %+v", got, w)
+			}
+		})
+	}
+}
+
+func TestRequestKeepsCacheTTL(t *testing.T) {
+	// Claude 3 Haiku does not take a ttl by LiteLLM's cost map, which drops it there; the client's ttl is sent
+	body := map[string]any{
+		"max_tokens": json.Number("10"),
+		"system":     []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h", "scope": "global"}}},
+		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
+	}
+	got, err := Request("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"cache_control":{"ttl":"1h","type":"ephemeral"},"text":"s","type":"text"}]`
+	if b, _ := json.Marshal(got["system"]); string(b) != want {
+		t.Fatalf("system %s, want %s", b, want)
+	}
+}

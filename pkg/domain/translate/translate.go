@@ -14,3 +14,8 @@ type Stream interface {
 	// closing events of a stream that stopped early, for one).
 	Close(emit Emit) error
 }
+
+// IncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without
+// its terminal event ends with.
+const IncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +
+	"incomplete and any partial content (e.g. tool_use input JSON) may be truncated."
