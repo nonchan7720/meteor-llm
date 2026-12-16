@@ -56,6 +56,7 @@ func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
 	if cfg.Region == "" {
 		cfg.Region = defaultRegion
 	}
+	cfg.HTTPClient = HTTPClient(cfg.HTTPClient)
 	if c.RoleName != "" {
 		cfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), c.RoleName,
 			func(o *stscreds.AssumeRoleOptions) {
