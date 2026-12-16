@@ -8,6 +8,7 @@ package hook
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -71,10 +72,8 @@ type Request struct {
 
 // AddAppliedGuardrail records that the named guardrail ran.
 func (r *Request) AddAppliedGuardrail(name string) {
-	for _, n := range r.AppliedGuardrails {
-		if n == name {
-			return
-		}
+	if slices.Contains(r.AppliedGuardrails, name) {
+		return
 	}
 	r.AppliedGuardrails = append(r.AppliedGuardrails, name)
 }

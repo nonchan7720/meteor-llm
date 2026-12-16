@@ -262,8 +262,7 @@ func (g *Guardrail) blockError(out *bedrockruntime.ApplyGuardrailOutput, req *ho
 // (BedrockGuardrail._parse_bedrock_guardrail_error_response).
 func serviceError(err error) error {
 	status := http.StatusInternalServerError
-	var respErr *awshttp.ResponseError
-	if errors.As(err, &respErr) {
+	if respErr, ok := errors.AsType[*awshttp.ResponseError](err); ok {
 		status = respErr.HTTPStatusCode()
 	}
 	message := "Bedrock guardrail request failed: " + err.Error()

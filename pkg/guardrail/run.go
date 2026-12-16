@@ -83,13 +83,11 @@ func IsBlock(err error) bool {
 }
 
 func errorMessage(err error) string {
-	var httpErr *hook.HTTPError
-	if errors.As(err, &httpErr) {
+	if httpErr, ok := errors.AsType[*hook.HTTPError](err); ok {
 		msg, _ := httpErr.MessageAndFields()
 		return msg
 	}
-	var modify *hook.ModifyResponseError
-	if errors.As(err, &modify) {
+	if modify, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
 		return modify.Message
 	}
 	return err.Error()

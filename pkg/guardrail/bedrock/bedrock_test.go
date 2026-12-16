@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,9 +87,7 @@ func newGuardrail(t *testing.T, endpoint string, extra map[string]any) guardrail
 		"aws_secret_access_key":        "secret",
 		"aws_bedrock_runtime_endpoint": endpoint,
 	}
-	for k, v := range extra {
-		params[k] = v
-	}
+	maps.Copy(params, extra)
 	g, err := bedrock.New(guardrail.Base{Name: "bedrock-guard", Mode: guardrail.Mode{guardrail.PreCall, guardrail.PostCall}, DefaultOn: true}, params)
 	if err != nil {
 		t.Fatal(err)
