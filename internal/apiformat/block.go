@@ -1,11 +1,11 @@
 package apiformat
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"maps"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/internal/ids"
 	"github.com/nonchan7720/meteor-llm/internal/sse"
 	"github.com/nonchan7720/meteor-llm/pkg/hook"
 )
@@ -18,14 +18,14 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 	switch callType {
 	case hook.CallTypeResponses:
 		return map[string]any{
-			"id":         "resp_" + rand.Text(),
+			"id":         "resp_" + ids.UUID(),
 			"object":     "response",
 			"created_at": time.Now().Unix(),
 			"model":      e.Model,
 			"status":     "completed",
 			"output": []any{map[string]any{
 				"type":    "message",
-				"id":      "msg_" + rand.Text(),
+				"id":      "msg_" + ids.UUID(),
 				"status":  "completed",
 				"role":    "assistant",
 				"content": []any{map[string]any{"type": "output_text", "text": e.Message, "annotations": []any{}}},
@@ -34,7 +34,7 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 		}
 	default:
 		return map[string]any{
-			"id":            "msg_" + rand.Text(),
+			"id":            "msg_" + ids.UUID(),
 			"type":          "message",
 			"role":          "assistant",
 			"model":         e.Model,
@@ -51,11 +51,15 @@ func blockedUsage(resp map[string]any) (in, out, total int) {
 	usage, _ := asMap(resp["usage"])
 	num := func(keys ...string) int {
 		for _, k := range keys {
-			if f, ok := usage[k].(float64); ok {
-				return int(f)
-			}
-			if i, ok := usage[k].(int); ok {
-				return i
+			switch v := usage[k].(type) {
+			case float64:
+				return int(v)
+			case int:
+				return v
+			case json.Number:
+				if i, err := v.Int64(); err == nil {
+					return int(i)
+				}
 			}
 		}
 		return 0

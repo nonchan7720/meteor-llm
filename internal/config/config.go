@@ -1,0 +1,296 @@
+// Package config loads the proxy's config.yaml, a subset of LiteLLM's proxy config.
+//
+// Values may come from the environment as in LiteLLM: a string "os.environ/NAME" is replaced by the
+// value of NAME (it is an error if NAME is not set). Fields that hold a list (StringList) also take a
+// single string of comma-separated values, so a list can be set from one environment variable:
+//
+//	general_settings:
+//	  master_key: os.environ/MASTER_KEYS   # MASTER_KEYS=sk-a,sk-b
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/nonchan7720/meteor-llm/pkg/guardrail"
+)
+
+// EnvConfigPath is the environment variable that names the config file when no path is given
+// (LiteLLM's CONFIG_FILE_PATH).
+const EnvConfigPath = "CONFIG_FILE_PATH"
+
+// EnvMasterKey is the environment variable with the master keys when the config sets none (LiteLLM's
+// LITELLM_MASTER_KEY); several keys are separated by commas.
+const EnvMasterKey = "LITELLM_MASTER_KEY"
+
+const envPrefix = "os.environ/"
+
+// Config is the proxy's configuration.
+type Config struct {
+	ModelList       []ModelEntry     `yaml:"model_list"`
+	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
+	GeneralSettings GeneralSettings  `yaml:"general_settings"`
+	Guardrails      []GuardrailEntry `yaml:"guardrails"`
+	// Unsupported holds the top-level sections of a LiteLLM config this proxy does not read.
+	Unsupported map[string]any `yaml:",inline"`
+}
+
+// ModelEntry is one deployment of model_list.
+type ModelEntry struct {
+	ModelName     string         `yaml:"model_name"`
+	LiteLLMParams ModelParams    `yaml:"litellm_params"`
+	ModelInfo     map[string]any `yaml:"model_info"`
+}
+
+// ModelParams is where a deployment's requests go.
+type ModelParams struct {
+	// Model is "<provider>/<model>": openai/... (OpenAI-compatible, the Responses API) or
+	// anthropic/... (the Anthropic Messages API).
+	Model   string `yaml:"model"`
+	APIBase string `yaml:"api_base"`
+	APIKey  string `yaml:"api_key"`
+	// Timeout is the upstream timeout in seconds (none if 0).
+	Timeout      float64           `yaml:"timeout"`
+	ExtraHeaders map[string]string `yaml:"extra_headers"`
+	// Unsupported holds the LiteLLM parameters this proxy does not use (rpm, tpm, ...).
+	Unsupported map[string]any `yaml:",inline"`
+}
+
+// Provider is the provider of the deployment: the part of Model before the first "/".
+func (p ModelParams) Provider() string {
+	provider, _, _ := strings.Cut(p.Model, "/")
+	return provider
+}
+
+// UpstreamModel is the model name sent upstream: Model without the provider.
+func (p ModelParams) UpstreamModel() string {
+	_, model, ok := strings.Cut(p.Model, "/")
+	if !ok {
+		return p.Model
+	}
+	return model
+}
+
+// LiteLLMSettings are the callbacks (litellm_settings).
+type LiteLLMSettings struct {
+	// Callbacks are logged on success and failure, and their hooks run.
+	Callbacks       StringList `yaml:"callbacks"`
+	SuccessCallback StringList `yaml:"success_callback"`
+	FailureCallback StringList `yaml:"failure_callback"`
+	// CallbackSettings are the settings of each callback, by name.
+	CallbackSettings map[string]map[string]any `yaml:"callback_settings"`
+	Unsupported      map[string]any            `yaml:",inline"`
+}
+
+// GeneralSettings are the proxy's settings (general_settings).
+type GeneralSettings struct {
+	// MasterKey is one key or several; a request must carry one of them.
+	//
+	// TODO(virtual-keys): virtual keys (LiteLLM's /key/generate, stored with ent in SQLite, MySQL or
+	// PostgreSQL via database_url) are not supported yet; only master keys authenticate.
+	MasterKey   StringList     `yaml:"master_key"`
+	Unsupported map[string]any `yaml:",inline"`
+}
+
+// GuardrailEntry is one entry of guardrails.
+type GuardrailEntry struct {
+	GuardrailName string          `yaml:"guardrail_name"`
+	LiteLLMParams GuardrailParams `yaml:"litellm_params"`
+	GuardrailInfo map[string]any  `yaml:"guardrail_info"`
+}
+
+// GuardrailParams are the settings every guardrail has, and the provider's own (Params).
+type GuardrailParams struct {
+	// Guardrail is the provider (e.g. bedrock).
+	Guardrail           string         `yaml:"guardrail"`
+	Mode                guardrail.Mode `yaml:"mode"`
+	DefaultOn           bool           `yaml:"default_on"`
+	MaskRequestContent  bool           `yaml:"mask_request_content"`
+	MaskResponseContent bool           `yaml:"mask_response_content"`
+	Params              map[string]any `yaml:",inline"`
+}
+
+// Base is the configuration every guardrail shares.
+func (g GuardrailEntry) Base() guardrail.Base {
+	return guardrail.Base{
+		Name:                g.GuardrailName,
+		Provider:            g.LiteLLMParams.Guardrail,
+		Mode:                g.LiteLLMParams.Mode,
+		DefaultOn:           g.LiteLLMParams.DefaultOn,
+		MaskRequestContent:  g.LiteLLMParams.MaskRequestContent,
+		MaskResponseContent: g.LiteLLMParams.MaskResponseContent,
+	}
+}
+
+// StringList is a list of strings, written as a YAML list or as one comma-separated string.
+type StringList []string
+
+// UnmarshalYAML reads a list, or splits a string at commas (dropping empty items).
+func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.SequenceNode:
+		var items []string
+		if err := node.Decode(&items); err != nil {
+			return err
+		}
+		*l = nil
+		for _, it := range items {
+			*l = append(*l, splitList(it)...)
+		}
+		return nil
+	case yaml.ScalarNode:
+		if node.Tag == "!!null" {
+			*l = nil
+			return nil
+		}
+		*l = splitList(node.Value)
+		return nil
+	default:
+		return fmt.Errorf("line %d: want a string or a list of strings", node.Line)
+	}
+}
+
+func splitList(s string) []string {
+	var out []string
+	for item := range strings.SplitSeq(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// Path is the config file to load: path if given, else $CONFIG_FILE_PATH (empty if neither is set).
+func Path(path string) string {
+	if path != "" {
+		return path
+	}
+	return os.Getenv(EnvConfigPath)
+}
+
+// Load reads the config file at path.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	cfg, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Parse reads a config from YAML.
+func Parse(b []byte) (*Config, error) {
+	var root yaml.Node
+	if err := yaml.Unmarshal(b, &root); err != nil {
+		return nil, err
+	}
+	if err := resolveEnv(&root); err != nil {
+		return nil, err
+	}
+	cfg := &Config{}
+	if root.Kind != 0 {
+		// re-encode the resolved tree so the decoder can check for unknown fields
+		resolved, err := yaml.Marshal(&root)
+		if err != nil {
+			return nil, err
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(resolved))
+		dec.KnownFields(true)
+		if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+	}
+	if len(cfg.GeneralSettings.MasterKey) == 0 {
+		cfg.GeneralSettings.MasterKey = splitList(os.Getenv(EnvMasterKey))
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// resolveEnv replaces every "os.environ/NAME" string with the value of NAME.
+func resolveEnv(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!str" && strings.HasPrefix(n.Value, envPrefix) {
+		name := strings.TrimPrefix(n.Value, envPrefix)
+		v, ok := os.LookupEnv(name)
+		if !ok {
+			return fmt.Errorf("line %d: environment variable %s is not set", n.Line, name)
+		}
+		n.Value = v
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	for _, c := range n.Content {
+		if err := resolveEnv(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Config) validate() error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, g := range c.Guardrails {
+		switch {
+		case g.GuardrailName == "":
+			errs = append(errs, fmt.Errorf("guardrails[%d]: guardrail_name is required", i))
+		case seen[g.GuardrailName]:
+			errs = append(errs, fmt.Errorf("guardrails[%d]: guardrail %q is defined twice", i, g.GuardrailName))
+		}
+		seen[g.GuardrailName] = true
+		if g.LiteLLMParams.Guardrail == "" {
+			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.guardrail is required", i))
+		}
+	}
+	for i, m := range c.ModelList {
+		if m.ModelName == "" || m.LiteLLMParams.Model == "" {
+			errs = append(errs, fmt.Errorf("model_list[%d]: model_name and litellm_params.model are required", i))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// MasterKeys are the keys that authenticate a request.
+func (c *Config) MasterKeys() []string {
+	return slices.Clone(c.GeneralSettings.MasterKey)
+}
+
+// Deployment is the first deployment of model_list named model.
+func (c *Config) Deployment(model string) (ModelParams, bool) {
+	for _, m := range c.ModelList {
+		if m.ModelName == model {
+			return m.LiteLLMParams, true
+		}
+	}
+	return ModelParams{}, false
+}
+
+// UnsupportedKeys lists the settings of a LiteLLM config this proxy ignores, to warn about them.
+func (c *Config) UnsupportedKeys() []string {
+	var out []string
+	add := func(prefix string, m map[string]any) {
+		for k := range m {
+			out = append(out, prefix+k)
+		}
+	}
+	add("", c.Unsupported)
+	add("litellm_settings.", c.LiteLLMSettings.Unsupported)
+	add("general_settings.", c.GeneralSettings.Unsupported)
+	for _, m := range c.ModelList {
+		add("model_list["+m.ModelName+"].litellm_params.", m.LiteLLMParams.Unsupported)
+	}
+	sort.Strings(out)
+	return out
+}

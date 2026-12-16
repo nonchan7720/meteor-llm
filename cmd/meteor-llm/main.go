@@ -1,12 +1,18 @@
-// Command meteor-llm is a lightweight LLM proxy.
+// Command meteor-llm is an LLM proxy with guardrails and callbacks, compatible with LiteLLM's config.
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/nonchan7720/meteor-llm/internal/cli"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "meteor-llm: not implemented yet")
-	os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := cli.Execute(ctx)
+	stop()
+	os.Exit(code)
 }
