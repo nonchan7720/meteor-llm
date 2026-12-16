@@ -17,22 +17,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/auth/bearer"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
 )
 
 // Provider is the `guardrail` value of a Bedrock entry in the config.
@@ -110,39 +106,19 @@ func NewWithClient(base guardrail.Base, p Params, client API) *Guardrail {
 // Base implements guardrail.Guardrail.
 func (g *Guardrail) Base() *guardrail.Base { return &g.base }
 
-// regionName follows LiteLLM: the param, else AWS_REGION_NAME, else AWS_REGION, else us-west-2.
-func regionName(p Params) string {
-	for _, v := range []string{p.AWSRegionName, os.Getenv("AWS_REGION_NAME"), os.Getenv("AWS_REGION")} {
-		if v != "" {
-			return v
-		}
-	}
-	return "us-west-2"
-}
-
 func newClient(ctx context.Context, p Params) (*bedrockruntime.Client, error) {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(regionName(p))}
-	if p.AWSProfileName != "" {
-		opts = append(opts, config.WithSharedConfigProfile(p.AWSProfileName))
-	}
-	if p.AWSAccessKeyID != "" && p.AWSSecretAccessKey != "" {
-		opts = append(opts, config.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(p.AWSAccessKeyID, p.AWSSecretAccessKey, p.AWSSessionToken)))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	cfg, err := awsconfig.FromCredentials(ctx, awsconfig.Credentials{
+		Region:          p.AWSRegionName,
+		AccessKeyID:     p.AWSAccessKeyID,
+		SecretAccessKey: p.AWSSecretAccessKey,
+		SessionToken:    p.AWSSessionToken,
+		ProfileName:     p.AWSProfileName,
+		RoleName:        p.AWSRoleName,
+		SessionName:     p.AWSSessionName,
+		ExternalID:      p.AWSExternalID,
+	})
 	if err != nil {
 		return nil, err
-	}
-	if p.AWSRoleName != "" {
-		cfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), p.AWSRoleName,
-			func(o *stscreds.AssumeRoleOptions) {
-				if p.AWSSessionName != "" {
-					o.RoleSessionName = p.AWSSessionName
-				}
-				if p.AWSExternalID != "" {
-					o.ExternalID = aws.String(p.AWSExternalID)
-				}
-			}))
 	}
 	return bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
 		if p.AWSBedrockRuntimeEndpoint != "" {

@@ -7,7 +7,6 @@ package callback
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -163,18 +162,3 @@ func (m *Manager) Close(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
-
-// Settings are the init params of a callback (`callback_settings.<name>` in the config).
-type Settings map[string]any
-
-// Decode decodes the settings into out (a struct with json tags).
-func (s Settings) Decode(out any) error {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, out)
-}
-
-// Factory builds the callback registered under a name.
-type Factory func(settings Settings) (any, error)

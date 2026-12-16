@@ -42,6 +42,10 @@ type Config struct {
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
 	GeneralSettings GeneralSettings  `yaml:"general_settings"`
 	Guardrails      []GuardrailEntry `yaml:"guardrails"`
+	// CallbackSettings are the settings of each callback, by name (a top-level section, as in
+	// LiteLLM). An entry with `callback_type: generic_api` defines a generic_api callback under its
+	// own name.
+	CallbackSettings map[string]map[string]any `yaml:"callback_settings"`
 	// Unsupported holds the top-level sections of a LiteLLM config this proxy does not read.
 	Unsupported map[string]any `yaml:",inline"`
 }
@@ -73,9 +77,11 @@ type LiteLLMSettings struct {
 	Callbacks       StringList `yaml:"callbacks"`
 	SuccessCallback StringList `yaml:"success_callback"`
 	FailureCallback StringList `yaml:"failure_callback"`
-	// CallbackSettings are the settings of each callback, by name.
-	CallbackSettings map[string]map[string]any `yaml:"callback_settings"`
-	Unsupported      map[string]any            `yaml:",inline"`
+	// S3CallbackParams are the settings of the s3 / s3_v2 callback.
+	S3CallbackParams map[string]any `yaml:"s3_callback_params"`
+	// GenericLoggerHeaders are headers every generic_api callback sends.
+	GenericLoggerHeaders map[string]string `yaml:"generic_logger_headers"`
+	Unsupported          map[string]any    `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).

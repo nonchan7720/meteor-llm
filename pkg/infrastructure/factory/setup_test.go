@@ -46,15 +46,15 @@ litellm_settings:
   callbacks: [rec]
   success_callback: [rec]
   failure_callback: [other]
-  callback_settings:
-    rec: {endpoint: x}
+callback_settings:
+  rec: {endpoint: x}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	reg := factory.CallbackTypes()
 	var built []*recorder
-	reg.Register(func(s callback.Settings) (any, error) {
+	reg.Register(func(s callback.Settings, _ *slog.Logger) (any, error) {
 		r := &recorder{settings: s}
 		built = append(built, r)
 		return r, nil
@@ -69,5 +69,81 @@ litellm_settings:
 	cfg.LiteLLMSettings.Callbacks = append(cfg.LiteLLMSettings.Callbacks, "missing")
 	if _, err := factory.Callbacks(cfg, reg, slog.Default()); err == nil {
 		t.Error("unknown callback accepted")
+	}
+}
+
+func TestCallbackSettings(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+litellm_settings:
+  callbacks: [s3_v2, generic_api, my_hook]
+  s3_callback_params: {s3_bucket_name: logs}
+  generic_logger_headers: {x-team: a}
+callback_settings:
+  generic_api: {endpoint: ignored}
+  my_hook: {callback_type: generic_api, endpoint: "https://hooks.example.com", headers: {x-k: v}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := factory.CallbackTypes()
+	got := map[string][]callback.Settings{}
+	rec := func(name string) callback.Factory {
+		return func(s callback.Settings, _ *slog.Logger) (any, error) {
+			got[name] = append(got[name], s)
+			return &recorder{settings: s}, nil
+		}
+	}
+	reg.Register(rec("s3"), "s3", "s3_v2")
+	reg.Register(rec("generic_api"), "generic_api")
+	if _, err := factory.Callbacks(cfg, reg, slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got["s3"]) != 1 || got["s3"][0]["s3_bucket_name"] != "logs" {
+		t.Errorf("s3 settings: %v", got["s3"])
+	}
+	// the plain generic_api takes its endpoint from the environment, as in LiteLLM; a named one
+	// (callback_type: generic_api) is built with the same factory and its own settings
+	g := got["generic_api"]
+	if len(g) != 2 {
+		t.Fatalf("generic_api built %d times", len(g))
+	}
+	if _, ok := g[0]["endpoint"]; ok {
+		t.Errorf("plain generic_api took callback_settings: %v", g[0])
+	}
+	if g[1]["endpoint"] != "https://hooks.example.com" {
+		t.Errorf("named generic_api settings: %v", g[1])
+	}
+	for _, s := range g {
+		if h, _ := s["generic_logger_headers"].(map[string]string); h["x-team"] != "a" {
+			t.Errorf("generic_logger_headers: %v", s)
+		}
+	}
+
+	cfg.CallbackSettings["my_hook"] = map[string]any{"callback_type": "generic_api"}
+	if _, err := factory.Callbacks(cfg, reg, slog.Default()); err == nil {
+		t.Error("a named generic_api callback without an endpoint was accepted")
+	}
+}
+
+func TestBuiltinCallbacks(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER", "console")
+	cfg, err := config.Parse([]byte(`
+litellm_settings:
+  callbacks: [otel, my_hook]
+callback_settings:
+  my_hook: {callback_type: generic_api, endpoint: "http://127.0.0.1:9", headers: {}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := factory.Callbacks(cfg, factory.CallbackTypes(), slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Callbacks()) != 2 {
+		t.Errorf("callbacks: %d", len(m.Callbacks()))
+	}
+	if err := m.Close(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

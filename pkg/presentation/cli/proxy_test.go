@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -22,6 +23,12 @@ func TestProxyServer(t *testing.T) {
 		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
 	}))
 	defer provider.Close()
+	logs := make(chan []byte, 10)
+	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		logs <- b
+	}))
+	defer collector.Close()
 	t.Setenv("TEST_ANTHROPIC_KEY", "sk-ant")
 	t.Setenv("TEST_MASTER_KEYS", "sk-a,sk-b")
 	p := filepath.Join(t.TempDir(), "config.yaml")
@@ -31,6 +38,10 @@ model_list:
     litellm_params: {model: anthropic/claude-x, api_base: `+provider.URL+`, api_key: os.environ/TEST_ANTHROPIC_KEY}
 general_settings:
   master_key: os.environ/TEST_MASTER_KEYS
+litellm_settings:
+  callbacks: [audit]
+callback_settings:
+  audit: {callback_type: generic_api, endpoint: `+collector.URL+`, headers: {}}
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +77,19 @@ general_settings:
 	cancel()
 	if err := <-done; err != nil {
 		t.Errorf("shutdown: %v", err)
+	}
+	// the generic_api callback flushes on shutdown
+	select {
+	case b := <-logs:
+		var payloads []map[string]any
+		if err := json.Unmarshal(b, &payloads); err != nil || len(payloads) != 1 {
+			t.Fatalf("logged %s: %v", b, err)
+		}
+		if p := payloads[0]; p["status"] != "success" || p["model_group"] != "claude" || p["call_type"] != "anthropic_messages" {
+			t.Errorf("payload: status %v model_group %v call_type %v", p["status"], p["model_group"], p["call_type"])
+		}
+	default:
+		t.Error("the callback logged nothing")
 	}
 }
 

@@ -41,9 +41,13 @@ litellm_settings:
   callbacks: ["generic_api"]
   success_callback: os.environ/SUCCESS_CALLBACKS
   failure_callback: datadog
-  callback_settings:
-    generic_api:
-      endpoint: https://logs.example.com
+  s3_callback_params:
+    s3_bucket_name: logs
+  generic_logger_headers:
+    x-team: a
+callback_settings:
+  generic_api:
+    endpoint: https://logs.example.com
 general_settings:
   master_key: os.environ/MASTER_KEYS
 guardrails:
@@ -79,8 +83,14 @@ func TestLoad(t *testing.T) {
 		!reflect.DeepEqual(s.FailureCallback, config.StringList{"datadog"}) {
 		t.Errorf("callbacks: %+v", s)
 	}
-	if s.CallbackSettings["generic_api"]["endpoint"] != "https://logs.example.com" {
-		t.Errorf("callback settings: %v", s.CallbackSettings)
+	if cfg.CallbackSettings["generic_api"]["endpoint"] != "https://logs.example.com" {
+		t.Errorf("callback settings: %v", cfg.CallbackSettings)
+	}
+	if s.S3CallbackParams["s3_bucket_name"] != "logs" || s.GenericLoggerHeaders["x-team"] != "a" {
+		t.Errorf("s3 / generic settings: %+v", s)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported: %v", keys)
 	}
 	if !reflect.DeepEqual(cfg.MasterKeys(), []string{"sk-1", "sk-2"}) {
 		t.Errorf("master keys: %v", cfg.MasterKeys())
