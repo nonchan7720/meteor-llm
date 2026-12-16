@@ -110,14 +110,12 @@ func (s *mbStream) flush(emit translate.Emit) error {
 	queue := s.queue
 	s.queue = nil
 	for _, chunk := range queue {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(chunk); err != nil {
+		data, err := translate.Marshal(chunk)
+		if err != nil {
 			return fmt.Errorf("messagesbridge: encode %v event: %w", chunk["type"], err)
 		}
 		name, _ := chunk["type"].(string)
-		emit(name, bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+		emit(name, data)
 	}
 	return nil
 }
