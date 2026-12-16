@@ -88,7 +88,9 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	if err != nil {
 		return nil, err
 	}
-	base := cmpOr(d.AWS.RuntimeEndpoint, d.APIBase)
+	// LiteLLM's converse route: aws_bedrock_runtime_endpoint, else AWS_BEDROCK_RUNTIME_ENDPOINT, else
+	// api_base, else the region's
+	base := cmpOr(d.AWS.RuntimeEndpoint, os.Getenv("AWS_BEDROCK_RUNTIME_ENDPOINT"), d.APIBase)
 	if base == "" {
 		ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(conn.cfg.Region)})
 		if err != nil {
