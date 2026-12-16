@@ -1,0 +1,2572 @@
+[
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "sampling anthropic.claude-3-haiku-20240307-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "sampling us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "sampling us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "sampling global.anthropic.claude-opus-4-6-v1",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: anthropic.claude-opus-4-7 does not support temperature=0.3. Only temperature=1 is supported. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "sampling anthropic.claude-opus-4-7"
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: anthropic.claude-fable-5-1 does not support temperature=0.3. Only temperature=1 is supported. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "anthropic.claude-fable-5-1",
+  "name": "sampling anthropic.claude-fable-5-1"
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "sampling amazon.nova-pro-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "us.amazon.nova-2-lite-v1:0",
+  "name": "sampling us.amazon.nova-2-lite-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "sampling meta.llama3-1-8b-instruct-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "mistral.mistral-large-2407-v1:0",
+  "name": "sampling mistral.mistral-large-2407-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "sampling openai.gpt-oss-120b-1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: us.openai.gpt-5.6-sol does not support temperature=0.3. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "sampling us.openai.gpt-5.6-sol"
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "us.deepseek.r1-v1:0",
+  "name": "sampling us.deepseek.r1-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "acme.zz-unlisted-v1:0",
+  "name": "sampling acme.zz-unlisted-v1:0",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 100,
+   "stop": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "top_p": 0.9
+  },
+  "model": "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+  "name": "sampling arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+  "want": {
+   "maxTokens": 100,
+   "stopSequences": [
+    "END",
+    "STOP"
+   ],
+   "temperature": 0.3,
+   "topP": 0.9
+  }
+ },
+ {
+  "chat": {
+   "max_completion_tokens": 50
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "max_completion_tokens",
+  "want": {
+   "maxTokens": 50
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 3
+  },
+  "model": "us.openai.gpt-5.5",
+  "name": "max_tokens raised for gpt",
+  "want": {
+   "maxTokens": 16
+  }
+ },
+ {
+  "chat": {
+   "stop": "END"
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "stop string",
+  "want": {
+   "stopSequences": [
+    "END"
+   ]
+  }
+ },
+ {
+  "chat": {
+   "stop": ""
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "stop empty string",
+  "want": {}
+ },
+ {
+  "chat": {
+   "stop": [
+    "x"
+   ]
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "stop dropped for gpt 5.6",
+  "want": {}
+ },
+ {
+  "chat": {
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "stream",
+  "want": {
+   "stream": true
+  }
+ },
+ {
+  "chat": {
+   "temperature": 1
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "opus 4.7 temperature 1",
+  "want": {
+   "temperature": 1
+  }
+ },
+ {
+  "chat": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tools",
+  "want": {
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    },
+    {
+     "function": {
+      "name": "get_time",
+      "parameters": {
+       "properties": {},
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tool_choice": "auto",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool_choice auto",
+  "want": {
+   "tool_choice": {
+    "auto": {}
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tool_choice": "required",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool_choice required",
+  "want": {
+   "tool_choice": {
+    "any": {}
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tool_choice": {
+    "function": {
+     "name": "1 lookup.user!"
+    },
+    "type": "function"
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "1 lookup.user!",
+      "parameters": {
+       "properties": {
+        "id": {
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool_choice named",
+  "want": {
+   "tool_choice": {
+    "tool": {
+     "name": "a1_lookup_user_"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "1 lookup.user!",
+      "parameters": {
+       "properties": {
+        "id": {
+         "type": "integer"
+        }
+       },
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "tool_choice": "none",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: Bedrock doesn't support tool_choice=none. To drop it from the call, set `litellm.drop_params = True.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool_choice none"
+ },
+ {
+  "chat": {
+   "tool_choice": "sometimes",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: Bedrock doesn't support tool_choice=sometimes. Supported tool_choice values=['auto', 'required', json object]. To drop it from the call, set `litellm.drop_params = True.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "tool_choice bad"
+ },
+ {
+  "chat": {
+   "tool_choice": "required",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: anthropic.claude-fable-5-1 does not support forced tool use (tool_choice='required' or a named tool). Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set `litellm.drop_params = True` to downgrade to 'auto' automatically.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "anthropic.claude-fable-5-1",
+  "name": "tool_choice required fable"
+ },
+ {
+  "chat": {
+   "parallel_tool_calls": false,
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "parallel_tool_calls false",
+  "want": {
+   "_parallel_tool_use_config": {
+    "tool_choice": {
+     "disable_parallel_tool_use": true,
+     "type": "auto"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "stream": true,
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.meta.llama3-3-70b-instruct-v1:0",
+  "name": "llama 3.3 tools stream",
+  "want": {
+   "fake_stream": true,
+   "stream": true,
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "type": "text"
+   }
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "response_format text",
+  "want": {}
+ },
+ {
+  "chat": {
+   "response_format": {
+    "type": "json_object"
+   }
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "response_format json_object",
+  "want": {
+   "json_mode": true
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "response_format json_schema anthropic.claude-3-haiku-20240307-v1:0",
+  "want": {
+   "json_mode": true,
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "response_format json_schema us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "want": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "description": "A person",
+       "name": "person",
+       "schema": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}, \"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "response_format json_schema global.anthropic.claude-opus-4-6-v1",
+  "want": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "description": "A person",
+       "name": "person",
+       "schema": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}, \"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "response_format json_schema anthropic.claude-opus-4-7",
+  "want": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "anthropic.claude-fable-5-1",
+  "name": "response_format json_schema anthropic.claude-fable-5-1",
+  "want": {
+   "json_mode": true,
+   "outputConfig": {
+    "textFormat": {
+     "structure": {
+      "jsonSchema": {
+       "description": "A person",
+       "name": "person",
+       "schema": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\"}, \"age\": {\"type\": \"integer\"}, \"tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}"
+      }
+     },
+     "type": "json_schema"
+    }
+   }
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "response_format json_schema amazon.nova-pro-v1:0",
+  "want": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "meta.llama3-1-8b-instruct-v1:0",
+  "name": "response_format json_schema meta.llama3-1-8b-instruct-v1:0",
+  "want": {
+   "json_mode": true,
+   "tools": [
+    {
+     "function": {
+      "description": "A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "response_format json_schema openai.gpt-oss-120b-1:0",
+  "want": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   }
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "response_format json_schema us.openai.gpt-5.6-sol",
+  "want": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   },
+   "stream": true
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "response_format json_schema stream",
+  "want": {
+   "fake_stream": true,
+   "json_mode": true,
+   "stream": true,
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "response_schema": {
+     "properties": {
+      "age": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "tags": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "name",
+      "age"
+     ],
+     "type": "object"
+    },
+    "type": "json_object"
+   }
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "response_format response_schema",
+  "want": {
+   "json_mode": true,
+   "tool_choice": {
+    "tool": {
+     "name": "json_tool_call"
+    }
+   },
+   "tools": [
+    {
+     "function": {
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "response_format": {
+    "json_schema": {
+     "description": "A person",
+     "name": "person",
+     "schema": {
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     }
+    },
+    "type": "json_schema"
+   },
+   "thinking": {
+    "budget_tokens": 2000,
+    "type": "enabled"
+   }
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "response_format with thinking",
+  "want": {
+   "json_mode": true,
+   "maxTokens": 6096,
+   "thinking": {
+    "budget_tokens": 2000,
+    "type": "enabled"
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text. A person",
+      "name": "json_tool_call",
+      "parameters": {
+       "properties": {
+        "age": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 8000,
+   "thinking": {
+    "budget_tokens": 2000,
+    "type": "enabled"
+   }
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking claude 3.7",
+  "want": {
+   "maxTokens": 8000,
+   "thinking": {
+    "budget_tokens": 2000,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 100,
+    "type": "enabled"
+   }
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking budget clamp",
+  "want": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 3000,
+    "type": "enabled"
+   }
+  },
+  "model": "anthropic.claude-sonnet-4-20250514-v1:0",
+  "name": "thinking without max_tokens",
+  "want": {
+   "maxTokens": 7096,
+   "thinking": {
+    "budget_tokens": 3000,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "type": "adaptive"
+   }
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "thinking adaptive on legacy model",
+  "want": {
+   "maxTokens": 6144,
+   "thinking": {
+    "budget_tokens": 2048,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 1000,
+   "thinking": {
+    "type": "adaptive"
+   }
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "thinking adaptive on legacy model small max",
+  "want": {
+   "maxTokens": 1000
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 1500,
+   "thinking": {
+    "type": "adaptive"
+   }
+  },
+  "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+  "name": "thinking adaptive on legacy model capped",
+  "want": {
+   "maxTokens": 1500,
+   "thinking": {
+    "budget_tokens": 1499,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "type": "adaptive"
+   }
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "thinking adaptive on adaptive model",
+  "want": {
+   "thinking": {
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 4000,
+    "type": "enabled"
+   }
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "thinking enabled on opus 4.7",
+  "want": {
+   "output_config": {
+    "effort": "medium"
+   },
+   "thinking": {
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 4000,
+    "type": "enabled"
+   }
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "thinking enabled on opus 4.6",
+  "want": {
+   "maxTokens": 8096,
+   "thinking": {
+    "budget_tokens": 4000,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tool_choice": "required",
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "thinking forces tool_choice auto",
+  "want": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   },
+   "tool_choice": {
+    "auto": {}
+   },
+   "tools": [
+    {
+     "function": {
+      "description": "Get the weather",
+      "name": "get_weather",
+      "parameters": {
+       "properties": {
+        "city": {
+         "type": "string"
+        },
+        "unit": {
+         "enum": [
+          "c",
+          "f"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      }
+     },
+     "type": "function"
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  },
+  "model": "us.deepseek.r1-v1:0",
+  "name": "thinking on deepseek dropped",
+  "want": {}
+ },
+ {
+  "chat": {
+   "reasoning_effort": "minimal"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort minimal claude 3.7",
+  "want": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort low claude 3.7",
+  "want": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "medium"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort medium claude 3.7",
+  "want": {
+   "maxTokens": 6144,
+   "thinking": {
+    "budget_tokens": 2048,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort high claude 3.7",
+  "want": {
+   "maxTokens": 8192,
+   "thinking": {
+    "budget_tokens": 4096,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "xhigh"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort xhigh claude 3.7",
+  "want": {
+   "maxTokens": 12288,
+   "thinking": {
+    "budget_tokens": 8192,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort max claude 3.7",
+  "want": {
+   "maxTokens": 20480,
+   "thinking": {
+    "budget_tokens": 16384,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "none"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort none claude 3.7",
+  "want": {}
+ },
+ {
+  "chat": {
+   "reasoning_effort": "bogus"
+  },
+  "error": {
+   "message": "litellm.BadRequestError: Unmapped reasoning effort: 'bogus'. Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.",
+   "status": 400,
+   "type": "BadRequestError"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort bogus claude 3.7"
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "reasoning_effort low opus 4.6",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "low"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "reasoning_effort high opus 4.6",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "high"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "xhigh"
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "reasoning_effort xhigh opus 4.6",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "max"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "reasoning_effort max opus 4.6",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "max"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "none"
+  },
+  "model": "global.anthropic.claude-opus-4-6-v1",
+  "name": "reasoning_effort none opus 4.6",
+  "want": {}
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "reasoning_effort high opus 4.7",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "high"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "us.anthropic.claude-opus-4-8",
+  "name": "reasoning_effort high opus 4.8",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "high"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "xhigh"
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "reasoning_effort xhigh opus 4.7",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "xhigh"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "xhigh"
+  },
+  "model": "us.anthropic.claude-opus-4-8",
+  "name": "reasoning_effort xhigh opus 4.8",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "xhigh"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "reasoning_effort max opus 4.7",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "max"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "us.anthropic.claude-opus-4-8",
+  "name": "reasoning_effort max opus 4.8",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "max"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "us.anthropic.claude-sonnet-4-6",
+  "name": "reasoning_effort sonnet 4.6 max",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "max"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "anthropic.claude-fable-5-1",
+  "name": "reasoning_effort fable",
+  "want": {
+   "_output_config_normalized": true,
+   "output_config": {
+    "effort": "low"
+   },
+   "thinking": {
+    "display": "summarized",
+    "type": "adaptive"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "none"
+  },
+  "model": "anthropic.claude-fable-5-1",
+  "name": "reasoning_effort fable none",
+  "want": {}
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "openai.gpt-oss-120b-1:0",
+  "name": "reasoning_effort gpt-oss",
+  "want": {
+   "reasoning_effort": "high"
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "medium"
+  },
+  "model": "us.openai.gpt-5.5",
+  "name": "reasoning_effort gpt 5.5",
+  "want": {
+   "reasoning": {
+    "effort": "medium"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "none"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort none gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "none"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "minimal"
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: us.openai.gpt-5.6-sol does not support reasoning_effort=minimal. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort minimal gpt 5.6"
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort low gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "low"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "medium"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort medium gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "medium"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "high"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort high gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "high"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "xhigh"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort xhigh gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "xhigh"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "max"
+  },
+  "model": "us.openai.gpt-5.6-sol",
+  "name": "reasoning_effort max gpt 5.6",
+  "want": {
+   "reasoning": {
+    "effort": "max"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "medium"
+  },
+  "model": "us.amazon.nova-2-lite-v1:0",
+  "name": "reasoning_effort nova 2",
+  "want": {
+   "reasoningConfig": {
+    "maxReasoningEffort": "medium",
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "minimal"
+  },
+  "error": {
+   "message": "litellm.BadRequestError: Invalid reasoning_effort value 'minimal' for Nova 2 models. Supported values: ['low', 'medium', 'high']",
+   "status": 400,
+   "type": "BadRequestError"
+  },
+  "model": "us.amazon.nova-2-lite-v1:0",
+  "name": "reasoning_effort nova 2 bad"
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "us.deepseek.r1-v1:0",
+  "name": "reasoning_effort deepseek r1",
+  "want": {}
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "deepseek.v3-v1:0",
+  "name": "reasoning_effort deepseek v3",
+  "want": {
+   "reasoning_effort": "low"
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "acme.zz-unlisted-v1:0",
+  "name": "reasoning_effort unknown",
+  "want": {
+   "reasoning_effort": "low"
+  }
+ },
+ {
+  "chat": {
+   "reasoning_effort": "low"
+  },
+  "model": "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+  "name": "reasoning_effort arn",
+  "want": {
+   "maxTokens": 5120,
+   "thinking": {
+    "budget_tokens": 1024,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "max_tokens": 9000,
+   "reasoning_effort": "high"
+  },
+  "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+  "name": "reasoning_effort with max_tokens",
+  "want": {
+   "maxTokens": 9000,
+   "thinking": {
+    "budget_tokens": 4096,
+    "type": "enabled"
+   }
+  }
+ },
+ {
+  "chat": {
+   "output_config": {
+    "effort": "high"
+   }
+  },
+  "model": "us.anthropic.claude-opus-4-5-20251101-v1:0",
+  "name": "output_config effort opus 4.5",
+  "want": {
+   "output_config": {
+    "effort": "high"
+   }
+  }
+ },
+ {
+  "chat": {
+   "output_config": {
+    "effort": "max"
+   }
+  },
+  "model": "anthropic.claude-opus-4-7",
+  "name": "output_config effort ceiling",
+  "want": {
+   "output_config": {
+    "effort": "max"
+   }
+  }
+ },
+ {
+  "chat": {
+   "service_tier": "priority"
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "service_tier priority",
+  "want": {
+   "serviceTier": {
+    "type": "priority"
+   }
+  }
+ },
+ {
+  "chat": {
+   "service_tier": "standard"
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "service_tier standard",
+  "want": {
+   "serviceTier": {
+    "type": "default"
+   }
+  }
+ },
+ {
+  "chat": {
+   "service_tier": "auto"
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "service_tier auto",
+  "want": {}
+ },
+ {
+  "chat": {
+   "service_tier": "turbo"
+  },
+  "error": {
+   "message": "litellm.UnsupportedParamsError: amazon.nova-pro-v1:0 does not support service_tier='turbo' on this Bedrock route, which takes auto, standard, or one of default, flex, priority, reserved. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+   "status": 400,
+   "type": "UnsupportedParamsError"
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "service_tier bad"
+ },
+ {
+  "chat": {
+   "requestMetadata": {
+    "team": "a"
+   }
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "requestMetadata",
+  "want": {
+   "requestMetadata": {
+    "team": "a"
+   }
+  }
+ },
+ {
+  "chat": {
+   "web_search_options": {}
+  },
+  "model": "amazon.nova-pro-v1:0",
+  "name": "web_search_options nova",
+  "want": {
+   "tools": [
+    {
+     "systemTool": {
+      "name": "nova_grounding"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "chat": {
+   "metadata": {
+    "a": "b"
+   },
+   "n": 1,
+   "user": "u1"
+  },
+  "model": "anthropic.claude-3-haiku-20240307-v1:0",
+  "name": "user and metadata ignored",
+  "want": {}
+ }
+]
