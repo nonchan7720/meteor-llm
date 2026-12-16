@@ -4,7 +4,6 @@ package live
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 )
@@ -76,14 +75,64 @@ func TestBedrockMessagesStream(t *testing.T) {
 	}
 }
 
-// TestBedrockResponses: the Responses API is not sent to a Bedrock deployment of Claude yet (LiteLLM
-// sends it through Converse), so it is refused before anything is sent.
+// TestBedrockResponses: a Responses request to a Bedrock deployment goes to Converse (as LiteLLM's
+// chat bridge), for Claude and for Nova alike, and comes back as the Responses API's.
 func TestBedrockResponses(t *testing.T) {
-	r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{"model": bedrockModelName, "input": "hi"})
+	for _, m := range []struct{ name, model string }{{bedrockModelName, bedrockModel}, {novaModelName, novaModel}} {
+		t.Run(m.name, func(t *testing.T) {
+			mark := logs.mark()
+			var got responsesReply
+			r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{
+				"model": m.name, "instructions": "Be brief.", "input": "Say hello.", "max_output_tokens": 100,
+			})
+			if err == nil {
+				err = r.decode(&got)
+			}
+			switch {
+			case err != nil:
+				t.Fatal(err)
+			case got.Object != "response" || got.Status != "completed":
+				t.Errorf("object %q, status %q", got.Object, got.Status)
+			case !strings.Contains(got.text(), "[ministack mock") || !strings.Contains(got.text(), m.model):
+				t.Errorf("text %q", got.text())
+			case got.Usage.InputTokens <= 0 || got.Usage.OutputTokens <= 0:
+				t.Errorf("usage %+v", got.Usage)
+			}
+			if err := checkLogged(mark, "aresponses"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// TestBedrockResponsesStream: ConverseStream's events come back as the Responses API's events.
+func TestBedrockResponsesStream(t *testing.T) {
+	mark := logs.mark()
+	r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{"model": novaModelName, "input": "Say hello.", "stream": true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.status != http.StatusBadRequest || !strings.Contains(string(r.body), "Converse") {
-		t.Errorf("HTTP %d: %s", r.status, truncate(r.body))
+	evs, err := events(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) < 3 || evs[0].data["type"] != "response.created" || evs[len(evs)-1].data["type"] != "response.completed" {
+		t.Fatalf("events %v", types(evs))
+	}
+	var deltas strings.Builder
+	var done string
+	for _, e := range evs {
+		switch e.data["type"] {
+		case "response.output_text.delta":
+			fmt.Fprint(&deltas, e.data["delta"])
+		case "response.output_text.done":
+			done = fmt.Sprint(e.data["text"])
+		}
+	}
+	if deltas.String() != done || !strings.Contains(done, "[ministack mock") {
+		t.Errorf("deltas %q, done %q", deltas.String(), done)
+	}
+	if err := checkLogged(mark, "aresponses"); err != nil {
+		t.Error(err)
 	}
 }

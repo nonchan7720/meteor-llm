@@ -34,7 +34,10 @@ const (
 	// bedrock-runtime answers InvokeModel with a canned reply
 	bedrockModelName = "claude-bedrock"
 	bedrockModel     = "anthropic.claude-3-haiku-20240307-v1:0"
-	ministackImage   = "ministackorg/ministack:1.6.0@sha256:002b85c32d9a2ef07d3ee647c04268efdf38dd8967cba6c93d64d78a81de22d5"
+	// novaModelName is a Bedrock deployment of a model LiteLLM sends through Converse alone
+	novaModelName  = "nova-bedrock"
+	novaModel      = "amazon.nova-lite-v1:0"
+	ministackImage = "ministackorg/ministack:1.6.0@sha256:002b85c32d9a2ef07d3ee647c04268efdf38dd8967cba6c93d64d78a81de22d5"
 )
 
 var (
@@ -168,12 +171,19 @@ func startMeteor(dir, bin string) (func(), error) {
       aws_region_name: us-east-1
       aws_access_key_id: test
       aws_secret_access_key: test
+  - model_name: %s
+    litellm_params:
+      model: bedrock/%s
+      aws_bedrock_runtime_endpoint: %s
+      aws_region_name: us-east-1
+      aws_access_key_id: test
+      aws_secret_access_key: test
 general_settings:
   master_key: %s
   database_url: sqlite://%s
 litellm_settings:
   callbacks: ["generic_api"]
-`, modelName, poolModel, poolURL, poolKey, bedrockModelName, bedrockModel, ministackURL, masterKey, filepath.Join(dir, "keys.db"))
+`, modelName, poolModel, poolURL, poolKey, bedrockModelName, bedrockModel, ministackURL, novaModelName, novaModel, ministackURL, masterKey, filepath.Join(dir, "keys.db"))
 	path := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		return func() {}, err

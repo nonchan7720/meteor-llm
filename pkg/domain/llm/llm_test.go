@@ -2,7 +2,6 @@ package llm_test
 
 import (
 	"encoding/base64"
-	"slices"
 	"testing"
 	"time"
 
@@ -64,33 +63,50 @@ func TestProviderFor(t *testing.T) {
 // whose id names Claude to InvokeModel in the Messages API's format, and the others (and the
 // converse/ route) to Converse, which this proxy does not speak yet.
 func TestDeploymentAPI(t *testing.T) {
+	const (
+		ant      = llm.ProviderAnthropic
+		converse = llm.ProviderBedrockConverse
+	)
+	msgs, resp, count := hook.CallTypeAnthropicMessages, hook.CallTypeResponses, hook.CallTypeAnthropicCountTokens
 	for _, tt := range []struct {
 		provider llm.Provider
 		model    string
-		api      llm.Provider
-		serves   []hook.CallType
+		// api is the API of the Messages and the Responses API, in that order
+		api [2]llm.Provider
 	}{
-		{llm.ProviderOpenAI, "gpt-5", llm.ProviderOpenAI, []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens}},
-		{llm.ProviderAnthropic, "claude-sonnet-4-5", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens, hook.CallTypeResponses}},
-		{llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
-		{llm.ProviderBedrock, "us.anthropic.claude-sonnet-4-5-20250929-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
-		{llm.ProviderBedrock, "invoke/anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
-		{llm.ProviderBedrock, "us-west-2/anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
-		{llm.ProviderBedrock, "converse/anthropic.claude-3-haiku-20240307-v1:0", "", nil},
-		{llm.ProviderBedrock, "amazon.nova-pro-v1:0", "", nil},
-		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", "", nil},
-		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
-		{llm.ProviderBedrock, "mantle/anthropic.claude-3-haiku-20240307-v1:0", "", nil},
-		{llm.ProviderBedrock, "claude_platform/claude-sonnet-4-5", "", nil},
+		{llm.ProviderOpenAI, "gpt-5", [2]llm.Provider{llm.ProviderOpenAI, llm.ProviderOpenAI}},
+		{llm.ProviderAnthropic, "claude-sonnet-4-5", [2]llm.Provider{ant, ant}},
+		// Claude: the Messages API through InvokeModel, the Responses API through Converse
+		{llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{ant, converse}},
+		{llm.ProviderBedrock, "us.anthropic.claude-sonnet-4-5-20250929-v1:0", [2]llm.Provider{ant, converse}},
+		{llm.ProviderBedrock, "us-west-2/anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{ant, converse}},
+		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{ant, converse}},
+		// invoke/ sends the Responses API to InvokeModel's chat format, which is not served
+		{llm.ProviderBedrock, "invoke/anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{ant, ""}},
+		{llm.ProviderBedrock, "converse/anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{converse, converse}},
+		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", [2]llm.Provider{converse, converse}},
+		{llm.ProviderBedrock, "amazon.nova-pro-v1:0", [2]llm.Provider{converse, converse}},
+		{llm.ProviderBedrock, "meta.llama3-1-8b-instruct-v1:0", [2]llm.Provider{converse, converse}},
+		// models LiteLLM sends to InvokeModel, bedrock-runtime's OpenAI surfaces or other APIs
+		{llm.ProviderBedrock, "amazon.titan-text-express-v1", [2]llm.Provider{"", ""}},
+		{llm.ProviderBedrock, "cohere.command-r-plus-v1:0", [2]llm.Provider{"", ""}},
+		{llm.ProviderBedrock, "us.openai.gpt-5.6-luna", [2]llm.Provider{"", ""}},
+		{llm.ProviderBedrock, "gpt-luna-latest", [2]llm.Provider{converse, ""}},
+		{llm.ProviderBedrock, "mantle/anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{"", ""}},
+		{llm.ProviderBedrock, "claude_platform/claude-sonnet-4-5", [2]llm.Provider{"", ""}},
 	} {
 		d := llm.Deployment{Provider: tt.provider, UpstreamModel: tt.model}
-		if got := d.API(); got != tt.api {
-			t.Errorf("%s/%s: API() = %q, want %q", tt.provider, tt.model, got, tt.api)
-		}
-		for _, ct := range []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens} {
-			if got, want := d.Serves(ct), slices.Contains(tt.serves, ct); got != want {
+		for i, ct := range []hook.CallType{msgs, resp} {
+			if got := d.API(ct); got != tt.api[i] {
+				t.Errorf("%s/%s: API(%s) = %q, want %q", tt.provider, tt.model, ct, got, tt.api[i])
+			}
+			if got, want := d.Serves(ct), tt.api[i] != ""; got != want {
 				t.Errorf("%s/%s: Serves(%s) = %v, want %v", tt.provider, tt.model, ct, got, want)
 			}
+		}
+		// count_tokens is not sent to Bedrock
+		if got, want := d.Serves(count), tt.provider != llm.ProviderBedrock; got != want {
+			t.Errorf("%s/%s: Serves(count_tokens) = %v, want %v", tt.provider, tt.model, got, want)
 		}
 	}
 }

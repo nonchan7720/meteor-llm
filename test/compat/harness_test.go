@@ -187,6 +187,13 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_region_name: us-east-1
       aws_access_key_id: AKIDCOMPAT
       aws_secret_access_key: compat-secret
+  - model_name: nova-bedrock
+    litellm_params:
+      model: bedrock/amazon.nova-lite-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
 litellm_settings:
   callbacks: ["generic_api"]
 general_settings:
@@ -434,6 +441,12 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 	for k, v := range rep.Header {
 		w.Header().Set(k, v)
 	}
+	if rep.ContentType == converseStreamType {
+		w.Header().Set("Content-Type", eventStreamType)
+		w.WriteHeader(rep.Status)
+		writeConverseStream(w, rep.Body)
+		return
+	}
 	w.Header().Set("Content-Type", rep.ContentType)
 	w.WriteHeader(rep.Status)
 	if rep.ContentType == eventStreamType {
@@ -472,6 +485,33 @@ func writeEventStream(w http.ResponseWriter, sse string) {
 			{Name: ":event-type", Value: eventstream.StringValue("chunk")},
 			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
 		}, Payload: payload})
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// converseStreamType is Bedrock's ConverseStream: a reply of this type is written as Bedrock's
+// event stream, an event for each server-sent event of its body, of the event's type.
+const converseStreamType = "application/vnd.amazon.eventstream+converse"
+
+func writeConverseStream(w http.ResponseWriter, sse string) {
+	enc := eventstream.NewEncoder()
+	flusher, _ := w.(http.Flusher)
+	for ev := range strings.SplitSeq(strings.TrimSpace(sse), "\n\n") {
+		var name, data string
+		for line := range strings.SplitSeq(ev, "\n") {
+			if v, ok := strings.CutPrefix(line, "event: "); ok {
+				name = v
+			} else if v, ok := strings.CutPrefix(line, "data: "); ok {
+				data = v
+			}
+		}
+		_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
+			{Name: ":message-type", Value: eventstream.StringValue("event")},
+			{Name: ":event-type", Value: eventstream.StringValue(name)},
+			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+		}, Payload: []byte(data)})
 		if flusher != nil {
 			flusher.Flush()
 		}

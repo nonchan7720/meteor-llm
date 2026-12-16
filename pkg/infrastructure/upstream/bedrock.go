@@ -168,14 +168,20 @@ func dropCacheScope(blocks []any) {
 
 // bedrockClients are the Bedrock runtime clients of the deployments, by deployment id.
 type bedrockClients struct {
-	mu      sync.Mutex
-	clients map[string]*bedrockruntime.Client
+	mu    sync.Mutex
+	conns map[string]*bedrockConn
 }
 
-func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegion string) (*bedrockruntime.Client, error) {
+// bedrockConn is a deployment's AWS configuration and its runtime client.
+type bedrockConn struct {
+	cfg    aws.Config
+	client *bedrockruntime.Client
+}
+
+func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion string) (*bedrockConn, error) {
 	g.bedrock.mu.Lock()
 	defer g.bedrock.mu.Unlock()
-	if c, ok := g.bedrock.clients[d.ID]; ok {
+	if c, ok := g.bedrock.conns[d.ID]; ok {
 		return c, nil
 	}
 	region := d.AWS.Region
@@ -190,7 +196,7 @@ func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegi
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: aws configuration of %s: %w", d.ID, err)
 	}
-	c := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
+	client := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
 		o.HTTPClient = g.client
 		// the proxy's router retries; the SDK does not retry under it
 		o.Retryer = aws.NopRetryer{}
@@ -203,10 +209,11 @@ func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegi
 			o.AuthSchemePreference = []string{"httpBearerAuth"}
 		}
 	})
-	if g.bedrock.clients == nil {
-		g.bedrock.clients = map[string]*bedrockruntime.Client{}
+	c := &bedrockConn{cfg: cfg, client: client}
+	if g.bedrock.conns == nil {
+		g.bedrock.conns = map[string]*bedrockConn{}
 	}
-	g.bedrock.clients[d.ID] = c
+	g.bedrock.conns[d.ID] = c
 	return c, nil
 }
 
@@ -223,6 +230,9 @@ func cmpOr(vs ...string) string {
 // whose chunks are written back as the Messages API's server-sent events.
 func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
+	if req.Method == http.MethodPost && req.Path == llm.BedrockConversePath {
+		return g.sendConverse(ctx, req)
+	}
 	if req.Method != http.MethodPost || req.Path != "/v1/messages" {
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
@@ -231,10 +241,11 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return bedrockError(http.StatusBadRequest, "ValidationException", "the request body is not a JSON object: "+err.Error()), nil
 	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
-	client, err := g.bedrockClient(ctx, d, modelRegion)
+	conn, err := g.bedrockConn(ctx, d, modelRegion)
 	if err != nil {
 		return nil, err
 	}
+	client := conn.client
 	cancel := func() {}
 	if t := d.Timeout; t > 0 {
 		ctx, cancel = context.WithTimeout(ctx, t)
