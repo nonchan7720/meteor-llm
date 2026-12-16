@@ -189,11 +189,27 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return apiErrorResponse(err)
 	}
 	events := out.GetStream()
+	// As LiteLLM's proxy, a stream that fails before its first chunk is answered as a JSON error with
+	// the exception's status, not as a 200 stream.
+	first, ok := <-events.Events()
+	if !ok {
+		if ae, isAPI := errors.AsType[smithy.APIError](events.Err()); isAPI {
+			_ = events.Close()
+			cancel()
+			e := bedrockStreamException(ae)
+			msg, _ := e.MessageAndFields()
+			return &llm.UpstreamResponse{
+				StatusCode: e.StatusCode,
+				Header:     withContentType(header, "application/json"),
+				Body:       io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
+			}, nil
+		}
+	}
 	pr, pw := io.Pipe()
 	go func() {
 		defer cancel()
 		defer func() { _ = events.Close() }()
-		_ = pw.CloseWithError(relayBedrockStream(events.Events(), events.Err, pw))
+		_ = pw.CloseWithError(relayBedrockStream(first, events.Events(), events.Err, pw))
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
@@ -248,20 +264,29 @@ func bedrockResponse(body []byte) []byte {
 
 // relayBedrockStream writes the chunks of InvokeModelWithResponseStream to w as the Messages API's
 // server-sent events, as LiteLLM relays them; a broken stream ends with an error event.
-func relayBedrockStream(events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
+// first is the stream's first event, already received (nil for none).
+func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
 	s := bedrockinvoke.NewStream()
-	for e := range events {
+	relay := func(e types.ResponseStream) error {
 		chunk, ok := e.(*types.ResponseStreamMemberChunk)
 		if !ok {
-			continue
+			return nil
 		}
 		var data map[string]any
 		dec := json.NewDecoder(bytes.NewReader(chunk.Value.Bytes))
 		dec.UseNumber()
 		if err := dec.Decode(&data); err != nil || data == nil {
-			continue
+			return nil
 		}
-		if err := writeEvents(w, s.Chunk(data)); err != nil {
+		return writeEvents(w, s.Chunk(data))
+	}
+	if first != nil {
+		if err := relay(first); err != nil {
+			return err
+		}
+	}
+	for e := range events {
+		if err := relay(e); err != nil {
 			return err
 		}
 	}
@@ -285,8 +310,24 @@ func bedrockStreamException(ae smithy.APIError) *hook.HTTPError {
 	if code != "" {
 		code = strings.ToLower(code[:1]) + code[1:]
 	}
-	payload, _ := translate.Marshal(map[string]string{"message": ae.ErrorMessage()})
+	payload, _ := translate.Marshal(exceptionPayload(ae))
 	return bedrockinvoke.StreamException(code, payload)
+}
+
+// streamExceptionPayload is the payload of an event stream exception, its fields in Bedrock's order:
+// LiteLLM quotes the payload as Bedrock sent it, and the SDK keeps only these fields of it.
+type streamExceptionPayload struct {
+	Message            string  `json:"message"`
+	OriginalStatusCode *int32  `json:"originalStatusCode,omitempty"`
+	OriginalMessage    *string `json:"originalMessage,omitempty"`
+}
+
+func exceptionPayload(ae smithy.APIError) streamExceptionPayload {
+	p := streamExceptionPayload{Message: ae.ErrorMessage()}
+	if e, ok := ae.(*types.ModelStreamErrorException); ok {
+		p.OriginalStatusCode, p.OriginalMessage = e.OriginalStatusCode, e.OriginalMessage
+	}
+	return p
 }
 
 func writeEvents(w io.Writer, events []bedrockinvoke.MessagesEvent) error {
@@ -302,11 +343,12 @@ func writeEvents(w io.Writer, events []bedrockinvoke.MessagesEvent) error {
 	return nil
 }
 
-// anthropicError is the Messages API's error of a status.
+// anthropicError is the Messages API's error of a status, typed by LiteLLM's ANTHROPIC_ERROR_TYPE_MAP
+// (a status it does not list, 503 and 422 among them, is an api_error).
 func anthropicError(status int, msg string) []byte {
 	typ := "api_error"
 	switch status {
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+	case http.StatusBadRequest:
 		typ = "invalid_request_error"
 	case http.StatusUnauthorized:
 		typ = "authentication_error"
@@ -318,7 +360,7 @@ func anthropicError(status int, msg string) []byte {
 		typ = "request_too_large"
 	case http.StatusTooManyRequests:
 		typ = "rate_limit_error"
-	case http.StatusServiceUnavailable, 529:
+	case 529:
 		typ = "overloaded_error"
 	}
 	b, _ := translate.Marshal(errorBody{Type: "error", Error: errorDetail{Type: typ, Message: msg}})

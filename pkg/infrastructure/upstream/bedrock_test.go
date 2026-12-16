@@ -220,6 +220,14 @@ func TestBedrockStreamException(t *testing.T) {
 	if !bytes.Contains(out, []byte("event: error\ndata: ")) || !bytes.Contains(out, []byte(`"type":"api_error"`)) {
 		t.Errorf("stream without message_stop\n%s", out)
 	}
+
+	// an exception before the first chunk is answered, as LiteLLM does, as a JSON error with its status
+	f.events, f.exception = nil, [2]string{"throttlingException", "Too many requests"}
+	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"throttlingException {\"message\":\"Too many requests\"}"}}`
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+		t.Errorf("exception first: %d %v %s", resp.StatusCode, resp.Header, out)
+	}
 }
 
 // sameEvents is whether two event streams have the same events, in order, with the same JSON data.
@@ -252,7 +260,7 @@ func TestBedrockError(t *testing.T) {
 		{http.StatusNotFound, "not_found_error"},
 		{http.StatusTooManyRequests, "rate_limit_error"},
 		{http.StatusInternalServerError, "api_error"},
-		{http.StatusServiceUnavailable, "overloaded_error"},
+		{http.StatusServiceUnavailable, "api_error"}, // LiteLLM's ANTHROPIC_ERROR_TYPE_MAP has no 503
 	} {
 		f := &fakeBedrock{status: tt.status}
 		srv := httptest.NewServer(f)

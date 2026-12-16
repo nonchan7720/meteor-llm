@@ -336,6 +336,41 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock","max_tokens":256,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
 		},
 		{
+			name: "messages/upstream-503",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusServiceUnavailable, `{"message":"Bedrock is unavailable"}`, bedrockErrorType("ServiceUnavailableException"))},
+		},
+		{
+			name: "messages/refused-thread-continue",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"continue","previous_message_id":"m"},"messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/refused-thread-new",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"new"},"messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/stream-exception",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamException}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-model-error",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamModelError}},
+		},
+		{
+			name: "messages/stream-exception-first",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamExceptionFirst}},
+		},
+		{
 			name: "messages/no-max-tokens",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},

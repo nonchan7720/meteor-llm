@@ -118,3 +118,23 @@ func errorReply(status int, body string, header map[string]string) reply {
 const weatherToolOpenAI = `{"type":"function","name":"get_weather","description":"Get the weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
 
 const weatherToolAnthropic = `{"name":"get_weather","description":"Get the weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
+
+// bedrockStreamException is a stream Bedrock breaks off with an exception after the text, and
+// bedrockStreamExceptionFirst one that fails before its first chunk.
+var (
+	bedrockStreamException = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_6","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`exception:serviceUnavailableException`, `{"message":"Bedrock is unavailable"}`,
+	)
+	bedrockStreamModelError = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_7","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`exception:modelStreamErrorException`, `{"message":"x","originalStatusCode":500,"originalMessage":"boom"}`,
+	)
+	bedrockStreamExceptionFirst = sse(
+		`exception:throttlingException`, `{"message":"Too many requests"}`,
+	)
+)
