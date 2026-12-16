@@ -188,8 +188,9 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 	if len(moderations) == 0 {
 		return c.gatewaySend(ctx, upstreamReq)
 	}
+	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
+	// read to its end after the checks are done.
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	done := make(chan upstreamResult, 1)
 	go func() {
 		resp, err := c.gatewaySend(ctx, upstreamReq)
@@ -205,7 +206,24 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		}
 	}
 	r := <-done
-	return r.resp, r.err
+	if r.err != nil {
+		cancel()
+		return nil, r.err
+	}
+	r.resp.Body = &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	return r.resp, nil
+}
+
+// cancelOnClose is a response body that cancels its call once closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // moderations are the during_call checks.

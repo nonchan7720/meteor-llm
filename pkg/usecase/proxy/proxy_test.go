@@ -493,6 +493,44 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 	}
 }
 
+// ctxBody is a response body that fails once its call's context is canceled, as an HTTP response
+// body does.
+type ctxBody struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (b *ctxBody) Read(p []byte) (int, error) {
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return b.r.Read(p)
+}
+
+func (b *ctxBody) Close() error { return nil }
+
+// TestDuringCallPassKeepsStream: once the during_call guardrails let a call through, its stream is
+// read to the end: the upstream call is not canceled when the guardrails are done.
+func TestDuringCallPassKeepsStream(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: upper}
+	e := newEnv(t, g)
+	stream := sseBody(
+		`{"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}`,
+		`{"type":"response.completed","response":{"id":"resp_1","status":"completed"}}`,
+	)
+	e.gw.reply = func(ctx context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(&ctxBody{ctx: ctx, r: strings.NewReader(stream)})}, nil
+	}
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","stream":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(w.Body.String(), "response.completed") {
+		t.Errorf("stream cut short:\n%s", w.Body.String())
+	}
+}
+
 func TestPreviousResponseIDRoutes(t *testing.T) {
 	e := newEnv(t)
 	prev := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_prev")
