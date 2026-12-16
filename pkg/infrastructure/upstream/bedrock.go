@@ -106,7 +106,7 @@ func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion
 		return nil, fmt.Errorf("bedrock: aws configuration of %s: %w", d.ID, err)
 	}
 	client := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
-		o.HTTPClient = g.client
+		o.HTTPClient = awsconfig.HTTPClient(g.client)
 		// LiteLLM sends Bedrock its requests over its own HTTP client, without botocore's retries
 		o.Retryer = aws.NopRetryer{}
 		if e := invokeEndpoint(d); e != "" {
