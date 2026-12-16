@@ -1,6 +1,8 @@
 [tools]
 go = "1.27.5"
 golangci-lint = "2.15.0"
+# the SDK tests (test/sdk) and their Python
+uv = "0.13.13"
 # coding-agent tooling: dependency-graph debt (Neo4j) and the quality-gate hooks
 "github:nonchan7720/depgraph" = "0.1.17"
 "github:nonchan7720/claude-hook-gate" = { version = "0.23.1", bin = "feedback-gate" }
@@ -32,6 +34,10 @@ run = [
   "go test -race -count=1 ./pkg/infrastructure/keystore/...",
 ]
 env = { METEOR_TEST_DATABASE_URLS = "postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys" }
+
+[tasks."test:compat"]
+description = "Compare meteor-llm with LiteLLM's container image and run the official SDKs against both (needs Docker)"
+run = "go test -tags compat -count=1 -timeout 20m ./test/compat/"
 
 [tasks.vet]
 description = "go vet"

@@ -1,0 +1,427 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"text/template"
+	"time"
+)
+
+// defaultImage is LiteLLM v1.113.0 (released 2026-12-08), pinned by digest.
+const defaultImage = "ghcr.io/berriai/litellm@sha256:fa0193a7d76e0c23df25d7dc1012724a18e833267242572001a7b470f4e1c982"
+
+// proxy is one of the two proxies under comparison with the upstream and log receiver behind it.
+type proxy struct {
+	name     string
+	url      string
+	upstream *upstream
+	logs     *logReceiver
+}
+
+var (
+	masterKey string
+	litellm   *proxy
+	meteor    *proxy
+)
+
+func TestMain(m *testing.M) {
+	code, err := run(m)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "compat:", err)
+		os.Exit(1)
+	}
+	os.Exit(code)
+}
+
+func run(m *testing.M) (int, error) {
+	dir, err := os.MkdirTemp("", "meteor-compat-")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return 0, err
+	}
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	masterKey = "sk-" + hex.EncodeToString(b)
+
+	litellm = &proxy{name: "litellm", upstream: newUpstream(), logs: newLogReceiver()}
+	meteor = &proxy{name: "meteor-llm", upstream: newUpstream(), logs: newLogReceiver()}
+	defer litellm.close()
+	defer meteor.close()
+
+	stopMeteor, err := startMeteor(dir, meteor)
+	if err != nil {
+		return 0, err
+	}
+	defer stopMeteor()
+	stopLiteLLM, err := startLiteLLM(dir, litellm)
+	if err != nil {
+		return 0, err
+	}
+	defer stopLiteLLM()
+	code := m.Run()
+	// with every case run, a known difference nothing differed on is stale
+	if code == 0 && flag.Lookup("test.run").Value.String() == "" {
+		if stale := staleKnown(); len(stale) > 0 {
+			fmt.Fprintf(os.Stderr, "compat: known differences that no longer differ, remove them from known_test.go:\n  %s\n", strings.Join(stale, "\n  "))
+			code = 1
+		}
+	}
+	return code, nil
+}
+
+func (p *proxy) close() {
+	p.upstream.srv.Close()
+	p.logs.srv.Close()
+}
+
+// configTemplate is the one config both proxies run, LiteLLM's format.
+var configTemplate = template.Must(template.New("config").Parse(`model_list:
+  - model_name: gpt-native
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: claude-native
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+litellm_settings:
+  callbacks: ["generic_api"]
+general_settings:
+  master_key: {{.MasterKey}}
+`))
+
+func writeConfig(dir string, p *proxy) (string, error) {
+	path := filepath.Join(dir, p.name+".yaml")
+	var buf bytes.Buffer
+	if err := configTemplate.Execute(&buf, map[string]string{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey}); err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// env is what both proxies run with: logs are sent one by one, to the proxy's receiver.
+func env(p *proxy) []string {
+	return []string{
+		"GENERIC_LOGGER_ENDPOINT=" + p.logs.srv.URL,
+		"DEFAULT_BATCH_SIZE=1",
+		"DEFAULT_FLUSH_INTERVAL_SECONDS=1",
+	}
+}
+
+func startMeteor(dir string, p *proxy) (func(), error) {
+	bin := filepath.Join(dir, "meteor-llm")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/meteor-llm")
+	build.Dir = filepath.Join("..", "..")
+	build.Stdout, build.Stderr = os.Stderr, os.Stderr
+	if err := build.Run(); err != nil {
+		return nil, fmt.Errorf("build meteor-llm: %w", err)
+	}
+	cfg, err := writeConfig(dir, p)
+	if err != nil {
+		return nil, err
+	}
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
+	logFile, err := os.Create(filepath.Join(dir, "meteor-llm.log"))
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(bin, "proxy", "-c", cfg, "--host", "127.0.0.1", "--port", fmt.Sprint(port))
+	cmd.Env = append(os.Environ(), env(p)...)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	p.url = fmt.Sprintf("http://127.0.0.1:%d", port)
+	stop := func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Wait()
+		_ = logFile.Close()
+	}
+	if err := waitReady(p.url, 30*time.Second); err != nil {
+		stop()
+		out, _ := os.ReadFile(logFile.Name())
+		return nil, fmt.Errorf("meteor-llm did not start: %w\n%s", err, out)
+	}
+	return stop, nil
+}
+
+func startLiteLLM(dir string, p *proxy) (func(), error) {
+	if u := os.Getenv("METEOR_COMPAT_LITELLM_URL"); u != "" {
+		p.url = strings.TrimRight(u, "/")
+		fmt.Fprintf(os.Stderr, "compat: using %s; its upstream must be %s and GENERIC_LOGGER_ENDPOINT %s\n", p.url, p.upstream.srv.URL, p.logs.srv.URL)
+		return func() {}, waitReady(p.url, 10*time.Second)
+	}
+	image := os.Getenv("METEOR_COMPAT_LITELLM_IMAGE")
+	if image == "" {
+		image = defaultImage
+	}
+	cfg, err := writeConfig(dir, p)
+	if err != nil {
+		return nil, err
+	}
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
+	name := fmt.Sprintf("meteor-compat-litellm-%d", os.Getpid())
+	args := []string{"run", "-d", "--rm", "--name", name, "--network", "host",
+		"-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "-v", cfg + ":/app/config.yaml:ro"}
+	for _, e := range env(p) {
+		args = append(args, "-e", e)
+	}
+	args = append(args, image, "--config", "/app/config.yaml", "--host", "127.0.0.1", "--port", fmt.Sprint(port))
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("docker run: %w\n%s", err, out)
+	}
+	p.url = fmt.Sprintf("http://127.0.0.1:%d", port)
+	stop := func() {
+		if os.Getenv("METEOR_COMPAT_KEEP_LOGS") != "" {
+			out, _ := exec.Command("docker", "logs", name).CombinedOutput()
+			_ = os.WriteFile(os.Getenv("METEOR_COMPAT_KEEP_LOGS"), out, 0o644)
+		}
+		_ = exec.Command("docker", "rm", "-f", name).Run()
+	}
+	if err := waitReady(p.url, 4*time.Minute); err != nil {
+		out, _ := exec.Command("docker", "logs", name).CombinedOutput()
+		stop()
+		return nil, fmt.Errorf("litellm did not start: %w\n%s", err, out)
+	}
+	return stop, nil
+}
+
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = l.Close() }()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+func waitReady(base string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		resp, err := http.Get(base + "/health/liveliness")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s not ready after %s (last error: %v)", base, timeout, err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// reply is a scripted upstream response.
+type reply struct {
+	Status      int
+	ContentType string
+	Header      map[string]string
+	Body        string
+}
+
+// received is a request the upstream got.
+type received struct {
+	Method string
+	Path   string
+	Query  string
+	Header http.Header
+	Body   []byte
+}
+
+// upstream is a provider that answers with scripted replies, in order, and records the requests.
+type upstream struct {
+	srv     *httptest.Server
+	mu      sync.Mutex
+	replies []reply
+	got     []received
+}
+
+func newUpstream() *upstream {
+	u := &upstream{}
+	u.srv = httptest.NewServer(http.HandlerFunc(u.serve))
+	return u
+}
+
+func (u *upstream) script(replies ...reply) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.replies = replies
+	u.got = nil
+}
+
+func (u *upstream) requests() []received {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return append([]received(nil), u.got...)
+}
+
+// controlPath is where a test outside this process (the SDK tests) scripts the replies.
+const controlPath = "/__compat/script"
+
+func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	if r.URL.Path == controlPath {
+		var replies []reply
+		if err := json.Unmarshal(body, &replies); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		u.script(replies...)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	u.mu.Lock()
+	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body})
+	var rep reply
+	ok := len(u.replies) > 0
+	if ok {
+		rep, u.replies = u.replies[0], u.replies[1:]
+	}
+	u.mu.Unlock()
+	if !ok {
+		http.Error(w, `{"error":{"message":"compat: no scripted reply"}}`, http.StatusTeapot)
+		return
+	}
+	for k, v := range rep.Header {
+		w.Header().Set(k, v)
+	}
+	w.Header().Set("Content-Type", rep.ContentType)
+	w.WriteHeader(rep.Status)
+	if rep.ContentType != "text/event-stream" {
+		_, _ = io.WriteString(w, rep.Body)
+		return
+	}
+	// a stream goes out event by event
+	flusher, _ := w.(http.Flusher)
+	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
+		_, _ = io.WriteString(w, ev+"\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// logReceiver is the generic_api endpoint.
+type logReceiver struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	payloads []map[string]any
+}
+
+func newLogReceiver() *logReceiver {
+	l := &logReceiver{}
+	l.srv = httptest.NewServer(http.HandlerFunc(l.serve))
+	return l
+}
+
+func (l *logReceiver) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	var batch []map[string]any
+	if err := json.Unmarshal(body, &batch); err != nil {
+		var one map[string]any
+		if json.Unmarshal(body, &one) == nil {
+			batch = []map[string]any{one}
+		}
+	}
+	l.mu.Lock()
+	l.payloads = append(l.payloads, batch...)
+	l.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+}
+
+func (l *logReceiver) reset() {
+	l.mu.Lock()
+	l.payloads = nil
+	l.mu.Unlock()
+}
+
+// wait returns the payloads logged once n have arrived, or what arrived by the timeout.
+func (l *logReceiver) wait(n int, timeout time.Duration) []map[string]any {
+	deadline := time.Now().Add(timeout)
+	for {
+		l.mu.Lock()
+		got := append([]map[string]any(nil), l.payloads...)
+		l.mu.Unlock()
+		if len(got) >= n || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// clientRequest is what a test sends to both proxies.
+type clientRequest struct {
+	Method string
+	Path   string
+	// Header is added to the request; the master key goes in Authorization unless NoAuth is set.
+	Header map[string]string
+	NoAuth bool
+	Body   string
+}
+
+// clientResponse is what a proxy answered.
+type clientResponse struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
+
+func (p *proxy) do(ctx context.Context, req clientRequest) (clientResponse, error) {
+	method := req.Method
+	if method == "" {
+		method = http.MethodPost
+	}
+	var body io.Reader
+	if req.Body != "" {
+		body = strings.NewReader(req.Body)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, p.url+req.Path, body)
+	if err != nil {
+		return clientResponse{}, err
+	}
+	if req.Body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if !req.NoAuth {
+		r.Header.Set("Authorization", "Bearer "+masterKey)
+	}
+	for k, v := range req.Header {
+		r.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		return clientResponse{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	return clientResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, err
+}

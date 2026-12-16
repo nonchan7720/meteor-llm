@@ -1,0 +1,101 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// Upstream replies, as OpenAI's Responses API and Anthropic's Messages API send them.
+
+const openAIText = `{"id":"resp_up_1","object":"response","created_at":1765000000,"status":"completed","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-upstream","output":[{"id":"msg_up_1","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"Hello from upstream."}],"role":"assistant"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"service_tier":"default","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[],"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":17},"user":null,"metadata":{}}`
+
+const openAIFunctionCall = `{"id":"resp_up_2","object":"response","created_at":1765000000,"status":"completed","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-upstream","output":[{"id":"fc_up_1","type":"function_call","status":"completed","arguments":"{\"city\":\"Tokyo\"}","call_id":"call_up_1","name":"get_weather"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"service_tier":"default","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","description":"Get the weather","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":40,"input_tokens_details":{"cached_tokens":0},"output_tokens":15,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":55},"user":null,"metadata":{}}`
+
+const openAIError400 = `{"error":{"message":"Invalid value for 'temperature': must be at most 2.","type":"invalid_request_error","param":"temperature","code":"invalid_value"}}`
+
+// openAIStream is a streamed text answer.
+var openAIStream = sse(
+	`response.created`, `{"type":"response.created","sequence_number":0,"response":{"id":"resp_up_3","object":"response","created_at":1765000000,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-upstream","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"service_tier":"auto","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[],"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}`,
+	`response.in_progress`, `{"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_up_3","object":"response","created_at":1765000000,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-upstream","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"service_tier":"auto","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[],"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}}}`,
+	`response.output_item.added`, `{"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"id":"msg_up_3","type":"message","status":"in_progress","content":[],"role":"assistant"}}`,
+	`response.content_part.added`, `{"type":"response.content_part.added","sequence_number":3,"item_id":"msg_up_3","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""}}`,
+	`response.output_text.delta`, `{"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_up_3","output_index":0,"content_index":0,"delta":"Hello","logprobs":[]}`,
+	`response.output_text.delta`, `{"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_up_3","output_index":0,"content_index":0,"delta":" from upstream.","logprobs":[]}`,
+	`response.output_text.done`, `{"type":"response.output_text.done","sequence_number":6,"item_id":"msg_up_3","output_index":0,"content_index":0,"text":"Hello from upstream.","logprobs":[]}`,
+	`response.content_part.done`, `{"type":"response.content_part.done","sequence_number":7,"item_id":"msg_up_3","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"Hello from upstream."}}`,
+	`response.output_item.done`, `{"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"id":"msg_up_3","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"Hello from upstream."}],"role":"assistant"}}`,
+	`response.completed`, `{"type":"response.completed","sequence_number":9,"response":{"id":"resp_up_3","object":"response","created_at":1765000000,"status":"completed","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"model":"gpt-upstream","output":[{"id":"msg_up_3","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"Hello from upstream."}],"role":"assistant"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":null,"summary":null},"service_tier":"default","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[],"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":17},"user":null,"metadata":{}}}`,
+)
+
+// openAIStreamFunctionCall is a streamed function call.
+var openAIStreamFunctionCall = sse(
+	`response.created`, `{"type":"response.created","sequence_number":0,"response":{"id":"resp_up_4","object":"response","created_at":1765000000,"status":"in_progress","model":"gpt-upstream","output":[],"usage":null}}`,
+	`response.output_item.added`, `{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"fc_up_4","type":"function_call","status":"in_progress","arguments":"","call_id":"call_up_4","name":"get_weather"}}`,
+	`response.function_call_arguments.delta`, `{"type":"response.function_call_arguments.delta","sequence_number":2,"item_id":"fc_up_4","output_index":0,"delta":"{\"city\":"}`,
+	`response.function_call_arguments.delta`, `{"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"fc_up_4","output_index":0,"delta":"\"Tokyo\"}"}`,
+	`response.function_call_arguments.done`, `{"type":"response.function_call_arguments.done","sequence_number":4,"item_id":"fc_up_4","output_index":0,"arguments":"{\"city\":\"Tokyo\"}"}`,
+	`response.output_item.done`, `{"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"id":"fc_up_4","type":"function_call","status":"completed","arguments":"{\"city\":\"Tokyo\"}","call_id":"call_up_4","name":"get_weather"}}`,
+	`response.completed`, `{"type":"response.completed","sequence_number":6,"response":{"id":"resp_up_4","object":"response","created_at":1765000000,"status":"completed","model":"gpt-upstream","output":[{"id":"fc_up_4","type":"function_call","status":"completed","arguments":"{\"city\":\"Tokyo\"}","call_id":"call_up_4","name":"get_weather"}],"usage":{"input_tokens":40,"input_tokens_details":{"cached_tokens":0},"output_tokens":15,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":55}}}`,
+)
+
+const anthropicText = `{"id":"msg_up_1","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Hello from upstream."}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"service_tier":"standard"}}`
+
+const anthropicToolUse = `{"id":"msg_up_2","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Let me check."},{"type":"tool_use","id":"toolu_up_1","name":"get_weather","input":{"city":"Tokyo"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":15,"service_tier":"standard"}}`
+
+const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}`
+
+const anthropicError400 = `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 100000 > 64000, which is the maximum allowed number of output tokens for claude-upstream"}}`
+
+// anthropicStream is a streamed text answer.
+var anthropicStream = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_3","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+	`ping`, `{"type": "ping"}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" from upstream."}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
+// anthropicStreamToolUse is a streamed tool call.
+var anthropicStreamToolUse = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_4","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_up_4","name":"get_weather","input":{}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\": "}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"Tokyo\"}"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":15}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
+// sse writes event/data pairs as a stream.
+func sse(pairs ...string) string {
+	var b strings.Builder
+	for i := 0; i+1 < len(pairs); i += 2 {
+		fmt.Fprintf(&b, "event: %s\ndata: %s\n\n", pairs[i], pairs[i+1])
+	}
+	return b.String()
+}
+
+func jsonReply(body string) reply {
+	return reply{Status: http.StatusOK, ContentType: "application/json", Body: body}
+}
+
+func streamReply(body string) reply {
+	return reply{Status: http.StatusOK, ContentType: "text/event-stream", Body: body}
+}
+
+func errorReply(status int, body string, header map[string]string) reply {
+	return reply{Status: status, ContentType: "application/json", Body: body, Header: header}
+}
+
+// Client request bodies.
+
+const weatherToolOpenAI = `{"type":"function","name":"get_weather","description":"Get the weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
+
+const weatherToolAnthropic = `{"name":"get_weather","description":"Get the weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`

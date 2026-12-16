@@ -1,0 +1,199 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// volatile are the keys whose values differ on every call (ids the proxy makes, times); their
+// values are compared only for presence and type.
+var volatile = map[string]bool{
+	"id": true, "created_at": true, "created": true, "completed_at": true, "item_id": true,
+	"litellm_call_id": true, "trace_id": true, "startTime": true, "endTime": true,
+	"completionStartTime": true, "response_time": true, "end_time": true, "start_time": true,
+	"x-litellm-call-id": true, "call_id_hash": true, "request_id": true, "litellm_trace_id": true,
+	"parent_otel_span": true, "api_call_start_time": true, "llm_api_duration_ms": true,
+	"litellm_overhead_time_ms": true, "queue_time_seconds": true, "timestamp": true,
+}
+
+// decode reads JSON keeping numbers as written.
+func decode(b []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// normalize replaces volatile values with their type.
+func normalize(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			if volatile[k] && item != nil {
+				out[k] = fmt.Sprintf("<%T>", item)
+				continue
+			}
+			out[k] = normalize(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = normalize(item)
+		}
+		return out
+	}
+	return v
+}
+
+// diffJSON lists where got (meteor-llm) differs from want (LiteLLM), one line per JSON path.
+func diffJSON(at string, want, got any) []string {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return []string{fmt.Sprintf("%s: litellm=%s meteor=%s", at, short(want), short(got))}
+		}
+		var out []string
+		for _, k := range unionKeys(w, g) {
+			wv, wok := w[k]
+			gv, gok := g[k]
+			switch {
+			case !gok:
+				out = append(out, fmt.Sprintf("%s.%s: only litellm=%s", at, k, short(wv)))
+			case !wok:
+				out = append(out, fmt.Sprintf("%s.%s: only meteor=%s", at, k, short(gv)))
+			default:
+				out = append(out, diffJSON(at+"."+k, wv, gv)...)
+			}
+		}
+		return out
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return []string{fmt.Sprintf("%s: litellm=%s meteor=%s", at, short(want), short(got))}
+		}
+		var out []string
+		for i := range max(len(w), len(g)) {
+			p := fmt.Sprintf("%s[%d]", at, i)
+			switch {
+			case i >= len(g):
+				out = append(out, fmt.Sprintf("%s: only litellm=%s", p, short(w[i])))
+			case i >= len(w):
+				out = append(out, fmt.Sprintf("%s: only meteor=%s", p, short(g[i])))
+			default:
+				out = append(out, diffJSON(p, w[i], g[i])...)
+			}
+		}
+		return out
+	}
+	if fmt.Sprint(want) != fmt.Sprint(got) || fmt.Sprintf("%T", want) != fmt.Sprintf("%T", got) {
+		return []string{fmt.Sprintf("%s: litellm=%s meteor=%s", at, short(want), short(got))}
+	}
+	return nil
+}
+
+func unionKeys(a, b map[string]any) []string {
+	var keys []string
+	for k := range a {
+		keys = append(keys, k)
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func short(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	s := string(b)
+	if len(s) > 300 {
+		s = s[:300] + "…"
+	}
+	return s
+}
+
+// sseEvent is one event of a stream.
+type sseEvent struct {
+	Event string `json:"event,omitempty"`
+	Data  any    `json:"data"`
+}
+
+// parseSSE splits a stream into its events; data that is JSON is decoded.
+func parseSSE(b []byte) []any {
+	var out []any
+	text := strings.ReplaceAll(string(b), "\r\n", "\n")
+	for block := range strings.SplitSeq(text, "\n\n") {
+		if strings.TrimSpace(block) == "" {
+			continue
+		}
+		var ev sseEvent
+		var data []string
+		for line := range strings.SplitSeq(block, "\n") {
+			switch {
+			case strings.HasPrefix(line, "event:"):
+				ev.Event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			case strings.HasPrefix(line, "data:"):
+				data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+			}
+		}
+		raw := strings.Join(data, "\n")
+		if v, err := decode([]byte(raw)); err == nil {
+			ev.Data = v
+		} else {
+			ev.Data = raw
+		}
+		out = append(out, map[string]any{"event": ev.Event, "data": ev.Data})
+	}
+	return out
+}
+
+// body is a response or request body as compared: decoded JSON, a list of SSE events, or text.
+func body(contentType string, b []byte) any {
+	if strings.HasPrefix(contentType, "text/event-stream") {
+		return parseSSE(b)
+	}
+	if v, err := decode(b); err == nil {
+		return v
+	}
+	return string(b)
+}
+
+// allowed drops the differences whose JSON path (before the colon) matches one of the patterns. In a
+// pattern "[*]" stands for any array index and a trailing "*" for any rest of the path.
+func allowed(diffs []string, patterns []string) []string {
+	res := make([]*regexp.Regexp, len(patterns))
+	for i, p := range patterns {
+		q := regexp.QuoteMeta(p)
+		q = strings.ReplaceAll(q, `\[\*\]`, `\[\d+\]`)
+		if rest, ok := strings.CutSuffix(q, `\*`); ok {
+			q = rest + ".*"
+		}
+		res[i] = regexp.MustCompile("^" + q + "$")
+	}
+	var out []string
+	for _, d := range diffs {
+		at, _, _ := strings.Cut(d, ": ")
+		if !slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(at) }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}

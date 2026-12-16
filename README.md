@@ -125,7 +125,17 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 ```bash
 mise install          # ツールチェーン
 mise run ci           # tidy / vet / lint / test / build（GitHub Actions でも同じものを実行）
+mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 ```
+
+### LiteLLM との互換性の検証
+
+`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。
+
+- **差分テスト**（`test/compat`）: 同じリクエストを両方に送り、上流が受け取ったリクエスト（パス・ヘッダ・ボディ）、クライアントへの応答（ステータス・ヘッダ・ボディ・ストリームのイベント列）、generic_api コールバックが送ったログを比較します。呼び出しごとに変わる値（ID・時刻）は型だけを比べます。
+- **公式 SDK のテスト**（`test/sdk`）: OpenAI と Anthropic の公式 Python SDK を両方のプロキシに向け、通常の応答・ストリーム・ツール呼び出し・形式の相互変換・エラーを SDK が正しく解釈できるかを確かめます。
+
+分かっている差分は `test/compat/known_test.go`（SDK テストは `test/sdk/conftest.py` の `KNOWN`）に理由付きで列挙しています。新しい差分が出るとテストが失敗し、直った差分が一覧に残っていても失敗します。
 
 ### Coding agent 向けツール
 
