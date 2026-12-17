@@ -102,6 +102,9 @@ type Routing struct {
 	MaxParallelRequests *int
 }
 
+// Model is the deployment's model as model_list names it, with its provider (litellm_params.model).
+func (d Deployment) Model() string { return string(d.Provider) + "/" + d.UpstreamModel }
+
 // ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.
 func (d Deployment) ReadTimeout(stream bool) time.Duration {
 	if stream && d.StreamTimeout > 0 {

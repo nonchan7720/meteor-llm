@@ -167,6 +167,30 @@ func (s *Store) IncrBy(ctx context.Context, key string, by float64, ttl time.Dur
 	return total, err
 }
 
+// IncrMany adds to the keys and gives each the ttl again, in one pipeline (LiteLLM's
+// async_increment_pipeline), and returns their totals.
+func (s *Store) IncrMany(ctx context.Context, by map[string]float64, ttl time.Duration) (map[string]float64, error) {
+	cmds := make(map[string]*redis.FloatCmd, len(by))
+	err := s.call(func() error {
+		_, err := s.client.Pipelined(ctx, func(p redis.Pipeliner) error {
+			for k, n := range by {
+				cmds[k] = p.IncrByFloat(ctx, s.key(k), n)
+				p.Expire(ctx, s.key(k), ttl.Truncate(time.Second))
+			}
+			return nil
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	totals := make(map[string]float64, len(cmds))
+	for k, c := range cmds {
+		totals[k] = c.Val()
+	}
+	return totals, nil
+}
+
 // incrementWithFloor is LiteLLM's _INCREMENT_WITH_FLOOR_LUA, byte for byte.
 const incrementWithFloor = "local count = redis.call('INCRBY', KEYS[1], ARGV[1]) " +
 	"if count < 0 then count = redis.call('INCRBY', KEYS[1], -count) end " +

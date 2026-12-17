@@ -64,6 +64,12 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 	for _, o := range opts {
 		o(r)
 	}
+	if shared, ok := r.state.(sharedUsage); ok {
+		r.usage.shared = shared
+	}
+	if shared, ok := r.state.(sharedLatencies); ok {
+		r.latencies.shared = shared
+	}
 	return r, nil
 }
 
@@ -159,11 +165,17 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if strategy == LatencyBased || strategy == UsageBasedV2 {
 		tokens = in.tokens()
 	}
-	// least-busy also reads the calls other instances have in flight, before the lock (LiteLLM's MGET)
+	// least-busy also reads the calls other instances have in flight, usage-based routing the counts
+	// it has none of, latency-based routing a group it has learned nothing of, before the lock
 	shared, sharing := r.state.(sharedInFlight)
 	var others map[string]int
-	if sharing && strategy == LeastBusy {
+	switch {
+	case sharing && strategy == LeastBusy:
 		others = shared.InFlight(ctx, in.group, ids(healthy))
+	case strategy == UsageBasedV2:
+		r.usage.refresh(ctx, healthy, r.now(), r.settings.StrategyArgs)
+	case strategy == LatencyBased:
+		r.latencies.load(ctx, in.group, r.now())
 	}
 	choose := func(inFlight []int) (int, error) {
 		switch strategy {

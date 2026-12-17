@@ -160,3 +160,26 @@ func TestIncrFloor(t *testing.T) {
 		t.Errorf("stored %q", v)
 	}
 }
+
+// IncrMany is LiteLLM's pipelined INCRBYFLOAT and EXPIRE: every key gets the ttl again.
+func TestIncrMany(t *testing.T) {
+	s, m, _ := newStore(t, "ns")
+	ctx := context.Background()
+	m.Set("ns:a:openai/m:rpm:05-46", "2")
+	m.SetTTL("ns:a:openai/m:rpm:05-46", 10*time.Second)
+	got, err := s.IncrMany(ctx, map[string]float64{"a:openai/m:rpm:05-46": 1, "b:openai/m:tpm:05-46": 12.5}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["a:openai/m:rpm:05-46"] != 3 || got["b:openai/m:tpm:05-46"] != 12.5 || len(got) != 2 {
+		t.Errorf("totals %v", got)
+	}
+	for _, k := range []string{"ns:a:openai/m:rpm:05-46", "ns:b:openai/m:tpm:05-46"} {
+		if m.TTL(k) != time.Minute {
+			t.Errorf("%s: ttl %v, want a minute", k, m.TTL(k))
+		}
+	}
+	if v, _ := m.Get("ns:b:openai/m:tpm:05-46"); v != "12.5" {
+		t.Errorf("stored %q", v)
+	}
+}

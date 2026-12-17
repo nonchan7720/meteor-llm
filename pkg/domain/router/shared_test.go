@@ -110,6 +110,31 @@ func (s *store) IncrFloor(ctx context.Context, key string, delta int64, ttl time
 	return n, nil
 }
 
+// IncrMany is LiteLLM's pipelined INCRBYFLOAT and EXPIRE: every key gets ttl again.
+func (s *store) IncrMany(ctx context.Context, by map[string]float64, ttl time.Duration) (map[string]float64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.down {
+		return nil, errDown
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for k, n := range by {
+		n += mustFloat(s.values[k])
+		s.values[k], s.ttls[k] = formatFloat(n), ttl
+		out[k] = n
+	}
+	return out, nil
+}
+
+func (s *store) ttl(key string) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ttls[key]
+}
+
 func (s *store) value(key string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -338,4 +363,109 @@ func TestSharedLeastBusyOnlyItsPicks(t *testing.T) {
 	if v, _ := st.value("g_request_count:" + picked.Deployment.ID); v != "1" {
 		t.Errorf("a call least-busy picked counted %q", v)
 	}
+}
+
+// Usage-based routing counts the deployments' requests and tokens of the minute under LiteLLM's
+// keys ({id}:{model}:rpm|tpm:{HH-MM} in UTC, for its ttl), and an instance reads the counts of
+// the deployments it has none of: the other instance's tokens steer it away.
+func TestSharedUsage(t *testing.T) {
+	st := newStore()
+	c := &clock{at: t0}
+	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
+	newShared := func() *router.Router {
+		r, err := router.New(deps, strategy(router.UsageBasedV2), router.WithState(router.NewSharedState(st)),
+			router.WithClock(c.now, c.sleep), router.WithRandom(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	one, two := newShared(), newShared()
+	call := router.Call{Group: "g"}
+	if got := answer(t, one, c, call, 0, router.Outcome{TotalTokens: 100}); got != "a" {
+		t.Fatalf("picked %s, want a", got)
+	}
+	minute := t0.UTC().Format("15-04")
+	rpm, tpm := "a:openai/a:rpm:"+minute, "a:openai/a:tpm:"+minute
+	st.eventually(t, rpm, "1")
+	st.eventually(t, tpm, "100")
+	if st.ttl(rpm) != time.Minute || st.ttl(tpm) != time.Minute {
+		t.Errorf("ttl %v and %v, want a minute", st.ttl(rpm), st.ttl(tpm))
+	}
+	if got := answer(t, two, c, call, 0, router.Outcome{TotalTokens: 10}); got != "b" {
+		t.Errorf("the other instance picked %s, want b (a served 100 tokens on the first)", got)
+	}
+	st.eventually(t, "b:openai/b:tpm:"+minute, "10")
+
+	// with the store down, an instance still counts its own calls
+	st.mu.Lock()
+	st.down = true
+	st.mu.Unlock()
+	if got := answer(t, two, c, call, 0, router.Outcome{TotalTokens: 1000}); got != "b" {
+		t.Errorf("with the store down picked %s, want b", got)
+	}
+	if got := answer(t, two, c, call, 0, router.Outcome{}); got != "a" {
+		t.Errorf("with the store down picked %s, want a", got)
+	}
+}
+
+// Like LiteLLM, a usage count is read from the store at most once every 10 seconds.
+func TestSharedUsageReads(t *testing.T) {
+	st := newStore()
+	st.values["a:openai/a:tpm:05-46"] = "100"
+	s := router.NewSharedState(st)
+	ctx := context.Background()
+	keys := []string{"a:openai/a:tpm:05-46", "b:openai/b:tpm:05-46"}
+	if got := s.ReadUsage(ctx, keys, t0); got["a:openai/a:tpm:05-46"] != 100 || len(got) != 1 {
+		t.Fatalf("read %v", got)
+	}
+	s.ReadUsage(ctx, keys, t0.Add(9*time.Second))
+	s.ReadUsage(ctx, keys, t0.Add(10*time.Second))
+	want := []string{strings.Join(keys, ","), strings.Join(keys, ",")}
+	if got := st.readKeys(); !slices.Equal(got, want) {
+		t.Errorf("reads %q, want %q", got, want)
+	}
+}
+
+// Latency-based routing writes what it learned of a group under LiteLLM's {group}_map, in its
+// encoding (the minute in local time), for its ttl; another instance with nothing learned of the
+// group starts from it.
+func TestSharedLatency(t *testing.T) {
+	st := newStore()
+	c := &clock{at: t0}
+	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
+	s := strategy(router.LatencyBased)
+	s.DisableCooldowns = true
+	newShared := func() *router.Router {
+		r, err := router.New(deps, s, router.WithState(router.NewSharedState(st)),
+			router.WithClock(c.now, c.sleep), router.WithRandom(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	one, two := newShared(), newShared()
+	call := router.Call{Group: "g"}
+	answer(t, one, c, call, 2*time.Second, router.Outcome{OutputTokens: 10, TotalTokens: 30})
+	answer(t, one, c, call, time.Second, router.Outcome{OutputTokens: 10, TotalTokens: 20})
+	minute := c.at.Local().Format("2006-01-02-15-04")
+	st.eventually(t, "g_map", `{"a": {"latency_normalized": [0.2], "`+minute+`": {"tpm": 30, "rpm": 1}}, `+
+		`"b": {"latency_normalized": [0.1], "`+minute+`": {"tpm": 20, "rpm": 1}}}`)
+	if st.ttl("g_map") != time.Hour {
+		t.Errorf("ttl %v, want an hour", st.ttl("g_map"))
+	}
+	if got := answer(t, two, c, call, 0, router.Outcome{}); got != "b" {
+		t.Errorf("the other instance picked %s, want b, the fastest on the first", got)
+	}
+	// it writes the samples it started from with its own: the last writer's are the ones kept
+	st.eventually(t, "g_map", `{"a": {"latency_normalized": [0.2], "`+minute+`": {"tpm": 30, "rpm": 1}}, `+
+		`"b": {"latency_normalized": [0.1, 0.0], "`+minute+`": {"tpm": 20, "rpm": 2}}}`)
+
+	// a timeout is written too, by the first instance with its own samples
+	sc := &script{errs: []error{failClass(408, "Timeout")}}
+	if _, err := one.Run(context.Background(), call, sc.attempt); err != nil || !equal(sc.got, []string{"b", "a"}) {
+		t.Fatalf("%v, went to %v", err, sc.got)
+	}
+	st.eventually(t, "g_map", `{"a": {"latency_normalized": [0.2], "`+minute+`": {"tpm": 30, "rpm": 1}}, `+
+		`"b": {"latency_normalized": [0.1, 1000.0], "`+minute+`": {"tpm": 20, "rpm": 1}}}`)
 }

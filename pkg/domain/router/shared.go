@@ -17,6 +17,9 @@ type Store interface {
 	// IncrBy adds by to the key and returns its total; a key that has no time to live yet gets ttl
 	// (in whole seconds).
 	IncrBy(ctx context.Context, key string, by float64, ttl time.Duration) (float64, error)
+	// IncrMany adds to the keys in one round trip, giving each the ttl again (in whole seconds), and
+	// returns their totals.
+	IncrMany(ctx context.Context, by map[string]float64, ttl time.Duration) (map[string]float64, error)
 	// IncrFloor adds delta to the key, never taking it below 0, and returns its total; a key that
 	// has no time to live yet gets ttl (LiteLLM's increment_with_floor).
 	IncrFloor(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
@@ -30,6 +33,10 @@ const inFlightTTL = time.Hour
 // cooldown of (DEFAULT_COOLDOWN_REDIS_READ_INTERVAL_SECONDS).
 const cooldownReadEvery = time.Second
 
+// usageReadEvery is how often an instance reads the store for a usage count it holds none of
+// (DEFAULT_REDIS_BATCH_CACHE_EXPIRY_SECONDS).
+const usageReadEvery = 10 * time.Second
+
 // SharedState keeps the router's state in the process and shares cooldowns and failure counts
 // with the proxy's other instances through a Store, under LiteLLM's keys and in its encoding, so
 // that LiteLLM proxies can share it too. Like LiteLLM it reads the process first: a cooldown it
@@ -39,13 +46,13 @@ type SharedState struct {
 	store  Store
 	memory *MemoryState
 	mu     sync.Mutex
-	// read is when the store was last read for a deployment's cooldown.
-	read map[string]time.Time
+	// read is when the store was last read for a deployment's cooldown, usageRead for a usage count.
+	read, usageRead map[string]time.Time
 }
 
 // NewSharedState is a state shared through store.
 func NewSharedState(store Store) *SharedState {
-	return &SharedState{store: store, memory: NewMemoryState(), read: map[string]time.Time{}}
+	return &SharedState{store: store, memory: NewMemoryState(), read: map[string]time.Time{}, usageRead: map[string]time.Time{}}
 }
 
 func cooldownKey(id string) string { return "deployment:" + id + ":cooldown" }
@@ -135,4 +142,63 @@ func (s *SharedState) InFlight(ctx context.Context, group string, ids []string) 
 // AddInFlight counts a call least-busy picked in or out of flight for every instance.
 func (s *SharedState) AddInFlight(ctx context.Context, group, id string, delta int) {
 	_, _ = s.store.IncrFloor(context.WithoutCancel(ctx), inFlightKey(group, id), int64(delta), inFlightTTL)
+}
+
+// ReadUsage reads the usage counts of the keys it has not read in the last usageReadEvery; nil when
+// there are none or the store cannot be read.
+func (s *SharedState) ReadUsage(ctx context.Context, keys []string, now time.Time) map[string]float64 {
+	var due []string
+	s.mu.Lock()
+	for k, at := range s.usageRead {
+		if now.Sub(at) >= usageReadEvery {
+			delete(s.usageRead, k)
+		}
+	}
+	for _, k := range keys {
+		if _, read := s.usageRead[k]; !read {
+			s.usageRead[k] = now
+			due = append(due, k)
+		}
+	}
+	s.mu.Unlock()
+	if len(due) == 0 {
+		return nil
+	}
+	values, err := s.store.MGet(ctx, due)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]float64, len(values))
+	for k, v := range values {
+		if n, err := strconv.ParseFloat(v, 64); err == nil {
+			out[k] = n
+		}
+	}
+	return out
+}
+
+// AddUsage adds to the usage counts even when the call has ended; nil when the store fails.
+func (s *SharedState) AddUsage(ctx context.Context, by map[string]float64, ttl time.Duration) map[string]float64 {
+	totals, err := s.store.IncrMany(context.WithoutCancel(ctx), by, ttl)
+	if err != nil {
+		return nil
+	}
+	return totals
+}
+
+func latencyKey(group string) string { return group + "_map" }
+
+// Latencies reads the group's latency map; ok false when there is none or the store cannot be read.
+func (s *SharedState) Latencies(ctx context.Context, group string) (string, bool) {
+	values, err := s.store.MGet(ctx, []string{latencyKey(group)})
+	if err != nil {
+		return "", false
+	}
+	v, ok := values[latencyKey(group)]
+	return v, ok
+}
+
+// SetLatencies writes the group's latency map even when the call has ended.
+func (s *SharedState) SetLatencies(ctx context.Context, group, value string, ttl time.Duration) {
+	_ = s.store.SetEX(context.WithoutCancel(ctx), latencyKey(group), value, ttl)
 }

@@ -1,9 +1,12 @@
 package router
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -20,10 +23,31 @@ const (
 )
 
 // usage are the requests and tokens of the deployments by minute, as usage-based routing counts
-// them (LiteLLM's {id}:{model}:rpm|tpm:{HH-MM} counters).
+// them (LiteLLM's {id}:{model}:rpm|tpm:{HH-MM} counters). With a shared state it shares them with
+// the proxy's other instances as LiteLLM does: the requests it counts are added to the shared
+// counts in the background, whose totals then replace its own; the tokens are added and not read
+// back; and the counts of the deployments it has none of this minute are read when it picks.
 type usage struct {
 	mu       sync.Mutex
 	counters map[usageKey]*usageCounter
+	// shared are the counts of every instance; nil for none.
+	shared sharedUsage
+	// queued are the requests counted since they were last added to the shared counts, by their
+	// shared key; flushing is set while they are being added.
+	queued   map[string]queuedCount
+	queueTTL time.Duration
+	flushing bool
+	// background runs the adds to the shared counts.
+	background func(func())
+}
+
+// sharedUsage is a state that shares usage-based routing's counts with the proxy's other instances.
+type sharedUsage interface {
+	// ReadUsage reads the counts of those of the keys it has not read lately: the ones present.
+	ReadUsage(ctx context.Context, keys []string, now time.Time) map[string]float64
+	// AddUsage adds to the counts, giving each the ttl again, and returns their totals; nil when
+	// they cannot be added.
+	AddUsage(ctx context.Context, by map[string]float64, ttl time.Duration) map[string]float64
 }
 
 type usageKind int
@@ -32,6 +56,13 @@ const (
 	requests usageKind = iota
 	tokensUsed
 )
+
+func (k usageKind) String() string {
+	if k == requests {
+		return "rpm"
+	}
+	return "tpm"
+}
 
 type usageKey struct {
 	id     string
@@ -45,7 +76,19 @@ type usageCounter struct {
 	expires time.Time
 }
 
-func newUsage() *usage { return &usage{counters: map[usageKey]*usageCounter{}} }
+type queuedCount struct {
+	key usageKey
+	n   float64
+}
+
+func newUsage() *usage {
+	return &usage{counters: map[usageKey]*usageCounter{}, queued: map[string]queuedCount{}, background: func(f func()) { go f() }}
+}
+
+// sharedUsageKey is the counter's key in the shared state: the minute in UTC.
+func sharedUsageKey(d llm.Deployment, kind usageKind, now time.Time) string {
+	return d.ID + ":" + d.Model() + ":" + kind.String() + ":" + now.UTC().Format("15-04")
+}
 
 func (a StrategyArgs) usageTTL() time.Duration {
 	if a.TTL > 0 {
@@ -86,26 +129,121 @@ func (u *usage) sweep(now time.Time) {
 }
 
 // served counts the tokens of a call the deployment served.
-func (u *usage) served(id string, tokens int, now time.Time, args StrategyArgs) {
+func (u *usage) served(ctx context.Context, d llm.Deployment, tokens int, now time.Time, args StrategyArgs) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.add(id, tokensUsed, float64(tokens), now, args.usageTTL())
+	u.add(d.ID, tokensUsed, float64(tokens), now, args.usageTTL())
+	u.mu.Unlock()
+	if u.shared != nil {
+		by := map[string]float64{sharedUsageKey(d, tokensUsed, now): float64(tokens)}
+		u.background(func() { u.shared.AddUsage(context.WithoutCancel(ctx), by, args.usageTTL()) })
+	}
 }
 
 // admit counts a request to the deployment this minute, or refuses it when the deployment is at its
-// rpm (LiteLLM's pre-call check, which runs once the deployment's slot is taken).
-func (u *usage) admit(d llm.Deployment, now time.Time, args StrategyArgs) error {
+// rpm (LiteLLM's pre-call check, which runs once the deployment's slot is taken). Like LiteLLM it
+// goes by the instance's count, which holds the shared total as of the last add.
+func (u *usage) admit(ctx context.Context, d llm.Deployment, now time.Time, args StrategyArgs) error {
 	u.mu.Lock()
-	defer u.mu.Unlock()
 	limit := d.Routing.RPM
 	if n, ok := u.get(d.ID, requests, now); ok && limit != nil && n >= *limit {
+		u.mu.Unlock()
 		return overRPM(d, *limit, n)
 	}
 	n := u.add(d.ID, requests, 1, now, args.usageTTL())
+	flush := u.enqueue(sharedUsageKey(d, requests, now), usageKey{d.ID, requests, unixMinute(now)}, args.usageTTL())
+	u.mu.Unlock()
+	if flush {
+		u.background(func() { u.flush(context.WithoutCancel(ctx)) })
+	}
 	if limit != nil && n > *limit {
 		return overRPM(d, *limit, n)
 	}
 	return nil
+}
+
+// enqueue queues a request for the shared counts; true when no flush is under way to add it.
+func (u *usage) enqueue(shared string, key usageKey, ttl time.Duration) bool {
+	if u.shared == nil {
+		return false
+	}
+	q := u.queued[shared]
+	q.key = key
+	q.n++
+	u.queued[shared], u.queueTTL = q, ttl
+	if u.flushing {
+		return false
+	}
+	u.flushing = true
+	return true
+}
+
+// flush adds the queued requests to the shared counts until none are left. Each total that comes
+// back replaces the instance's count, plus the requests it counted meanwhile (LiteLLM's
+// _sync_in_memory_spend_with_redis); a count above the total is kept.
+func (u *usage) flush(ctx context.Context) {
+	for {
+		u.mu.Lock()
+		queued, ttl := u.queued, u.queueTTL
+		if len(queued) == 0 {
+			u.flushing = false
+			u.mu.Unlock()
+			return
+		}
+		u.queued = map[string]queuedCount{}
+		by := make(map[string]float64, len(queued))
+		before := make(map[string]float64, len(queued))
+		for k, q := range queued {
+			by[k] = q.n
+			if c := u.counters[q.key]; c != nil {
+				before[k] = c.n
+			}
+		}
+		u.mu.Unlock()
+		totals := u.shared.AddUsage(ctx, by, ttl)
+		u.mu.Lock()
+		for k, q := range queued {
+			total, ok := totals[k]
+			c := u.counters[q.key]
+			if ok && c != nil && c.n <= total {
+				c.n = total + c.n - before[k]
+			}
+		}
+		u.mu.Unlock()
+	}
+}
+
+// refresh reads the shared counts of the deployments the instance has none of this minute, at most
+// as often as the shared state reads them (LiteLLM's batch read of the counters it misses).
+func (u *usage) refresh(ctx context.Context, deployments []llm.Deployment, now time.Time, args StrategyArgs) {
+	if u.shared == nil {
+		return
+	}
+	missing := map[string]usageKey{}
+	u.mu.Lock()
+	for _, d := range deployments {
+		for _, kind := range []usageKind{requests, tokensUsed} {
+			if _, ok := u.get(d.ID, kind, now); !ok {
+				missing[sharedUsageKey(d, kind, now)] = usageKey{d.ID, kind, unixMinute(now)}
+			}
+		}
+	}
+	u.mu.Unlock()
+	if len(missing) == 0 {
+		return
+	}
+	counts := u.shared.ReadUsage(ctx, slices.Sorted(maps.Keys(missing)), now)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for k, n := range counts {
+		key, ok := missing[k]
+		if !ok {
+			continue
+		}
+		// one counted since the read is the instance's own, and stays
+		if _, held := u.get(key.id, key.kind, now); !held {
+			u.add(key.id, key.kind, n, now, args.usageTTL())
+		}
+	}
 }
 
 func overRPM(d llm.Deployment, limit, n float64) error {

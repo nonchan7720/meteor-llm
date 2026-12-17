@@ -394,7 +394,7 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 	}()
 	if strategy == UsageBasedV2 {
 		// within the deployment's slot, as LiteLLM's pre-call check runs
-		if err := r.usage.admit(d, r.now(), r.settings.StrategyArgs); err != nil {
+		if err := r.usage.admit(ctx, d, r.now(), r.settings.StrategyArgs); err != nil {
 			r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
 			return d, nil, err
 		}
@@ -406,7 +406,7 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 		if !f.unsent && !f.final && !w.failed {
 			w.failed = true
 			if f.is("Timeout") {
-				r.latencies.timedOut(in.group, d.ID, r.now(), r.settings.StrategyArgs)
+				r.latencies.timedOut(ctx, in.group, d.ID, r.now(), r.settings.StrategyArgs)
 			}
 		}
 		return d, nil, err
@@ -418,7 +418,7 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 		once.Do(func() {
 			done()
 			if o.Answered {
-				r.learn(in.group, d, w.call.Stream, start, o)
+				r.learn(ctx, in.group, d, w.call.Stream, start, o)
 			}
 		})
 	}, nil
@@ -427,7 +427,7 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 // learn records a call the deployment answered for latency- and usage-based routing: its seconds
 // per output token (seconds when it reported none), its time to first token if it was streamed, and
 // its tokens.
-func (r *Router) learn(group string, d llm.Deployment, stream bool, start time.Time, o Outcome) {
+func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stream bool, start time.Time, o Outcome) {
 	end := r.now()
 	seconds := end.Sub(start).Seconds()
 	latency := seconds
@@ -443,8 +443,8 @@ func (r *Router) learn(group string, d llm.Deployment, stream bool, start time.T
 		ttft = new(first.Sub(start).Seconds())
 	}
 	args := r.settings.StrategyArgs
-	r.latencies.served(group, d.ID, latency, ttft, o.TotalTokens, end, args)
-	r.usage.served(d.ID, o.TotalTokens, end, args)
+	r.latencies.served(ctx, group, d.ID, latency, ttft, o.TotalTokens, end, args)
+	r.usage.served(ctx, d, o.TotalTokens, end, args)
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:
