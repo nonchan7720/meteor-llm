@@ -54,7 +54,7 @@ func TestBrokenStreamFailureIsLoggedAsLiteLLMs(t *testing.T) {
 		b              converse.BrokenStream
 		class, litellm string
 	}{
-		{converse.BrokenStream{Reason: converse.BrokenUndecoded}, "BadGatewayError", "litellm.BadGatewayError: BedrockException - Bedrock stream ended with 69 undecoded bytes"},
+		{converse.BrokenStream{Reason: converse.BrokenUndecoded}, "BedrockError", "litellm.BadGatewayError: BedrockException - Bedrock stream ended with 69 undecoded bytes"},
 		{converse.BrokenStream{Reason: converse.BrokenIncomplete, Chunked: true}, "APIConnectionError", "litellm.APIConnectionError: BedrockException - Response payload is not completed: " +
 			"<TransferEncodingError: 400, message='Not enough data to satisfy transfer length header.'>"},
 		{converse.BrokenStream{Reason: converse.BrokenIncomplete}, "APIConnectionError", "litellm.APIConnectionError: BedrockException - Response payload is not completed: " +

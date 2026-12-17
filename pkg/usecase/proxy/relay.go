@@ -144,8 +144,10 @@ type hop struct {
 	attempt int
 	// gone is set once the client went away
 	gone error
-	// started is the usage the provider's stream began with (a Messages stream's message_start)
-	started map[string]any
+	// started is the usage the provider's stream began with (a Messages stream's message_start), and
+	// delivered the output tokens its last message_delta reported
+	started   map[string]any
+	delivered int
 	// asked is the Responses request the stream answers, when its provider speaks that API
 	asked map[string]any
 	// chat is the chat messages LiteLLM sends for the stream, when it reaches the provider through
@@ -196,13 +198,13 @@ func (h *hop) pass(ev sse.Event) error {
 	raw, data := h.ids.rewrite(ev)
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
 	defer func() { h.events++ }()
-	if f := inBandFailure(h.ct(), string(h.deployment.Provider), data); f != nil && !h.ending && h.stops(f, data) {
+	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
 	}
 	h.assembler.Add(data)
 	if h.failure == nil {
-		h.failure = inBandFailure(h.ct(), string(h.deployment.Provider), data)
+		h.failure = h.inBandFailure(data)
 	}
 	h.progress.See(h.ct(), data)
 	if h.holding && !h.progress.Output() {
@@ -320,6 +322,8 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		}
 		if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))
+		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
+			h.delivered = n
 		}
 		if err := h.tr.event(ev); err != nil && !errors.Is(err, errCut) {
 			h.ended = true
@@ -351,12 +355,55 @@ func startUsage(data []byte) map[string]any {
 	return ev.Message.Usage
 }
 
+// deltaOutput is the output tokens of a Messages stream's message_delta.
+func deltaOutput(data []byte) (int, bool) {
+	if !bytes.Contains(data, []byte(`"message_delta"`)) {
+		return 0, false
+	}
+	var ev struct {
+		Type  string `json:"type"`
+		Usage struct {
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(data, &ev) != nil || ev.Type != "message_delta" {
+		return 0, false
+	}
+	return ev.Usage.OutputTokens, true
+}
+
+// exception is the exception the provider ended h's relayed stream with (an exception in Bedrock's
+// event stream), once the event that reports it was read; nil else.
+func (h *hop) exception() *hook.HTTPError {
+	b, ok := h.resp.Body.(llm.RelayedBody)
+	if !ok {
+		return nil
+	}
+	he, _ := errors.AsType[*hook.HTTPError](b.Failure())
+	return he
+}
+
+// inBandFailure is the failure an event of h's stream reports (see inBandFailure); for the event
+// that reports the exception a relayed stream ended with, that exception, of which the event tells
+// only part.
+func (h *hop) inBandFailure(data []byte) error {
+	f := inBandFailure(h.ct(), string(h.deployment.Provider), data)
+	if f == nil {
+		return nil
+	}
+	if he := h.exception(); he != nil {
+		msg, _ := he.MessageAndFields()
+		return &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: he.StatusCode, Class: he.Class, Message: msg}
+	}
+	return f
+}
+
 // dropped is the failure reading h's stream when its connection broke or timed out: httpx's
 // ReadError or ReadTimeout, as LiteLLM logs it. A relayed stream (Bedrock's) reports such a failure
 // with an event of its own, which may cut the stream: its body says the event was read.
 func (h *hop) dropped() (*llm.ReadError, bool) {
 	if b, ok := h.resp.Body.(llm.RelayedBody); ok {
-		if re := b.ReadFailure(); re != nil {
+		if re, ok := errors.AsType[*llm.ReadError](b.Failure()); ok && re != nil {
 			return re, true
 		}
 	}
@@ -367,8 +414,9 @@ func (h *hop) dropped() (*llm.ReadError, bool) {
 // logged is the failure err of h's stream as LiteLLM logs it: a broken connection is httpx's
 // ReadError (ReadTimeout for a timeout); a native Responses stream's failure is the router's
 // MidStreamFallbackError, with the status of the failure; a translated stream's, the translation's
-// (LiteLLM logs the failure of the call in the other API it reads); a Messages stream cut before its
-// content, an InternalServerError.
+// (LiteLLM logs the failure of the call in the other API it reads); a relayed stream the provider
+// ended with an exception, that exception; a Messages stream cut before its content, an
+// InternalServerError.
 func (h *hop) logged(err error) error {
 	service := string(h.deployment.Provider)
 	switch re, dropped := h.dropped(); {
@@ -378,6 +426,10 @@ func (h *hop) logged(err error) error {
 			class = "ReadTimeout"
 		}
 		return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
+	case h.exception() != nil:
+		he := h.exception()
+		msg, _ := he.MessageAndFields()
+		return &hook.ServiceError{Service: service, StatusCode: he.StatusCode, Class: he.Class, Message: msg}
 	case h.bridged():
 		return h.tr.classify(err)
 	case h.ct() == hook.CallTypeResponses:
@@ -390,7 +442,8 @@ func (h *hop) logged(err error) error {
 }
 
 // counted is the usage of h's stream so far, as LiteLLM logs a stream that failed: the prompt
-// tokens its start reported and the tokens of what it generated; without that start, LiteLLM's
+// tokens its start reported and the output tokens its last message_delta did, else the tokens of
+// what it generated; without that start, LiteLLM's
 // estimate of a stream that generated something, from the request it answers: a chat stream's chat
 // messages, else a Responses stream's request (translated or not); nil else.
 func (h *hop) counted() *callback.CountedUsage {
@@ -398,9 +451,13 @@ func (h *hop) counted() *callback.CountedUsage {
 	generated := h.progress.Generated()
 	if h.started != nil {
 		read, write := intOf(h.started["cache_read_input_tokens"]), intOf(h.started["cache_creation_input_tokens"])
+		completion := h.delivered
+		if completion == 0 {
+			completion = c.countTokens(generated)
+		}
 		return &callback.CountedUsage{
 			Prompt: intOf(h.started["input_tokens"]) + read + write, CacheRead: read, CacheWrite: write,
-			Completion: c.countTokens(generated), Details: callback.ReadDetails,
+			Completion: completion, Details: callback.ReadDetails,
 		}
 	}
 	if (h.asked == nil && h.chat == nil) || generated == "" {

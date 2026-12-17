@@ -245,7 +245,7 @@ func writeConverseEvents(ctx context.Context, w *relayedBody, resp *http.Respons
 
 // readFailure is the failure reading the body of a stream that broke as b says: one whose connection
 // broke or timed out (what httpx raises as ReadError, ReadTimeout), nil for another end.
-func readFailure(b *converse.BrokenStream, body *tallyReader, idle *idleTimer) *llm.ReadError {
+func readFailure(b *converse.BrokenStream, body *tallyReader, idle *idleTimer) error {
 	switch b.Reason {
 	case converse.BrokenTimeout:
 		return &llm.ReadError{Kind: llm.ReadTimeout, Timeout: idle.timeout, Err: context.DeadlineExceeded}

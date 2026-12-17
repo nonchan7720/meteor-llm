@@ -15,6 +15,7 @@ import (
 var messagesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
+	reportedTotal: converse.ReportedTotal,
 	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
 		messages, optional, err := converseMessagesCall(body, upstream, opts)
 		if err != nil {

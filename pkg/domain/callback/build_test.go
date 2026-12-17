@@ -66,7 +66,7 @@ func TestNewPayloadFailure(t *testing.T) {
 	if p.Status != callback.StatusFailure || p.ErrorStr == nil || p.ErrorInformation == nil {
 		t.Fatalf("payload: %+v", p)
 	}
-	if ei := p.ErrorInformation; ei.ErrorCode != "502" || ei.ErrorClass != "BadGatewayError" || ei.LLMProvider != "openai" || ei.ErrorMessage != "bad gateway" {
+	if ei := p.ErrorInformation; ei.ErrorCode != "502" || ei.ErrorClass != "BadGatewayError" || ei.Provider() != "openai" || ei.ErrorMessage != "bad gateway" {
 		t.Errorf("error information: %+v", ei)
 	}
 	p = callback.NewPayload(callback.PayloadInput{Request: req, Err: errors.New("x")})
@@ -310,6 +310,69 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 	}
 }
 
+// TestNewPayloadRefusedBeforeTheProvider: a call LiteLLM refuses before it prepared the provider's
+// parameters is logged with none, and no api_base; one refused before it named the provider names
+// none (an UnsupportedParamsError is, and names none in its error either).
+func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group",
+		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5}}
+	for _, tt := range []struct {
+		name string
+		err  error
+		want map[string]string
+	}{
+		{"unsupported param", &hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "top_k"}, map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`, "model": `"bedrock/group"`,
+			"error_information.llm_provider": `null`, "error_information.error_class": `"UnsupportedParamsError"`,
+		}},
+		{"unsupported param of the provider", &hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", NamesProvider: true, Detail: "max_tool_calls"}, map[string]string{
+			"custom_llm_provider": `null`, "model_parameters": `{}`, "error_information.llm_provider": `"bedrock"`,
+		}},
+		{"before the provider", &hook.HTTPError{StatusCode: 400, Refused: hook.RefusedBeforeProvider, Detail: "no thread"}, map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `"bedrock"`, "error_information.error_class": `"BadRequestError"`,
+		}},
+		{"before the parameters", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedBeforeParams, Detail: "no thread"}, map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,
+		}},
+		{"by the proxy's checks", &hook.HTTPError{StatusCode: 400, Class: "ProxyMissingRequiredParamError", Refused: hook.RefusedBeforeDefaults, Detail: "max_tokens"}, map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `"https://bedrock"`, "model_parameters": `{"max_tokens":10,"top_k":5}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"ProxyMissingRequiredParamError"`,
+		}},
+		{"by the provider", &hook.HTTPError{StatusCode: 400, Detail: "bad"}, map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `"https://bedrock"`, "model_parameters": `{"max_tokens":10,"stream":false,"top_k":5}`,
+			"error_information.llm_provider": `"bedrock"`,
+		}},
+	} {
+		got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: tt.err, Provider: "bedrock", APIBase: "https://bedrock"}))
+		for path, want := range tt.want {
+			if g := lookup(got, path); g != want {
+				t.Errorf("%s: %s: %s, want %s", tt.name, path, g, want)
+			}
+		}
+	}
+}
+
+// TestNewPayloadBedrockStreamError: the BedrockError an exception of Bedrock's stream raises is
+// logged unmapped: of its status, with no provider.
+func TestNewPayloadBedrockStreamError(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group", Body: map[string]any{"messages": []any{}}}
+	err := &hook.ServiceError{Service: "bedrock", StatusCode: 424, Class: "BedrockError", Message: "Bedrock ended the stream with modelStreamErrorException: {}"}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: err, Provider: "bedrock"}))
+	for path, want := range map[string]string{
+		"error_information.error_class":      `"BedrockError"`,
+		"error_information.error_code":       `"424"`,
+		"error_information.llm_provider":     `""`,
+		"error_information.normalized_error": `"UNCLASSIFIED"`,
+		"custom_llm_provider":                `"bedrock"`,
+	} {
+		if g := lookup(got, path); g != want {
+			t.Errorf("%s: %s, want %s", path, g, want)
+		}
+	}
+}
+
 // A block outranks a guardrail that failed to respond, as in LiteLLM's severity order.
 func TestAggregateGuardrailStatus(t *testing.T) {
 	for _, tc := range []struct {
@@ -418,6 +481,33 @@ func TestNormalizedError(t *testing.T) {
 	} {
 		if got := callback.NormalizedError(tt.status, tt.class, tt.message); got != tt.want {
 			t.Errorf("%d %s %q: %s, want %s", tt.status, tt.class, tt.message, got, tt.want)
+		}
+	}
+}
+
+// A Messages call LiteLLM serves through Chat Completions (Bedrock Converse) logs the chat usage, whose
+// total is the one the provider reported, not the sum of the Messages usage.
+func TestNewPayloadReportedTotal(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "nova",
+		Body: map[string]any{"model": "nova", "max_tokens": json.Number("256"), "messages": []any{map[string]any{"role": "user", "content": "Hi"}}}}
+	resp := map[string]any{"usage": map[string]any{"input_tokens": json.Number("40"), "output_tokens": json.Number("15"),
+		"cache_read_input_tokens": json.Number("8"), "cache_creation_input_tokens": json.Number("4")}}
+	for _, c := range []struct {
+		name     string
+		reported int
+		want     string
+	}{
+		{"reported", 55, "55"},
+		{"not reported", 0, "67"},
+	} {
+		got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Response: resp, Provider: "bedrock", ReportedTotal: c.reported}))
+		for _, path := range []string{"total_tokens", "metadata.usage_object.total_tokens"} {
+			if g := lookup(got, path); g != c.want {
+				t.Errorf("%s: %s = %s, want %s", c.name, path, g, c.want)
+			}
+		}
+		if g := lookup(got, "prompt_tokens"); g != "52" {
+			t.Errorf("%s: prompt_tokens = %s, want 52", c.name, g)
 		}
 	}
 }

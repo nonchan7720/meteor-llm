@@ -81,6 +81,10 @@ type call struct {
 	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
 	// proxy's: the call is refused before a deployment is asked
 	unreadable, unknownModel bool
+	// counted is the usage logged with the call's failure, when its stream counted it
+	counted *callback.CountedUsage
+	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
+	reportedTotal int
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -529,11 +533,11 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
-// ReadFailure is the failure reading the provider's body that the body reports when it is a relayed
+// Failure is the failure of the provider's stream that the body reports when it is a relayed
 // stream's (llm.RelayedBody), nil else.
-func (b *cancelOnClose) ReadFailure() *llm.ReadError {
+func (b *cancelOnClose) Failure() error {
 	if r, ok := b.ReadCloser.(llm.RelayedBody); ok {
-		return r.ReadFailure()
+		return r.Failure()
 	}
 	return nil
 }
@@ -626,6 +630,10 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		}
 		svc.Code, svc.Body = svc.ProviderCode(), nil
 	}
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && resp.Class != "" {
+		// a stream that failed before its first event: the exception LiteLLM raises is unmapped
+		svc.Class = resp.Class
+	}
 	return err
 }
 
@@ -663,6 +671,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	}
 	changed := false
 	if c.bridge != nil {
+		if c.bridge.reportedTotal != nil {
+			c.reportedTotal = c.bridge.reportedTotal(body)
+		}
 		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return err
 		}
@@ -791,6 +802,10 @@ func (c *call) logSuccess(ctx context.Context) {
 func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	in.Response = c.response
+	in.ReportedTotal = c.reportedTotal
+	if err != nil {
+		in.Counted = c.counted
+	}
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
@@ -890,6 +905,10 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 		in, p := c.streamFailure(h, err)
 		c.logFailure(ctx, in, p, failedStream)
 		return
+	}
+	if err != nil && (h.chat != nil || h.exception() != nil) {
+		// LiteLLM logs the usage of a Bedrock stream that failed as it counted it so far
+		c.counted = h.counted()
 	}
 	c.log(ctx, err)
 }

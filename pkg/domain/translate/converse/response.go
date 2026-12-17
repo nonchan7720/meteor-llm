@@ -518,3 +518,10 @@ func cacheDetails(usage map[string]any, cacheWrite int64) map[string]any {
 	}
 	return map[string]any{"ephemeral_5m_input_tokens": t5, "ephemeral_1h_input_tokens": t1}
 }
+
+// ReportedTotal is the total of tokens a Converse response reports (usage.totalTokens), which the chat
+// usage LiteLLM logs keeps; 0 when it reports none.
+func ReportedTotal(resp map[string]any) int {
+	usage, _ := resp["usage"].(map[string]any)
+	return int(usageCount(usage, "totalTokens"))
+}

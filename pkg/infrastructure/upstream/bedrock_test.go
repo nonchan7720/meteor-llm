@@ -250,7 +250,13 @@ func TestBedrockStreamException(t *testing.T) {
 	defer srv.Close()
 	d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
 	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
-	_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	// the logs report it as the BedrockError LiteLLM raises, of the exception's status
+	if rb, ok := resp.Body.(llm.RelayedBody); !ok {
+		t.Errorf("the stream's body %T does not report the exception", resp.Body)
+	} else if he, ok := errors.AsType[*hook.HTTPError](rb.Failure()); !ok || he.StatusCode != http.StatusTooManyRequests || he.Class != "BedrockError" {
+		t.Errorf("failure %v, want the BedrockError of a 429", rb.Failure())
+	}
 	want := "event: message_start\ndata: " + start + "\n\n" +
 		`event: error` + "\n" + `data: {"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}` + "\n\n"
 	if !sameEvents(t, out, want) {
@@ -265,9 +271,9 @@ func TestBedrockStreamException(t *testing.T) {
 
 	// an exception before the first chunk is answered, as LiteLLM does, as a JSON error with its status
 	f.events, f.exception = nil, [2]string{"throttlingException", "Too many requests"}
-	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	resp, out = sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}`
-	if resp.StatusCode != http.StatusTooManyRequests || !resp.StreamFailed || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+	if resp.StatusCode != http.StatusTooManyRequests || !resp.StreamFailed || resp.Class != "BedrockError" || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("exception first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}
 }
@@ -580,10 +586,10 @@ func checkReadFailure(t *testing.T, resp *llm.UpstreamResponse, failed bool, kin
 	if !ok {
 		t.Fatalf("the stream's body %T does not report how reading the provider's failed", resp.Body)
 	}
-	re := body.ReadFailure()
+	re, _ := errors.AsType[*llm.ReadError](body.Failure())
 	switch {
-	case !failed && re != nil:
-		t.Errorf("read failure %v, want none", re)
+	case !failed && body.Failure() != nil:
+		t.Errorf("failure %#v, want none", body.Failure())
 	case failed && (re == nil || re.Kind != kind):
 		t.Errorf("read failure %+v, want one of kind %v", re, kind)
 	}

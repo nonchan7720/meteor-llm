@@ -262,6 +262,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 				Header:       withContentType(header, "application/json"),
 				Body:         io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
 				StreamFailed: true,
+				Class:        e.Class,
 			}, nil
 		}
 	}
@@ -366,6 +367,7 @@ func relayBedrockStream(first types.ResponseStream, events <-chan types.Response
 			e := bedrockStreamException(ae)
 			status = e.StatusCode
 			msg, _ = e.MessageAndFields()
+			w.fail(e)
 		}
 		_, err := w.Write(sse.Encode("error", anthropicError(status, msg)))
 		return err
@@ -510,10 +512,9 @@ type relayedBody struct {
 	failed  atomic.Pointer[relayFailure]
 }
 
-// relayFailure is a failure reading the provider's body, reported by the events after the first at
-// bytes.
+// relayFailure is a failure of the provider's stream, reported by the events after the first at bytes.
 type relayFailure struct {
-	err *llm.ReadError
+	err error
 	at  int64
 }
 
@@ -529,11 +530,11 @@ func (b *relayedBody) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// fail notes that reading the provider's body failed with re (nil for no failure): the events written
-// next report it.
-func (b *relayedBody) fail(re *llm.ReadError) {
-	if re != nil {
-		b.failed.Store(&relayFailure{err: re, at: b.written})
+// fail notes that the provider's stream failed with err (nil for no failure): the events written next
+// report it.
+func (b *relayedBody) fail(err error) {
+	if err != nil {
+		b.failed.Store(&relayFailure{err: err, at: b.written})
 	}
 }
 
@@ -551,9 +552,9 @@ func (b *relayedBody) Close() error {
 	return b.r.Close()
 }
 
-// ReadFailure is the failure reading the provider's body once the event that reports it was read:
-// a reader that stopped at an earlier event was not answered with it.
-func (b *relayedBody) ReadFailure() *llm.ReadError {
+// Failure is the failure of the provider's stream once the event that reports it was read: a reader
+// that stopped at an earlier event was not answered with it.
+func (b *relayedBody) Failure() error {
 	f := b.failed.Load()
 	if f == nil || b.read.Load() <= f.at {
 		return nil

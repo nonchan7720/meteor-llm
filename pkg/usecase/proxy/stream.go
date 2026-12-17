@@ -74,8 +74,8 @@ func (t *streamTranslation) fail(status int, message string) {
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }
 
-// classify gives the failure the client's stream reported the LiteLLM exception class of the error
-// the translation failed it with: the failure event carries only a status and a message.
+// classify gives the failure the client's stream reported the status and LiteLLM exception class of
+// the error the translation failed it with: the failure event carries only a status and a message.
 func (t *streamTranslation) classify(failure error) error {
 	svc, ok := errors.AsType[*hook.ServiceError](failure)
 	if !ok {
@@ -86,7 +86,8 @@ func (t *streamTranslation) classify(failure error) error {
 		return failure
 	}
 	if he, ok := errors.AsType[*hook.HTTPError](fr.Failure()); ok && svc.Class == "" {
-		svc.Class = he.Class
+		// the event's status may stand for several (a Responses failure's code)
+		svc.StatusCode, svc.Class = he.StatusCode, he.Class
 	}
 	return failure
 }

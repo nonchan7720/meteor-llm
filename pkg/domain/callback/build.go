@@ -44,6 +44,9 @@ type PayloadInput struct {
 	// Counted is the usage of a stream cut short, which has no response to read it from: what the
 	// proxy counted of it. It is logged in place of the response's.
 	Counted *CountedUsage
+	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
+	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
+	ReportedTotal int
 }
 
 // CountedUsage is the usage the proxy counted of a stream cut short.
@@ -116,6 +119,11 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if req == nil {
 		req = &hook.Request{}
 	}
+	// the exception names the deployment's provider, even where the log names none
+	refused, provider := hook.RefusalOf(in.Err), in.Provider
+	if refused >= hook.RefusedBeforeParams {
+		in.APIBase = ""
+	}
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
 		userAgent, requesterIP = "", ""
@@ -156,7 +164,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		Messages:           messages(req),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
-		ErrorInformation:   &ErrorInformation{},
+		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
 		Metadata: Metadata{
 			UserAPIKeyHash:         OptionalString(keyHash),
 			UserAPIKeyAlias:        OptionalString(req.Auth.KeyAlias),
@@ -176,6 +184,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		// a call no deployment was picked for has no model of LiteLLM's
 		p.HiddenParams.LiteLLMModelName = OptionalString(model)
 	}
+	if refused == hook.RefusedBeforeProvider {
+		// the model is named with its provider all the same
+		p.CustomLLMProvider = ""
+	}
 	if !in.StartTime.IsZero() && !in.EndTime.IsZero() {
 		p.ResponseTime = in.EndTime.Sub(in.StartTime).Seconds()
 	}
@@ -186,6 +198,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
+	case refused >= hook.RefusedBeforeParams:
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
@@ -195,7 +208,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 				p.ModelParameters[k] = v
 			}
 		}
-		if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages {
+		if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages && refused == hook.RefusedLate {
 			p.ModelParameters["stream"] = false
 		}
 	}
@@ -211,6 +224,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			u := usageObject(req.CallType, usage)
 			p.PromptTokens = intOf(u["prompt_tokens"])
 			p.CompletionTokens = intOf(u["completion_tokens"])
+			if in.ReportedTotal != 0 {
+				u["total_tokens"] = in.ReportedTotal
+			}
 			p.TotalTokens = intOf(u["total_tokens"])
 			p.Metadata.UsageObject = u
 		}
@@ -241,18 +257,25 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.ErrorInformation = &ErrorInformation{
 			ErrorCode:       cmp.Or(code, strconv.Itoa(status)),
 			ErrorClass:      errClass,
-			LLMProvider:     in.Provider,
+			LLMProvider:     new(provider),
 			ErrorMessage:    message,
 			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
 		if errClass == "ReadError" || errClass == "ReadTimeout" {
 			// httpx's, reading a provider's stream: LiteLLM does not map it to a provider's failure
-			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", ""
+			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", new("")
+		}
+		switch {
+		case errClass == "BedrockError" || errClass == "HTTPException" || strings.HasPrefix(errClass, "Proxy"):
+			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
+			p.ErrorInformation.LLMProvider = new("")
+		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
+			p.ErrorInformation.LLMProvider = nil
 		}
 		if pe, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
 			// the proxy refused the call itself: no provider was involved
 			p.ErrorInformation.ErrorClass = cmp.Or(pe.Class, "ProxyException")
-			p.ErrorInformation.LLMProvider = ""
+			p.ErrorInformation.LLMProvider = new("")
 		}
 	}
 	return p
@@ -403,6 +426,12 @@ func errorCode(err error) (status int, class, message string) {
 		return cmp.Or(e.StatusCode, http.StatusBadRequest), "", e.Message
 	}
 	return http.StatusInternalServerError, "", err.Error()
+}
+
+// namesProvider is whether err is an UnsupportedParamsError that names its provider.
+func namesProvider(err error) bool {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	return ok && he.NamesProvider
 }
 
 // codeless are the exceptions LiteLLM raises anew for a provider's failure, without the provider's

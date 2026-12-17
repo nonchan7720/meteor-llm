@@ -300,17 +300,16 @@ func TestStreamLogDropBeforeAnyEvent(t *testing.T) {
 	}
 }
 
-// relayedBody is a Bedrock stream relayed as server-sent events whose reading of the provider's
-// body failed with failed.
+// relayedBody is a Bedrock stream relayed as server-sent events, which failed with failed.
 type relayedBody struct {
 	io.Reader
-	failed *llm.ReadError
+	failed error
 }
 
-func (b *relayedBody) Close() error                { return nil }
-func (b *relayedBody) ReadFailure() *llm.ReadError { return b.failed }
+func (b *relayedBody) Close() error   { return nil }
+func (b *relayedBody) Failure() error { return b.failed }
 
-func relayedReply(body string, failed *llm.ReadError) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+func relayedReply(body string, failed error) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 	return func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		return &llm.UpstreamResponse{
 			StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
@@ -319,11 +318,13 @@ func relayedReply(body string, failed *llm.ReadError) func(context.Context, llm.
 	}
 }
 
-// A Bedrock stream whose connection broke or timed out is logged as LiteLLM logs it, whatever event
-// ended the client's stream: httpx's ReadError (ReadTimeout), with no error code or provider, and
-// the usage so far: InvokeModel's from its message_start, Converse's as LiteLLM's chat stream
-// estimates it (the prompt of the chat messages it sent, with the details of a chat usage).
-func TestStreamLogBedrockDrop(t *testing.T) {
+// A Bedrock stream that failed is logged as LiteLLM logs it, whatever event ended the client's
+// stream: one whose connection broke or timed out as httpx's ReadError (ReadTimeout), with no error
+// code or provider; one Bedrock ended with an exception as the BedrockError LiteLLM raises, of the
+// exception's status and with no provider. The usage is the stream's so far: InvokeModel's from its
+// message_start, Converse's as LiteLLM's chat stream estimates it (the prompt of the chat messages it
+// sent, with the details of a chat usage).
+func TestStreamLogBedrockFailure(t *testing.T) {
 	invoke := sseBody(
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
@@ -335,29 +336,49 @@ func TestStreamLogBedrockDrop(t *testing.T) {
 			"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"Hel\"}}\n\n" +
 			"event: broken\ndata: {\"reason\":\"" + reason + "\",\"events\":2}\n\n"
 	}
-	dropped := &llm.ReadError{Kind: llm.ReadIncomplete}
-	stalled := &llm.ReadError{Kind: llm.ReadTimeout, Timeout: time.Second, Err: context.DeadlineExceeded}
+	invokeException := sseBody(
+		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}`,
+		`{"type":"error","error":{"type":"overloaded_error","message":"Bedrock ended the stream with serviceUnavailableException: {\"message\":\"busy\"}"}}`,
+	)
+	convException := "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
+		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"Hel\"}}\n\n" +
+		"event: exception\ndata: {\"exceptionType\":\"serviceUnavailableException\",\"body\":\"{\\\"message\\\":\\\"busy\\\"}\"}\n\n"
+	var (
+		dropped     error = &llm.ReadError{Kind: llm.ReadIncomplete}
+		stalled     error = &llm.ReadError{Kind: llm.ReadTimeout, Timeout: time.Second, Err: context.DeadlineExceeded}
+		unavailable error = &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "BedrockError",
+			Detail: `Bedrock ended the stream with serviceUnavailableException: {"message":"busy"}`}
+	)
 	// the chat message {"role":"user","content":"hi"}, counted in characters: 3 + 4 + 2, and the reply's 3
 	const chatPrompt = 12
 	for _, tt := range []struct {
 		name, class, normalized string
 		ct                      hook.CallType
 		body, stream            string
-		failed                  *llm.ReadError
+		failed                  error
+		code                    string
 		prompt                  int
 		// chat is whether the usage has the details of LiteLLM's chat usage
 		chat bool
 	}{
 		{"invoke dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeAnthropicMessages,
-			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, dropped, 4, false},
+			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, dropped, "", 4, false},
 		{"invoke stalled", "ReadTimeout", "408_UPSTREAM_TIMEOUT", hook.CallTypeAnthropicMessages,
-			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, stalled, 4, false},
+			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, stalled, "", 4, false},
 		{"converse responses dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeResponses,
-			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("incomplete"), dropped, chatPrompt, true},
+			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("incomplete"), dropped, "", chatPrompt, true},
 		{"converse responses stalled", "ReadTimeout", "408_UPSTREAM_TIMEOUT", hook.CallTypeResponses,
-			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("timeout"), stalled, chatPrompt, true},
+			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("timeout"), stalled, "", chatPrompt, true},
 		{"converse messages dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeAnthropicMessages,
-			`{"model":"bedrock-nova","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, conv("incomplete"), dropped, chatPrompt, true},
+			`{"model":"bedrock-nova","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, conv("incomplete"), dropped, "", chatPrompt, true},
+		{"invoke exception", "BedrockError", "503_PROVIDER_OVERLOADED", hook.CallTypeAnthropicMessages,
+			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invokeException, unavailable, "503", 4, false},
+		{"converse responses exception", "BedrockError", "503_PROVIDER_OVERLOADED", hook.CallTypeResponses,
+			`{"model":"bedrock-nova","input":"hi","stream":true}`, convException, nil, "503", chatPrompt, true},
+		{"converse messages exception", "BedrockError", "503_PROVIDER_OVERLOADED", hook.CallTypeAnthropicMessages,
+			`{"model":"bedrock-nova","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, convException, nil, "503", chatPrompt, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := countedEnv(t)
@@ -374,7 +395,7 @@ func TestStreamLogBedrockDrop(t *testing.T) {
 				t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
 			}
 			p := e.rec.failures[0].Payload
-			if info := p.ErrorInformation; info.ErrorClass != tt.class || info.ErrorCode != "" || info.LLMProvider != "" ||
+			if info := p.ErrorInformation; info.ErrorClass != tt.class || info.ErrorCode != tt.code || info.Provider() != "" ||
 				string(info.NormalizedError) != tt.normalized {
 				t.Errorf("logged as %+v", info)
 			}
@@ -386,5 +407,48 @@ func TestStreamLogBedrockDrop(t *testing.T) {
 				t.Errorf("prompt details %v, want a chat usage's", details)
 			}
 		})
+	}
+}
+
+// A Bedrock stream that failed with an exception before its first event is logged as the
+// BedrockError LiteLLM raises for it: unmapped, of the exception's status, with no provider.
+func TestStreamLogBedrockExceptionFirst(t *testing.T) {
+	e := countedEnv(t)
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{
+			StatusCode: http.StatusTooManyRequests, Header: http.Header{"Content-Type": {"application/json"}},
+			Body:         io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {}"}}`)),
+			StreamFailed: true, Class: "BedrockError",
+		}, nil
+	}
+	_, _ = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-claude","max_tokens":10,"stream":true,"num_retries":0,"messages":[{"role":"user","content":"hi"}]}`)
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Fatalf("logged %d failures", len(e.rec.failures))
+	}
+	if info := e.rec.failures[0].Payload.ErrorInformation; info.ErrorClass != "BedrockError" || info.ErrorCode != "429" || info.Provider() != "" {
+		t.Errorf("logged as %+v", info)
+	}
+}
+
+// A Messages call answered through Converse logs the total of tokens Bedrock reported, which LiteLLM's
+// chat usage keeps, not the sum of the Messages usage the client gets.
+func TestConverseMessagesLogsReportedTotal(t *testing.T) {
+	e := countedEnv(t)
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"output":{"message":{"role":"assistant","content":[{"text":"Hello"}]}},"stopReason":"end_turn",` +
+				`"usage":{"inputTokens":40,"outputTokens":15,"totalTokens":55,"cacheReadInputTokens":8,"cacheWriteInputTokens":4}}`))}, nil
+	}
+	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("logged %d successes", len(e.rec.successes))
+	}
+	p := e.rec.successes[0].Payload
+	if p.PromptTokens != 52 || p.CompletionTokens != 15 || p.TotalTokens != 55 {
+		t.Errorf("logged tokens %d + %d = %d, want 52 + 15 = 55", p.PromptTokens, p.CompletionTokens, p.TotalTokens)
 	}
 }

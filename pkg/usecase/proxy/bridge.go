@@ -31,6 +31,9 @@ type bridge struct {
 	// error response with status and body (LiteLLM's exception mapping of the provider); else they
 	// are the upstream's.
 	upstreamError func(status int, body string) (int, string, string)
+	// reportedTotal, if set, is the total of tokens the upstream's response reports, which LiteLLM
+	// logs and the client's response does not carry.
+	reportedTotal func(resp map[string]any) int
 }
 
 // answeredRequest are the options a request that was answered is translated again with, to read its

@@ -64,9 +64,9 @@ func TestBedrockExceptionPayload(t *testing.T) {
 	}
 }
 
-// TestRelayedBodyReadFailure: a relayed stream reports how reading the provider's body failed once
+// TestRelayedBodyFailure: a relayed stream reports how reading the provider's body failed once
 // the event that says so was read, not before: a stream cut at an earlier event did not end with it.
-func TestRelayedBodyReadFailure(t *testing.T) {
+func TestRelayedBodyFailure(t *testing.T) {
 	b := newRelayedBody(func() {})
 	re := &llm.ReadError{Kind: llm.ReadIncomplete}
 	go func() {
@@ -79,13 +79,13 @@ func TestRelayedBodyReadFailure(t *testing.T) {
 	if n, err := b.Read(buf); err != nil || string(buf[:n]) != "event: a\ndata: {}\n\n" {
 		t.Fatalf("read %q, %v", buf[:n], err)
 	}
-	if got := b.ReadFailure(); got != nil {
+	if got := b.Failure(); got != nil {
 		t.Errorf("before the event that reports it: %v", got)
 	}
 	if _, err := io.ReadAll(b); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.ReadFailure(); got != re {
+	if got := b.Failure(); got != error(re) {
 		t.Errorf("once read: %v, want %v", got, re)
 	}
 }

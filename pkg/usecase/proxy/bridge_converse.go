@@ -138,8 +138,9 @@ func converseEvent(name string, data []byte) (map[string]any, error) {
 	if name == "exception" {
 		typ, _ := payload["exceptionType"].(string)
 		body, _ := payload["body"].(string)
-		status, class, message := converse.MapError(converse.StreamException(typ, body))
-		return nil, &hook.HTTPError{StatusCode: status, Class: class, Detail: message}
+		// LiteLLM raises a BedrockError, which reaches its logs and router unmapped
+		status, _, message := converse.MapError(converse.StreamException(typ, body))
+		return nil, &hook.HTTPError{StatusCode: status, Class: "BedrockError", Detail: message}
 	}
 	return payload, nil
 }

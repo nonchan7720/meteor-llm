@@ -114,7 +114,7 @@ func TestStreamReadFailure(t *testing.T) {
 			}
 			// a broken connection is httpx's ReadError (ReadTimeout) to LiteLLM, which no provider raised
 			class := map[error]string{incomplete: "ReadError", timedOut: "ReadTimeout"}[tt.err]
-			if info := e.rec.failures[0].Payload.ErrorInformation; info.ErrorClass != class || info.ErrorCode != "" || info.LLMProvider != "" {
+			if info := e.rec.failures[0].Payload.ErrorInformation; info.ErrorClass != class || info.ErrorCode != "" || info.Provider() != "" {
 				t.Errorf("logged as %+v", info)
 			}
 		})
