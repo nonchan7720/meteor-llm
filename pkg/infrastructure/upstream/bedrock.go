@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -264,16 +265,16 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 			}, nil
 		}
 	}
-	pr, pw := io.Pipe()
+	relayed := newRelayedBody(cancel)
 	go func() {
 		defer cancel()
 		defer func() { _ = events.Close() }()
-		_ = pw.CloseWithError(relayBedrockStream(first, events.Events(), events.Err, watch.failure, pw))
+		relayed.end(relayBedrockStream(first, events.Events(), events.Err, watch.failure, relayed))
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(header, "text/event-stream"),
-		Body:       &closeReader{Reader: pr, close: func() error { cancel(); return pr.Close() }},
+		Body:       relayed,
 	}, nil
 }
 
@@ -322,9 +323,10 @@ func bedrockResponse(body []byte) []byte {
 }
 
 // relayBedrockStream writes the chunks of InvokeModelWithResponseStream to w as the Messages API's
-// server-sent events, as LiteLLM relays them; a broken stream ends with an error event.
-// first is the stream's first event, already received (nil for none).
-func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, readFailure func() *llm.ReadError, w io.Writer) error {
+// server-sent events, as LiteLLM relays them; a broken stream ends with an error event, noted on w
+// first when reading the body failed. first is the stream's first event, already received (nil for
+// none).
+func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, readFailure func() *llm.ReadError, w *relayedBody) error {
 	s := bedrockinvoke.NewInvokeStream()
 	// relay writes the events of a chunk; a chunk that is not a JSON object ends the stream with an
 	// api_error (errStreamEnded), as LiteLLM does
@@ -354,6 +356,7 @@ func relayBedrockStream(first types.ResponseStream, events <-chan types.Response
 	}
 	// a body that stalls or is cut short ends the stream with an error event, as LiteLLM's does
 	if re := readFailure(); re != nil {
+		w.fail(re)
 		_, err := w.Write(sse.Encode("error", anthropicError(re.Status(), re.Error())))
 		return err
 	}
@@ -493,9 +496,67 @@ func bedrockError(status int, code, msg string) *llm.UpstreamResponse {
 	return &llm.UpstreamResponse{StatusCode: status, Header: h, Body: io.NopCloser(bytes.NewReader(b))}
 }
 
-type closeReader struct {
-	io.Reader
-	close func() error
+// relayedBody is the body of a Bedrock stream relayed as server-sent events (llm.RelayedBody): the
+// relay writes the events as it reads the provider's, and notes a failure reading them (fail) before
+// the event that reports it.
+type relayedBody struct {
+	r *io.PipeReader
+	w *io.PipeWriter
+	// cancel stops reading the provider's stream
+	cancel func()
+	// read is how many bytes of the events were read, written how many the relay wrote
+	read    atomic.Int64
+	written int64
+	failed  atomic.Pointer[relayFailure]
 }
 
-func (c *closeReader) Close() error { return c.close() }
+// relayFailure is a failure reading the provider's body, reported by the events after the first at
+// bytes.
+type relayFailure struct {
+	err *llm.ReadError
+	at  int64
+}
+
+func newRelayedBody(cancel func()) *relayedBody {
+	r, w := io.Pipe()
+	return &relayedBody{r: r, w: w, cancel: cancel}
+}
+
+// Write writes events; it is the relay's alone.
+func (b *relayedBody) Write(p []byte) (int, error) {
+	n, err := b.w.Write(p)
+	b.written += int64(n)
+	return n, err
+}
+
+// fail notes that reading the provider's body failed with re (nil for no failure): the events written
+// next report it.
+func (b *relayedBody) fail(re *llm.ReadError) {
+	if re != nil {
+		b.failed.Store(&relayFailure{err: re, at: b.written})
+	}
+}
+
+// end ends the events with err (nil for their end).
+func (b *relayedBody) end(err error) { _ = b.w.CloseWithError(err) }
+
+func (b *relayedBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.read.Add(int64(n))
+	return n, err
+}
+
+func (b *relayedBody) Close() error {
+	b.cancel()
+	return b.r.Close()
+}
+
+// ReadFailure is the failure reading the provider's body once the event that reports it was read:
+// a reader that stopped at an earlier event was not answered with it.
+func (b *relayedBody) ReadFailure() *llm.ReadError {
+	f := b.failed.Load()
+	if f == nil || b.read.Load() <= f.at {
+		return nil
+	}
+	return f.err
+}

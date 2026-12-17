@@ -26,16 +26,6 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
-		reason: "to fix: a Bedrock stream whose connection broke or timed out is logged with the exception the " +
-			"client's stream ends with (APIConnectionError, Timeout, InternalServerError) and no usage; LiteLLM " +
-			"logs httpx's ReadError / ReadTimeout with the usage so far",
-		paths: []string{"$.log[0].error_information.*", "$.log[0].prompt_tokens", "$.log[0].completion_tokens",
-			"$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
-		tests: []string{"TestBedrockClaude/messages/stream-stalled", "TestBedrockClaude/messages/stream-dropped",
-			"TestBedrockConverse/responses-nova/stream-stalled", "TestBedrockConverse/responses-nova/stream-dropped",
-			"TestBedrockConverse/messages-nova/stream-stalled", "TestBedrockConverse/messages-nova/stream-dropped"},
-	},
-	{
 		reason: "a Messages stream the provider ends with an error event, relayed as it came, is logged as the " +
 			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
 		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",

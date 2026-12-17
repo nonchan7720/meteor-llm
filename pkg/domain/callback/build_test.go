@@ -290,7 +290,7 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 	err := &hook.ServiceError{Service: "anthropic", StatusCode: 500, Class: "ReadError", Message: "dropped"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
 		Request: req, Err: err, Provider: "anthropic",
-		Counted: &callback.CountedUsage{Prompt: 14, CacheRead: 2, Completion: 1, Read: true},
+		Counted: &callback.CountedUsage{Prompt: 14, CacheRead: 2, Completion: 1, Details: callback.ReadDetails},
 	}))
 	for path, want := range map[string]string{
 		"error_information.error_class":                   `"ReadError"`,
@@ -329,6 +329,29 @@ func TestAggregateGuardrailStatus(t *testing.T) {
 		}
 		if got := callback.AggregateGuardrailStatus(infos); got != tc.want {
 			t.Errorf("%v: %s, want %s", tc.in, got, tc.want)
+		}
+	}
+}
+
+// TestNewPayloadEstimatedChatUsage: a chat stream LiteLLM estimated the usage of (its chunks and the
+// prompt of its messages) is logged with the details of a chat usage, which has no text counts for
+// the prompt.
+func TestNewPayloadEstimatedChatUsage(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "group", Body: map[string]any{"input": "hi"}}
+	err := &hook.ServiceError{Service: "bedrock", StatusCode: 408, Class: "ReadTimeout", Message: "stalled"}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{
+		Request: req, Err: err, Provider: "bedrock",
+		Counted: &callback.CountedUsage{Prompt: 9, Completion: 1, Details: callback.ChatDetails},
+	}))
+	for path, want := range map[string]string{
+		"prompt_tokens": `9`,
+		"total_tokens":  `10`,
+		"metadata.usage_object.prompt_tokens_details":     `{"audio_tokens":null,"cached_tokens":0,"image_tokens":null,"initial_prompt_tokens":null,"text_tokens":null,"video_tokens":null}`,
+		"metadata.usage_object.completion_tokens_details": `{"accepted_prediction_tokens":null,"audio_tokens":null,"image_tokens":null,"reasoning_tokens":0,"rejected_prediction_tokens":null,"text_tokens":1,"video_tokens":null}`,
+		"error_information.normalized_error":              `"408_UPSTREAM_TIMEOUT"`,
+	} {
+		if g := lookup(got, path); g != want {
+			t.Errorf("%s: %s, want %s", path, g, want)
 		}
 	}
 }

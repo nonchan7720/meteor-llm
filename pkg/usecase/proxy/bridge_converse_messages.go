@@ -33,6 +33,10 @@ var messagesConverse = &bridge{
 		}
 		return messageschat.ResponseFromChat(chat, req, model)
 	},
+	chat: func(body map[string]any, upstream string) []any {
+		messages, _, _ := converseMessagesCall(body, upstream, answeredRequest)
+		return messages
+	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
 		_, optional, err := converseMessagesCall(req, upstream, answeredRequest)
 		if err != nil {

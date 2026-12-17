@@ -45,11 +45,24 @@ type CountedUsage struct {
 	// Prompt is the prompt's tokens, of which CacheRead were read from the cache and CacheWrite
 	// written to it; Completion the tokens the stream generated.
 	Prompt, CacheRead, CacheWrite, Completion int
-	// Read says the prompt's tokens are the provider's (from the start of its stream), and the
-	// usage has the token details LiteLLM reads from a stream's chunks; else the usage is LiteLLM's
-	// estimate of a Responses stream, without details.
-	Read bool
+	// Details is where the counts come from, which says the token details LiteLLM logs with them.
+	Details UsageDetails
 }
+
+// UsageDetails is where the usage of a stream cut short comes from, as LiteLLM tells by the token
+// details it logs.
+type UsageDetails int
+
+const (
+	// NoDetails: LiteLLM's estimate of a Responses stream, without details.
+	NoDetails UsageDetails = iota
+	// ReadDetails: the prompt's tokens are the provider's (from the start of its stream), with the
+	// details LiteLLM reads from a stream's chunks.
+	ReadDetails
+	// ChatDetails: LiteLLM's estimate of a chat stream (its chunks and the prompt of its messages),
+	// with a chat usage's details, which have no text count for the prompt.
+	ChatDetails
+)
 
 // usageObject is the usage_object of u.
 func (u *CountedUsage) usageObject() map[string]any {
@@ -58,16 +71,24 @@ func (u *CountedUsage) usageObject() map[string]any {
 		"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": total,
 		"prompt_tokens_details": nil, "completion_tokens_details": nil,
 	}
-	if u.Read {
+	switch u.Details {
+	case ReadDetails:
 		out["prompt_tokens_details"] = map[string]any{
 			"audio_tokens": nil, "cache_creation_tokens": u.CacheWrite, "cache_write_tokens": u.CacheWrite,
 			"cached_tokens": u.CacheRead, "image_tokens": nil, "initial_prompt_tokens": nil,
 			"text_tokens": u.Prompt - u.CacheRead - u.CacheWrite, "video_tokens": nil,
 		}
-		out["completion_tokens_details"] = map[string]any{
-			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
-			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
+	case ChatDetails:
+		out["prompt_tokens_details"] = map[string]any{
+			"audio_tokens": nil, "cached_tokens": u.CacheRead, "image_tokens": nil,
+			"initial_prompt_tokens": nil, "text_tokens": nil, "video_tokens": nil,
 		}
+	default:
+		return out
+	}
+	out["completion_tokens_details"] = map[string]any{
+		"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+		"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
 	}
 	return out
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -293,6 +295,95 @@ func TestStreamLogDropBeforeAnyEvent(t *testing.T) {
 				if c := f.Payload.ErrorInformation.ErrorClass; c != "ReadError" {
 					t.Errorf("logged as %s", c)
 				}
+			}
+		})
+	}
+}
+
+// relayedBody is a Bedrock stream relayed as server-sent events whose reading of the provider's
+// body failed with failed.
+type relayedBody struct {
+	io.Reader
+	failed *llm.ReadError
+}
+
+func (b *relayedBody) Close() error                { return nil }
+func (b *relayedBody) ReadFailure() *llm.ReadError { return b.failed }
+
+func relayedReply(body string, failed *llm.ReadError) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	return func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{
+			StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: &relayedBody{Reader: strings.NewReader(body), failed: failed},
+		}, nil
+	}
+}
+
+// A Bedrock stream whose connection broke or timed out is logged as LiteLLM logs it, whatever event
+// ended the client's stream: httpx's ReadError (ReadTimeout), with no error code or provider, and
+// the usage so far: InvokeModel's from its message_start, Converse's as LiteLLM's chat stream
+// estimates it (the prompt of the chat messages it sent, with the details of a chat usage).
+func TestStreamLogBedrockDrop(t *testing.T) {
+	invoke := sseBody(
+		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}`,
+		`{"type":"error","error":{"type":"api_error","message":"reading the provider's response: the connection closed before the response was complete"}}`,
+	)
+	conv := func(reason string) string {
+		return "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
+			"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"Hel\"}}\n\n" +
+			"event: broken\ndata: {\"reason\":\"" + reason + "\",\"events\":2}\n\n"
+	}
+	dropped := &llm.ReadError{Kind: llm.ReadIncomplete}
+	stalled := &llm.ReadError{Kind: llm.ReadTimeout, Timeout: time.Second, Err: context.DeadlineExceeded}
+	// the chat message {"role":"user","content":"hi"}, counted in characters: 3 + 4 + 2, and the reply's 3
+	const chatPrompt = 12
+	for _, tt := range []struct {
+		name, class, normalized string
+		ct                      hook.CallType
+		body, stream            string
+		failed                  *llm.ReadError
+		prompt                  int
+		// chat is whether the usage has the details of LiteLLM's chat usage
+		chat bool
+	}{
+		{"invoke dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeAnthropicMessages,
+			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, dropped, 4, false},
+		{"invoke stalled", "ReadTimeout", "408_UPSTREAM_TIMEOUT", hook.CallTypeAnthropicMessages,
+			`{"model":"bedrock-claude","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, invoke, stalled, 4, false},
+		{"converse responses dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeResponses,
+			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("incomplete"), dropped, chatPrompt, true},
+		{"converse responses stalled", "ReadTimeout", "408_UPSTREAM_TIMEOUT", hook.CallTypeResponses,
+			`{"model":"bedrock-nova","input":"hi","stream":true}`, conv("timeout"), stalled, chatPrompt, true},
+		{"converse messages dropped", "ReadError", "500_PROVIDER_CONNECTION_ERROR", hook.CallTypeAnthropicMessages,
+			`{"model":"bedrock-nova","max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, conv("incomplete"), dropped, chatPrompt, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := countedEnv(t)
+			e.gw.reply = relayedReply(tt.stream, tt.failed)
+			w, err := e.create(t, tt.ct, tt.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(w.Body.String(), "Hel") {
+				t.Errorf("the client's stream lost its text:\n%s", w.Body.String())
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+				t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+			}
+			p := e.rec.failures[0].Payload
+			if info := p.ErrorInformation; info.ErrorClass != tt.class || info.ErrorCode != "" || info.LLMProvider != "" ||
+				string(info.NormalizedError) != tt.normalized {
+				t.Errorf("logged as %+v", info)
+			}
+			if p.PromptTokens != tt.prompt || p.CompletionTokens != len("Hel") || bool(p.Stream) {
+				t.Errorf("usage %d/%d, stream %v", p.PromptTokens, p.CompletionTokens, p.Stream)
+			}
+			details, _ := p.Metadata.UsageObject["prompt_tokens_details"].(map[string]any)
+			if tt.chat && (details == nil || details["text_tokens"] != nil || details["cached_tokens"] != 0) {
+				t.Errorf("prompt details %v, want a chat usage's", details)
 			}
 		})
 	}

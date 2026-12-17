@@ -138,16 +138,16 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 			Body:       newReadErrorBody(resp.Body, idle),
 		}, nil
 	}
-	pr, pw := io.Pipe()
+	relayed := newRelayedBody(cancel)
 	go func() {
 		defer cancel()
 		defer func() { _ = resp.Body.Close() }()
-		_ = pw.CloseWithError(writeConverseEvents(ctx, pw, resp, idle))
+		relayed.end(writeConverseEvents(ctx, relayed, resp, idle))
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(resp.Header, "text/event-stream"),
-		Body:       &closeReader{Reader: pr, close: func() error { cancel(); return pr.Close() }},
+		Body:       relayed,
 	}, nil
 }
 
@@ -203,7 +203,8 @@ func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.De
 // by its type with its payload, an exception (or an error message) as an "exception" event with its
 // type and message. A body that breaks ends with a "broken" event (converse.BrokenStream) saying how,
 // the end LiteLLM's stream raises an error for; a client that went away ends it with ctx's error.
-func writeConverseEvents(ctx context.Context, w io.Writer, resp *http.Response, idle *idleTimer) error {
+// A connection that broke or timed out is noted on w first, as the failure reading the body.
+func writeConverseEvents(ctx context.Context, w *relayedBody, resp *http.Response, idle *idleTimer) error {
 	body := &tallyReader{r: resp.Body, idle: idle}
 	dec := eventstream.NewDecoder()
 	events, decoded := 0, int64(0)
@@ -220,6 +221,7 @@ func writeConverseEvents(ctx context.Context, w io.Writer, resp *http.Response, 
 			b.ContentType, b.RequestID = optionalHeader(resp.Header, "Content-Type"), optionalHeader(resp.Header, "X-Amzn-Requestid")
 			b.Chunked = slices.Contains(resp.TransferEncoding, "chunked")
 			data, _ := translate.Marshal(b)
+			w.fail(readFailure(b, body, idle))
 			_, err := fmt.Fprintf(w, "event: broken\ndata: %s\n\n", data)
 			return err
 		}
@@ -239,6 +241,20 @@ func writeConverseEvents(ctx context.Context, w io.Writer, resp *http.Response, 
 			return err
 		}
 	}
+}
+
+// readFailure is the failure reading the body of a stream that broke as b says: one whose connection
+// broke or timed out (what httpx raises as ReadError, ReadTimeout), nil for another end.
+func readFailure(b *converse.BrokenStream, body *tallyReader, idle *idleTimer) *llm.ReadError {
+	switch b.Reason {
+	case converse.BrokenTimeout:
+		return &llm.ReadError{Kind: llm.ReadTimeout, Timeout: idle.timeout, Err: context.DeadlineExceeded}
+	case converse.BrokenIncomplete:
+		return &llm.ReadError{Kind: llm.ReadIncomplete, Err: body.err}
+	case converse.BrokenConnection:
+		return &llm.ReadError{Kind: llm.ReadFailed, Err: body.err}
+	}
+	return nil
 }
 
 // brokenConverse is how the body broke when decoding its next event failed with err, nil when it

@@ -148,6 +148,9 @@ type hop struct {
 	started map[string]any
 	// asked is the Responses request the stream answers, when its provider speaks that API
 	asked map[string]any
+	// chat is the chat messages LiteLLM sends for the stream, when it reaches the provider through
+	// a chat call
+	chat []any
 	// reported is set once the attempt that opened the stream logged its failure
 	reported bool
 }
@@ -169,6 +172,8 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		}
 	case c.bridge != nil && c.bridge.path == upstreamPath(hook.CallTypeResponses):
 		h.asked = c.translated
+	case c.bridge != nil && c.bridge.chat != nil:
+		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
 	}
 	cs.last = h
 	return h
@@ -347,8 +352,14 @@ func startUsage(data []byte) map[string]any {
 }
 
 // dropped is the failure reading h's stream when its connection broke or timed out: httpx's
-// ReadError or ReadTimeout, as LiteLLM logs it.
+// ReadError or ReadTimeout, as LiteLLM logs it. A relayed stream (Bedrock's) reports such a failure
+// with an event of its own, which may cut the stream: its body says the event was read.
 func (h *hop) dropped() (*llm.ReadError, bool) {
+	if b, ok := h.resp.Body.(llm.RelayedBody); ok {
+		if re := b.ReadFailure(); re != nil {
+			return re, true
+		}
+	}
 	re, ok := errors.AsType[*llm.ReadError](h.readErr)
 	return re, ok && h.cut == nil
 }
@@ -380,8 +391,8 @@ func (h *hop) logged(err error) error {
 
 // counted is the usage of h's stream so far, as LiteLLM logs a stream that failed: the prompt
 // tokens its start reported and the tokens of what it generated; without that start, LiteLLM's
-// estimate of a Responses stream that generated something (from the Responses request it answers,
-// translated or not); nil else.
+// estimate of a stream that generated something, from the request it answers: a chat stream's chat
+// messages, else a Responses stream's request (translated or not); nil else.
 func (h *hop) counted() *callback.CountedUsage {
 	c := h.cs.c
 	generated := h.progress.Generated()
@@ -389,14 +400,21 @@ func (h *hop) counted() *callback.CountedUsage {
 		read, write := intOf(h.started["cache_read_input_tokens"]), intOf(h.started["cache_creation_input_tokens"])
 		return &callback.CountedUsage{
 			Prompt: intOf(h.started["input_tokens"]) + read + write, CacheRead: read, CacheWrite: write,
-			Completion: c.countTokens(generated), Read: true,
+			Completion: c.countTokens(generated), Details: callback.ReadDetails,
 		}
 	}
-	if h.asked == nil || generated == "" {
+	if (h.asked == nil && h.chat == nil) || generated == "" {
 		return nil
 	}
 	u := &callback.CountedUsage{Completion: c.countTokens(generated)}
-	if c.s.tokens != nil {
+	if h.chat != nil {
+		u.Details = callback.ChatDetails
+	}
+	switch {
+	case c.s.tokens == nil:
+	case h.chat != nil:
+		u.Prompt = c.s.tokens.ChatPrompt(h.chat)
+	default:
 		u.Prompt = c.s.tokens.ResponsesPrompt(h.asked)
 	}
 	return u

@@ -412,6 +412,12 @@ func (c *Counter) ResponsesPrompt(body map[string]any) int {
 			}
 		}
 	}
+	return c.ChatPrompt(messages)
+}
+
+// ChatPrompt is the prompt of chat messages as LiteLLM's chat stream estimates the usage of a stream
+// that failed: the messages, each with its overhead, and the reply's. Messages it cannot count are 0.
+func (c *Counter) ChatPrompt(messages []any) int {
 	n, err := c.countMessages(messages)
 	if err != nil {
 		return 0

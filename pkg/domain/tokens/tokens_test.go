@@ -101,3 +101,25 @@ func TestResponsesPrompt(t *testing.T) {
 		}
 	}
 }
+
+// The prompt of chat messages, counted as LiteLLM's chat stream estimates the usage of a stream
+// that failed: each message with its overhead, and the reply's; messages it cannot count are 0.
+func TestChatPrompt(t *testing.T) {
+	c := tokens.NewCounter(runes)
+	for _, tt := range []struct {
+		name     string
+		messages []any
+		want     int
+	}{
+		{"one", []any{map[string]any{"role": "user", "content": "hi"}}, 3 + 4 + 2 + 3},
+		{"blocks", []any{
+			map[string]any{"role": "system", "content": "be"},
+			map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "hi"}}},
+		}, 3 + 6 + 2 + 3 + 4 + 2 + 3},
+		{"none", nil, 3},
+	} {
+		if got := c.ChatPrompt(tt.messages); got != tt.want {
+			t.Errorf("%s: %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}

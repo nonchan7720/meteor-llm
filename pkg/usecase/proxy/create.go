@@ -522,6 +522,15 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
+// ReadFailure is the failure reading the provider's body that the body reports when it is a relayed
+// stream's (llm.RelayedBody), nil else.
+func (b *cancelOnClose) ReadFailure() *llm.ReadError {
+	if r, ok := b.ReadCloser.(llm.RelayedBody); ok {
+		return r.ReadFailure()
+	}
+	return nil
+}
+
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
 	var out []func(context.Context) error
