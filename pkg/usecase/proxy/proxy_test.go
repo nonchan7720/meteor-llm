@@ -496,6 +496,56 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 	}
 }
 
+// A Responses stream cut off before response.completed is still checked by the post_call
+// guardrails: what it streamed is never released unchecked.
+func TestStreamPostCallChecksAStreamWithoutTheFinalEvent(t *testing.T) {
+	var seen []string
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+		seen = append(seen, in.Texts...)
+		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "text/event-stream", "event: response.created\n"+
+		`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`+"\n\n"+
+		"event: response.output_text.delta\n"+
+		`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"secret"}`+"\n\n")
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`)
+	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
+		t.Fatalf("err = %v, body %q", err, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "secret") || len(seen) != 1 || seen[0] != "secret" {
+		t.Errorf("body %q seen %v", w.Body.String(), seen)
+	}
+}
+
+// A during_call passthrough guardrail is answered with the block reply, as a pre_call one is.
+func TestDuringCallPassthroughBlockReplies(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = func(ctx context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	for _, tc := range []struct {
+		ct   hook.CallType
+		body string
+	}{
+		{hook.CallTypeResponses, `{"model":"gpt","input":"bad"}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[{"role":"user","content":"bad"}]}`},
+	} {
+		w, err := e.create(t, tc.ct, tc.body)
+		if err != nil {
+			t.Fatalf("%s: err = %v", tc.body, err)
+		}
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "I can't help with that") {
+			t.Errorf("%s: %d %s", tc.body, w.Code, w.Body.String())
+		}
+	}
+}
+
 // ctxBody is a response body that fails once its call's context is canceled, as an HTTP response
 // body does.
 type ctxBody struct {

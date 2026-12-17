@@ -77,7 +77,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	}
 	resp, err := c.send(ctx, upstreamBody)
 	if err != nil {
-		return err
+		// a during_call passthrough guardrail is answered as a pre_call one is
+		return c.blockOr(ctx, w, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {

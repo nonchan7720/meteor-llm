@@ -2,7 +2,9 @@ package guardrail_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -94,5 +96,48 @@ func (n *nativeGuardrail) Base() *guardrail.Base { return &n.base }
 
 func (n *nativeGuardrail) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
 	guardrail.RecordNativeResponse(ctx, map[string]any{"action": "NONE"})
+	return in, nil
+}
+
+// A log must not carry what the guardrail was asked to check: a masked run would otherwise keep the
+// text it masked (LiteLLM leaves guardrail_request out and redacts matched spans).
+func TestApplyKeepsCheckedTextOutOfTheLog(t *testing.T) {
+	g := &fakeGuardrail{base: guardrail.Base{Name: "g"}, fn: func(guardrail.Inputs) (guardrail.Inputs, error) {
+		return guardrail.Inputs{Texts: []string{"call [PHONE]"}}, nil
+	}}
+	native := &recordingGuardrail{base: guardrail.Base{Name: "n"}, native: map[string]any{
+		"action":        "GUARDRAIL_INTERVENED",
+		"secret_fields": map[string]any{"raw_headers": map[string]any{"authorization": "Bearer sk-x"}},
+		"assessments": []any{map[string]any{"sensitiveInformationPolicy": map[string]any{
+			"piiEntities": []any{map[string]any{"type": "PHONE", "match": "090-1234-5678", "action": "ANONYMIZED"}},
+			"regexes":     []any{map[string]any{"name": "id", "regex": "\\d+", "match": "090-1234-5678"}},
+		}}},
+	}}
+	for _, g := range []guardrail.Guardrail{g, native} {
+		req := &hook.Request{Body: map[string]any{}}
+		if _, err := guardrail.Apply(context.Background(), g, guardrail.Inputs{Texts: []string{"call 090-1234-5678"}}, req, guardrail.InputRequest, guardrail.PreCall); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(req.GuardrailInformation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, leak := range []string{"090-1234-5678", "guardrail_request", "secret_fields", "sk-x", `\\d+`} {
+			if strings.Contains(string(b), leak) {
+				t.Errorf("%s: the log carries %q: %s", g.Base().Name, leak, b)
+			}
+		}
+	}
+}
+
+type recordingGuardrail struct {
+	base   guardrail.Base
+	native map[string]any
+}
+
+func (r *recordingGuardrail) Base() *guardrail.Base { return &r.base }
+
+func (r *recordingGuardrail) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	guardrail.RecordNativeResponse(ctx, r.native)
 	return in, nil
 }

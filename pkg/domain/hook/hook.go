@@ -99,7 +99,6 @@ type GuardrailInformation struct {
 	GuardrailName     string          `json:"guardrail_name"`
 	GuardrailProvider string          `json:"guardrail_provider,omitempty"`
 	GuardrailMode     string          `json:"guardrail_mode"`
-	GuardrailRequest  any             `json:"guardrail_request,omitempty"`
 	GuardrailResponse any             `json:"guardrail_response,omitempty"`
 	GuardrailStatus   GuardrailStatus `json:"guardrail_status"`
 	StartTime         float64         `json:"start_time"`

@@ -87,6 +87,24 @@ type Guardrail interface {
 	ApplyGuardrail(ctx context.Context, inputs Inputs, req *hook.Request, inputType InputType) (Inputs, error)
 }
 
+// ImageScanner is a guardrail that can check images on their own, as the apply_guardrail endpoint
+// asks (LiteLLM's scan_images). An image sent to a guardrail that is no ImageScanner is refused,
+// never let through unchecked. A scanner checks the request's text, not its messages.
+type ImageScanner interface {
+	Guardrail
+	// ScanImages checks every image. It returns nil only when the guardrail gave a verdict on each
+	// of them and blocked none; an *ImageNotScannedError when it could not check one.
+	ScanImages(ctx context.Context, images []string, req *hook.Request, inputType InputType) error
+}
+
+// ImageNotScannedError is a guardrail that could not give a verdict on an image: its format, size
+// or the guardrail's policy keep it from being checked.
+type ImageNotScannedError struct {
+	Detail string
+}
+
+func (e *ImageNotScannedError) Error() string { return e.Detail }
+
 // Base is the configuration every guardrail shares (the CustomGuardrail constructor).
 type Base struct {
 	// Name is the guardrail_name: the name clients request it by.

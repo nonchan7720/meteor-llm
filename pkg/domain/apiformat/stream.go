@@ -14,6 +14,10 @@ type StreamAssembler struct {
 	response map[string]any
 	// partialJSON is the input of a tool_use block being streamed, by block index.
 	partialJSON map[int]string
+	// output is the output of a Responses stream as its items streamed, by output_index; final is
+	// whether the stream sent its final response, which then has the whole output.
+	output []any
+	final  bool
 }
 
 // NewStreamAssembler returns an assembler of a stream of callType.
@@ -29,18 +33,115 @@ func (a *StreamAssembler) Add(data []byte) {
 	}
 	switch a.callType {
 	case hook.CallTypeResponses:
-		// every response.* lifecycle event carries the response as it stands; the last one is final
-		if r, ok := asMap(ev["response"]); ok {
-			a.response = r
-		}
+		a.addResponses(ev)
 	case hook.CallTypeAnthropicMessages:
 		a.addAnthropic(ev)
 	}
 }
 
-// Response returns the response assembled so far, or nil if the stream carried none.
+// Response returns the response assembled so far, or nil if the stream carried none. A Responses
+// stream that ended before its final event has the output it streamed.
 func (a *StreamAssembler) Response() map[string]any {
-	return a.response
+	if a.callType != hook.CallTypeResponses || a.final || len(a.output) == 0 {
+		return a.response
+	}
+	r := maps.Clone(a.response)
+	if r == nil {
+		r = map[string]any{"object": "response"}
+	}
+	output := make([]any, 0, len(a.output))
+	for _, item := range a.output {
+		if item != nil {
+			output = append(output, item)
+		}
+	}
+	r["output"] = output
+	return r
+}
+
+// addResponses adds an event of a Responses stream. Every response.* lifecycle event carries the
+// response as it stands, the last one with the whole output; the item events build the output
+// until then.
+func (a *StreamAssembler) addResponses(ev map[string]any) {
+	if r, ok := asMap(ev["response"]); ok {
+		a.response = r
+		switch ev["type"] {
+		case "response.completed", "response.incomplete", "response.failed":
+			a.final = true
+		}
+		return
+	}
+	index, ok := ev["output_index"].(float64)
+	if !ok || index < 0 {
+		return
+	}
+	i := int(index)
+	switch ev["type"] {
+	case "response.output_item.added", "response.output_item.done":
+		if item, ok := asMap(ev["item"]); ok {
+			a.setItem(i, item)
+		}
+	case "response.content_part.added", "response.content_part.done":
+		if part, ok := asMap(ev["part"]); ok {
+			a.setPart(i, ev["content_index"], part)
+		}
+	case "response.output_text.delta":
+		appendString(a.part(i, ev["content_index"], "output_text"), "text", ev["delta"])
+	case "response.refusal.delta":
+		appendString(a.part(i, ev["content_index"], "refusal"), "refusal", ev["delta"])
+	case "response.function_call_arguments.delta":
+		appendString(a.item(i), "arguments", ev["delta"])
+	}
+}
+
+func (a *StreamAssembler) setItem(i int, item map[string]any) {
+	for len(a.output) <= i {
+		a.output = append(a.output, nil)
+	}
+	a.output[i] = item
+}
+
+// item is the output item at i; a message when the stream never announced it.
+func (a *StreamAssembler) item(i int) map[string]any {
+	if i < len(a.output) {
+		if item, ok := asMap(a.output[i]); ok {
+			return item
+		}
+	}
+	item := map[string]any{"type": "message", "role": "assistant", "content": []any{}}
+	a.setItem(i, item)
+	return item
+}
+
+func (a *StreamAssembler) setPart(i int, contentIndex any, part map[string]any) {
+	ci, ok := contentIndex.(float64)
+	if !ok || ci < 0 {
+		return
+	}
+	item := a.item(i)
+	content := asList(item["content"])
+	for len(content) <= int(ci) {
+		content = append(content, nil)
+	}
+	content[int(ci)] = part
+	item["content"] = content
+}
+
+// part is the content part of item i at contentIndex, a new part of type typ when there was none.
+func (a *StreamAssembler) part(i int, contentIndex any, typ string) map[string]any {
+	ci, ok := contentIndex.(float64)
+	if !ok || ci < 0 {
+		return map[string]any{}
+	}
+	content := asList(a.item(i)["content"])
+	if int(ci) < len(content) {
+		if p, ok := asMap(content[int(ci)]); ok {
+			return p
+		}
+	}
+	p := map[string]any{"type": typ}
+	a.setPart(i, contentIndex, p)
+	return p
 }
 
 func (a *StreamAssembler) addAnthropic(ev map[string]any) {
@@ -55,7 +156,11 @@ func (a *StreamAssembler) addAnthropic(ev map[string]any) {
 		return
 	}
 	if a.response == nil {
-		return
+		if ev["type"] != "content_block_start" {
+			return
+		}
+		// a stream without message_start still has its content checked and logged
+		a.response = map[string]any{"type": "message", "role": "assistant", "content": []any{}}
 	}
 	index := -1
 	if f, ok := ev["index"].(float64); ok {

@@ -76,3 +76,45 @@ func TestAssembleEmptyStream(t *testing.T) {
 		t.Errorf("stream without a response assembled to %v", got)
 	}
 }
+
+// A Responses stream that ends before its final event is assembled from the items it streamed, so
+// what reached the client is what a post_call guardrail checks.
+func TestAssembleResponsesStreamWithoutTheFinalEvent(t *testing.T) {
+	got := assemble(t, hook.CallTypeResponses,
+		`{"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`,
+		`{"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`,
+		`{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}`,
+		`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"my card is "}`,
+		`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"4111"}`,
+		`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"f","arguments":""}}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"a\":"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"1}"}`,
+		`{"type":"response.output_text.delta","output_index":2,"content_index":0,"delta":"no item"}`,
+	)
+	want := jsonMap(t, `{"id":"resp_1","status":"in_progress","output":[
+		{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"my card is 4111"}]},
+		{"type":"function_call","name":"f","arguments":"{\"a\":1}"},
+		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no item"}]}]}`)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+
+	// without even response.created
+	got = assemble(t, hook.CallTypeResponses,
+		`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hi"}`)
+	if out, _ := got["output"].([]any); len(out) != 1 {
+		t.Errorf("got %v", got)
+	}
+}
+
+// An Anthropic stream without message_start is still assembled from its content blocks.
+func TestAssembleAnthropicStreamWithoutMessageStart(t *testing.T) {
+	got := assemble(t, hook.CallTypeAnthropicMessages,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"secret"}}`,
+	)
+	want := jsonMap(t, `{"type":"message","role":"assistant","content":[{"type":"text","text":"secret"}]}`)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+}

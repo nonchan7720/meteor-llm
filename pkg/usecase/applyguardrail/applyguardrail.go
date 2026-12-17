@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -135,17 +136,21 @@ func (s *Applier) apply(ctx context.Context, req *hook.Request, in *Input) (any,
 	if inputType == guardrail.InputResponse {
 		event = guardrail.PostCall
 	}
-	text := ""
-	if in.Text != nil {
-		text = *in.Text
+	if len(in.Images) > 0 {
+		if err := scanImages(ctx, g, req, in, inputType, event); err != nil {
+			return nil, nil, err
+		}
 	}
-	inputs := guardrail.Inputs{Images: in.Images}
+	var out guardrail.Inputs
 	if in.Text != nil || len(in.Messages) > 0 {
-		inputs.Texts = []string{text}
-	}
-	out, err := guardrail.Apply(ctx, g, inputs, req, inputType, event)
-	if err != nil {
-		return nil, nil, err
+		text := ""
+		if in.Text != nil {
+			text = *in.Text
+		}
+		var err error
+		if out, err = guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{text}}, req, inputType, event); err != nil {
+			return nil, nil, err
+		}
 	}
 	if in.ResponseFormat == FormatNative {
 		findings, err := nativeFindings(req, in.GuardrailName)
@@ -154,12 +159,33 @@ func (s *Applier) apply(ctx context.Context, req *hook.Request, in *Input) (any,
 		}
 		return findings, map[string]any{"guardrail_response": findings}, nil
 	}
-	respText := text
+	// the checked text, else the text sent: null for images alone
+	var respText any
+	if in.Text != nil {
+		respText = *in.Text
+	}
 	if len(out.Texts) > 0 {
 		respText = out.Texts[0]
 	}
 	body := map[string]any{"response_text": respText}
 	return body, body, nil
+}
+
+// scanImages has g check the images before the text (LiteLLM's scan_images): a guardrail that cannot
+// check them refuses the request, so no image passes unchecked.
+func scanImages(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input, inputType guardrail.InputType, event guardrail.EventHook) error {
+	scanner, ok := g.(guardrail.ImageScanner)
+	if !ok {
+		return unprocessable(fmt.Sprintf("Guardrail '%s' does not support image scanning.", in.GuardrailName))
+	}
+	if len(in.Messages) > 0 && in.Text == nil {
+		return unprocessable(fmt.Sprintf("Guardrail '%s' scans 'text' and ignores 'messages', so put the text to scan in 'text'.", in.GuardrailName))
+	}
+	err := guardrail.ScanImages(ctx, scanner, in.Images, req, inputType, event)
+	if notScanned, ok := errors.AsType[*guardrail.ImageNotScannedError](err); ok {
+		return unprocessable(notScanned.Detail)
+	}
+	return err
 }
 
 // resolveInputType is LiteLLM's: a request checked by a post_call guardrail is checked as a response.
