@@ -134,7 +134,34 @@ var (
 		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_7","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
 		`exception:modelStreamErrorException`, `{"message":"x","originalStatusCode":500,"originalMessage":"boom"}`,
 	)
+	bedrockStreamUndecodable = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_8","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`garbage`, `not json`,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`message_stop`, `{"type":"message_stop"}`,
+	)
 	bedrockStreamExceptionFirst = sse(
 		`exception:throttlingException`, `{"message":"Too many requests"}`,
 	)
 )
+
+// deepSchema is an object schema nested depth levels deep.
+func deepSchema(depth int) string {
+	return strings.Repeat(`{"type":"object","properties":{"a":`, depth) + `{"type":"string"}` + strings.Repeat(`}}`, depth)
+}
+
+// undecodableStream is a stream with a chunk of the given bytes after the first text delta.
+func undecodableStream(chunk string) string {
+	return sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_8","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`chunk`, chunk,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`message_stop`, `{"type":"message_stop"}`,
+	)
+}

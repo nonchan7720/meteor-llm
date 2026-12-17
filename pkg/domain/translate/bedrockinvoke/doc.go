@@ -35,6 +35,10 @@
 //     key order; a schema with both anyOf and oneOf gets the anyOf branches first.
 //   - an application inference profile ARN is served with the capabilities of its last path segment;
 //     LiteLLM answers 404 for it, as it cannot tell the provider.
+//   - a chunk with NaN or Infinity (Python's json reads them, JSON has not) ends the stream with an error;
+//     LiteLLM relays it. Other chunks LiteLLM cannot read end it with Python's exception (DecodeChunk).
+//   - the schema walks have no nesting cap; LiteLLM's stop at 1024 levels (_MAX_SCHEMA_NESTING), where
+//     a schema 1100 levels deep comes out the same (test/compat messages/deep-output-schema).
 //   - the strips that LiteLLM applies only with drop_params on (beta-gated fields, the server-side fallback
 //     beta, output_config on a model without effort) are not done.
 package bedrockinvoke
