@@ -113,13 +113,22 @@ type Metadata struct {
 // ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation); it is there,
 // empty, on a success too.
 type ErrorInformation struct {
-	ErrorCode    string `json:"error_code"`
-	ErrorClass   string `json:"error_class"`
-	LLMProvider  string `json:"llm_provider"`
-	Traceback    string `json:"traceback"`
-	ErrorMessage string `json:"error_message"`
+	ErrorCode  string `json:"error_code"`
+	ErrorClass string `json:"error_class"`
+	// LLMProvider is nil for an exception that names no provider at all (null in LiteLLM's).
+	LLMProvider  *string `json:"llm_provider"`
+	Traceback    string  `json:"traceback"`
+	ErrorMessage string  `json:"error_message"`
 	// NormalizedError is the status and kind of the failure, e.g. 400_INVALID_REQUEST.
 	NormalizedError OptionalString `json:"normalized_error"`
+}
+
+// Provider is the provider the exception names, "" when it names none.
+func (e *ErrorInformation) Provider() string {
+	if e.LLMProvider == nil {
+		return ""
+	}
+	return *e.LLMProvider
 }
 
 // HiddenParams are StandardLoggingHiddenParams.

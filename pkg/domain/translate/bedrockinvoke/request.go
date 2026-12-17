@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -38,8 +39,9 @@ var invokeFields = []string{
 // cannot serve is left out instead. body is not changed.
 func InvokeRequest(model string, body map[string]any, header http.Header, opts translate.RequestOptions) (map[string]any, error) {
 	if body["max_tokens"] == nil {
-		// the proxy's own check, before it routes the request
-		return nil, translate.BadRequest("missing required parameter: max_tokens")
+		// the proxy's own check, before it routes the request (a ProxyException)
+		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
+			Refused: hook.RefusedBeforeDefaults, Detail: "missing required parameter: max_tokens"}
 	}
 	if err := refuseUnsupported(body, opts.DropParams); err != nil {
 		return nil, err

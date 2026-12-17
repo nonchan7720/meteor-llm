@@ -47,14 +47,16 @@ func InvalidReasoningEffort(effort any) error {
 
 // RefuseThread refuses a message thread on a provider that keeps none. A thread to continue cannot
 // be served (404, as LiteLLM answers it); a new one is served without the thread only with drop, so
-// RefuseThread is nil then.
+// RefuseThread is nil then. LiteLLM's Messages handler refuses either before it prepares the
+// provider's parameters, a new thread before its log names the provider.
 func RefuseThread(provider string, continues, drop bool) error {
 	if continues {
-		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError",
+		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Refused: hook.RefusedBeforeParams,
 			Detail: provider + " does not support message threads, so this thread cannot be continued. Send the full conversation instead."}
 	}
 	if drop {
 		return nil
 	}
-	return BadRequest(provider + " does not support message threads. Send the request without thread. " + DropParamsHint)
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Refused: hook.RefusedBeforeProvider,
+		Detail: provider + " does not support message threads. Send the request without thread. " + DropParamsHint}
 }

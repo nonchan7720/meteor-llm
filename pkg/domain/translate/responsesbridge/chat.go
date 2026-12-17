@@ -72,8 +72,9 @@ func bridgeKwargs(req map[string]any, provider, model string) (map[string]any, e
 		return kwargs, nil
 	}
 	slices.Sort(untranslatable)
-	return nil, invalidRequest("the Responses API to Chat Completions bridge cannot translate "+
-		strings.Join(untranslatable, ", ")+" for "+provider+" model "+model, "")
+	// LiteLLM raises it as an UnsupportedParamsError of the provider
+	return nil, unsupportedOfProvider("the Responses API to Chat Completions bridge cannot translate " +
+		strings.Join(untranslatable, ", ") + " for " + provider + " model " + model)
 }
 
 // FromChatResponse is the Responses response of a chat response (a ModelResponse dumped, as the

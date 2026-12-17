@@ -45,23 +45,26 @@ func TestInvalidReasoningEffort(t *testing.T) {
 }
 
 // Every Bedrock route refuses a message thread with the same message: a thread to continue cannot be
-// served at all (404), a new one is served without it only with drop_params.
+// served at all (404), a new one is served without it only with drop_params. LiteLLM's Messages
+// handler refuses either before it prepares the provider's parameters (and a new one before its log
+// names the provider).
 func TestRefuseThread(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		continues, drop bool
 		status          int
 		class, want     string
+		refused         hook.Refusal
 	}{
 		{"continue", true, false, 404, "NotFoundError",
-			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead."},
+			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead.", hook.RefusedBeforeParams},
 		{"continue with drop", true, true, 404, "NotFoundError",
-			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead."},
+			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead.", hook.RefusedBeforeParams},
 		{"new", false, false, 400, "BadRequestError",
-			"Bedrock does not support message threads. Send the request without thread. " + translate.DropParamsHint},
+			"Bedrock does not support message threads. Send the request without thread. " + translate.DropParamsHint, hook.RefusedBeforeProvider},
 	} {
 		he, ok := errors.AsType[*hook.HTTPError](translate.RefuseThread("Bedrock", tc.continues, tc.drop))
-		if !ok || he.StatusCode != tc.status || he.Class != tc.class || he.Detail != tc.want {
+		if !ok || he.StatusCode != tc.status || he.Class != tc.class || he.Detail != tc.want || he.Refused != tc.refused {
 			t.Errorf("%s: %#v, want %d %s %q", tc.name, he, tc.status, tc.class, tc.want)
 		}
 	}

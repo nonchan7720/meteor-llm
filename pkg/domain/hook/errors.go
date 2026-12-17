@@ -17,6 +17,39 @@ type HTTPError struct {
 	// Class is the LiteLLM exception class the error stands for (UnsupportedParamsError,
 	// APIConnectionError, ...), which the logs report it as; empty, the logs go by the status.
 	Class string
+	// Refused is how far LiteLLM gets with a call it refuses so, which its logs show.
+	Refused Refusal
+	// NamesProvider is an UnsupportedParamsError LiteLLM raises naming the provider (most name none).
+	NamesProvider bool
+}
+
+// Refusal is how far LiteLLM gets with a call before it refuses it.
+type Refusal int
+
+const (
+	// RefusedLate: once it prepared the provider's request, or by the provider (the zero value).
+	RefusedLate Refusal = iota
+	// RefusedBeforeDefaults: by the proxy's own checks, before it filled in the defaults of the
+	// parameters (a Messages request's stream).
+	RefusedBeforeDefaults
+	// RefusedBeforeParams: before it prepared the provider's parameters; its log has none, nor an
+	// api_base.
+	RefusedBeforeParams
+	// RefusedBeforeProvider: before it named the provider either; its log names none. An
+	// UnsupportedParamsError is refused so.
+	RefusedBeforeProvider
+)
+
+// RefusalOf is how far LiteLLM gets with a call it refuses with err.
+func RefusalOf(err error) Refusal {
+	he, ok := errors.AsType[*HTTPError](err)
+	switch {
+	case !ok:
+		return RefusedLate
+	case he.Refused == RefusedLate && he.Class == "UnsupportedParamsError":
+		return RefusedBeforeProvider
+	}
+	return he.Refused
 }
 
 func (e *HTTPError) Error() string {

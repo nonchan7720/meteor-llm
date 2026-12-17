@@ -136,7 +136,7 @@ func TestFailureSpan(t *testing.T) {
 	p := payload()
 	p.Status = callback.StatusFailure
 	p.Response = nil
-	p.ErrorInformation = &callback.ErrorInformation{ErrorCode: "429", ErrorClass: "RateLimitError", ErrorMessage: "slow down", LLMProvider: "openai"}
+	p.ErrorInformation = &callback.ErrorInformation{ErrorCode: "429", ErrorClass: "RateLimitError", ErrorMessage: "slow down", LLMProvider: new("openai")}
 	_ = l.LogFailureEvent(t.Context(), &callback.LogEvent{Payload: p})
 	s := exp.GetSpans()[0]
 	_ = l.Close(t.Context())
