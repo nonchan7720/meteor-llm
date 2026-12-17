@@ -274,6 +274,8 @@ type UpstreamResponse struct {
 	StatusCode int
 	Header     http.Header
 	Body       io.ReadCloser
+	// URL is where the request was sent, without its query; empty when the gateway does not say.
+	URL string
 }
 
 // Gateway sends requests to providers.

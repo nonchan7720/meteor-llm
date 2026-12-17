@@ -19,10 +19,11 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
-// The limits of an image ApplyGuardrail takes.
+// The limits of an image ApplyGuardrail takes, and of the images one call takes.
 const (
 	maxImageBytes      = 4 << 20
 	maxImageSidePixels = 8000
+	maxImagesPerCall   = 20
 )
 
 var _ guardrail.ImageScanner = (*Guardrail)(nil)
@@ -69,6 +70,61 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 				"Bedrock evaluates images only for content filters that have the Image modality enabled.", g.base.Name)}
 	}
 	return nil
+}
+
+// scanAttachments checks the images of a proxied request, before its texts, and refuses content
+// Bedrock cannot check (LiteLLM's async_scan_request_attachments): letting it through would pass
+// what the guardrail never saw. skip_unscannable_attachments lets it through.
+func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs, req *hook.Request) error {
+	unscannable := slices.Clone(inputs.Attachments)
+	var images []types.GuardrailContentBlock
+	for _, url := range inputs.Images {
+		block, why := imageBlock(url)
+		if why != "" {
+			unscannable = append(unscannable, why)
+			continue
+		}
+		images = append(images, block)
+	}
+	if len(unscannable) > 0 && !g.params.SkipUnscannableAttachments {
+		logged := make([]any, len(unscannable))
+		for i, u := range unscannable {
+			logged[i] = u
+		}
+		guardrail.RecordNativeResponse(ctx, map[string]any{"unscannable_attachments": logged})
+		labels := slices.Compact(slices.Sorted(slices.Values(unscannable)))
+		return g.policyBlock(fmt.Sprintf("Bedrock guardrail cannot scan %d attachment(s) (%s), so the request was blocked",
+			len(unscannable), strings.Join(labels, ", ")), req)
+	}
+	for chunk := range slices.Chunk(images, maxImagesPerCall) {
+		out, err := g.call(ctx, guardrail.InputRequest, chunk)
+		if err != nil {
+			return err
+		}
+		guardrail.RecordNativeResponse(ctx, responseJSON(out))
+		if shouldBlock(out) {
+			return g.blockError(out, req)
+		}
+	}
+	return nil
+}
+
+// policyBlock is the block of a request for reason (BedrockGuardrail._policy_block_exception): a
+// 400, or the reason as the reply with disable_exception_on_block.
+func (g *Guardrail) policyBlock(reason string, req *hook.Request) error {
+	if g.params.DisableExceptionOnBlock {
+		model := "bedrock-guardrail"
+		if req != nil && req.Model != "" {
+			model = req.Model
+		}
+		return &hook.ModifyResponseError{Message: reason, Model: model, GuardrailName: g.base.Name}
+	}
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{
+		"error":               "Violated guardrail policy",
+		"reason":              reason,
+		"guardrailIdentifier": g.params.GuardrailIdentifier,
+		"guardrailVersion":    g.params.GuardrailVersion,
+	}}
 }
 
 // imageBlock is the ApplyGuardrail content of an image data URL, or why it cannot be one

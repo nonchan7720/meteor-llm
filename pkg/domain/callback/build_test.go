@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestNewPayloadSuccess(t *testing.T) {
 		CompletionStartTime: start.Add(time.Second), Provider: "anthropic", APIBase: "https://api.anthropic.com", UpstreamModel: "claude-x",
 		RequesterIP: "10.0.0.1",
 	})
-	if p.ID != "call-1" || p.LiteLLMCallID != "call-1" || p.CallType != "anthropic_messages" || !p.Stream || p.Status != callback.StatusSuccess {
+	if p.ID != "call-1" || p.LiteLLMCallID != "call-1" || p.CallType != "anthropic_messages" || !bool(p.Stream) || p.Status != callback.StatusSuccess {
 		t.Errorf("ids: %+v", p)
 	}
 	if p.PromptTokens != 3 || p.CompletionTokens != 4 || p.TotalTokens != 7 {
@@ -37,13 +38,13 @@ func TestNewPayloadSuccess(t *testing.T) {
 	if p.StartTime != 100 || p.EndTime != 102 || p.CompletionStartTime != 101 || p.ResponseTime != 2 {
 		t.Errorf("times: %v %v %v %v", p.StartTime, p.EndTime, p.CompletionStartTime, p.ResponseTime)
 	}
-	if p.Model != "claude-x" || p.ModelGroup != "claude" || p.CustomLLMProvider != "anthropic" || p.APIBase != "https://api.anthropic.com" {
+	if p.Model != "anthropic/claude-x" || p.ModelGroup != "claude" || p.CustomLLMProvider != "anthropic" || p.APIBase != "https://api.anthropic.com" {
 		t.Errorf("model: %+v", p)
 	}
 	if p.Metadata.UserAPIKeyHash != "h" || p.Metadata.UserAgent != "ua" || p.RequesterIPAddress != "10.0.0.1" || p.Metadata.UserAPIKeyRequestRoute != "/v1/messages" {
 		t.Errorf("metadata: %+v", p.Metadata)
 	}
-	if len(p.RequestTags) != 2 || p.StatusFields.GuardrailStatus != hook.GuardrailSuccess || p.HiddenParams.ProviderResponseID != "msg_1" {
+	if len(p.RequestTags) != 3 || p.RequestTags[2] != "User-Agent: ua" || p.StatusFields.GuardrailStatus != hook.GuardrailSuccess {
 		t.Errorf("tags/status: %+v", p)
 	}
 	if _, ok := p.ModelParameters["max_tokens"]; !ok {
@@ -65,11 +66,206 @@ func TestNewPayloadFailure(t *testing.T) {
 	if p.Status != callback.StatusFailure || p.ErrorStr == nil || p.ErrorInformation == nil {
 		t.Fatalf("payload: %+v", p)
 	}
-	if ei := p.ErrorInformation; ei.ErrorCode != "502" || ei.ErrorClass != "ServiceError" || ei.LLMProvider != "openai" || ei.ErrorMessage != "bad gateway" {
+	if ei := p.ErrorInformation; ei.ErrorCode != "502" || ei.ErrorClass != "BadGatewayError" || ei.LLMProvider != "openai" || ei.ErrorMessage != "bad gateway" {
 		t.Errorf("error information: %+v", ei)
 	}
 	p = callback.NewPayload(callback.PayloadInput{Request: req, Err: errors.New("x")})
 	if p.ErrorInformation.ErrorCode != "500" {
 		t.Errorf("error code %q", p.ErrorInformation.ErrorCode)
+	}
+}
+
+func marshal(t *testing.T, p *callback.StandardLoggingPayload) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// The payload LiteLLM's image logs for the same calls (see test/compat).
+func TestNewPayloadLikeLiteLLM(t *testing.T) {
+	req := &hook.Request{
+		CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages", CallID: "c", Model: "claude-native",
+		Body: map[string]any{"model": "claude-native", "max_tokens": json.Number("256"), "system": "Be brief",
+			"messages": []any{map[string]any{"role": "user", "content": "Say hello"}}},
+		Metadata: map[string]any{},
+		Headers:  http.Header{"User-Agent": {"Go-http-client/1.1"}},
+		Auth:     hook.UserAPIKeyAuth{APIKeyHash: "sha", UserRole: hook.RoleProxyAdmin},
+	}
+	resp := map[string]any{"id": "msg_1", "usage": map[string]any{"input_tokens": json.Number("12"), "output_tokens": json.Number("5"),
+		"cache_creation_input_tokens": json.Number("0"), "cache_read_input_tokens": json.Number("0"), "service_tier": "standard"}}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Response: resp, Provider: "anthropic", UpstreamModel: "claude-upstream", ModelID: "claude-native"}))
+	want := map[string]string{
+		"messages":                                `[{"content":"Be brief","role":"system"},{"content":"Say hello","role":"user"}]`,
+		"model":                                   `"anthropic/claude-upstream"`,
+		"request_tags":                            `["User-Agent: Go-http-client","User-Agent: Go-http-client/1.1"]`,
+		"end_user":                                `null`,
+		"cache_hit":                               `null`,
+		"stream":                                  `null`,
+		"session_id":                              `""`,
+		"standard_built_in_tools_params":          `{"file_search":null,"web_search_options":null}`,
+		"model_parameters":                        `{"max_tokens":256,"stream":false}`,
+		"error_information":                       `{"error_class":"","error_code":"","error_message":"","llm_provider":"","normalized_error":null,"traceback":""}`,
+		"metadata.user_api_key_hash":              `"litellm_proxy_master_key"`,
+		"metadata.user_api_key_alias":             `null`,
+		"metadata.user_api_key_team_id":           `null`,
+		"metadata.user_api_key_end_user_id":       `null`,
+		"metadata.applied_guardrails":             `[]`,
+		"metadata.requester_custom_headers":       `{}`,
+		"metadata.requester_metadata":             `null`,
+		"hidden_params.litellm_model_name":        `"anthropic/claude-upstream"`,
+		"hidden_params.usage_object":              `null`,
+		"metadata.usage_object.prompt_tokens":     `12`,
+		"metadata.usage_object.completion_tokens": `5`,
+		"metadata.usage_object.total_tokens":      `17`,
+		"metadata.usage_object.prompt_tokens_details.cached_tokens":   `0`,
+		"metadata.usage_object.completion_tokens_details.text_tokens": `5`,
+		"metadata.usage_object.service_tier":                          `"standard"`,
+	}
+	for path, w := range want {
+		if g := lookup(got, path); g != w {
+			t.Errorf("%s = %s, want %s", path, g, w)
+		}
+	}
+	if hp := got["hidden_params"].(map[string]any); hp["provider_response_id"] != nil {
+		t.Errorf("hidden_params.provider_response_id = %v", hp["provider_response_id"])
+	}
+
+	// the Responses API: a string input is a user message; instructions are a model parameter
+	req = &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "gpt",
+		Body: map[string]any{"model": "gpt", "input": "Say hello", "instructions": "Be brief", "temperature": json.Number("0.2")}}
+	resp = map[string]any{"usage": map[string]any{"input_tokens": json.Number("12"), "output_tokens": json.Number("5"), "total_tokens": json.Number("17"),
+		"input_tokens_details": map[string]any{"cached_tokens": json.Number("3")}, "output_tokens_details": map[string]any{"reasoning_tokens": json.Number("1")}}}
+	got = marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Response: resp, Provider: "openai", UpstreamModel: "gpt-upstream"}))
+	for path, w := range map[string]string{
+		"messages":         `[{"content":"Say hello","role":"user"}]`,
+		"model_parameters": `{"instructions":"Be brief","temperature":0.2}`,
+		"request_tags":     `[]`,
+		"metadata.usage_object.prompt_tokens_details.cached_tokens":        `3`,
+		"metadata.usage_object.completion_tokens_details.reasoning_tokens": `1`,
+		"metadata.usage_object.total_tokens":                               `17`,
+	} {
+		if g := lookup(got, path); g != w {
+			t.Errorf("responses %s = %s, want %s", path, g, w)
+		}
+	}
+}
+
+func TestNewPayloadFailureLikeLiteLLM(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x"}}
+	for _, tc := range []struct {
+		err             error
+		class, code, ne string
+	}{
+		{&hook.ServiceError{Service: "openai", StatusCode: 400, Message: "bad", Body: []byte(`{"error":{"message":"bad","code":"invalid_value"}}`)}, "BadRequestError", "invalid_value", "400_INVALID_REQUEST"},
+		{&hook.ServiceError{Service: "anthropic", StatusCode: 400, Message: "bad"}, "BadRequestError", "400", "400_INVALID_REQUEST"},
+		{&hook.ServiceError{StatusCode: 401, Message: "x"}, "AuthenticationError", "401", "401_AUTHENTICATION_FAILED"},
+		{&hook.ServiceError{StatusCode: 429, Message: "x"}, "RateLimitError", "429", "429_RATE_LIMIT_EXCEEDED"},
+		{&hook.ServiceError{StatusCode: 408, Message: "x"}, "Timeout", "408", "408_UPSTREAM_TIMEOUT"},
+		{&hook.ServiceError{StatusCode: 500, Message: "x"}, "InternalServerError", "500", "500_PROVIDER_INTERNAL_ERROR"},
+		{&hook.ServiceError{StatusCode: 500, Message: "Connection error: dial tcp: refused"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
+		{&hook.ServiceError{StatusCode: 529, Message: "Overloaded"}, "InternalServerError", "529", "503_PROVIDER_OVERLOADED"},
+	} {
+		got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: tc.err, Provider: "openai"}))
+		if g := lookup(got, "error_information.error_class"); g != `"`+tc.class+`"` {
+			t.Errorf("%v: class %s", tc.err, g)
+		}
+		if g := lookup(got, "error_information.error_code"); g != `"`+tc.code+`"` {
+			t.Errorf("%v: code %s", tc.err, g)
+		}
+		if g := lookup(got, "error_information.normalized_error"); g != `"`+tc.ne+`"` {
+			t.Errorf("%v: normalized %s", tc.err, g)
+		}
+		if g := lookup(got, "response"); g != `{}` {
+			t.Errorf("%v: response %s", tc.err, g)
+		}
+	}
+}
+
+// lookup is the JSON of the value at a dotted path.
+func lookup(m map[string]any, path string) string {
+	var v any = m
+	for k := range strings.SplitSeq(path, ".") {
+		mm, ok := v.(map[string]any)
+		if !ok {
+			return "<missing>"
+		}
+		if v, ok = mm[k]; !ok {
+			return "<missing>"
+		}
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// The end user, the tags and the requester's metadata come from the request as LiteLLM reads them.
+func TestNewPayloadRequesterFields(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c",
+		Body:    map[string]any{"messages": []any{}, "tags": []any{"team-a"}, "metadata": map[string]any{"user_id": "u-1"}, "num_retries": json.Number("0")},
+		Headers: http.Header{"User-Agent": {"Go-http-client/1.1"}}}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
+	for path, w := range map[string]string{
+		"request_tags":                      `["team-a","User-Agent: Go-http-client","User-Agent: Go-http-client/1.1"]`,
+		"end_user":                          `"u-1"`,
+		"metadata.user_api_key_end_user_id": `"u-1"`,
+		"metadata.requester_metadata":       `{"user_id":"u-1"}`,
+		"model_parameters":                  `{"num_retries":0,"stream":false}`,
+	} {
+		if g := lookup(got, path); g != w {
+			t.Errorf("%s = %s, want %s", path, g, w)
+		}
+	}
+	req = &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x", "user": "u-2"}}
+	if g := lookup(marshal(t, callback.NewPayload(callback.PayloadInput{Request: req})), "end_user"); g != `"u-2"` {
+		t.Errorf("end_user of the Responses API's user = %s", g)
+	}
+}
+
+// An error the proxy raised itself (a key that does not authenticate, ...) is LiteLLM's
+// ProxyException, with no provider.
+func TestNewPayloadProxyError(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x"}}
+	err := &hook.ProxyError{StatusCode: 401, Message: "Authentication Error, No api key passed in."}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: err, Provider: "openai"}))
+	for path, want := range map[string]string{
+		"error_information.error_class":      `"ProxyException"`,
+		"error_information.error_code":       `"401"`,
+		"error_information.llm_provider":     `""`,
+		"error_information.error_message":    `"Authentication Error, No api key passed in."`,
+		"error_information.normalized_error": `"401_AUTHENTICATION_FAILED"`,
+		"custom_llm_provider":                `"openai"`,
+	} {
+		if g := lookup(got, path); g != want {
+			t.Errorf("%s: %s, want %s", path, g, want)
+		}
+	}
+}
+
+// A block outranks a guardrail that failed to respond, as in LiteLLM's severity order.
+func TestAggregateGuardrailStatus(t *testing.T) {
+	for _, tc := range []struct {
+		in   []hook.GuardrailStatus
+		want hook.GuardrailStatus
+	}{
+		{nil, hook.GuardrailNotRun},
+		{[]hook.GuardrailStatus{hook.GuardrailSuccess, hook.GuardrailNotRun}, hook.GuardrailSuccess},
+		{[]hook.GuardrailStatus{hook.GuardrailSuccess, hook.GuardrailFlagged}, hook.GuardrailFlagged},
+		{[]hook.GuardrailStatus{hook.GuardrailIntervened, hook.GuardrailFailedToRespond}, hook.GuardrailIntervened},
+		{[]hook.GuardrailStatus{hook.GuardrailFailedToRespond, hook.GuardrailIntervened}, hook.GuardrailIntervened},
+		{[]hook.GuardrailStatus{hook.GuardrailFlagged, hook.GuardrailFailedToRespond}, hook.GuardrailFailedToRespond},
+	} {
+		var infos []hook.GuardrailInformation
+		for _, s := range tc.in {
+			infos = append(infos, hook.GuardrailInformation{GuardrailStatus: s})
+		}
+		if got := callback.AggregateGuardrailStatus(infos); got != tc.want {
+			t.Errorf("%v: %s, want %s", tc.in, got, tc.want)
+		}
 	}
 }

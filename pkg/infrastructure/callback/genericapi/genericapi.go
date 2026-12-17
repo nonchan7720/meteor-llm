@@ -153,7 +153,6 @@ func (l *GenericAPILogger) Close(ctx context.Context) error {
 
 // send posts a batch. A batch that cannot be delivered is dropped, as in LiteLLM.
 func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardLoggingPayload) []*callback.StandardLoggingPayload {
-	ctx = context.WithoutCancel(ctx)
 	if l.format == FormatSingle {
 		var wg sync.WaitGroup
 		for i, p := range items {

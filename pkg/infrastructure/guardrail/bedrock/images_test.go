@@ -126,3 +126,91 @@ func must(url, _ string) string { return url }
 func over4MB() string {
 	return base64.StdEncoding.EncodeToString(append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 4<<20)...))
 }
+
+func applyInputs(t *testing.T, g guardrail.Guardrail, inputs guardrail.Inputs) (*hook.Request, error) {
+	t.Helper()
+	req := &hook.Request{Body: map[string]any{}, Model: "gpt-4o"}
+	_, err := guardrail.Apply(context.Background(), g, inputs, req, guardrail.InputRequest, guardrail.PreCall)
+	return req, err
+}
+
+// The images of a proxied request are checked before its texts (LiteLLM's
+// async_scan_request_attachments in the pre_call hook).
+func TestRequestImagesAreScanned(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":1}}}`)
+	g := newGuardrail(t, srv.URL, nil)
+	url, b64 := pngDataURL(t, 2, 2)
+	if _, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Images: []string{url}}); err != nil {
+		t.Fatal(err)
+	}
+	got := reqs()
+	if len(got) != 2 {
+		t.Fatalf("%d requests, want the images then the texts", len(got))
+	}
+	image := got[0].Body["content"].([]any)[0].(map[string]any)["image"].(map[string]any)
+	if image["source"].(map[string]any)["bytes"] != b64 || got[0].Body["source"] != "INPUT" {
+		t.Errorf("image request %v", got[0].Body)
+	}
+	if text := got[1].Body["content"].([]any)[0].(map[string]any)["text"].(map[string]any)["text"]; text != "hi" {
+		t.Errorf("text request %v", got[1].Body)
+	}
+}
+
+func TestRequestImageIsBlocked(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"blocked image"}],
+	  "assessments":[{"contentPolicy":{"filters":[{"type":"VIOLENCE","confidence":"HIGH","action":"BLOCKED"}]}}]}`)
+	g := newGuardrail(t, srv.URL, nil)
+	url, _ := pngDataURL(t, 2, 2)
+	_, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Images: []string{url}})
+	var httpErr *hook.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != 400 {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(reqs()); n != 1 {
+		t.Errorf("%d requests: the texts were sent after the images were blocked", n)
+	}
+}
+
+// Content Bedrock cannot check (an image by URL or file id, a file, audio, a PDF) blocks the
+// request rather than passing unchecked, unless skip_unscannable_attachments lets it through.
+func TestUnscannableAttachmentsBlock(t *testing.T) {
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[]}`)
+	g := newGuardrail(t, srv.URL, nil)
+	inputs := guardrail.Inputs{Texts: []string{"hi"}, Images: []string{"https://example.com/a.png"}, Attachments: []string{"input_file", "input_file"}}
+	req, err := applyInputs(t, g, inputs)
+	var httpErr *hook.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != 400 {
+		t.Fatalf("err = %v", err)
+	}
+	detail, _ := httpErr.Detail.(map[string]any)
+	want := "Bedrock guardrail cannot scan 3 attachment(s) (image (remote URL or file id), input_file), so the request was blocked"
+	if detail["reason"] != want || detail["error"] != "Violated guardrail policy" || detail["guardrailIdentifier"] != "gid" {
+		t.Errorf("detail %v", detail)
+	}
+	if len(reqs()) != 0 {
+		t.Error("Bedrock was called for a request that is refused")
+	}
+	info := req.GuardrailInformation[0]
+	if info.GuardrailStatus != hook.GuardrailIntervened {
+		t.Errorf("status %s", info.GuardrailStatus)
+	}
+	if resp, _ := info.GuardrailResponse.(map[string]any); len(resp["unscannable_attachments"].([]any)) != 3 {
+		t.Errorf("logged %v", info.GuardrailResponse)
+	}
+
+	// disable_exception_on_block answers the block as a reply
+	g = newGuardrail(t, srv.URL, map[string]any{"disable_exception_on_block": true})
+	_, err = applyInputs(t, g, inputs)
+	var block *hook.ModifyResponseError
+	if !errors.As(err, &block) || block.Message != want {
+		t.Errorf("err = %v", err)
+	}
+
+	g = newGuardrail(t, srv.URL, map[string]any{"skip_unscannable_attachments": true})
+	if _, err := applyInputs(t, g, inputs); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(reqs()); n != 1 {
+		t.Errorf("%d requests, want the texts only", n)
+	}
+}

@@ -227,7 +227,7 @@ func TestImagesNeedAGuardrailThatScansThem(t *testing.T) {
 }
 
 func TestImagesAreScanned(t *testing.T) {
-	g := &scanningGuard{fakeGuard: fakeGuard{base: guardrail.Base{Name: "s"}}}
+	g := &scanningGuard{base: guardrail.Base{Name: "s"}}
 	h, ev, m := newServer(t, g)
 
 	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","images":["data:image/png;base64,AAAA"]}`)

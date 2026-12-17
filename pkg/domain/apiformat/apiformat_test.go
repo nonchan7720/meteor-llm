@@ -158,3 +158,62 @@ func TestUnknownCallType(t *testing.T) {
 		t.Fatalf("slots = %v images = %v", slots, images)
 	}
 }
+
+// Content no guardrail can read as text or an inline image is named, so that a guardrail can refuse
+// it rather than let it through unchecked; images and document texts inside tool results and
+// documents are checked too.
+func TestAnthropicAttachments(t *testing.T) {
+	body := decode(t, `{
+	  "messages": [
+	    {"role": "user", "content": [
+	      {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBE"}},
+	      {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "doc text"}},
+	      {"type": "document", "source": {"type": "content", "content": [{"type": "text", "text": "doc part"}]}},
+	      {"type": "image", "source": {"type": "file", "file_id": "file_1"}},
+	      {"type": "container_upload", "file_id": "file_2"},
+	      {"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "BBB"}}]}
+	    ]}
+	  ]
+	}`)
+	slots, images := apiformat.RequestSlots(hook.CallTypeAnthropicMessages, body)
+	if got := strings.Join(texts(slots), "|"); got != "doc text|doc part" {
+		t.Errorf("texts = %s", got)
+	}
+	if strings.Join(images, "|") != "data:image/png;base64,BBB" {
+		t.Errorf("images = %v", images)
+	}
+	if got := strings.Join(apiformat.RequestAttachments(hook.CallTypeAnthropicMessages, body), "|"); got != "document|image (file)|container_upload" {
+		t.Errorf("attachments = %s", got)
+	}
+	upper(slots)
+	if got := canonical(t, body); !strings.Contains(got, `"data":"DOC TEXT"`) || !strings.Contains(got, `"text":"DOC PART"`) {
+		t.Errorf("masked document texts not written back: %s", got)
+	}
+}
+
+func TestResponsesAttachments(t *testing.T) {
+	body := decode(t, `{
+	  "input": [
+	    {"role": "user", "content": [
+	      {"type": "input_text", "text": "look"},
+	      {"type": "input_file", "file_id": "file_1"},
+	      {"type": "input_audio", "input_audio": {"data": "AAA", "format": "wav"}},
+	      {"type": "input_image", "file_id": "file_2"}
+	    ]},
+	    {"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_image", "image_url": "data:image/png;base64,CCC"}]}
+	  ]
+	}`)
+	slots, images := apiformat.RequestSlots(hook.CallTypeResponses, body)
+	if got := strings.Join(texts(slots), "|"); got != "look" {
+		t.Errorf("texts = %s", got)
+	}
+	if strings.Join(images, "|") != "data:image/png;base64,CCC" {
+		t.Errorf("images = %v", images)
+	}
+	if got := strings.Join(apiformat.RequestAttachments(hook.CallTypeResponses, body), "|"); got != "input_file|input_audio|input_image (file)" {
+		t.Errorf("attachments = %s", got)
+	}
+	if got := apiformat.RequestAttachments(hook.CallTypeResponses, decode(t, `{"input": "hi"}`)); len(got) != 0 {
+		t.Errorf("attachments of a string input = %v", got)
+	}
+}

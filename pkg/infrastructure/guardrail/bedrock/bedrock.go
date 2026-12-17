@@ -43,6 +43,9 @@ type Params struct {
 	GuardrailIdentifier     string `json:"guardrailIdentifier"`
 	GuardrailVersion        string `json:"guardrailVersion"`
 	DisableExceptionOnBlock bool   `json:"disable_exception_on_block"`
+	// SkipUnscannableAttachments lets a request through with content Bedrock cannot check (a file,
+	// audio, an image by URL or file id), unchecked, instead of blocking it.
+	SkipUnscannableAttachments bool `json:"skip_unscannable_attachments"`
 	// OutputScope is INTERVENTIONS (default) or FULL.
 	OutputScope string `json:"outputScope"`
 
@@ -136,6 +139,11 @@ func newClient(ctx context.Context, p Params) (*bedrockruntime.Client, error) {
 
 // ApplyGuardrail implements guardrail.Guardrail (BedrockGuardrail.apply_guardrail).
 func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs, req *hook.Request, inputType guardrail.InputType) (guardrail.Inputs, error) {
+	if inputType == guardrail.InputRequest {
+		if err := g.scanAttachments(ctx, inputs, req); err != nil {
+			return inputs, err
+		}
+	}
 	// Bedrock rejects empty content, so empty texts are not sent and keep their position.
 	var positions []int
 	var content []types.GuardrailContentBlock

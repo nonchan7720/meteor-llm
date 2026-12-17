@@ -39,6 +39,7 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 		}
 		if t, _ := item["type"].(string); toolOutputItemTypes[t] {
 			slots = append(slots, toolOutputSlots(item)...)
+			images = append(images, partImages(asList(item["output"]))...)
 			continue
 		}
 		if s, ok := fieldSlot(item, "content"); ok {
@@ -53,14 +54,67 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 			if s, ok := fieldSlot(part, partTextField(part)); ok {
 				slots = append(slots, s)
 			}
-			if part["type"] == "input_image" {
-				if url, ok := part["image_url"].(string); ok && url != "" {
-					images = append(images, url)
+		}
+		images = append(images, partImages(asList(item["content"]))...)
+	}
+	return slots, images
+}
+
+// partImages are the image URLs of the input_image parts among parts.
+func partImages(parts []any) []string {
+	var images []string
+	for _, p := range parts {
+		part, ok := asMap(p)
+		if !ok || part["type"] != "input_image" {
+			continue
+		}
+		if url, ok := part["image_url"].(string); ok && url != "" {
+			images = append(images, url)
+		}
+	}
+	return images
+}
+
+// unreadableParts are the content parts that are neither text nor an image: no guardrail reads them.
+var unreadableParts = map[string]bool{
+	"file": true, "input_file": true, "input_audio": true, "video_url": true, "audio_url": true,
+	"document": true, "container_upload": true,
+}
+
+// responsesAttachments names the parts of the input, and of its tool outputs, that are neither text
+// nor an image given inline or by URL: files, audio, video, and images given by file id.
+func responsesAttachments(body map[string]any) []string {
+	var out []string
+	for _, it := range asList(body["input"]) {
+		item, ok := asMap(it)
+		if !ok {
+			continue
+		}
+		parts := asList(item["content"])
+		if t, _ := item["type"].(string); toolOutputItemTypes[t] {
+			parts = asList(item["output"])
+		}
+		for _, p := range parts {
+			part, ok := asMap(p)
+			if !ok {
+				continue
+			}
+			t, _ := part["type"].(string)
+			switch {
+			case unreadableParts[t]:
+				out = append(out, t)
+			case t == "input_image":
+				if url, _ := part["image_url"].(string); url == "" {
+					if _, ok := part["file_id"]; ok {
+						out = append(out, "input_image (file)")
+					} else {
+						out = append(out, "input_image")
+					}
 				}
 			}
 		}
 	}
-	return slots, images
+	return out
 }
 
 func toolOutputSlots(item map[string]any) []Slot {

@@ -230,7 +230,7 @@ func Tags(p *callback.StandardLoggingPayload) []string {
 		}
 		// LiteLLM tags the team alias first; keys carry a team id only (teams are not stored).
 		if team := p.Metadata.UserAPIKeyTeamID; team != "" {
-			tags = append(tags, "team:"+normalizeTag(team))
+			tags = append(tags, "team:"+normalizeTag(string(team)))
 		}
 	}
 	tagged := map[string]bool{}
@@ -256,7 +256,7 @@ func Tags(p *callback.StandardLoggingPayload) []string {
 
 // send delivers a batch and returns what to retry on the next flush.
 func (l *DataDogLogger) send(ctx context.Context, entries []Entry) []Entry {
-	return l.sendSplit(context.WithoutCancel(ctx), entries)
+	return l.sendSplit(ctx, entries)
 }
 
 // sendSplit halves a batch that is over Datadog's limits, or that the intake rejects with a 413

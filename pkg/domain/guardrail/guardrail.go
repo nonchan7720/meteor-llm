@@ -74,6 +74,9 @@ type Inputs struct {
 	Texts []string `json:"texts,omitempty"`
 	// Images are image URLs or data URLs found in the request.
 	Images []string `json:"images,omitempty"`
+	// Attachments name the request's content that is neither text nor an image (a file, audio, a
+	// document that is not text, an image given by file id): a guardrail cannot check it.
+	Attachments []string `json:"attachments,omitempty"`
 	// Model is the model the client asked for.
 	Model string `json:"model,omitempty"`
 }
@@ -138,7 +141,8 @@ func (b Base) Validate(supported []EventHook) error {
 // (CustomGuardrail.should_run_guardrail).
 //
 // A default_on guardrail runs on every request. Otherwise a guardrail with a mode runs only when the
-// request names it in `guardrails` (the body root, else litellm_metadata), except on logging_only.
+// request names it in `guardrails` (the body root, else metadata and litellm_metadata), except on
+// logging_only.
 func (b Base) ShouldRun(req *hook.Request, event EventHook) bool {
 	if b.DefaultOn {
 		return b.Mode.Has(event)
@@ -168,8 +172,8 @@ func (b Base) DynamicRequestBodyParams(req *hook.Request) map[string]any {
 	return map[string]any{}
 }
 
-// requestedEntries is the request's `guardrails` list: the body root wins, else the metadata
-// (CustomGuardrail.get_guardrail_from_metadata).
+// requestedEntries is the request's `guardrails` list: the body root wins, else the lists in the
+// request's metadata and in litellm_metadata together (CustomGuardrail.get_guardrail_from_metadata).
 func requestedEntries(req *hook.Request) []any {
 	if req == nil {
 		return nil
@@ -177,10 +181,16 @@ func requestedEntries(req *hook.Request) []any {
 	if v, ok := req.Body["guardrails"].([]any); ok {
 		return v
 	}
-	if v, ok := req.Metadata["guardrails"].([]any); ok {
-		return v
+	var out []any
+	if meta, ok := req.Body["metadata"].(map[string]any); ok {
+		if v, ok := meta["guardrails"].([]any); ok {
+			out = append(out, v...)
+		}
 	}
-	return nil
+	if v, ok := req.Metadata["guardrails"].([]any); ok {
+		out = append(out, v...)
+	}
+	return out
 }
 
 func requestedNames(req *hook.Request) []string {

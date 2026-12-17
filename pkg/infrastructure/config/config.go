@@ -363,6 +363,9 @@ func (c *Config) validate() error {
 		if g.LiteLLMParams.Guardrail == "" {
 			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.guardrail is required", i))
 		}
+		if len(g.LiteLLMParams.Mode) == 0 {
+			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.mode is required (pre_call, during_call, post_call or logging_only)", i))
+		}
 	}
 	for i, m := range c.ModelList {
 		if m.ModelName == "" || m.LiteLLMParams.Model == "" {

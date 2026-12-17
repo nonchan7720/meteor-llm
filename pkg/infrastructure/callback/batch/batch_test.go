@@ -105,3 +105,30 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("invalid env: %d", batch.DefaultSize())
 	}
 }
+
+// A send that hangs must not hold Close past its deadline, also when the periodic flush started it.
+func TestCloseKeepsItsDeadline(t *testing.T) {
+	started := make(chan struct{}, 1)
+	hang := func(ctx context.Context, items []int) []int {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil
+	}
+	b := batch.New(hang, batch.Options{Size: 10, Interval: 10 * time.Millisecond})
+	b.Add(t.Context(), 1)
+	<-started // the periodic flush is sending
+
+	b.Add(t.Context(), 2)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	begin := time.Now()
+	if err := b.Close(ctx); err == nil {
+		t.Error("Close returned no error past its deadline")
+	}
+	if d := time.Since(begin); d > time.Second {
+		t.Errorf("Close took %v", d)
+	}
+}

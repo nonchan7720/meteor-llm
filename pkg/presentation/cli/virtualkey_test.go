@@ -93,7 +93,18 @@ callback_settings:
 	if err := json.Unmarshal(<-logs, &payloads); err != nil || len(payloads) < 1 {
 		t.Fatalf("logged %v: %v", payloads, err)
 	}
-	meta, _ := payloads[0]["metadata"].(map[string]any)
+	// the refused calls are logged as failures of their keys; the call of the virtual key succeeded
+	var meta map[string]any
+	statuses := map[any]int{}
+	for _, p := range payloads {
+		statuses[p["status"]]++
+		if p["status"] == "success" {
+			meta, _ = p["metadata"].(map[string]any)
+		}
+	}
+	if statuses["success"] != 1 || statuses["failure"] != 2 {
+		t.Errorf("statuses %v", statuses)
+	}
 	if meta["user_api_key_alias"] != "ci-bot" || meta["user_api_key_user_id"] != "alice" || meta["user_api_key_hash"] != apikey.Hash(key) {
 		t.Errorf("metadata %v", meta)
 	}

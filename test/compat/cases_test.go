@@ -128,6 +128,16 @@ func runCases(t *testing.T, cases []compatCase) {
 				t.Logf("litellm %s\nmeteor  %s", w, g)
 			}
 			diffs := allowed(diffJSON("$", want, got), c.allow)
+			if os.Getenv("COMPAT_LOG_DIFF") != "" {
+				w, _ := json.Marshal(want["log"])
+				g, _ := json.Marshal(got["log"])
+				t.Logf("litellm log %s\nmeteor  log %s", w, g)
+				for _, d := range diffs {
+					if strings.HasPrefix(d, "$.log") {
+						t.Logf("log diff: %s", d)
+					}
+				}
+			}
 			diffs = allowedKnown(t.Name(), diffs)
 			if len(diffs) > 0 {
 				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
@@ -336,10 +346,19 @@ func TestCrossFormat(t *testing.T) {
 	})
 }
 
+// refusedLog are where the failure log of a call refused for its key differs: LiteLLM logs it
+// before reading who sent it and how, meteor-llm logs what the request said (the requester's
+// address and user agent, its tags and parameters), to tell who tried a key that is not valid.
+var refusedLog = []string{
+	"$.log[*].requester_ip_address", "$.log[*].user_agent", "$.log[*].request_tags*",
+	"$.log[*].model_parameters*", "$.log[*].metadata.requester_ip_address", "$.log[*].metadata.user_agent",
+	"$.log[*].metadata.requester_custom_headers",
+}
+
 func TestProxyEdges(t *testing.T) {
 	runCases(t, []compatCase{
-		{name: "auth/missing-key", req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
-		{name: "auth/wrong-key", req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
+		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
 		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}},
 		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},

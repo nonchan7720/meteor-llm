@@ -80,19 +80,6 @@ type preCall struct{}
 
 func (preCall) PreCall(context.Context, *hook.Request) error { return nil }
 
-func TestAggregateGuardrailStatus(t *testing.T) {
-	infos := []hook.GuardrailInformation{
-		{GuardrailStatus: hook.GuardrailSuccess},
-		{GuardrailStatus: hook.GuardrailIntervened},
-	}
-	if got := callback.AggregateGuardrailStatus(infos); got != hook.GuardrailIntervened {
-		t.Fatalf("got %v", got)
-	}
-	if got := callback.AggregateGuardrailStatus(nil); got != hook.GuardrailNotRun {
-		t.Fatalf("got %v", got)
-	}
-}
-
 // stuck is a callback that never returns from logging until released.
 type stuck struct{ release chan struct{} }
 

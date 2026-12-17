@@ -172,7 +172,8 @@ func TestGuardrailMode(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Guardrails[0].Base().Mode, guardrail.Mode{guardrail.DuringCall}) {
 		t.Errorf("mode %v", cfg.Guardrails[0].Base().Mode)
 	}
-	for _, bad := range []string{"mode: nope", "mode: {tags: {}}"} {
+	// a guardrail without a mode would never run: LiteLLM requires it
+	for _, bad := range []string{"mode: nope", "mode: {tags: {}}", "default_on: true", "mode: []"} {
 		if _, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, " + bad + "}\n")); err == nil {
 			t.Errorf("%s accepted", bad)
 		}

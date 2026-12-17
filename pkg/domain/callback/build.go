@@ -1,11 +1,14 @@
 package callback
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -36,9 +39,13 @@ type PayloadInput struct {
 // contentKeys are the request fields that are the conversation or the proxy's own, not model
 // parameters.
 var contentKeys = map[string]bool{
-	"model": true, "messages": true, "input": true, "instructions": true, "system": true,
+	"model": true, "messages": true, "input": true, "system": true, "tags": true,
 	"guardrails": true, "litellm_metadata": true, "metadata": true,
 }
+
+// masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
+// logged.
+const masterKeyHash = "litellm_proxy_master_key"
 
 // NewPayload builds the StandardLoggingPayload of a call (LiteLLM's get_standard_logging_object_payload).
 func NewPayload(in PayloadInput) *StandardLoggingPayload {
@@ -47,43 +54,57 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		req = &hook.Request{}
 	}
 	userAgent := req.Headers.Get("User-Agent")
+	model := in.UpstreamModel
+	if model == "" {
+		model = req.Model
+	}
+	if in.Provider != "" && !strings.HasPrefix(model, in.Provider+"/") {
+		model = in.Provider + "/" + model
+	}
+	keyHash := req.Auth.APIKeyHash
+	if req.Auth.UserRole == hook.RoleProxyAdmin {
+		keyHash = masterKeyHash
+	}
+	// the metadata the client sent with the request (Anthropic's user_id, the Responses API's
+	// key-value pairs)
+	requesterMetadata, _ := req.Body["metadata"].(map[string]any)
+	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]))
 	p := &StandardLoggingPayload{
 		ID:                 req.CallID,
 		TraceID:            req.CallID,
 		LiteLLMCallID:      req.CallID,
 		CallType:           string(req.CallType),
-		Stream:             req.Stream,
+		Stream:             OptionalBool(req.Stream),
 		Status:             StatusSuccess,
 		CustomLLMProvider:  in.Provider,
 		StartTime:          seconds(in.StartTime),
 		EndTime:            seconds(in.EndTime),
-		Model:              in.UpstreamModel,
+		Model:              model,
 		ModelGroup:         req.Model,
 		ModelID:            in.ModelID,
 		APIBase:            in.APIBase,
-		RequestTags:        tags(req.Metadata),
-		EndUser:            req.Auth.EndUserID,
+		RequestTags:        requestTags(req, userAgent),
+		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: in.RequesterIP,
 		UserAgent:          userAgent,
 		Messages:           messages(req),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
+		ErrorInformation:   &ErrorInformation{},
 		Metadata: Metadata{
-			UserAPIKeyHash:         req.Auth.APIKeyHash,
-			UserAPIKeyAlias:        req.Auth.KeyAlias,
-			UserAPIKeyUserID:       req.Auth.UserID,
-			UserAPIKeyTeamID:       req.Auth.TeamID,
-			UserAPIKeyEndUserID:    req.Auth.EndUserID,
+			UserAPIKeyHash:         OptionalString(keyHash),
+			UserAPIKeyAlias:        OptionalString(req.Auth.KeyAlias),
+			UserAPIKeyUserID:       OptionalString(req.Auth.UserID),
+			UserAPIKeyTeamID:       OptionalString(req.Auth.TeamID),
+			UserAPIKeyEndUserID:    OptionalString(endUser),
 			UserAPIKeyRequestRoute: req.Route,
 			RequesterIPAddress:     in.RequesterIP,
 			UserAgent:              userAgent,
-			RequesterMetadata:      req.Metadata,
-			AppliedGuardrails:      req.AppliedGuardrails,
+			RequesterMetadata:      requesterMetadata,
+			RequesterCustomHeaders: map[string]string{},
+			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
 		},
-		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: in.APIBase, LiteLLMModelName: in.UpstreamModel},
-	}
-	if p.Model == "" {
-		p.Model = req.Model
+		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMModelName: model, LiteLLMOverheadTimeMs: new(float64)},
 	}
 	if !in.StartTime.IsZero() && !in.EndTime.IsZero() {
 		p.ResponseTime = in.EndTime.Sub(in.StartTime).Seconds()
@@ -97,38 +118,103 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.ModelParameters[k] = v
 		}
 	}
+	if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages {
+		p.ModelParameters["stream"] = false
+	}
+	if req.Stream || in.Err != nil {
+		// LiteLLM leaves it unset only on a successful call that was not streamed
+		p.CacheHit = new(false)
+	}
 	p.StatusFields = StatusFields{LLMAPIStatus: StatusSuccess, GuardrailStatus: AggregateGuardrailStatus(req.GuardrailInformation)}
 
 	if in.Response != nil {
 		p.Response = in.Response
-		if id, ok := in.Response["id"].(string); ok {
-			p.HiddenParams.ProviderResponseID = id
-		}
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
-			p.PromptTokens = intOf(usage["input_tokens"])
-			p.CompletionTokens = intOf(usage["output_tokens"])
-			p.TotalTokens = intOf(usage["total_tokens"])
-			if p.TotalTokens == 0 {
-				p.TotalTokens = p.PromptTokens + p.CompletionTokens
-			}
-			p.Metadata.UsageObject = usage
-			p.HiddenParams.UsageObject = usage
+			u := usageObject(req.CallType, usage)
+			p.PromptTokens = intOf(u["prompt_tokens"])
+			p.CompletionTokens = intOf(u["completion_tokens"])
+			p.TotalTokens = intOf(u["total_tokens"])
+			p.Metadata.UsageObject = u
 		}
 	}
 	if in.Err != nil {
 		p.Status = StatusFailure
 		p.StatusFields.LLMAPIStatus = StatusFailure
-		code, message := errorCode(in.Err)
+		if p.Response == nil {
+			p.Response = map[string]any{}
+		}
+		if p.Metadata.UsageObject == nil {
+			p.Metadata.UsageObject = map[string]any{}
+		}
+		p.HiddenParams.LiteLLMOverheadTimeMs = nil
+		status, message := errorCode(in.Err)
 		errStr := in.Err.Error()
 		p.ErrorStr = &errStr
 		p.ErrorInformation = &ErrorInformation{
-			ErrorCode:    strconv.Itoa(code),
-			ErrorClass:   errorClass(in.Err),
-			LLMProvider:  in.Provider,
-			ErrorMessage: message,
+			ErrorCode:       cmp.Or(providerErrorCode(in.Err), strconv.Itoa(status)),
+			ErrorClass:      errorClass(status, message),
+			LLMProvider:     in.Provider,
+			ErrorMessage:    message,
+			NormalizedError: OptionalString(normalizedError(status, message)),
+		}
+		if _, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
+			// the proxy refused the call itself: no provider was involved
+			p.ErrorInformation.ErrorClass = "ProxyException"
+			p.ErrorInformation.LLMProvider = ""
 		}
 	}
 	return p
+}
+
+// usageObject is the usage in the chat completions shape LiteLLM logs, whichever API the call used:
+// prompt_tokens (with the cache, on the Messages API), completion_tokens, total_tokens and their
+// details.
+func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
+	input, output := intOf(usage["input_tokens"]), intOf(usage["output_tokens"])
+	if ct == hook.CallTypeResponses {
+		in, _ := usage["input_tokens_details"].(map[string]any)
+		out, _ := usage["output_tokens_details"].(map[string]any)
+		total := intOf(usage["total_tokens"])
+		if total == 0 {
+			total = input + output
+		}
+		return map[string]any{
+			"prompt_tokens":     input,
+			"completion_tokens": output,
+			"total_tokens":      total,
+			"prompt_tokens_details": map[string]any{
+				"audio_tokens": nil, "cached_tokens": intOf(in["cached_tokens"]), "image_tokens": nil,
+				"initial_prompt_tokens": nil, "text_tokens": nil, "video_tokens": nil,
+			},
+			"completion_tokens_details": map[string]any{
+				"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+				"reasoning_tokens": intOf(out["reasoning_tokens"]), "rejected_prediction_tokens": nil,
+				"text_tokens": nil, "video_tokens": nil,
+			},
+		}
+	}
+	cacheRead, cacheWrite := intOf(usage["cache_read_input_tokens"]), intOf(usage["cache_creation_input_tokens"])
+	prompt := input + cacheRead + cacheWrite
+	return map[string]any{
+		"prompt_tokens":               prompt,
+		"completion_tokens":           output,
+		"total_tokens":                prompt + output,
+		"cache_read_input_tokens":     cacheRead,
+		"cache_creation_input_tokens": cacheWrite,
+		"service_tier":                usage["service_tier"],
+		"inference_geo":               usage["inference_geo"],
+		"iterations":                  nil,
+		"speed":                       nil,
+		"prompt_tokens_details": map[string]any{
+			"audio_tokens": nil, "cache_creation_tokens": cacheWrite, "cache_write_tokens": cacheWrite,
+			"cached_tokens": cacheRead, "image_tokens": nil, "initial_prompt_tokens": nil,
+			"text_tokens": input, "video_tokens": nil,
+		},
+		"completion_tokens_details": map[string]any{
+			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": output, "video_tokens": nil,
+		},
+	}
 }
 
 func seconds(t time.Time) float64 {
@@ -138,9 +224,33 @@ func seconds(t time.Time) float64 {
 	return float64(t.UnixNano()) / float64(time.Second)
 }
 
-func tags(metadata map[string]any) []string {
-	var out []string
-	switch v := metadata["tags"].(type) {
+// requestTags are the tags the client set (the request's tags, then its metadata's), then the
+// User-Agent's (LiteLLM's _get_user_agent_tags): its product, and the whole value.
+func requestTags(req *hook.Request, userAgent string) []string {
+	out := tags(req.Body)
+	for _, t := range tags(req.Metadata) {
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	if userAgent != "" {
+		if product, _, ok := strings.Cut(userAgent, "/"); ok {
+			out = append(out, "User-Agent: "+product)
+		}
+		out = append(out, "User-Agent: "+userAgent)
+	}
+	return out
+}
+
+func str(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// tags are the tags of m, an object with a "tags" list.
+func tags(m map[string]any) []string {
+	out := []string{}
+	switch v := m["tags"].(type) {
 	case []string:
 		out = append(out, v...)
 	case []any:
@@ -153,10 +263,19 @@ func tags(metadata map[string]any) []string {
 	return out
 }
 
-// messages is the conversation of the request: Anthropic's messages, or the Responses API's input.
+// messages is the conversation of the request as LiteLLM logs it: Anthropic's messages after the
+// system prompt, or the Responses API's input (a string input is one user message).
 func messages(req *hook.Request) any {
 	if m, ok := req.Body["messages"]; ok {
-		return m
+		list, isList := m.([]any)
+		system, hasSystem := req.Body["system"]
+		if !isList || !hasSystem || system == nil || system == "" {
+			return m
+		}
+		return append([]any{map[string]any{"role": "system", "content": system}}, list...)
+	}
+	if s, ok := req.Body["input"].(string); ok {
+		return []any{map[string]any{"role": "user", "content": s}}
 	}
 	return req.Body["input"]
 }
@@ -184,6 +303,9 @@ func errorCode(err error) (int, string) {
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
 		return e.StatusCode, e.Message
 	}
+	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
+		return e.StatusCode, e.Message
+	}
 	if e, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
 		if e.StatusCode == 0 {
 			return http.StatusBadRequest, e.Message
@@ -193,10 +315,87 @@ func errorCode(err error) (int, string) {
 	return http.StatusInternalServerError, err.Error()
 }
 
-func errorClass(err error) string {
-	t := reflect.TypeOf(err)
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
+// errorClass is the name of the exception LiteLLM raises for a failure with this status.
+func errorClass(status int, message string) string {
+	if strings.HasPrefix(message, "Connection error") {
+		return "APIConnectionError"
 	}
-	return t.Name()
+	switch status {
+	case http.StatusBadRequest:
+		return "BadRequestError"
+	case http.StatusUnauthorized:
+		return "AuthenticationError"
+	case http.StatusForbidden:
+		return "PermissionDeniedError"
+	case http.StatusNotFound:
+		return "NotFoundError"
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		return "Timeout"
+	case http.StatusUnprocessableEntity:
+		return "UnprocessableEntityError"
+	case http.StatusTooManyRequests:
+		return "RateLimitError"
+	case http.StatusBadGateway:
+		return "BadGatewayError"
+	case http.StatusServiceUnavailable:
+		return "ServiceUnavailableError"
+	}
+	if status >= http.StatusInternalServerError {
+		return "InternalServerError"
+	}
+	return "APIError"
+}
+
+// The stable failure codes of LiteLLM's error_normalization, by what the message says, then by status.
+var (
+	normalizedByMessage = []struct {
+		pattern *regexp.Regexp
+		code    string
+	}{
+		{regexp.MustCompile(`(?i)upstream passthrough request failed`), "500_UPSTREAM_PASSTHROUGH"},
+		{regexp.MustCompile(`(?i)budget has been exceeded|max budget|crossed budget`), "429_BUDGET_EXCEEDED"},
+		{regexp.MustCompile(`(?i)no healthy deployments?|no deployments available`), "429_NO_HEALTHY_DEPLOYMENTS"},
+		{regexp.MustCompile(`(?i)not allowed to access model due to tags configuration`), "403_MODEL_ACCESS_DENIED"},
+		{regexp.MustCompile(`(?i)is not supported for provider|not implemented`), "500_UNSUPPORTED_OPERATION"},
+		{regexp.MustCompile(`(?i)context window|context length|(prompt|input) is too long|tokens? ?> ?\d+ ?maximum`), "400_CONTEXT_WINDOW_EXCEEDED"},
+		{regexp.MustCompile(`(?i)missing required parameter|field required`), "400_MISSING_REQUIRED_PARAMETER"},
+		{regexp.MustCompile(`(?i)overloaded|unable to process your request`), "503_PROVIDER_OVERLOADED"},
+		{regexp.MustCompile(`(?i)connection error|APIConnectionError|TransferEncodingError|payload is not completed|connection reset` +
+			`|peer closed connection|incomplete chunked read`), "500_PROVIDER_CONNECTION_ERROR"},
+		{regexp.MustCompile(`(?i)timed? ?out`), "408_UPSTREAM_TIMEOUT"},
+	}
+	normalizedByStatus = map[int]string{
+		400: "400_INVALID_REQUEST", 401: "401_AUTHENTICATION_FAILED", 403: "403_PERMISSION_DENIED",
+		404: "404_RESOURCE_NOT_FOUND", 408: "408_UPSTREAM_TIMEOUT", 422: "400_INVALID_PARAMETER_VALUE",
+		429: "429_RATE_LIMIT_EXCEEDED", 500: "500_PROVIDER_INTERNAL_ERROR", 502: "500_PROVIDER_INTERNAL_ERROR",
+		503: "503_PROVIDER_OVERLOADED", 504: "408_UPSTREAM_TIMEOUT", 529: "503_PROVIDER_OVERLOADED",
+	}
+)
+
+// normalizedError is the failure's stable code, for dashboards to group failures by.
+func normalizedError(status int, message string) string {
+	for _, n := range normalizedByMessage {
+		if n.pattern.MatchString(message) {
+			return n.code
+		}
+	}
+	return cmp.Or(normalizedByStatus[status], "UNCLASSIFIED")
+}
+
+// providerErrorCode is the code of the provider's own error body ({"error": {"code": ...}}), if any.
+func providerErrorCode(err error) string {
+	e, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || len(e.Body) == 0 {
+		return ""
+	}
+	var body struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Body, &body) != nil {
+		return ""
+	}
+	code, _ := body.Error.Code.(string)
+	return code
 }

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,12 +42,14 @@ type call struct {
 	completionStart time.Time
 	// response is the response as it is logged.
 	response map[string]any
+	// endpoint is the URL the call was sent to, when the gateway said.
+	endpoint string
+	// refused is set when the proxy refused the call before running it: it was sent nowhere.
+	refused bool
 }
 
-// Create proxies a create call (POST /v1/responses, POST /v1/messages) and writes the response to w.
-// An error returned is for the caller to write; nothing was written to w then except headers.
-func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
-	c := &call{s: s, in: in, req: &hook.Request{
+func (s *Proxy) newCall(in CallInput) *call {
+	return &call{s: s, in: in, req: &hook.Request{
 		CallType:  in.CallType,
 		Route:     in.Route,
 		Headers:   in.Header,
@@ -54,12 +57,29 @@ func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
 		Auth:      in.Auth,
 		StartTime: time.Now(),
 	}}
+}
+
+// Create proxies a create call (POST /v1/responses, POST /v1/messages) and writes the response to w.
+// An error returned is for the caller to write; nothing was written to w then except headers.
+func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
+	c := s.newCall(in)
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
 	err := c.run(ctx, w)
 	if err != nil {
 		return c.fail(ctx, w, err)
 	}
 	return nil
+}
+
+// Refuse ends a call the proxy refused before running it (its key did not authenticate): the
+// failure hooks run and the failure is logged, as LiteLLM's post_call_failure_hook does. It returns
+// the error for the caller to write.
+func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error) error {
+	c := s.newCall(in)
+	c.refused = true
+	// the body names the model the log is for; a body that does not is logged as it is
+	_ = c.parse()
+	return c.fail(ctx, w, refusal)
 }
 
 func (c *call) run(ctx context.Context, w Sink) error {
@@ -81,6 +101,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		return c.blockOr(ctx, w, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.endpoint = resp.URL
 	if resp.StatusCode >= http.StatusBadRequest {
 		return c.providerError(resp)
 	}
@@ -424,6 +445,8 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	if block.Model == "" {
 		block.Model = c.req.Model
 	}
+	// the failure hooks see the block as LiteLLM's do; the reply is the block's whatever they return
+	_ = c.failureHooks(ctx, err)
 	resp := apiformat.BlockResponse(c.in.CallType, block)
 	c.response = resp
 	if c.req.Stream {
@@ -461,16 +484,21 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
-	out := err
-	for _, h := range callback.HooksOf[hook.PostCallFailureHook](c.s.callbacks) {
-		if replaced := h.PostCallFailure(ctx, c.req, err); replaced != nil {
-			out = replaced
-			break
-		}
-	}
+	out := c.failureHooks(ctx, err)
 	c.hookHeaders(ctx, w, nil)
 	c.log(ctx, err)
 	return out
+}
+
+// failureHooks runs the failure hooks and returns the error for the client: err, or the first
+// replacement a hook returns.
+func (c *call) failureHooks(ctx context.Context, err error) error {
+	for _, h := range callback.HooksOf[hook.PostCallFailureHook](c.s.callbacks) {
+		if replaced := h.PostCallFailure(ctx, c.req, err); replaced != nil {
+			return replaced
+		}
+	}
+	return err
 }
 
 func (c *call) logSuccess(ctx context.Context) {
@@ -488,7 +516,7 @@ func (c *call) log(ctx context.Context, err error) {
 		EndTime:             end,
 		CompletionStartTime: c.completionStart,
 		Provider:            string(c.deployment.Provider),
-		APIBase:             c.deployment.APIBase,
+		APIBase:             c.apiBase(),
 		UpstreamModel:       c.deployment.UpstreamModel,
 		ModelID:             c.deployment.ID,
 		RequesterIP:         c.in.RequesterIP,
@@ -498,6 +526,14 @@ func (c *call) log(ctx context.Context, err error) {
 		return
 	}
 	c.s.callbacks.LogSuccess(ctx, ev)
+}
+
+// apiBase is where the call was sent, for the log: none when it was refused.
+func (c *call) apiBase() string {
+	if c.refused {
+		return ""
+	}
+	return cmp.Or(c.endpoint, c.deployment.APIBase)
 }
 
 func badRequest(msg string) error {

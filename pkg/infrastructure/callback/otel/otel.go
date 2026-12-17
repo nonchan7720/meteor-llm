@@ -8,6 +8,9 @@
 // OTEL_ENVIRONMENT_NAME, OTEL_MODEL_ID and OTEL_RESOURCE_ATTRIBUTES. callback_settings.otel takes
 // message_logging (default true): false leaves the prompts and the responses out of the spans.
 //
+// A traceparent header on the request puts the span in the caller's trace, and each guardrail run
+// becomes a `guardrail` span under it. An endpoint without an exporter sends OTLP/HTTP.
+//
 // Not ported: the parent "Received Proxy Server Request" span, the raw_gen_ai_request child span,
 // metrics, OTel logs and events, and the experimental semconv mode.
 package otel
@@ -30,11 +33,13 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // Name is the callback name.
@@ -108,9 +113,19 @@ func newResource() (*resource.Resource, error) {
 	return resource.Merge(base, env)
 }
 
+// exporterName is the exporter to use: the one named, or console, except that an endpoint with
+// console sends OTLP/HTTP (LiteLLM's OpenTelemetryConfig infers otlp_http).
+func exporterName(exporter, endpoint string) string {
+	exporter = cmp.Or(exporter, "console")
+	if exporter == "console" && endpoint != "" {
+		return "otlp_http"
+	}
+	return exporter
+}
+
 func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
-	exporter := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER"), "console")
 	endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), os.Getenv("OTEL_ENDPOINT"))
+	exporter := exporterName(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER")), endpoint)
 	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
 	switch exporter {
 	case "otlp_http", "http/protobuf", "http/json":
@@ -188,8 +203,13 @@ func (l *OpenTelemetry) record(ctx context.Context, ev *callback.LogEvent, faile
 	if p.EndTime > 0 {
 		end = epoch(p.EndTime)
 	}
-	_, span := l.tracer.Start(context.WithoutCancel(ctx), SpanName, trace.WithTimestamp(start))
-	span.SetAttributes(l.attributes(p)...)
+	ctx = context.WithoutCancel(ctx)
+	if ev.Request != nil {
+		ctx = propagation.TraceContext{}.Extract(ctx, propagation.HeaderCarrier(ev.Request.Headers))
+	}
+	ctx, span := l.tracer.Start(ctx, SpanName, trace.WithTimestamp(start))
+	span.SetAttributes(l.attributes(p, ev.Request)...)
+	l.guardrailSpans(ctx, p.GuardrailInfo)
 	if failed {
 		attrs, msg := errorAttributes(p)
 		span.SetAttributes(attrs...)
@@ -199,6 +219,24 @@ func (l *OpenTelemetry) record(ctx context.Context, ev *callback.LogEvent, faile
 	}
 	span.End(trace.WithTimestamp(end))
 	return nil
+}
+
+// guardrailSpans records each guardrail run as a `guardrail` span under ctx's span.
+func (l *OpenTelemetry) guardrailSpans(ctx context.Context, infos []hook.GuardrailInformation) {
+	for _, g := range infos {
+		_, span := l.tracer.Start(ctx, "guardrail", trace.WithTimestamp(epoch(g.StartTime)))
+		var a []attribute.KeyValue
+		set(&a, "openinference.span.kind", "GUARDRAIL")
+		set(&a, "guardrail_name", g.GuardrailName)
+		set(&a, "guardrail_mode", g.GuardrailMode)
+		set(&a, "guardrail_status", string(g.GuardrailStatus))
+		if g.MaskedEntityCount != nil {
+			set(&a, "masked_entity_count", g.MaskedEntityCount)
+		}
+		set(&a, "guardrail_response", g.GuardrailResponse)
+		span.SetAttributes(a...)
+		span.End(trace.WithTimestamp(epoch(g.EndTime)))
+	}
 }
 
 // value converts a JSON value to an attribute value: scalars as they are, anything else as JSON.
@@ -252,7 +290,7 @@ func asMap(v any) map[string]any {
 	return m
 }
 
-func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload) []attribute.KeyValue {
+func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload, req *hook.Request) []attribute.KeyValue {
 	var a []attribute.KeyValue
 	if u, err := url.Parse(p.APIBase); err == nil && u.Hostname() != "" {
 		set(&a, "server.address", u.Hostname())
@@ -291,18 +329,28 @@ func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload) []attribu
 		set(&a, "gen_ai.usage.output_tokens", p.CompletionTokens)
 		set(&a, "gen_ai.usage.input_tokens", p.PromptTokens)
 	}
+	if reasons := finishReasons(resp); len(reasons) > 0 {
+		set(&a, "gen_ai.response.finish_reasons", reasons)
+	}
 	if l.messageLogging {
+		for i, f := range functions(params["tools"]) {
+			prefix := "llm.request.functions." + strconv.Itoa(i)
+			set(&a, prefix+".name", f.name)
+			set(&a, prefix+".description", f.description)
+			set(&a, prefix+".parameters", f.parameters)
+		}
+		for i, c := range toolCalls(resp) {
+			prefix := "gen_ai.completion." + strconv.Itoa(i) + ".function_call"
+			set(&a, prefix+".name", c.name)
+			set(&a, prefix+".arguments", c.arguments)
+		}
 		if msgs := inputMessages(p.Messages); len(msgs) > 0 {
 			set(&a, "gen_ai.input.messages", msgs)
 		}
-		system := params["instructions"]
-		if system == nil {
-			system = params["system"]
-		}
-		if s, ok := system.(string); ok && s != "" {
+		if s, ok := systemPrompt(params, req).(string); ok && s != "" {
 			set(&a, "gen_ai.system_instructions", s)
-		} else if system != nil {
-			set(&a, "gen_ai.system_instructions", inputMessages(system))
+		} else if blocks, ok := systemPrompt(params, req).([]any); ok && len(blocks) > 0 {
+			set(&a, "gen_ai.system_instructions", []map[string]any{{"role": "system", "parts": parts(blocks)}})
 		}
 		if out := outputMessages(resp); len(out) > 0 {
 			set(&a, "gen_ai.output.messages", out)
@@ -310,6 +358,21 @@ func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload) []attribu
 	}
 	set(&a, "gen_ai.operation.name", cmp.Or(p.CallType, "chat"))
 	return a
+}
+
+// systemPrompt is the request's system prompt: the Responses API's instructions or the Messages
+// API's system (a string or text blocks).
+func systemPrompt(params map[string]any, req *hook.Request) any {
+	if v := params["instructions"]; v != nil {
+		return v
+	}
+	if req == nil {
+		return nil
+	}
+	if v := req.Body["instructions"]; v != nil {
+		return v
+	}
+	return req.Body["system"]
 }
 
 // truthy is Python's truthiness of a JSON scalar (LiteLLM sets these attributes only when truthy).
@@ -403,6 +466,74 @@ func outputMessages(resp map[string]any) []map[string]any {
 		return []map[string]any{msg}
 	}
 	return nil
+}
+
+// finishReasons are why the response ended: a Responses API status or an Anthropic stop_reason.
+func finishReasons(resp map[string]any) []string {
+	if r := cmp.Or(str(resp["status"]), str(resp["stop_reason"])); r != "" {
+		return []string{r}
+	}
+	return nil
+}
+
+type function struct {
+	name, description string
+	parameters        any
+}
+
+// functions are the function tools of a request, in the Responses API's, the Chat Completions
+// API's or the Messages API's shape.
+func functions(tools any) []function {
+	items, _ := tools.([]any)
+	var out []function
+	for _, item := range items {
+		t, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if fn, ok := t["function"].(map[string]any); ok {
+			t = fn
+		}
+		name := str(t["name"])
+		if name == "" {
+			continue
+		}
+		f := function{name: name, description: str(t["description"]), parameters: t["parameters"]}
+		if f.parameters == nil {
+			f.parameters = t["input_schema"]
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+type toolCall struct{ name, arguments string }
+
+// toolCalls are the function calls of a response: Responses API function_call items or Anthropic
+// tool_use blocks (whose input becomes the JSON arguments).
+func toolCalls(resp map[string]any) []toolCall {
+	var out []toolCall
+	if output, ok := resp["output"].([]any); ok {
+		for _, item := range output {
+			if m, ok := item.(map[string]any); ok && m["type"] == "function_call" {
+				out = append(out, toolCall{name: str(m["name"]), arguments: str(m["arguments"])})
+			}
+		}
+		return out
+	}
+	content, _ := resp["content"].([]any)
+	for _, item := range content {
+		m, ok := item.(map[string]any)
+		if !ok || m["type"] != "tool_use" {
+			continue
+		}
+		args, err := json.Marshal(m["input"])
+		if err != nil {
+			continue
+		}
+		out = append(out, toolCall{name: str(m["name"]), arguments: string(args)})
+	}
+	return out
 }
 
 // errorAttributes are the error.* attributes of a failed call, and the status description.

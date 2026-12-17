@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
@@ -121,5 +123,49 @@ func TestProxyStreams(t *testing.T) {
 	got, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 || string(got) != stream || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Errorf("%d %v %q", resp.StatusCode, resp.Header, got)
+	}
+}
+
+type failures struct {
+	mu   sync.Mutex
+	logs []*callback.LogEvent
+}
+
+func (f *failures) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logs = append(f.logs, ev)
+	return nil
+}
+
+// A key that does not authenticate is answered 401 and logged as a failure of that key.
+func TestProxyLogsAuthFailures(t *testing.T) {
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	f := &failures{}
+	cbs.Add(f, callback.EventFailure)
+	mux := http.NewServeMux()
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, &fakeGateway{}, nil, cbs)).Register(mux)
+
+	if w := do(mux, "POST", "/v1/responses", "sk-wrong", `{"model":"gpt","input":"hi"}`); w.Code != http.StatusUnauthorized {
+		t.Errorf("wrong key: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(mux, "POST", "/v1/responses", "", `{"model":"gpt","input":"hi"}`); w.Code != http.StatusUnauthorized {
+		t.Errorf("no key: %d %s", w.Code, w.Body.String())
+	}
+	if err := cbs.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.logs) != 2 {
+		t.Fatalf("%d failures logged", len(f.logs))
+	}
+	if got := string(f.logs[0].Payload.Metadata.UserAPIKeyHash); got != apikey.Hash("sk-wrong") {
+		t.Errorf("key hash %q", got)
+	}
+	if got := f.logs[1].Payload.Metadata.UserAPIKeyHash; got != "" {
+		t.Errorf("key hash without a key %q", got)
+	}
+	if got := f.logs[0].Payload.ModelGroup; got != "gpt" {
+		t.Errorf("model group %q", got)
 	}
 }
