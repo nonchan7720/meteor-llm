@@ -764,9 +764,9 @@ func (c *call) cutLog(cut error, sent map[string]any, text string) func(context.
 	// logged by the router, not by the stream
 	req.Stream = false
 	in.Request = &req
-	in.Usage = &callback.Usage{Completion: c.countTokens(text)}
+	in.Estimated, in.CompletionTokens = true, c.countTokens(text)
 	if c.s.tokens != nil {
-		in.Usage.Prompt = c.s.tokens.ResponsesPrompt(sent)
+		in.PromptTokens = c.s.tokens.ResponsesPrompt(sent)
 	}
 	p := callback.NewPayload(in)
 	for _, k := range routerFields {

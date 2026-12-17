@@ -35,13 +35,10 @@ type PayloadInput struct {
 	// ModelID identifies the deployment.
 	ModelID     string
 	RequesterIP string
-	// Usage is the usage of a call that has no response to read it from: a stream cut short.
-	Usage *Usage
-}
-
-// Usage is the tokens a call used, in the chat completions' terms.
-type Usage struct {
-	Prompt, Completion int
+	// Estimated says the call has no response to read its usage from (a stream cut short):
+	// PromptTokens and CompletionTokens are its estimate.
+	Estimated                      bool
+	PromptTokens, CompletionTokens int
 }
 
 // contentKeys are the request fields that are the conversation or the proxy's own, not model
@@ -145,11 +142,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.Metadata.UsageObject = u
 		}
 	}
-	if in.Usage != nil && p.Metadata.UsageObject == nil {
-		total := in.Usage.Prompt + in.Usage.Completion
-		p.PromptTokens, p.CompletionTokens, p.TotalTokens = in.Usage.Prompt, in.Usage.Completion, total
+	if in.Estimated && p.Metadata.UsageObject == nil {
+		prompt, completion := in.PromptTokens, in.CompletionTokens
+		total := prompt + completion
+		p.PromptTokens, p.CompletionTokens, p.TotalTokens = prompt, completion, total
 		p.Metadata.UsageObject = map[string]any{
-			"prompt_tokens": in.Usage.Prompt, "completion_tokens": in.Usage.Completion, "total_tokens": total,
+			"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": total,
 			"prompt_tokens_details": nil, "completion_tokens_details": nil,
 		}
 	}

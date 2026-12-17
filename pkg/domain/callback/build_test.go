@@ -261,7 +261,7 @@ func TestNewPayloadMidStreamCut(t *testing.T) {
 	err := &hook.ServiceError{Service: "openai", StatusCode: 500, Class: "MidStreamFallbackError", Message: "cut"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
 		Request: req, Err: err, Provider: "openai",
-		Usage: &callback.Usage{Prompt: 9, Completion: 1},
+		Estimated: true, PromptTokens: 9, CompletionTokens: 1,
 	}))
 	for path, want := range map[string]string{
 		"error_information.error_class":               `"MidStreamFallbackError"`,
