@@ -74,6 +74,8 @@
 //     ceil(characters/4); LiteLLM counts them with token_counter (tiktoken).
 //   - Tool names Bedrock could not take are restored from the request's tools (the optional
 //     params), not from LiteLLM's process-wide name cache.
+//   - An event with NaN or Infinity (Python's json reads them, JSON has not) ends the stream with an
+//     error; LiteLLM relays it.
 //   - BrokenStream.Received counts the bytes the decoder read, where LiteLLM counts the network
 //     chunks it fed the parser: for a body that stops decoding the two differ when more of the body
 //     came in the same chunk. A connection failure other than an incomplete body carries Go's error

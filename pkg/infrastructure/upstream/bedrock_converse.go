@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
 // converseRoutes are the routing prefixes LiteLLM's converse handler takes off a model (the first
@@ -177,9 +179,12 @@ func converseBase(endpoint string) string {
 // signConverse authorizes a Converse request: a Bedrock API key (the deployment's, else
 // AWS_BEARER_TOKEN_BEDROCK, as LiteLLM and the SDK) is a bearer token, sent over HTTPS alone as the
 // SDK's bearer auth does (LiteLLM sends it to any endpoint), else the request is signed with the
-// deployment's credentials.
+// deployment's credentials. The deployment's extra_headers go with it (extraHeaders).
 func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.Deployment, cfg aws.Config) error {
-	if token := cmpOr(d.APIKey, os.Getenv("AWS_BEARER_TOKEN_BEDROCK")); token != "" {
+	token := cmpOr(d.APIKey, os.Getenv("AWS_BEARER_TOKEN_BEDROCK"))
+	signed, after := extraHeaders(d.ExtraHeaders, token != "")
+	defer maps.Copy(r.Header, after)
+	if token != "" {
 		if r.URL.Scheme != "https" {
 			return fmt.Errorf("bedrock: %s: a Bedrock API key is sent over HTTPS only, not to %s", d.ID, r.URL.Redacted())
 		}
@@ -193,6 +198,7 @@ func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.De
 	if err != nil {
 		return fmt.Errorf("bedrock: AWS credentials of %s: %w", d.ID, err)
 	}
+	maps.Copy(r.Header, signed)
 	sum := sha256.Sum256(payload)
 	return v4.NewSigner().SignHTTP(ctx, creds, r, hex.EncodeToString(sum[:]), "bedrock", cfg.Region, time.Now())
 }
@@ -225,7 +231,7 @@ func writeConverseEvents(ctx context.Context, w io.Writer, resp *http.Response, 
 		var out []byte
 		switch header(msg, ":message-type") {
 		case "event":
-			out = fmt.Appendf(nil, "event: %s\ndata: %s\n\n", header(msg, ":event-type"), msg.Payload)
+			out = sse.Encode(header(msg, ":event-type"), msg.Payload)
 		case "exception":
 			out = converseException(header(msg, ":exception-type"), exceptionMessage(msg.Payload), string(msg.Payload))
 		default:

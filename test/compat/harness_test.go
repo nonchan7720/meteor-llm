@@ -537,7 +537,10 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 			if v, ok := strings.CutPrefix(line, "event: "); ok {
 				name = v
 			} else if v, ok := strings.CutPrefix(line, "data: "); ok {
-				data = v
+				if data != "" {
+					data += "\n"
+				}
+				data += v
 			}
 		}
 		headers := eventstream.Headers{

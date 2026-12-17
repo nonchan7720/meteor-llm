@@ -239,13 +239,13 @@ func undecodableStream(chunk string) string {
 	)
 }
 
-// converseStreamWith is a ConverseStream with a contentBlockDelta event of the given payload after
-// the first text.
+// converseStreamWith is a ConverseStream with a contentBlockDelta event of the given payload (which
+// may span lines) after the first text.
 func converseStreamWith(payload string) string {
 	return sse(
 		`messageStart`, `{"role":"assistant"}`,
 		`contentBlockDelta`, `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`,
-		`contentBlockDelta`, payload,
+		`contentBlockDelta`, strings.ReplaceAll(payload, "\n", "\ndata: "),
 		`contentBlockStop`, `{"contentBlockIndex":0}`,
 		`messageStop`, `{"stopReason":"end_turn"}`,
 	)

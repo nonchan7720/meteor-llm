@@ -14,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
@@ -123,8 +124,7 @@ func converseEvent(name string, data []byte) (map[string]any, int, string) {
 	dec.UseNumber()
 	var payload map[string]any
 	if err := dec.Decode(&payload); err != nil || payload == nil {
-		status, _, message := converse.MapError(http.StatusInternalServerError, fmt.Sprintf("Bedrock stream event %q is not a JSON object", name))
-		return nil, status, message
+		return nil, http.StatusInternalServerError, "litellm.APIConnectionError: " + converseUndecodable(name, data)
 	}
 	if name == "broken" {
 		// the body broke: the error LiteLLM's stream raises for it, already mapped
@@ -140,6 +140,25 @@ func converseEvent(name string, data []byte) (map[string]any, int, string) {
 		return nil, status, message
 	}
 	return payload, 0, ""
+}
+
+// converseUndecodable is the exception Python raises on an event payload LiteLLM's stream cannot
+// read: json.loads', or that of looking a key up in another value. JSON cannot hold the NaN or Infinity Python
+// reads (LiteLLM relays such an event).
+func converseUndecodable(name string, data []byte) string {
+	text := string([]rune(string(data))) // each invalid byte becomes U+FFFD
+	if err := pyvalue.LoadsError(text); err != nil {
+		return err.Error()
+	}
+	// the stream looks a key up with `in` before dict.get
+	switch typ := pyvalue.LoadsType(text); typ {
+	case "dict":
+	case "list", "str":
+		return fmt.Sprintf("'%s' object has no attribute 'get'", typ)
+	default:
+		return fmt.Sprintf("argument of type '%s' is not iterable", typ)
+	}
+	return fmt.Sprintf("the Bedrock stream event %q holds NaN or Infinity, which meteor-llm does not relay", name)
 }
 
 // converseUpstreamError is LiteLLM's mapping of Bedrock's error response on a Converse call

@@ -379,3 +379,31 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 		})
 	}
 }
+
+// TestBedrockConverseExtraHeaders: a deployment's extra_headers go to Converse as LiteLLM sends them:
+// AWS's own headers signed, the others after signing; with an API key, the key stays.
+func TestBedrockConverseExtraHeaders(t *testing.T) {
+	f := &fakeConverse{message: `{}`}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d := bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0")
+	d.ExtraHeaders = map[string]string{"X-Team": "a", "X-Amzn-Bedrock-Trace": "ENABLED"}
+	sendConverse(t, upstream.New(srv.Client()), d, `{"messages":[]}`)
+	r := f.reqs[0]
+	if r.Header.Get("X-Team") != "a" || r.Header.Get("X-Amzn-Bedrock-Trace") != "ENABLED" {
+		t.Errorf("headers %v", r.Header)
+	}
+	if auth := r.Header.Get("Authorization"); strings.Contains(auth, "x-team") || !strings.Contains(auth, "x-amzn-bedrock-trace") {
+		t.Errorf("signed headers: %s", auth)
+	}
+
+	tls := httptest.NewTLSServer(f)
+	defer tls.Close()
+	d = bedrockDeployment(tls.URL, "amazon.nova-lite-v1:0")
+	d.APIKey = "bedrock-api-key"
+	d.ExtraHeaders = map[string]string{"Authorization": "Basic Zm9vOmJhcg==", "X-Team": "a"}
+	sendConverse(t, upstream.New(tls.Client()), d, `{"messages":[]}`)
+	if r := f.reqs[1]; r.Header.Get("Authorization") != "Bearer bedrock-api-key" || r.Header.Get("X-Team") != "a" {
+		t.Errorf("with an API key: %v", r.Header)
+	}
+}

@@ -578,6 +578,31 @@ func TestBedrockConverse(t *testing.T) {
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
 		},
 		{
+			name:    "messages-nova/stream-string-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`"x"`)}},
+		},
+		{
+			name:    "messages-nova/stream-null-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`null`)}},
+		},
+		{
+			name:    "messages-nova/stream-number-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`1.5`)}},
+		},
+		{
+			name:    "messages-nova/stream-bool-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`true`)}},
+		},
+		{
+			name:    "messages-nova/stream-broken-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith("{\"contentBlockIndex\":0,\n \"delta\": {\"text\" \"lo\"}}")}},
+		},
+		{
 			name:    "responses-nova/stream-truncated",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},

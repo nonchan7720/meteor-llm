@@ -53,7 +53,9 @@ func TestConverseStreamFailure(t *testing.T) {
 		name, failure, after string
 	}{
 		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "RateLimitError"},
-		{"not json", "event: contentBlockDelta\ndata: nope\n\n", "is not a JSON object"},
+		{"not json", "event: contentBlockDelta\ndata: nope\n\n", "litellm.APIConnectionError: Expecting value: line 1 column 1 (char 0)"},
+		{"not an object", "event: contentBlockDelta\ndata: [1]\n\n", "litellm.APIConnectionError: 'list' object has no attribute 'get'"},
+		{"null", "event: contentBlockDelta\ndata: null\n\n", "litellm.APIConnectionError: argument of type 'NoneType' is not iterable"},
 		{"broken body", "event: broken\ndata: {\"reason\":\"undecoded\",\"events\":2,\"received\":336,\"undecoded\":69,\"contentType\":\"application/vnd.amazon.eventstream\"}\n\n",
 			"litellm.BadGatewayError: BedrockException - Bedrock stream ended with 69 undecoded bytes after 2 events (content-type='application/vnd.amazon.eventstream', x-amzn-requestid=None, 336 bytes received)"},
 		{"stalled body", "event: broken\ndata: {\"reason\":\"timeout\",\"events\":2}\n\n",
