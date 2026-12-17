@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -171,6 +172,47 @@ func TestRouterRequestLists(t *testing.T) {
 	} {
 		if _, err := e.create(t, hook.CallTypeResponses, body); err == nil {
 			t.Errorf("%s: no error", body)
+		}
+	}
+}
+
+// A call is in flight until its response is written: least-busy then sends the next call, one at
+// a time, to the group's first deployment again. The request names the strategy, which is the
+// proxy's and not sent upstream.
+func TestRouterLeastBusy(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	for i, stream := range []bool{false, true, false} {
+		if stream {
+			e.gw.reply = reply(200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
+		} else {
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+		}
+		body := `{"model":"gpt","input":"x","routing_strategy":"least-busy","stream":` + strconv.FormatBool(stream) + `}`
+		if _, err := e.create(t, hook.CallTypeResponses, body); err != nil {
+			t.Fatal(err)
+		}
+		req, sent := e.gw.last(t)
+		if req.Deployment.ID != "gpt-dep" {
+			t.Errorf("call %d went to %s, want gpt-dep", i, req.Deployment.ID)
+		}
+		if _, ok := sent["routing_strategy"]; ok {
+			t.Errorf("routing_strategy sent upstream: %v", sent)
+		}
+	}
+}
+
+// A strategy LiteLLM lets a request name that this router does not run is refused; others are
+// ignored, as LiteLLM ignores them.
+func TestRouterRequestStrategy(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"cost-based-routing"}`)
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+		t.Errorf("%v, want a 400", err)
+	}
+	for _, s := range []string{`"lar1"`, `"fastest"`, `3`} {
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":`+s+`}`); err != nil {
+			t.Errorf("%s: %v", s, err)
 		}
 	}
 }

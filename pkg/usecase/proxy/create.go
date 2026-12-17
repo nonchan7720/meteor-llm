@@ -29,7 +29,7 @@ var proxyOnlyFields = []string{
 	"guardrails", "litellm_metadata", "drop_params",
 	// the router's
 	"num_retries", "fallbacks", "max_fallbacks", "disable_fallbacks", "context_window_fallbacks",
-	"content_policy_fallbacks", "mock_testing_fallbacks", "cooldown_time",
+	"content_policy_fallbacks", "mock_testing_fallbacks", "cooldown_time", "routing_strategy",
 }
 
 // maxErrorBody is the most of a provider's error response that is read.
@@ -117,6 +117,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		// a during_call passthrough guardrail is answered as a pre_call one is
 		return c.blockOr(ctx, w, err)
 	}
+	// the call is in flight on the deployment until its response is written
+	defer res.Done()
 	defer func() { _ = resp.Body.Close() }()
 	c.routed(w, res)
 	c.endpoint = resp.URL
@@ -177,6 +179,13 @@ func (c *call) routerCall() (router.Call, error) {
 		*dst = &n
 	}
 	call.DisableFallbacks, _ = body["disable_fallbacks"].(bool)
+	if name, ok := body["routing_strategy"].(string); ok {
+		strategy, err := router.RequestStrategy(name)
+		if err != nil {
+			return call, badRequest(err.Error())
+		}
+		call.Strategy = strategy
+	}
 	lists := map[string]**router.FallbackList{
 		"fallbacks":                &call.Fallbacks,
 		"context_window_fallbacks": &call.ContextWindowFallbacks,

@@ -93,6 +93,12 @@ func TestRouter(t *testing.T) {
 			replies: []reply{jsonReply(openAIText)},
 		},
 		{
+			// least-busy, named by the request, picks the first deployment while none is busy
+			name:    "pick/least-busy",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-busy","input":"hi","routing_strategy":"least-busy"}`},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
 			// the deployments of the lowest order are picked first; the next order is a fallback
 			name:    "pick/order",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi"}`},

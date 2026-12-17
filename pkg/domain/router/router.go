@@ -18,6 +18,7 @@ type Router struct {
 	settings Settings
 	groups   map[string][]llm.Deployment
 	state    State
+	load     *load
 	random   func() float64
 	now      func() time.Time
 	sleep    func(context.Context, time.Duration) error
@@ -43,6 +44,7 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 		settings: settings,
 		groups:   map[string][]llm.Deployment{},
 		state:    NewMemoryState(),
+		load:     newLoad(),
 		random:   rand.Float64,
 		now:      time.Now,
 		sleep:    sleepContext,
@@ -129,13 +131,21 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 	return healthy, cooling
 }
 
-// pick chooses the deployment of the call, or fails with the 429 of a group with none left.
-func (r *Router) pick(ctx context.Context, in pickInput) (llm.Deployment, error) {
+// pick chooses the deployment of the call by the strategy and counts the call in flight on it; it
+// returns the function that ends the call there. It fails with the 429 of a group with no
+// deployment left, or of a deployment with no slot left.
+func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, func(), error) {
 	healthy, cooling := r.candidates(ctx, in)
 	if len(healthy) == 0 {
-		return llm.Deployment{}, r.noDeployments(in.group, cooling)
+		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)
 	}
-	return healthy[r.shuffle(healthy)], nil
+	choose := func(inFlight []int) int {
+		if strategy == LeastBusy {
+			return leastBusy(inFlight)
+		}
+		return r.shuffle(healthy)
+	}
+	return r.load.start(in.group, healthy, choose, r.parallelLimit)
 }
 
 // shuffle is simple-shuffle: a random pick weighted by weight, else rpm, else tpm, else even.
