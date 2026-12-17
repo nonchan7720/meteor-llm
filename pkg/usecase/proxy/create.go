@@ -624,7 +624,7 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		if c.bridge.upstreamError != nil {
 			svc.StatusCode, svc.Class, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
 		}
-		svc.Body = nil
+		svc.Code, svc.Body = svc.ProviderCode(), nil
 	}
 	return err
 }

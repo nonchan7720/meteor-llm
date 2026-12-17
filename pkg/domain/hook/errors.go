@@ -95,10 +95,30 @@ type ServiceError struct {
 	// instead of the proxy's error envelope.
 	Body   []byte
 	Header http.Header
+	// Code is the provider's own error code, kept for the logs when its body is not passed on.
+	Code string
 }
 
 func (e *ServiceError) Error() string {
 	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
+}
+
+// ProviderCode is the provider's own error code: Code, else the code of its error body
+// ({"error": {"code": ...}}); empty if it has none.
+func (e *ServiceError) ProviderCode() string {
+	if e.Code != "" || len(e.Body) == 0 {
+		return e.Code
+	}
+	var body struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Body, &body) != nil {
+		return ""
+	}
+	code, _ := body.Error.Code.(string)
+	return code
 }
 
 // ProxyError is an error the proxy raises with its own error type and param (LiteLLM's

@@ -174,7 +174,7 @@ func TestNewPayloadFailureLikeLiteLLM(t *testing.T) {
 		// an error that names its LiteLLM class is logged by it, whatever its message says
 		{&hook.HTTPError{StatusCode: 500, Class: "APIConnectionError", Detail: "the event could not be decoded"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
 		{&hook.HTTPError{StatusCode: 400, Class: "ContextWindowExceededError", Detail: "Bedrock: input too large"}, "ContextWindowExceededError", "400", "400_CONTEXT_WINDOW_EXCEEDED"},
-		{&hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "x"}, "UnsupportedParamsError", "400", "400_INVALID_REQUEST"},
+		{&hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "x"}, "UnsupportedParamsError", "400", "400_INVALID_PARAMETER_VALUE"},
 		{&hook.HTTPError{StatusCode: 408, Class: "Timeout", Detail: "x"}, "Timeout", "408", "408_UPSTREAM_TIMEOUT"},
 		{&hook.HTTPError{StatusCode: 400, Detail: "x"}, "BadRequestError", "400", "400_INVALID_REQUEST"},
 		{&hook.ServiceError{StatusCode: 500, Class: "APIConnectionError", Message: "the event is not JSON"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
@@ -392,6 +392,32 @@ func TestNewPayloadRefusedBeforeRouting(t *testing.T) {
 	} {
 		if g := lookup(tt.got, tt.path); g != tt.want {
 			t.Errorf("%s: %s, want %s", tt.path, g, tt.want)
+		}
+	}
+}
+
+// TestNormalizedError: a failure's stable code is LiteLLM's: by the classes whose messages are the
+// proxy's own wording, then by what the message says, then by LiteLLM's class table, then by status.
+func TestNormalizedError(t *testing.T) {
+	for _, tt := range []struct {
+		status         int
+		class, message string
+		want           string
+	}{
+		{400, "UnsupportedParamsError", "m does not support speed='fast'.", "400_INVALID_PARAMETER_VALUE"},
+		// the message first, as LiteLLM's
+		{400, "UnsupportedParamsError", "diagnostics is not supported for provider bedrock.", "500_UNSUPPORTED_OPERATION"},
+		{400, "ContentPolicyViolationError", "blocked", "400_CONTENT_POLICY_VIOLATION"},
+		{400, "RateLimitError", "slow down", "429_RATE_LIMIT_EXCEEDED"},
+		{400, "AuthenticationError", "bad key", "401_AUTHENTICATION_FAILED"},
+		{400, "BadRequestError", "the input is too long", "400_CONTEXT_WINDOW_EXCEEDED"},
+		{529, "RateLimitError", "busy", "503_PROVIDER_OVERLOADED"},
+		// the proxy's own wording does not count against its class
+		{408, "Timeout", "connection error while waiting", "408_UPSTREAM_TIMEOUT"},
+		{418, "", "teapot", "UNCLASSIFIED"},
+	} {
+		if got := callback.NormalizedError(tt.status, tt.class, tt.message); got != tt.want {
+			t.Errorf("%d %s %q: %s, want %s", tt.status, tt.class, tt.message, got, tt.want)
 		}
 	}
 }

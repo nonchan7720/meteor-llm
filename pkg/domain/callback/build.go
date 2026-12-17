@@ -443,7 +443,8 @@ var (
 	}
 )
 
-// normalizedByClass are the stable codes of the LiteLLM exception classes that have their own.
+// normalizedByClass are the stable codes of the LiteLLM exception classes whose messages are the
+// proxy's own wording, not LiteLLM's: they go by the class alone.
 var normalizedByClass = map[string]string{
 	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
 	"ReadError":                  "500_PROVIDER_CONNECTION_ERROR",
@@ -452,8 +453,24 @@ var normalizedByClass = map[string]string{
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",
 }
 
-// NormalizedError is the failure's stable code, for dashboards to group failures by: by the LiteLLM
-// exception class it names (if any), else by what the message says, else by its status.
+// classTable is LiteLLM's table of classes, for the others: what their message says comes first.
+var classTable = map[string]string{
+	"AuthenticationError":         "401_AUTHENTICATION_FAILED",
+	"PermissionDeniedError":       "403_PERMISSION_DENIED",
+	"ContentPolicyViolationError": "400_CONTENT_POLICY_VIOLATION",
+	"UnsupportedParamsError":      "400_INVALID_PARAMETER_VALUE",
+	"RateLimitError":              "429_RATE_LIMIT_EXCEEDED",
+	"NotFoundError":               "404_RESOURCE_NOT_FOUND",
+	"ServiceUnavailableError":     "503_PROVIDER_OVERLOADED",
+	"InternalServerError":         "500_PROVIDER_INTERNAL_ERROR",
+	"BadGatewayError":             "500_PROVIDER_INTERNAL_ERROR",
+	"BadRequestError":             "400_INVALID_REQUEST",
+	"UnprocessableEntityError":    "400_INVALID_REQUEST",
+}
+
+// NormalizedError is the failure's stable code, for dashboards to group failures by, as LiteLLM's
+// normalize_error: what the message says, then an overloaded status, then the LiteLLM exception
+// class it names, then its status. A class whose message is the proxy's own wording goes first.
 func NormalizedError(status int, class, message string) string {
 	if code, ok := normalizedByClass[class]; ok {
 		return code
@@ -463,23 +480,19 @@ func NormalizedError(status int, class, message string) string {
 			return n.code
 		}
 	}
+	if status == 529 {
+		return "503_PROVIDER_OVERLOADED"
+	}
+	if code, ok := classTable[class]; ok {
+		return code
+	}
 	return cmp.Or(normalizedByStatus[status], "UNCLASSIFIED")
 }
 
-// providerErrorCode is the code of the provider's own error body ({"error": {"code": ...}}), if any.
+// providerErrorCode is the provider's own error code, if any.
 func providerErrorCode(err error) string {
-	e, ok := errors.AsType[*hook.ServiceError](err)
-	if !ok || len(e.Body) == 0 {
-		return ""
+	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
+		return e.ProviderCode()
 	}
-	var body struct {
-		Error struct {
-			Code any `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(e.Body, &body) != nil {
-		return ""
-	}
-	code, _ := body.Error.Code.(string)
-	return code
+	return ""
 }
