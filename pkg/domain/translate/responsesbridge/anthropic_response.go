@@ -41,15 +41,7 @@ type rbResponseContext struct {
 }
 
 func rbUpstreamError(resp map[string]any) error {
-	return &hook.HTTPError{
-		StatusCode: http.StatusBadGateway,
-		Detail: map[string]any{"error": map[string]any{
-			"message": pyvalue.PyStr(resp["error"]),
-			"type":    "api_error",
-			"param":   nil,
-			"code":    nil,
-		}},
-	}
+	return &hook.HTTPError{StatusCode: http.StatusBadGateway, Detail: pyvalue.PyStr(resp["error"])}
 }
 
 // rbFromAnthropicResponse converts the Anthropic response body.

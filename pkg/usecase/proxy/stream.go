@@ -33,10 +33,15 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 	ids := &streamIDs{c: c}
 	var held [][]byte
 	started := false
+	// failure is the first failure the stream reports in an event of its own
+	var failure error
 	// pass sends one event of the client's stream
 	pass := func(ev sse.Event) error {
 		raw, data := ids.rewrite(ev)
 		assembler.Add(data)
+		if failure == nil {
+			failure = inBandFailure(c.in.CallType, string(c.deployment.Provider), data)
+		}
 		if hold {
 			held = append(held, raw)
 			return nil
@@ -104,7 +109,7 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 		_, _ = w.Write(raw)
 	}
 	w.Flush()
-	c.logSuccess(ctx)
+	c.log(ctx, failure)
 	return nil
 }
 

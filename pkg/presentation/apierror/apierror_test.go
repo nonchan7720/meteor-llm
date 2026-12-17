@@ -21,6 +21,8 @@ func TestOpenAIEnvelope(t *testing.T) {
 	}{
 		{"guardrail block", &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "Violated guardrail policy", "x": 1}}, 400,
 			`{"error":{"code":"400","message":"Violated guardrail policy","param":null,"provider_specific_fields":{"error":"Violated guardrail policy","x":1},"type":"invalid_request_error"}}`},
+		{"param", &hook.HTTPError{StatusCode: 400, Detail: "no verbosity", Param: "text.verbosity"}, 400,
+			`{"error":{"code":"400","message":"no verbosity","param":"text.verbosity","type":"invalid_request_error"}}`},
 		{"string detail", &hook.HTTPError{StatusCode: 404, Detail: "Guardrail 'x' not found."}, 404,
 			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"not_found_error"}}`},
 		{"raised", &hook.GuardrailRaisedError{GuardrailName: "g", Message: "no"}, 400,
@@ -56,6 +58,12 @@ func TestAnthropicEnvelope(t *testing.T) {
 		{apierror.Unauthorized("bad key"), 401, "authentication_error"},
 		{&hook.ServiceError{StatusCode: 429, Message: "slow"}, 429, "rate_limit_error"},
 		{errors.New("boom"), 500, "api_error"},
+		{&hook.HTTPError{StatusCode: 402, Detail: "no budget"}, 402, "billing_error"},
+		{&hook.HTTPError{StatusCode: 408, Detail: "slow"}, 408, "api_error"},
+		{&hook.HTTPError{StatusCode: 409, Detail: "taken"}, 409, "conflict_error"},
+		{&hook.HTTPError{StatusCode: 422, Detail: "bad"}, 422, "invalid_request_error"},
+		{&hook.ServiceError{StatusCode: 504, Message: "no answer"}, 504, "timeout_error"},
+		{&hook.ServiceError{StatusCode: 529, Message: "busy"}, 529, "overloaded_error"},
 	}
 	for _, tt := range tests {
 		w := httptest.NewRecorder()

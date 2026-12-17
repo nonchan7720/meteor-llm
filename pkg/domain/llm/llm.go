@@ -214,9 +214,19 @@ func DecodeResponseID(id string) (DecodedResponseID, bool) {
 	if err != nil {
 		return DecodedResponseID{}, false
 	}
+	raw := string(b)
+	// the id as EncodeResponseID writes it: split at the first model_id and the last response_id, so a
+	// model id with the separators in it comes back whole
+	if rest, ok := strings.CutPrefix(raw, "litellm:custom_llm_provider:"); ok {
+		provider, rest, okModel := strings.Cut(rest, ";model_id:")
+		modelID, responseID, okResponse := strings.CutLast(rest, ";response_id:")
+		if okModel && okResponse {
+			return DecodedResponseID{Provider: provider, ModelID: modelID, ResponseID: responseID}, true
+		}
+	}
 	var out DecodedResponseID
 	found := false
-	for part := range strings.SplitSeq(string(b), ";") {
+	for part := range strings.SplitSeq(raw, ";") {
 		key, value, _ := strings.Cut(part, ":")
 		switch key {
 		case "litellm":

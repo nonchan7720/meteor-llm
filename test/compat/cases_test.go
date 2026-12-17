@@ -870,6 +870,10 @@ func TestDropParams(t *testing.T) {
 				Body: messages("gpt-native", `"top_k":5,"drop_params":false,`)},
 		},
 		{
+			name: "responses-to-anthropic/verbosity",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","text":{"verbosity":"low"}}`},
+		},
+		{
 			name: "responses-to-anthropic/verbosity-codex",
 			req: clientRequest{Path: "/v1/responses", Header: map[string]string{"User-Agent": codex},
 				Body: `{"model":"claude-native","input":"Say hello","text":{"verbosity":"low"}}`},

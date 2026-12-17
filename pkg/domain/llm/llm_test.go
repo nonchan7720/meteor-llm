@@ -30,6 +30,17 @@ func TestResponseID(t *testing.T) {
 	}
 }
 
+// TestResponseIDModelIDWithSeparators: a model_info.id holding the separators of the encoded id
+// still comes back whole.
+func TestResponseIDModelIDWithSeparators(t *testing.T) {
+	for _, modelID := range []string{"team;a", "x;response_id:y", "a:b;model_id:c"} {
+		got, ok := llm.DecodeResponseID(llm.EncodeResponseID("anthropic", modelID, "msg_1"))
+		if !ok || got.Provider != "anthropic" || got.ModelID != modelID || got.ResponseID != "msg_1" {
+			t.Errorf("%q: decoded %+v %v", modelID, got, ok)
+		}
+	}
+}
+
 func TestDeployments(t *testing.T) {
 	ds := llm.NewDeployments([]llm.Deployment{
 		{ModelName: "gpt", ID: "a", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},

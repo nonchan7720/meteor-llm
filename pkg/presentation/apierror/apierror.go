@@ -51,6 +51,9 @@ func OpenAIBody(err error) (int, map[string]any) {
 		"param":   nil,
 		"code":    strconv.Itoa(status),
 	}
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Param != "" {
+		e["param"] = he.Param
+	}
 	if pe, ok := errors.AsType[*hook.ProxyError](err); ok {
 		if pe.Type != "" {
 			e["type"] = pe.Type
@@ -131,6 +134,14 @@ func openAIType(status int) string {
 
 func anthropicType(status int) string {
 	switch status {
+	case http.StatusPaymentRequired:
+		return "billing_error"
+	case http.StatusRequestTimeout:
+		return "api_error"
+	case http.StatusConflict:
+		return "conflict_error"
+	case http.StatusGatewayTimeout:
+		return "timeout_error"
 	case http.StatusUnauthorized:
 		return "authentication_error"
 	case http.StatusForbidden:

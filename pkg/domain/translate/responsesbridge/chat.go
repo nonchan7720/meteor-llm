@@ -194,7 +194,7 @@ type ChatStream struct {
 // NewChatStream is the stream answering a Responses request (body is the client's request;
 // requestModel the model name the client asked for).
 func NewChatStream(body map[string]any, requestModel string) *ChatStream {
-	return &ChatStream{s: NewResponsesStream(body, requestModel).(*rbResponsesStream)}
+	return &ChatStream{s: NewResponsesStream(body, requestModel, requestModel).(*rbResponsesStream)}
 }
 
 // Chunk translates one chunk.

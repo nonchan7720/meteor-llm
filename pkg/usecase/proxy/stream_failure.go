@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"net/http"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -72,4 +73,75 @@ func nextSequence(last any) any {
 		return 0
 	}
 	return n + 1
+}
+
+// anthropicErrorStatus is the status each Anthropic error type stands for.
+var anthropicErrorStatus = map[string]int{
+	"invalid_request_error": http.StatusBadRequest,
+	"authentication_error":  http.StatusUnauthorized,
+	"billing_error":         http.StatusPaymentRequired,
+	"permission_error":      http.StatusForbidden,
+	"not_found_error":       http.StatusNotFound,
+	"request_too_large":     http.StatusRequestEntityTooLarge,
+	"rate_limit_error":      http.StatusTooManyRequests,
+	"api_error":             http.StatusInternalServerError,
+	"timeout_error":         http.StatusGatewayTimeout,
+	"overloaded_error":      529,
+}
+
+// responsesErrorStatus is the status each error code of a Responses stream stands for.
+var responsesErrorStatus = map[string]int{
+	"invalid_request_error": http.StatusBadRequest,
+	"authentication_error":  http.StatusUnauthorized,
+	"permission_error":      http.StatusForbidden,
+	"not_found_error":       http.StatusNotFound,
+	"request_timeout":       http.StatusRequestTimeout,
+	"rate_limit_exceeded":   http.StatusTooManyRequests,
+}
+
+// streamError is the error object of a failure event.
+type streamError struct {
+	Type    string `json:"type"`
+	Code    any    `json:"code"`
+	Message string `json:"message"`
+}
+
+// inBandFailure is the failure an event of the client's stream reports (the Messages API's error,
+// the Responses API's response.failed or error), nil for any other event.
+func inBandFailure(ct hook.CallType, service string, data []byte) error {
+	var ev struct {
+		Type     string       `json:"type"`
+		Code     any          `json:"code"`
+		Message  string       `json:"message"`
+		Error    *streamError `json:"error"`
+		Response *struct {
+			Error *streamError `json:"error"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &ev) != nil {
+		return nil
+	}
+	var status int
+	var message string
+	switch {
+	case ct == hook.CallTypeAnthropicMessages && ev.Type == "error" && ev.Error != nil:
+		status, message = anthropicErrorStatus[ev.Error.Type], ev.Error.Message
+	case ct == hook.CallTypeResponses && ev.Type == "response.failed" && ev.Response != nil && ev.Response.Error != nil:
+		status, message = responsesErrorStatus[codeOf(ev.Response.Error.Code)], ev.Response.Error.Message
+	case ct == hook.CallTypeResponses && ev.Type == "error" && ev.Error != nil:
+		status, message = responsesErrorStatus[codeOf(ev.Error.Code)], ev.Error.Message
+	case ct == hook.CallTypeResponses && ev.Type == "error":
+		status, message = responsesErrorStatus[codeOf(ev.Code)], ev.Message
+	default:
+		return nil
+	}
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	return &hook.ServiceError{Service: service, StatusCode: status, Message: message}
+}
+
+func codeOf(v any) string {
+	s, _ := v.(string)
+	return s
 }

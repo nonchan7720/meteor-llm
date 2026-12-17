@@ -60,8 +60,8 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 			response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
 				return responsesbridge.ToResponsesResponse(resp, req, model)
 			},
-			stream: func(req map[string]any, model, _ string) translate.Stream {
-				return responsesbridge.NewResponsesStream(req, model)
+			stream: func(req map[string]any, model, upstream string) translate.Stream {
+				return responsesbridge.NewResponsesStream(req, model, upstream)
 			},
 		},
 		// LiteLLM's Responses API bridge to Chat Completions, then its Bedrock Converse transformation

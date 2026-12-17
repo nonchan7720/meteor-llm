@@ -371,7 +371,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			Provider:      p,
 			UpstreamModel: model,
 			APIBase:       m.LiteLLMParams.APIBase,
-			APIKey:        m.LiteLLMParams.APIKey,
+			APIKey:        providerKey(p, m.LiteLLMParams.APIKey),
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
@@ -380,6 +380,25 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		})
 	}
 	return out, errors.Join(errs...)
+}
+
+// providerKeyEnv is the environment variable a provider's key comes from when the deployment sets
+// none, as LiteLLM's.
+var providerKeyEnv = map[llm.Provider]string{
+	llm.ProviderOpenAI:    "OPENAI_API_KEY",
+	llm.ProviderAnthropic: "ANTHROPIC_API_KEY",
+}
+
+// providerKey is the key a deployment of p authenticates with: the configured one, else the
+// provider's environment variable. A blank key counts as unset.
+func providerKey(p llm.Provider, configured string) string {
+	if key := strings.TrimSpace(configured); key != "" {
+		return key
+	}
+	if env, ok := providerKeyEnv[p]; ok {
+		return strings.TrimSpace(os.Getenv(env))
+	}
+	return ""
 }
 
 // defaultRequestTimeout is the timeout LiteLLM gives a completion when none is configured
