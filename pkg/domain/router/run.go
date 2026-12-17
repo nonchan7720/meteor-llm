@@ -376,6 +376,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(Outcome), error) {
 	in.refused, in.stream, in.inputTokens = w.refused, w.call.Stream, w.inputTokens
 	strategy := cmp.Or(w.call.Strategy, r.settings.Strategy)
+	r.use(strategy)
 	d, done, err := r.pick(ctx, in, strategy)
 	if err != nil {
 		if d.ID != "" {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -35,8 +36,10 @@ const (
 type latencies struct {
 	mu     sync.Mutex
 	groups map[string]*latencyGroup
-	// shared are the samples every instance writes; nil for none.
+	// shared are the samples every instance writes; nil for none. They are written only once
+	// latency-based routing is in use, as LiteLLM learns only for the strategies it built.
 	shared sharedLatencies
+	inUse  atomic.Bool
 	// unwritten is the latest encoding of each group not yet written to the shared state; writing
 	// has the groups being written. One write of a group at a time keeps the latest written last.
 	unwritten map[string]latencyWrite
@@ -146,7 +149,7 @@ func (l *latencies) timedOut(ctx context.Context, group, id string, now time.Tim
 
 // share writes the group's samples to the shared state in the background, as they are now.
 func (l *latencies) share(ctx context.Context, group string, args StrategyArgs) {
-	if l.shared == nil {
+	if l.shared == nil || !l.inUse.Load() {
 		return
 	}
 	l.mu.Lock()

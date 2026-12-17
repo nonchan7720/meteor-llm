@@ -68,6 +68,7 @@ func TestLatencyWritesInOrder(t *testing.T) {
 	w := &writes{started: make(chan struct{}), release: make(chan struct{})}
 	l := newLatencies()
 	l.shared = w
+	l.inUse.Store(true)
 	done := make(chan struct{})
 	l.background = func(f func()) {
 		go func() {

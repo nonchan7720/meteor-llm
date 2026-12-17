@@ -453,7 +453,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-shared-usage-a
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
-      rpm: 2
+      rpm: 1
     model_info:
       id: router-shared-usage-a
   - model_name: router-shared-usage-b
@@ -461,7 +461,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-shared-usage-b
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
-      rpm: 2
+      rpm: 1
     model_info:
       id: router-shared-usage-b
   - model_name: router-shared-latency-a

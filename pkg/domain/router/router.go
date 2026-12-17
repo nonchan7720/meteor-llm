@@ -70,7 +70,19 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 	if shared, ok := r.state.(sharedLatencies); ok {
 		r.latencies.shared = shared
 	}
+	r.use(settings.Strategy)
 	return r, nil
+}
+
+// use marks the strategy in use: latency- and usage-based routing share what they learn only
+// from then on.
+func (r *Router) use(strategy string) {
+	switch strategy {
+	case LatencyBased:
+		r.latencies.inUse.Store(true)
+	case UsageBasedV2:
+		r.usage.inUse.Store(true)
+	}
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {
@@ -204,7 +216,7 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	shared.AddInFlight(ctx, in.group, d.ID, 1)
 	return d, sync.OnceFunc(func() {
 		done()
-		go shared.AddInFlight(context.WithoutCancel(ctx), in.group, d.ID, -1)
+		shared.EndInFlight(in.group, d.ID)
 	}), nil
 }
 
@@ -212,6 +224,8 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 type sharedInFlight interface {
 	InFlight(ctx context.Context, group string, ids []string) map[string]int
 	AddInFlight(ctx context.Context, group, id string, delta int)
+	// EndInFlight counts a call out of flight in the background.
+	EndInFlight(group, id string)
 }
 
 // tokens is the call's estimated input tokens; 0 when it has no estimate.

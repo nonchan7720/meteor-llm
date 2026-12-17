@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -30,10 +31,12 @@ const (
 type usage struct {
 	mu       sync.Mutex
 	counters map[usageKey]*usageCounter
-	// shared are the counts of every instance; nil for none.
+	// shared are the counts of every instance; nil for none. Counts are added to them only once
+	// usage-based routing is in use, as LiteLLM counts only for the strategies it built.
 	shared sharedUsage
-	// queued are the requests counted since they were last added to the shared counts, by their
-	// shared key; flushing is set while they are being added.
+	inUse  atomic.Bool
+	// queued are the counts made since they were last added to the shared counts, by their shared
+	// key; flushing is set while they are being added.
 	queued   map[string]queuedCount
 	queueTTL time.Duration
 	flushing bool
@@ -79,6 +82,8 @@ type usageCounter struct {
 type queuedCount struct {
 	key usageKey
 	n   float64
+	// merge takes the total that comes back as the instance's count (requests, not tokens).
+	merge bool
 }
 
 func newUsage() *usage {
@@ -132,10 +137,10 @@ func (u *usage) sweep(now time.Time) {
 func (u *usage) served(ctx context.Context, d llm.Deployment, tokens int, now time.Time, args StrategyArgs) {
 	u.mu.Lock()
 	u.add(d.ID, tokensUsed, float64(tokens), now, args.usageTTL())
+	flush := u.enqueue(sharedUsageKey(d, tokensUsed, now), usageKey{d.ID, tokensUsed, unixMinute(now)}, float64(tokens), false, args.usageTTL())
 	u.mu.Unlock()
-	if u.shared != nil {
-		by := map[string]float64{sharedUsageKey(d, tokensUsed, now): float64(tokens)}
-		u.background(func() { u.shared.AddUsage(context.WithoutCancel(ctx), by, args.usageTTL()) })
+	if flush {
+		u.background(func() { u.flush(context.WithoutCancel(ctx)) })
 	}
 }
 
@@ -150,7 +155,7 @@ func (u *usage) admit(ctx context.Context, d llm.Deployment, now time.Time, args
 		return overRPM(d, *limit, n)
 	}
 	n := u.add(d.ID, requests, 1, now, args.usageTTL())
-	flush := u.enqueue(sharedUsageKey(d, requests, now), usageKey{d.ID, requests, unixMinute(now)}, args.usageTTL())
+	flush := u.enqueue(sharedUsageKey(d, requests, now), usageKey{d.ID, requests, unixMinute(now)}, 1, true, args.usageTTL())
 	u.mu.Unlock()
 	if flush {
 		u.background(func() { u.flush(context.WithoutCancel(ctx)) })
@@ -161,14 +166,14 @@ func (u *usage) admit(ctx context.Context, d llm.Deployment, now time.Time, args
 	return nil
 }
 
-// enqueue queues a request for the shared counts; true when no flush is under way to add it.
-func (u *usage) enqueue(shared string, key usageKey, ttl time.Duration) bool {
-	if u.shared == nil {
+// enqueue queues a count for the shared counts; true when no flush is under way to add it.
+func (u *usage) enqueue(shared string, key usageKey, n float64, merge bool, ttl time.Duration) bool {
+	if u.shared == nil || !u.inUse.Load() {
 		return false
 	}
 	q := u.queued[shared]
-	q.key = key
-	q.n++
+	q.key, q.merge = key, merge
+	q.n += n
 	u.queued[shared], u.queueTTL = q, ttl
 	if u.flushing {
 		return false
@@ -177,9 +182,9 @@ func (u *usage) enqueue(shared string, key usageKey, ttl time.Duration) bool {
 	return true
 }
 
-// flush adds the queued requests to the shared counts until none are left. Each total that comes
-// back replaces the instance's count, plus the requests it counted meanwhile (LiteLLM's
-// _sync_in_memory_spend_with_redis); a count above the total is kept.
+// flush adds the queued counts to the shared counts until none are left. Each total of requests
+// that comes back replaces the instance's count, plus the requests it counted meanwhile (LiteLLM's
+// _sync_in_memory_spend_with_redis); a count above the total is kept. Tokens are not read back.
 func (u *usage) flush(ctx context.Context) {
 	for {
 		u.mu.Lock()
@@ -204,7 +209,7 @@ func (u *usage) flush(ctx context.Context) {
 		for k, q := range queued {
 			total, ok := totals[k]
 			c := u.counters[q.key]
-			if ok && c != nil && c.n <= total {
+			if q.merge && ok && c != nil && c.n <= total {
 				c.n = total + c.n - before[k]
 			}
 		}

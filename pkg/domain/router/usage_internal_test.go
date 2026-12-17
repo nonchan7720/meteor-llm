@@ -84,6 +84,7 @@ func TestUsageSharesRequests(t *testing.T) {
 	shared := &sharedCounts{counts: map[string]float64{}}
 	u := newUsage()
 	u.shared, u.background = shared, func(f func()) { f() }
+	u.inUse.Store(true)
 	d := llm.Deployment{ID: "a", ModelName: "g", Provider: llm.ProviderOpenAI, UpstreamModel: "m", Routing: llm.Routing{RPM: new(4.0)}}
 	ctx := context.Background()
 	if err := u.admit(ctx, d, now, StrategyArgs{}); err != nil {

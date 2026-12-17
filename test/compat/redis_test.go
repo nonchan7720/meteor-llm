@@ -129,21 +129,21 @@ func TestRouterSharesRedis(t *testing.T) {
 		{"usage/meteor-to-litellm", meteorRedis, litellmRedis, "router-shared-usage-b"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// the deployment takes 2 calls a minute: the 2 of one proxy leave the other none
-			body := `{"model":"` + c.id + `","input":"hi","routing_strategy":"usage-based-routing-v2"}`
+			// the deployment takes 1 call a minute (where LiteLLM and meteor-llm agree: see the known
+			// difference of usage/rpm): one proxy's call leaves the other none (without retries:
+			// LiteLLM would retry the refusal after the minute it asks for)
+			body := `{"model":"` + c.id + `","input":"hi","routing_strategy":"usage-based-routing-v2","num_retries":0}`
 			minute := withinAMinute()
 			model := "openai/gpt-" + strings.TrimPrefix(c.id, "router-")
 			rpm, tpm := c.id+":"+model+":rpm:"+minute, c.id+":"+model+":tpm:"+minute
-			for range 2 {
-				if status, _ := call(t, c.from, body, jsonReply(openAIText)); status != http.StatusOK {
-					t.Fatalf("%s answered %d", c.from.name, status)
-				}
+			if status, _ := call(t, c.from, body, jsonReply(openAIText)); status != http.StatusOK {
+				t.Fatalf("%s answered %d", c.from.name, status)
 			}
-			if v := waitValue(t, rdb, rpm, "2"); v != "2" {
-				t.Fatalf("after %s's calls %s = %q", c.from.name, rpm, v)
+			if v := waitValue(t, rdb, rpm, "1"); v != "1" {
+				t.Fatalf("after %s's call %s = %q", c.from.name, rpm, v)
 			}
-			if v := waitValue(t, rdb, tpm, "34"); v != "34" {
-				t.Errorf("after %s's calls %s = %q, want the 2 calls' 17 tokens each", c.from.name, tpm, v)
+			if v := waitValue(t, rdb, tpm, "17"); v != "17" {
+				t.Errorf("after %s's call %s = %q, want its 17 tokens", c.from.name, tpm, v)
 			}
 			for _, k := range []string{rpm, tpm} {
 				if ttl := rdb.TTL(ctx, k).Val(); ttl <= 0 || ttl > time.Minute {

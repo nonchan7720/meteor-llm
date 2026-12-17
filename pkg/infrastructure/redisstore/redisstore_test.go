@@ -165,7 +165,9 @@ func TestIncrFloor(t *testing.T) {
 func TestIncrMany(t *testing.T) {
 	s, m, _ := newStore(t, "ns")
 	ctx := context.Background()
-	m.Set("ns:a:openai/m:rpm:05-46", "2")
+	if err := m.Set("ns:a:openai/m:rpm:05-46", "2"); err != nil {
+		t.Fatal(err)
+	}
 	m.SetTTL("ns:a:openai/m:rpm:05-46", 10*time.Second)
 	got, err := s.IncrMany(ctx, map[string]float64{"a:openai/m:rpm:05-46": 1, "b:openai/m:tpm:05-46": 12.5}, time.Minute)
 	if err != nil {

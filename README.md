@@ -143,7 +143,7 @@ router_settings:
   - 環境変数だけの場合: 設定がなくても `REDIS_URL`、または `REDIS_HOST`（と `REDIS_PORT`）があればその Redis を使います（両方あれば URL）。ただし LiteLLM と同じく、起動時に 2 秒以内に応答した場合だけです。使えないとき（応答しない、値が読めない、`REDIS_CLUSTER_NODES` などでクラスタを指している）は、起動を止めず、警告してプロセスごとの状態で動きます。`general_settings.coordination_redis` や Redis の `litellm_settings.cache` があるときも同じです。LiteLLM はそちらを使いますが、meteor-llm は読まないため、環境変数の Redis を使うと共有できないからです。
   - ほかのプロセスが外したデプロイメントは、最大 1 秒遅れて外れます。プロセスは外れていないキーを 1 秒に 1 回しか読み直さないためで、LiteLLM と同じです。
   - Redis が使えない間は、プロセスごとの状態で動きます。5 回続けて失敗すると、60 秒間 Redis を使いません。
-  - 振り分け方式の数の共有は、LiteLLM と同じ範囲と遅れです。
+  - 振り分け方式の数の共有は、LiteLLM と同じ範囲と遅れです。`usage-based-routing-v2` と `latency-based-routing` の数を Redis に書くのは、LiteLLM と同じく、その方式が使われ始めてからです（`router_settings.routing_strategy` で指定したとき、またはリクエストの `routing_strategy` で初めて指定されたとき）。それ以降は、どの方式で選んだ呼び出しも数えます。
     - `least-busy`: 処理中の呼び出しの数（`{group}_request_count:{id}`）を、選ぶたびに読みます。数えるのは `least-busy` が選んだ呼び出しだけです。
     - `usage-based-routing-v2`: 1 分ごとのリクエスト数とトークン数（`{id}:{model}:rpm:{HH-MM}`、`…:tpm:…`、UTC）。リクエスト数はまずプロセスで数えて裏で Redis に足し、返ってきた全体の数でプロセスの数を置き換えます。このため、ほかのプロセスがまだ Redis に足していない分だけ、rpm の上限を超えることがあります（LiteLLM と同じ）。プロセスが数えていないデプロイメントの数は、選ぶときに読みます（1 つのキーを 10 秒に 1 回まで）。
     - `latency-based-routing`: 応答時間の記録（`{group}_map`）。各プロセスは自分の記録をまるごと書き（後に書いたほうが残る）、そのグループの記録を持っていないときだけ Redis の記録から始めます。つまり、実際には各プロセスがおおむね自分の記録で選びます。

@@ -48,11 +48,17 @@ type SharedState struct {
 	mu     sync.Mutex
 	// read is when the store was last read for a deployment's cooldown, usageRead for a usage count.
 	read, usageRead map[string]time.Time
+	// ended are the calls in flight that ended and are not yet counted out, by key; ending is set
+	// while they are being counted out.
+	ended  map[string]int64
+	ending bool
 }
 
 // NewSharedState is a state shared through store.
 func NewSharedState(store Store) *SharedState {
-	return &SharedState{store: store, memory: NewMemoryState(), read: map[string]time.Time{}, usageRead: map[string]time.Time{}}
+	return &SharedState{store: store, memory: NewMemoryState(), read: map[string]time.Time{}, usageRead: map[string]time.Time{},
+		ended: map[string]int64{},
+	}
 }
 
 func cooldownKey(id string) string { return "deployment:" + id + ":cooldown" }
@@ -144,6 +150,37 @@ func (s *SharedState) AddInFlight(ctx context.Context, group, id string, delta i
 	_, _ = s.store.IncrFloor(context.WithoutCancel(ctx), inFlightKey(group, id), int64(delta), inFlightTTL)
 }
 
+// EndInFlight counts a call least-busy picked out of flight, in the background: the calls that end
+// while others are being counted out are counted out together, one store call per key.
+func (s *SharedState) EndInFlight(group, id string) {
+	s.mu.Lock()
+	s.ended[inFlightKey(group, id)]++
+	start := !s.ending
+	s.ending = true
+	s.mu.Unlock()
+	if start {
+		go s.countOut()
+	}
+}
+
+func (s *SharedState) countOut() {
+	for {
+		s.mu.Lock()
+		ended := s.ended
+		if len(ended) == 0 {
+			s.ending = false
+			s.mu.Unlock()
+			return
+		}
+		s.ended = map[string]int64{}
+		s.mu.Unlock()
+		for key, n := range ended {
+			// the floor applies once to the sum as it would to each call in turn
+			_, _ = s.store.IncrFloor(context.Background(), key, -n, inFlightTTL)
+		}
+	}
+}
+
 // ReadUsage reads the usage counts of the keys it has not read in the last usageReadEvery; nil when
 // there are none or the store cannot be read.
 func (s *SharedState) ReadUsage(ctx context.Context, keys []string, now time.Time) map[string]float64 {
@@ -166,6 +203,14 @@ func (s *SharedState) ReadUsage(ctx context.Context, keys []string, now time.Tim
 	}
 	values, err := s.store.MGet(ctx, due)
 	if err != nil {
+		// a failed read is tried again on the next pick, as LiteLLM gives the throttle back
+		s.mu.Lock()
+		for _, k := range due {
+			if s.usageRead[k].Equal(now) {
+				delete(s.usageRead, k)
+			}
+		}
+		s.mu.Unlock()
 		return nil
 	}
 	out := make(map[string]float64, len(values))

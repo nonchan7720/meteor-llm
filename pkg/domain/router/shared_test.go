@@ -3,6 +3,7 @@ package router_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -468,4 +469,97 @@ func TestSharedLatency(t *testing.T) {
 	}
 	st.eventually(t, "g_map", `{"a": {"latency_normalized": [0.2], "`+minute+`": {"tpm": 30, "rpm": 1}}, `+
 		`"b": {"latency_normalized": [0.1, 1000.0], "`+minute+`": {"tpm": 20, "rpm": 1}}}`)
+}
+
+// Like LiteLLM, which builds a strategy's counters only for the router's strategy and the ones
+// calls asked for, the counts of latency- and usage-based routing are shared only once the
+// strategy is in use; from then on every answered call is counted.
+func TestSharedOnlyStrategiesInUse(t *testing.T) {
+	st := newStore()
+	c := &clock{at: t0}
+	r, err := router.New([]llm.Deployment{dep("g", "a")}, router.DefaultSettings(), router.WithState(router.NewSharedState(st)),
+		router.WithClock(c.now, c.sleep), router.WithRandom(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{TotalTokens: 5})
+	time.Sleep(100 * time.Millisecond) // writes are in the background
+	if v := st.snapshot(); len(v) != 0 {
+		t.Fatalf("a simple-shuffle router wrote %v", v)
+	}
+	answer(t, r, c, router.Call{Group: "g", Strategy: router.LatencyBased}, 0, router.Outcome{TotalTokens: 5})
+	waitKey(t, st, "g_map")
+	answer(t, r, c, router.Call{Group: "g", Strategy: router.UsageBasedV2}, 0, router.Outcome{TotalTokens: 5})
+	answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{TotalTokens: 5})
+	st.eventually(t, "a:openai/a:tpm:05-46", "10")
+	st.eventually(t, "a:openai/a:rpm:05-46", "1")
+}
+
+// The counts and samples of a call are shared even when its client went away before it ended.
+func TestSharedAfterTheClientLeft(t *testing.T) {
+	st := newStore()
+	c := &clock{at: t0}
+	r, err := router.New([]llm.Deployment{dep("g", "a")}, leastBusy(), router.WithState(router.NewSharedState(st)),
+		router.WithClock(c.now, c.sleep), router.WithRandom(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{router.LatencyBased, router.UsageBasedV2} {
+		answer(t, r, c, router.Call{Group: "g", Strategy: s}, 0, router.Outcome{})
+	}
+	st.eventually(t, "a:openai/a:rpm:05-46", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	res, err := r.Run(ctx, router.Call{Group: "g"}, (&script{}).attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.eventually(t, "g_request_count:a", "1")
+	cancel()
+	res.Done(router.Outcome{Answered: true, OutputTokens: 1, TotalTokens: 7})
+	st.eventually(t, "g_request_count:a", "0")
+	st.eventually(t, "a:openai/a:tpm:05-46", "7")
+	waitValueContaining(t, st, "g_map", "[0.0, 0.0, 0.0]")
+}
+
+func (s *store) snapshot() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.values)
+}
+
+func waitKey(t *testing.T, s *store, key string) {
+	t.Helper()
+	waitValueContaining(t, s, key, "")
+}
+
+// waitValueContaining waits for the key to hold a value with part in it.
+func waitValueContaining(t *testing.T, s *store, key, part string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if v, ok := s.value(key); ok && strings.Contains(v, part) {
+			return
+		}
+		if time.Now().After(deadline) {
+			v, _ := s.value(key)
+			t.Fatalf("%s = %q, want it to hold %q", key, v, part)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// A usage read that fails is tried again on the next pick, as LiteLLM gives the throttle back.
+func TestSharedUsageReadFailed(t *testing.T) {
+	st := newStore()
+	st.values["a:openai/a:tpm:05-46"] = "100"
+	s := router.NewSharedState(st)
+	keys := []string{"a:openai/a:tpm:05-46"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := s.ReadUsage(ctx, keys, t0); got != nil {
+		t.Fatalf("read %v with the call gone", got)
+	}
+	if got := s.ReadUsage(context.Background(), keys, t0.Add(time.Second)); got["a:openai/a:tpm:05-46"] != 100 {
+		t.Errorf("read %v after a failed read, want the count", got)
+	}
 }
