@@ -33,6 +33,9 @@ type Option func(*Router)
 // WithRandom draws the router's random numbers (in [0, 1)) from f.
 func WithRandom(f func() float64) Option { return func(r *Router) { r.random = f } }
 
+// WithState keeps the deployments' health in state (by default in the process).
+func WithState(state State) Option { return func(r *Router) { r.state = state } }
+
 // WithClock makes the router read the time from now and wait with sleep.
 func WithClock(now func() time.Time, sleep func(context.Context, time.Duration) error) Option {
 	return func(r *Router) { r.now, r.sleep = now, sleep }

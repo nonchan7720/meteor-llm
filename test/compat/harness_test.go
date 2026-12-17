@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -35,6 +36,10 @@ const defaultImage = "ghcr.io/berriai/litellm@sha256:fa0193a7d76e0c23df25d7dc101
 // postgresImage is the database of the LiteLLM that stores keys (the one the databases CI job uses).
 const postgresImage = "postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0"
 
+// redisImage is the Redis litellmRedis and meteorRedis share (8.12.1, released 2026-12-05).
+// METEOR_COMPAT_REDIS_IMAGE names another copy of it (a registry mirror).
+const redisImage = "redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434"
+
 // proxy is one of the proxies under comparison with the upstream and log receiver behind it.
 type proxy struct {
 	name     string
@@ -45,6 +50,8 @@ type proxy struct {
 	databaseURL string
 	// urlEnv names the variable that points at a LiteLLM already running instead of starting one.
 	urlEnv string
+	// redis is the host:port of the Redis the router shares its state through; empty for none.
+	redis string
 }
 
 var (
@@ -55,6 +62,10 @@ var (
 	// litellmDB and meteorDB store virtual keys.
 	litellmDB *proxy
 	meteorDB  *proxy
+	// litellmRedis and meteorRedis share their routers' state through one Redis (redisAddr).
+	litellmRedis *proxy
+	meteorRedis  *proxy
+	redisAddr    string
 )
 
 func TestMain(m *testing.M) {
@@ -88,15 +99,27 @@ func run(m *testing.M) (int, error) {
 	litellmDB = newProxy("litellm-db", "METEOR_COMPAT_LITELLM_DB_URL")
 	meteorDB = newProxy("meteor-llm-db", "")
 	meteorDB.databaseURL = "sqlite://" + filepath.Join(dir, "keys.db")
-	for _, p := range []*proxy{litellm, meteor, litellmDB, meteorDB} {
+	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
+	meteorRedis = newProxy("meteor-llm-redis", "")
+	for _, p := range []*proxy{litellm, meteor, litellmDB, meteorDB, litellmRedis, meteorRedis} {
 		defer p.close()
 	}
+	redisAddr = os.Getenv("METEOR_COMPAT_REDIS_ADDR")
+	if redisAddr == "" {
+		addr, stopRedis, err := startRedis()
+		if err != nil {
+			return 0, err
+		}
+		defer stopRedis()
+		redisAddr = addr
+	}
+	litellmRedis.redis, meteorRedis.redis = redisAddr, redisAddr
 
 	bin, err := buildMeteor(dir)
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range []*proxy{meteor, meteorDB} {
+	for _, p := range []*proxy{meteor, meteorDB, meteorRedis} {
 		stop, err := startMeteor(dir, bin, p)
 		if err != nil {
 			return 0, err
@@ -113,8 +136,8 @@ func run(m *testing.M) (int, error) {
 	}
 	// LiteLLM takes a while to start: both start at once
 	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	for i, p := range []*proxy{litellm, litellmDB} {
+	errs := make([]error, 3)
+	for i, p := range []*proxy{litellm, litellmDB, litellmRedis} {
 		wg.Go(func() {
 			stop, err := startLiteLLM(dir, p)
 			if err != nil {
@@ -425,14 +448,27 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 0
     model_info:
       id: router-usage-claude-tpm
+  - model_name: router-shared-fails
+    litellm_params:
+      model: openai/gpt-shared
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-shared-fails
+      allowed_fails: 1
+      cooldown_time: 30
 litellm_settings:
   callbacks: ["generic_api"]
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
+{{- with .Redis}}
+  redis_host: {{.Host}}
+  redis_port: {{.Port}}
+{{- end}}
 general_settings:
   master_key: {{.MasterKey}}
 `))
@@ -440,7 +476,15 @@ general_settings:
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	if err := configTemplate.Execute(&buf, map[string]string{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey}); err != nil {
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey}
+	if p.redis != "" {
+		host, port, err := net.SplitHostPort(p.redis)
+		if err != nil {
+			return "", err
+		}
+		data["Redis"] = map[string]string{"Host": host, "Port": port}
+	}
+	if err := configTemplate.Execute(&buf, data); err != nil {
 		return "", err
 	}
 	return path, os.WriteFile(path, buf.Bytes(), 0o644)
@@ -576,6 +620,35 @@ func startPostgres() (string, func(), error) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	return fmt.Sprintf("postgresql://postgres:compat@127.0.0.1:%d/litellm", port), stop, nil
+}
+
+// startRedis runs the Redis of litellmRedis and meteorRedis and returns its host:port.
+func startRedis() (string, func(), error) {
+	port, err := freePort()
+	if err != nil {
+		return "", nil, err
+	}
+	image := cmp.Or(os.Getenv("METEOR_COMPAT_REDIS_IMAGE"), redisImage)
+	name := fmt.Sprintf("meteor-compat-redis-%d", os.Getpid())
+	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--network", "host",
+		image, "redis-server", "--bind", "127.0.0.1", "--port", fmt.Sprint(port), "--save", "", "--appendonly", "no").CombinedOutput()
+	if err != nil {
+		return "", nil, fmt.Errorf("docker run redis: %w\n%s", err, out)
+	}
+	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		out, err := exec.Command("docker", "exec", name, "redis-cli", "-p", fmt.Sprint(port), "ping").Output()
+		if err == nil && strings.TrimSpace(string(out)) == "PONG" {
+			break
+		}
+		if time.Now().After(deadline) {
+			stop()
+			return "", nil, fmt.Errorf("redis did not start: %v %s", err, out)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Sprintf("127.0.0.1:%d", port), stop, nil
 }
 
 func freePort() (int, error) {

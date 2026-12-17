@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/tokenizer"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
@@ -54,13 +58,25 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, nil, err
 	}
-	routes, err := router.New(deployments, settings)
+	shared, err := sharedState(ctx, cfg, logger)
 	if err != nil {
 		return nil, nil, err
 	}
+	var routerOpts []router.Option
+	if shared != nil {
+		routerOpts = append(routerOpts, router.WithState(router.NewSharedState(shared)))
+	}
+	routes, err := router.New(deployments, settings, routerOpts...)
+	if err != nil {
+		return nil, nil, closeAlso(err, shared)
+	}
 	a, err := newApp(ctx, cfg, logger)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, closeAlso(err, shared)
+	}
+	cleanup := a.close
+	if shared != nil {
+		cleanup = func(ctx context.Context) error { return errors.Join(a.close(ctx), shared.Close()) }
 	}
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
@@ -72,5 +88,38 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 		keys.MasterKeys = cfg.MasterKeys()
 	}
 	handler.NewKeys(a.auth, keys).Register(a.mux)
-	return a.mux, a.close, nil
+	return a.mux, cleanup, nil
+}
+
+// inferredRedisPing is how long a Redis only the REDIS_* variables name has to answer at start.
+const inferredRedisPing = 2 * time.Second
+
+// sharedState is the Redis the router shares its state through, or nil to keep it in the process.
+func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*redisstore.Store, error) {
+	rc, err := cfg.Redis(os.LookupEnv)
+	if err != nil || rc == nil {
+		return nil, err
+	}
+	store, err := redisstore.New(rc.Options, redisstore.WithLogger(logger))
+	if err != nil {
+		return nil, err
+	}
+	if rc.Inferred {
+		ping, cancel := context.WithTimeout(ctx, inferredRedisPing)
+		defer cancel()
+		if err := store.Ping(ping); err != nil {
+			logger.Warn("the REDIS_* variables name a Redis that does not answer: the router keeps its state in this process", "err", err)
+			return nil, store.Close()
+		}
+	}
+	logger.Info("the router shares its state through Redis")
+	return store, nil
+}
+
+// closeAlso closes the store, if any, after err.
+func closeAlso(err error, store *redisstore.Store) error {
+	if store == nil {
+		return err
+	}
+	return errors.Join(err, store.Close())
 }

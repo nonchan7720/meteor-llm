@@ -1,0 +1,98 @@
+package router
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// Store is a store the proxy's instances share (Redis), as the router's state uses it. Its errors
+// are never a call's: the state falls back to what it keeps in the process.
+type Store interface {
+	// MGet reads the keys: the value of each one present.
+	MGet(ctx context.Context, keys []string) (map[string]string, error)
+	// SetEX writes the key for ttl (in whole seconds).
+	SetEX(ctx context.Context, key, value string, ttl time.Duration) error
+	// IncrBy adds by to the key and returns its total; a key that has no time to live yet gets ttl
+	// (in whole seconds).
+	IncrBy(ctx context.Context, key string, by float64, ttl time.Duration) (float64, error)
+}
+
+// cooldownReadEvery is how often an instance reads the store for a deployment it holds no
+// cooldown of (DEFAULT_COOLDOWN_REDIS_READ_INTERVAL_SECONDS).
+const cooldownReadEvery = time.Second
+
+// SharedState keeps the router's state in the process and shares cooldowns and failure counts
+// with the proxy's other instances through a Store, under LiteLLM's keys and in its encoding, so
+// that LiteLLM proxies can share it too. Like LiteLLM it reads the process first: a cooldown it
+// holds is not read again, one it does not is read at most once a second. The minute's calls and
+// failures stay in each process, as LiteLLM keeps them.
+type SharedState struct {
+	store  Store
+	memory *MemoryState
+	mu     sync.Mutex
+	// read is when the store was last read for a deployment's cooldown.
+	read map[string]time.Time
+}
+
+// NewSharedState is a state shared through store.
+func NewSharedState(store Store) *SharedState {
+	return &SharedState{store: store, memory: NewMemoryState(), read: map[string]time.Time{}}
+}
+
+func cooldownKey(id string) string { return "deployment:" + id + ":cooldown" }
+
+func (s *SharedState) Cooldowns(ctx context.Context, ids []string, now time.Time) map[string]Cooldown {
+	out := s.memory.Cooldowns(ctx, ids, now)
+	var keys []string
+	s.mu.Lock()
+	for _, id := range ids {
+		if _, held := out[id]; held || now.Sub(s.read[id]) < cooldownReadEvery {
+			continue
+		}
+		s.read[id] = now
+		keys = append(keys, cooldownKey(id))
+	}
+	s.mu.Unlock()
+	if len(keys) == 0 {
+		return out
+	}
+	values, err := s.store.MGet(ctx, keys)
+	if err != nil {
+		return out
+	}
+	for _, id := range ids {
+		v, ok := values[cooldownKey(id)]
+		if !ok {
+			continue
+		}
+		c, err := DecodeCooldown(v)
+		if err != nil || c.remaining(now) <= 0 {
+			continue
+		}
+		s.memory.SetCooldown(ctx, id, c)
+		out[id] = c
+	}
+	return out
+}
+
+func (s *SharedState) SetCooldown(ctx context.Context, id string, c Cooldown) {
+	s.memory.SetCooldown(ctx, id, c)
+	// LiteLLM's SET EX takes whole seconds: a cooldown under one fails there and stays in the process
+	if ttl := time.Duration(c.CooldownTime) * time.Second; ttl >= time.Second {
+		_ = s.store.SetEX(ctx, cooldownKey(id), c.Encode(), ttl)
+	}
+}
+
+func (s *SharedState) AddFailure(ctx context.Context, key string, window time.Duration, now time.Time) int {
+	own := s.memory.AddFailure(ctx, key, window, now)
+	n, err := s.store.IncrBy(ctx, key, 1, window)
+	if err != nil {
+		return own
+	}
+	return int(n)
+}
+
+func (s *SharedState) Outcome(ctx context.Context, id string, failed bool, now time.Time) (int, int) {
+	return s.memory.Outcome(ctx, id, failed, now)
+}

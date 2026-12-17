@@ -26,6 +26,10 @@ router_settings:                             # 同じ model_name のデプロイ
   num_retries: 2                             # リトライ回数（既定 2）
   cooldown_time: 30                          # 失敗が続いたデプロイメントを外す秒数（既定 5）
   fallbacks: [{"claude": ["claude-bedrock"]}]  # リトライしても失敗したら次のグループへ
+  # redis_url: os.environ/REDIS_URL           # クールダウンと失敗回数を共有する Redis（LiteLLM とも共有できる）
+  # redis_host: redis.internal                # redis_url の代わりに host と port でも可
+  # redis_port: 6379
+  # cache_kwargs: {namespace: meteor}         # キーの前に "meteor:" を付ける
 
 general_settings:
   master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可
