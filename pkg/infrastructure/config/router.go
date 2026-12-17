@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,10 @@ type RouterSettings struct {
 	ContentPolicyFallbacks []any                     `yaml:"content_policy_fallbacks"`
 	RetryPolicy            map[string]int            `yaml:"retry_policy"`
 	ModelGroupRetryPolicy  map[string]map[string]int `yaml:"model_group_retry_policy"`
-	Unsupported            map[string]any            `yaml:",inline"`
+	AllowedFailsPolicy     map[string]int            `yaml:"allowed_fails_policy"`
+	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
+	FallbackOnUnsupportedParams *bool          `yaml:"fallback_on_unsupported_params"`
+	Unsupported                 map[string]any `yaml:",inline"`
 }
 
 // Router are the router's settings: router_settings, then litellm_settings, then LiteLLM's defaults.
@@ -46,38 +50,40 @@ func (c *Config) Router() (router.Settings, error) {
 	if n := firstSet(rs.MaxFallbacks, ls.MaxFallbacks); n != nil {
 		s.MaxFallbacks = *n
 	}
+	// LiteLLM copies litellm_settings.allowed_fails into the router, but counts failures by it only
+	// when the router sets its own (_is_allowed_fails_set_on_router)
 	if n := firstSet(rs.AllowedFails, ls.AllowedFails); n != nil {
-		s.AllowedFails, s.AllowedFailsSet = *n, true
+		s.AllowedFails = *n
 	}
+	s.AllowedFailsSet = rs.AllowedFails != nil
 	// a cooldown_time of 0 is LiteLLM's default, not none (disable_cooldowns turns them off)
 	if rs.CooldownTime > 0 {
 		s.CooldownTime = seconds(rs.CooldownTime)
 	}
 	s.DisableCooldowns = bool(rs.DisableCooldowns)
 	s.RetryAfter = seconds(rs.RetryAfter)
+	if rs.FallbackOnUnsupportedParams != nil {
+		s.FallbackOnUnsupportedParams = *rs.FallbackOnUnsupportedParams
+	}
 	var errs []error
-	fallbacks := rs.Fallbacks
-	if fallbacks == nil {
-		fallbacks = ls.Fallbacks
-	}
-	var err error
-	if s.Fallbacks, err = parseFallbacks("fallbacks", fallbacks); err != nil {
-		errs = append(errs, err)
-	}
-	defaults := rs.DefaultFallbacks
-	if defaults == nil {
-		defaults = ls.DefaultFallbacks
-	}
-	for _, g := range defaults {
-		if s.Fallbacks == nil {
-			s.Fallbacks = router.Fallbacks{}
+	list := func(name string, vs ...[]any) router.FallbackList {
+		for _, v := range vs {
+			if v == nil {
+				continue
+			}
+			l, err := router.ParseFallbacks(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("router_settings.%s: %w", name, err))
+			}
+			return l
 		}
-		s.Fallbacks[router.Generic] = append(s.Fallbacks[router.Generic], router.Target{Group: g})
+		return router.FallbackList{}
 	}
-	if s.ContextWindowFallbacks, err = parseFallbacks("context_window_fallbacks", rs.ContextWindowFallbacks); err != nil {
-		errs = append(errs, err)
-	}
-	if s.ContentPolicyFallbacks, err = parseFallbacks("content_policy_fallbacks", rs.ContentPolicyFallbacks); err != nil {
+	s.Fallbacks = list("fallbacks", rs.Fallbacks, ls.Fallbacks).WithDefaults(*firstSet(&rs.DefaultFallbacks, &ls.DefaultFallbacks))
+	s.ContextWindowFallbacks = list("context_window_fallbacks", rs.ContextWindowFallbacks, ls.ContextWindowFallbacks)
+	s.ContentPolicyFallbacks = list("content_policy_fallbacks", rs.ContentPolicyFallbacks, ls.ContentPolicyFallbacks)
+	var err error
+	if s.AllowedFailsPolicy, err = countsOf("router_settings.allowed_fails_policy", rs.AllowedFailsPolicy, router.AllowedFailsFields()); err != nil {
 		errs = append(errs, err)
 	}
 	if err := checkRetryPolicy("retry_policy", rs.RetryPolicy); err != nil {
@@ -120,34 +126,37 @@ func checkRetryPolicy(name string, p map[string]int) error {
 	return nil
 }
 
-// parseFallbacks reads LiteLLM's fallback list: [{"group": ["target", {"model": "target", params...}]}],
-// where a bare target in the list falls back from any group.
-func parseFallbacks(name string, list []any) (router.Fallbacks, error) {
-	if len(list) == 0 {
+// countsOf reads a policy of counts by field name (an allowed_fails_policy), refusing a field it
+// does not have.
+func countsOf(name string, v any, fields []string) (map[string]int, error) {
+	if v == nil {
 		return nil, nil
 	}
-	out := router.Fallbacks{}
-	for i, entry := range list {
-		switch e := entry.(type) {
-		case string:
-			out[router.Generic] = append(out[router.Generic], router.Target{Group: e})
-		case map[string]any:
-			for group, targets := range e {
-				ts, ok := targets.([]any)
-				if !ok {
-					return nil, fmt.Errorf("router_settings.%s[%d].%s: expected a list of model groups", name, i, group)
-				}
-				for j, t := range ts {
-					target, err := router.ParseTarget(t)
-					if err != nil {
-						return nil, fmt.Errorf("router_settings.%s[%d].%s[%d]: %w", name, i, group, j, err)
-					}
-					out[group] = append(out[group], target)
-				}
-			}
-		default:
-			return nil, fmt.Errorf("router_settings.%s[%d]: expected {model group: [fallbacks]}", name, i)
+	var m map[string]any
+	switch x := v.(type) {
+	case map[string]int:
+		if len(x) == 0 {
+			return nil, nil
 		}
+		m = map[string]any{}
+		for k, n := range x {
+			m[k] = n
+		}
+	case map[string]any:
+		m = x
+	default:
+		return nil, fmt.Errorf("%s: expected a mapping of %s", name, strings.Join(fields, ", "))
+	}
+	out := map[string]int{}
+	for k, raw := range m {
+		if !slices.Contains(fields, k) {
+			return nil, fmt.Errorf("%s: %q is not a field (%s)", name, k, strings.Join(fields, ", "))
+		}
+		n, ok := number(raw)
+		if !ok || n != math.Trunc(n) {
+			return nil, fmt.Errorf("%s.%s: %v is not a whole number", name, k, raw)
+		}
+		out[k] = int(n)
 	}
 	return out, nil
 }
@@ -180,15 +189,27 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 		n := int(o)
 		r.Order = &n
 	}
-	if c, ok := num("cooldown_time", info["cooldown_time"], p.CooldownTime); ok && c >= 0 {
+	seconds := func(v any) *time.Duration {
+		c, ok := num("cooldown_time", v)
+		if !ok || c < 0 {
+			return nil
+		}
 		d := time.Duration(c * float64(time.Second))
-		r.CooldownTime = &d
+		return &d
 	}
+	r.CooldownTime, r.ParamsCooldownTime = seconds(info["cooldown_time"]), seconds(p.CooldownTime)
 	if n, ok := num("num_retries", p.NumRetries); ok {
 		r.NumRetries = intOf(n)
 	}
 	if n, ok := num("allowed_fails", info["allowed_fails"]); ok {
 		r.AllowedFails = intOf(n)
+	}
+	if v, ok := info["allowed_fails_policy"]; ok && v != nil {
+		policy, err := countsOf("model_info.allowed_fails_policy", v, router.AllowedFailsFields())
+		if err != nil {
+			errs = append(errs, err)
+		}
+		r.AllowedFailsPolicy = policy
 	}
 	return r, errors.Join(errs...)
 }

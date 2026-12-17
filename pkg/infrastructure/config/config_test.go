@@ -237,7 +237,7 @@ func TestExampleConfig(t *testing.T) {
 	if _, err := cfg.Deployments(); err != nil {
 		t.Error(err)
 	}
-	if s, err := cfg.Router(); err != nil || len(s.Fallbacks["claude"]) == 0 {
+	if s, err := cfg.Router(); err != nil || s.Fallbacks.Empty() {
 		t.Errorf("router settings %+v: %v", s, err)
 	}
 }

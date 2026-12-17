@@ -325,13 +325,28 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       order: 2
+  - model_name: router-nest-a
+    litellm_params:
+      model: openai/gpt-nest-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-nest-b
+    litellm_params:
+      model: openai/gpt-nest-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-nest-c
+    litellm_params:
+      model: openai/gpt-nest-c
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
 litellm_settings:
   callbacks: ["generic_api"]
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 general_settings:
   master_key: {{.MasterKey}}

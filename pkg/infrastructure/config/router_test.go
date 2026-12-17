@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
@@ -40,13 +39,14 @@ router_settings:
 	if s.NumRetries != 3 || s.AllowedFails != 2 || !s.AllowedFailsSet || s.CooldownTime != 30*time.Second || s.RetryAfter != 1500*time.Millisecond {
 		t.Errorf("%+v", s)
 	}
-	if g := s.Fallbacks["g"]; len(g) != 2 || g[0].Group != "x" || g[1].Group != "y" || g[1].Params["temperature"] != 0 {
+	if g, _ := s.Fallbacks.Lookup("g"); len(g) != 2 || g[0].Group != "x" || g[1].Group != "y" || g[1].Params["temperature"] != 0 {
 		t.Errorf("fallbacks of g: %+v", g)
 	}
-	if any := s.Fallbacks[router.Generic]; len(any) != 2 || any[0].Group != "any" || any[1].Group != "backup" {
-		t.Errorf("generic fallbacks: %+v", any)
+	// a bare name is the chain of every group, before "*" (where default_fallbacks go)
+	if other, _ := s.Fallbacks.Lookup("other"); len(other) != 1 || other[0].Group != "any" {
+		t.Errorf("fallbacks of other: %+v", other)
 	}
-	if s.ContextWindowFallbacks["g"][0].Group != "big" || s.RetryPolicy["RateLimitErrorRetries"] != 5 || s.GroupRetryPolicy["g"]["DefaultRetries"] != 0 {
+	if cw, _ := s.ContextWindowFallbacks.Lookup("g"); cw[0].Group != "big" || s.RetryPolicy["RateLimitErrorRetries"] != 5 || s.GroupRetryPolicy["g"]["DefaultRetries"] != 0 {
 		t.Errorf("%+v", s)
 	}
 	deps, err := cfg.Deployments()
@@ -54,7 +54,7 @@ router_settings:
 		t.Fatal(err)
 	}
 	a, b, c := deps[0].Routing, deps[1].Routing, deps[2].Routing
-	if a.Weight != 2 || *a.Order != 1 || *a.NumRetries != 4 || *a.CooldownTime != 0 || *a.AllowedFails != 1 {
+	if a.Weight != 2 || *a.Order != 1 || *a.NumRetries != 4 || *a.ParamsCooldownTime != 0 || a.CooldownTime != nil || *a.AllowedFails != 1 {
 		t.Errorf("a: %+v", a)
 	}
 	if b.RPM != 60 || b.TPM != 1000 || *b.Order != 2 || b.CooldownTime != nil {
@@ -77,11 +77,44 @@ func TestRouterSettingsDefaults(t *testing.T) {
 	}
 }
 
+// default_fallbacks replace a "*" entry, as LiteLLM folds them into fallbacks; litellm_settings
+// lend allowed_fails and the error fallbacks, but only the router's allowed_fails counts failures.
+func TestRouterSettingsFromLiteLLMSettings(t *testing.T) {
+	cfg := load(t, `
+model_list: []
+litellm_settings:
+  allowed_fails: 5
+  context_window_fallbacks: [{g: [big]}]
+  content_policy_fallbacks: [{g: [safe]}]
+router_settings:
+  fallbacks: [{"*": [x]}]
+  default_fallbacks: [y]
+  allowed_fails_policy: {RateLimitErrorAllowedFails: 2}
+  fallback_on_unsupported_params: false
+`)
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if any, _ := s.Fallbacks.Lookup("g"); len(any) != 1 || any[0].Group != "y" {
+		t.Errorf("generic fallbacks %+v, want default_fallbacks only", any)
+	}
+	if s.AllowedFails != 5 || s.AllowedFailsSet {
+		t.Errorf("allowed_fails %d set %v, want 5 not set", s.AllowedFails, s.AllowedFailsSet)
+	}
+	cw, _ := s.ContextWindowFallbacks.Lookup("g")
+	cp, _ := s.ContentPolicyFallbacks.Lookup("g")
+	if len(cw) != 1 || len(cp) != 1 || s.AllowedFailsPolicy["RateLimitErrorAllowedFails"] != 2 || s.FallbackOnUnsupportedParams {
+		t.Errorf("%+v", s)
+	}
+}
+
 func TestRouterSettingsErrors(t *testing.T) {
 	for _, tc := range []struct{ yaml, want string }{
 		{"router_settings: {retry_policy: {Bogus: 1}}", "not a retry policy field"},
 		{"router_settings: {fallbacks: [{g: x}]}", "expected a list"},
-		{"router_settings: {fallbacks: [{g: [{temperature: 1}]}]}", "needs model"},
+		{"router_settings: {fallbacks: [{g: [x], h: [y]}]}", "must map one model group"},
+		{"router_settings: {allowed_fails_policy: {Bogus: 1}}", "not a field"},
 	} {
 		_, err := load(t, "model_list: []\n"+tc.yaml+"\n").Router()
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

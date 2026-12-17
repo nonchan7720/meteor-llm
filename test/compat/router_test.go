@@ -99,6 +99,27 @@ func TestRouter(t *testing.T) {
 			replies: []reply{jsonReply(openAIText)},
 		},
 		{
+			// a fallback group walks its own fallbacks
+			name: "fallback/nested",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+		},
+		{
+			// max_fallbacks bounds how deep the fallbacks go, not how many targets of a level are tried
+			name: "fallback/max-depth",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0,` +
+				`"max_fallbacks":1,"fallbacks":["router-nest-b","router-backup"]}`},
+			replies: slices.Repeat([]reply{errorReply(http.StatusInternalServerError, openAIError500, nil)}, 3),
+		},
+		{
+			// a request's list keyed by group
+			name: "fallback/request-keyed",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0,` +
+				`"fallbacks":[{"router-other":["router-nest-c"]},{"router-nest-a":["router-backup"]}]}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+		},
+		{
 			name: "fallback/next-order",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),

@@ -27,18 +27,39 @@ type Failure struct {
 	unsent bool
 }
 
-// classParents are the classes a class is also caught as (LiteLLM's exception hierarchy).
-var classParents = map[string][]string{
-	"ContextWindowExceededError":  {"BadRequestError"},
-	"ContentPolicyViolationError": {"BadRequestError"},
-	"UnsupportedParamsError":      {"BadRequestError"},
-	"BadGatewayError":             {"InternalServerError"},
+// classParents are LiteLLM's exception hierarchy (litellm/exceptions.py over the openai SDK's): the
+// class each class is a subclass of.
+var classParents = map[string]string{
+	"ContextWindowExceededError":  "BadRequestError",
+	"ContentPolicyViolationError": "BadRequestError",
+	"UnsupportedParamsError":      "BadRequestError",
+	"PaymentRequiredError":        "BadRequestError",
+	"BadRequestError":             "APIStatusError",
+	"AuthenticationError":         "APIStatusError",
+	"PermissionDeniedError":       "APIStatusError",
+	"NotFoundError":               "APIStatusError",
+	"UnprocessableEntityError":    "APIStatusError",
+	"RateLimitError":              "APIStatusError",
+	"InternalServerError":         "APIStatusError",
+	"ServiceUnavailableError":     "APIStatusError",
+	"BadGatewayError":             "APIStatusError",
+	"APIStatusError":              "APIError",
+	"Timeout":                     "APITimeoutError",
+	"APITimeoutError":             "APIConnectionError",
+	"APIConnectionError":          "APIError",
 }
 
-// is is whether the failure is of class, or of a class caught as it.
-func (f Failure) is(class string) bool {
-	return f.Class == class || slices.Contains(classParents[f.Class], class)
+// classes are the failure's class and the classes it is a subclass of, most specific first.
+func (f Failure) classes() []string {
+	var out []string
+	for c := f.Class; c != "" && !slices.Contains(out, c); c = classParents[c] {
+		out = append(out, c)
+	}
+	return out
 }
+
+// is is whether the failure is of class, or of a subclass of it.
+func (f Failure) is(class string) bool { return slices.Contains(f.classes(), class) }
 
 // connection is a provider that did not answer: there is no status to cool down by.
 func (f Failure) connection() bool { return f.Class == "APIConnectionError" }

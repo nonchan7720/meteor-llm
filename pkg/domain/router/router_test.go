@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -36,6 +37,20 @@ func newRouter(t *testing.T, deps []llm.Deployment, s router.Settings) (*router.
 		t.Fatal(err)
 	}
 	return r, c
+}
+
+// list is a fallback list written as JSON.
+func list(t *testing.T, s string) router.FallbackList {
+	t.Helper()
+	var v []any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		t.Fatal(err)
+	}
+	l, err := router.ParseFallbacks(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
 
 func dep(group, id string) llm.Deployment {
@@ -108,12 +123,14 @@ func TestPickOrder(t *testing.T) {
 	}
 }
 
-func TestRetryOnAnotherDeploymentAtOnce(t *testing.T) {
+// A group with another healthy deployment retries at once; the pick is random again (LiteLLM skips
+// the failed deployment only for a failure no retry clears).
+func TestRetryAtOnceInAGroup(t *testing.T) {
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	s := &script{errs: []error{fail(500)}}
 	res, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
-	if err != nil || len(s.got) != 2 || s.got[0] == s.got[1] {
-		t.Fatalf("%v %v, want a retry on the other deployment", s.got, err)
+	if err != nil || len(s.got) != 2 {
+		t.Fatalf("%v %v, want one retry", s.got, err)
 	}
 	if res.Retries != 1 || res.MaxRetries != 2 || res.Fallbacks != 0 {
 		t.Errorf("%+v, want 1 retry of 2", res)
@@ -121,11 +138,17 @@ func TestRetryOnAnotherDeploymentAtOnce(t *testing.T) {
 	if !slices.Equal(c.slept, []time.Duration{0}) {
 		t.Errorf("slept %v, want no wait", c.slept)
 	}
+	// a 401 is retried on the other deployment
+	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	s = &script{errs: []error{fail(401)}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt); err != nil || !slices.Equal(s.got, []string{"a", "b"}) {
+		t.Errorf("%v %v, want the other deployment after a 401", s.got, err)
+	}
 }
 
 func TestRetriesThenFallback(t *testing.T) {
 	s := router.DefaultSettings()
-	s.Fallbacks = router.Fallbacks{"solo": {{Group: "backup"}}}
+	s.Fallbacks = list(t, `[{"solo": ["backup"]}]`)
 	r, c := newRouter(t, []llm.Deployment{dep("solo", "solo"), dep("backup", "backup")}, s)
 	sc := &script{errs: []error{fail(500), fail(500), fail(500)}}
 	res, err := r.Run(context.Background(), router.Call{Group: "solo"}, sc.attempt)
@@ -174,8 +197,8 @@ func TestProviderRetryAfter(t *testing.T) {
 
 func TestContextWindowFallback(t *testing.T) {
 	s := router.DefaultSettings()
-	s.ContextWindowFallbacks = router.Fallbacks{"g": {{Group: "big"}}}
-	s.Fallbacks = router.Fallbacks{"g": {{Group: "other"}}}
+	s.ContextWindowFallbacks = list(t, `[{"g": ["big"]}]`)
+	s.Fallbacks = list(t, `[{"g": ["other"]}]`)
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("big", "big"), dep("other", "other")}, s)
 	sc := &script{errs: []error{failClass(400, "ContextWindowExceededError")}}
 	res, err := r.Run(context.Background(), router.Call{Group: "g"}, sc.attempt)
@@ -188,17 +211,22 @@ func TestClientFallbacksAndFirstFailure(t *testing.T) {
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x"), dep("y", "y")}, router.DefaultSettings())
 	first := fail(500)
 	sc := &script{errs: []error{first, fail(503), fail(502)}}
-	call := router.Call{Group: "g", NumRetries: new(0), Fallbacks: []router.Target{{Group: "x"}, {Group: "y"}}}
+	call := router.Call{Group: "g", NumRetries: new(0), Fallbacks: new(list(t, `["x", "y"]`))}
 	res, err := r.Run(context.Background(), call, sc.attempt)
 	if !errors.Is(err, first) || !slices.Equal(sc.got, []string{"a", "x", "y"}) {
 		t.Fatalf("%v %v, want every hop tried and the group's own failure", sc.got, err)
 	}
 	_ = res
-	// max_fallbacks bounds the hops
-	sc = &script{errs: []error{fail(500), fail(500)}}
+	// max_fallbacks bounds how deep the fallbacks go: every target of the first level is tried
+	sc = &script{errs: []error{fail(500), fail(500), fail(500)}}
 	call.MaxFallbacks = new(1)
-	if _, err := r.Run(context.Background(), call, sc.attempt); err == nil || len(sc.got) != 2 {
-		t.Errorf("%v %v, want one hop", sc.got, err)
+	if _, err := r.Run(context.Background(), call, sc.attempt); err == nil || !slices.Equal(sc.got, []string{"a", "x", "y"}) {
+		t.Errorf("%v %v, want both targets of the first level", sc.got, err)
+	}
+	sc = &script{errs: []error{fail(500)}}
+	call.MaxFallbacks = new(0)
+	if _, err := r.Run(context.Background(), call, sc.attempt); err == nil || len(sc.got) != 1 {
+		t.Errorf("%v %v, want no fallback", sc.got, err)
 	}
 }
 

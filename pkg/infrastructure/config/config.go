@@ -125,12 +125,15 @@ type LiteLLMSettings struct {
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
 	DropParams any `yaml:"drop_params"`
 	// The router settings LiteLLM also reads from litellm_settings; router_settings wins.
-	NumRetries       *int           `yaml:"num_retries"`
-	MaxFallbacks     *int           `yaml:"max_fallbacks"`
-	AllowedFails     *int           `yaml:"allowed_fails"`
-	Fallbacks        []any          `yaml:"fallbacks"`
-	DefaultFallbacks []string       `yaml:"default_fallbacks"`
-	Unsupported      map[string]any `yaml:",inline"`
+	NumRetries       *int     `yaml:"num_retries"`
+	MaxFallbacks     *int     `yaml:"max_fallbacks"`
+	AllowedFails     *int     `yaml:"allowed_fails"`
+	Fallbacks        []any    `yaml:"fallbacks"`
+	DefaultFallbacks []string `yaml:"default_fallbacks"`
+
+	ContextWindowFallbacks []any          `yaml:"context_window_fallbacks"`
+	ContentPolicyFallbacks []any          `yaml:"content_policy_fallbacks"`
+	Unsupported            map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).

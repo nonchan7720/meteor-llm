@@ -80,13 +80,18 @@ type Routing struct {
 	// Order is the deployment's priority tier: the lowest order present is picked first, the next
 	// ones serve as fallbacks. Nil for none.
 	Order *int
-	// CooldownTime replaces the router's cooldown for this deployment; 0 turns it off. Nil for unset.
-	CooldownTime *time.Duration
+	// CooldownTime (model_info.cooldown_time) replaces the router's cooldown for this deployment,
+	// and a request's; ParamsCooldownTime (litellm_params.cooldown_time) yields to a request's. 0
+	// turns cooldowns of the deployment off; nil is unset.
+	CooldownTime, ParamsCooldownTime *time.Duration
 	// NumRetries replaces the router's num_retries for the calls this deployment fails. Nil for unset.
 	NumRetries *int
 	// AllowedFails is how many failures, within the cooldown window, the deployment takes before it
 	// is cooled down (model_info.allowed_fails). Nil for the router's rule.
 	AllowedFails *int
+	// AllowedFailsPolicy is the allowed fails by failure class (model_info.allowed_fails_policy,
+	// keyed by LiteLLM's field names: RateLimitErrorAllowedFails, ...).
+	AllowedFailsPolicy map[string]int
 }
 
 // ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.

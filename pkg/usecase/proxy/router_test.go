@@ -41,15 +41,16 @@ func routedEnv(t *testing.T, s router.Settings) *env {
 	return e
 }
 
-func TestRouterRetriesOnTheOtherDeployment(t *testing.T) {
+// A 500 is retried at once within the group (on a deployment picked at random again).
+func TestRouterRetries(t *testing.T) {
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":1,"fallbacks":["gpt-b"]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(e.gw.reqs) != 2 || e.gw.reqs[0].Deployment.ID == e.gw.reqs[1].Deployment.ID {
-		t.Fatalf("upstream calls %d, want the other deployment of gpt retried", len(e.gw.reqs))
+	if len(e.gw.reqs) != 2 || e.gw.reqs[1].Deployment.ModelName != "gpt" {
+		t.Fatalf("upstream calls %d, want a retry within gpt", len(e.gw.reqs))
 	}
 	h := w.Header()
 	if h.Get("x-litellm-attempted-retries") != "1" || h.Get("x-litellm-max-retries") != "1" ||
@@ -68,7 +69,10 @@ func TestRouterRetriesOnTheOtherDeployment(t *testing.T) {
 
 func TestRouterFallsBack(t *testing.T) {
 	s := router.DefaultSettings()
-	s.Fallbacks = router.Fallbacks{"claude": {{Group: "gpt-b", Params: map[string]any{"temperature": 0}}}}
+	var err error
+	if s.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"claude": []any{map[string]any{"model": "gpt-b", "temperature": 0}}}}); err != nil {
+		t.Fatal(err)
+	}
 	e := routedEnv(t, s)
 	e.gw.reply = replies(reply(503, "application/json", `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`),
 		reply(200, "application/json", `{"id":"resp_1","output":[]}`))
@@ -148,5 +152,25 @@ func TestRouterConnectionErrorClass(t *testing.T) {
 	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-b","input":"x"}`)
 	if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.Class != "APIConnectionError" {
 		t.Fatalf("%#v, want an APIConnectionError", err)
+	}
+}
+
+// The request's own lists: a keyed one is looked up by group; cooldown_time is a number of seconds.
+func TestRouterRequestLists(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0,"fallbacks":[{"other":["claude"]},{"gpt":["gpt-b"]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if req, body := e.gw.last(t); req.Deployment.ID != "gpt-b-dep" || body["fallbacks"] != nil {
+		t.Errorf("fallback call %s %v", req.Deployment.ID, body)
+	}
+	for _, body := range []string{
+		`{"model":"gpt","input":"x","fallbacks":"gpt-b"}`,
+		`{"model":"gpt","input":"x","cooldown_time":"soon"}`,
+	} {
+		if _, err := e.create(t, hook.CallTypeResponses, body); err == nil {
+			t.Errorf("%s: no error", body)
+		}
 	}
 }

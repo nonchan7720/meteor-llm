@@ -177,14 +177,35 @@ func (c *call) routerCall() (router.Call, error) {
 		*dst = &n
 	}
 	call.DisableFallbacks, _ = body["disable_fallbacks"].(bool)
-	if fb, ok := body["fallbacks"].([]any); ok {
-		for _, t := range fb {
-			target, err := router.ParseTarget(t)
-			if err != nil {
-				return call, badRequest("fallbacks: " + err.Error())
-			}
-			call.Fallbacks = append(call.Fallbacks, target)
+	lists := map[string]**router.FallbackList{
+		"fallbacks":                &call.Fallbacks,
+		"context_window_fallbacks": &call.ContextWindowFallbacks,
+		"content_policy_fallbacks": &call.ContentPolicyFallbacks,
+	}
+	for name, dst := range lists {
+		v, ok := body[name]
+		if !ok {
+			continue
 		}
+		// a list the request gives, null included, replaces the router's
+		entries, isList := v.([]any)
+		if v != nil && !isList {
+			return call, badRequest(name + " must be a list")
+		}
+		l, err := router.ParseFallbacks(entries)
+		if err != nil {
+			return call, badRequest(name + ": " + err.Error())
+		}
+		*dst = &l
+	}
+	if v, ok := body["cooldown_time"]; ok && v != nil {
+		n, isNumber := v.(json.Number)
+		seconds, err := n.Float64()
+		if !isNumber || err != nil || seconds < 0 {
+			return call, badRequest("cooldown_time must be a number of seconds")
+		}
+		d := time.Duration(seconds * float64(time.Second))
+		call.CooldownTime = &d
 	}
 	return call, nil
 }

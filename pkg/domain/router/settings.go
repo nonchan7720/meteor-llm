@@ -1,8 +1,8 @@
 package router
 
 import (
-	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"time"
 )
@@ -29,20 +29,6 @@ var litellmStrategies = []string{
 	"usage-based-routing-v2", "usage-based-routing", "provider-budget-routing", "lar1",
 }
 
-// Target is where a fallback goes: a model group, and the request parameters the hop overrides.
-type Target struct {
-	Group  string
-	Params map[string]any
-	// order, when set, is a priority tier of the failed group itself.
-	order *int
-}
-
-// Fallbacks are fallback chains by model group; "*" is the chain of any group without its own.
-type Fallbacks map[string][]Target
-
-// Generic is the key of the fallbacks of every group.
-const Generic = "*"
-
 // RetryPolicy is the number of retries by the class of the failure (LiteLLM's RetryPolicy, keyed by
 // its field names: BadRequestErrorRetries, ..., DefaultRetries).
 type RetryPolicy map[string]int
@@ -55,10 +41,14 @@ type Settings struct {
 	NumRetries int
 	// MaxFallbacks bounds the fallback hops of a call.
 	MaxFallbacks int
-	// AllowedFails is how many failures a deployment takes before it is cooled down. Only when
-	// AllowedFailsSet does a deployment count them: LiteLLM otherwise cools down by failure ratio.
+	// AllowedFails is how many failures a deployment takes in a cooldown window before it is
+	// cooled down. LiteLLM counts them only when the router sets it (AllowedFailsSet) or an
+	// allowed_fails_policy applies; else it cools down by the share of a minute's calls that failed.
 	AllowedFails    int
 	AllowedFailsSet bool
+	// AllowedFailsPolicy is the allowed fails by the class of the failure (LiteLLM's
+	// AllowedFailsPolicy, keyed by its field names: RateLimitErrorAllowedFails, ...).
+	AllowedFailsPolicy map[string]int
 	// CooldownTime is how long a deployment sits out after it is cooled down.
 	CooldownTime time.Duration
 	// DisableCooldowns turns cooldowns off.
@@ -67,8 +57,12 @@ type Settings struct {
 	RetryAfter time.Duration
 	// Fallbacks are the chains a failed call goes on to; ContextWindowFallbacks and
 	// ContentPolicyFallbacks serve a request too long for the model and a refusal by its policy.
-	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks Fallbacks
-	// RetryPolicy and GroupRetryPolicy (by model group, which wins) set the retries by failure class.
+	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks FallbackList
+	// FallbackOnUnsupportedParams sends a provider's bad request (400, 413, 422) and a parameter the
+	// provider does not take to the fallbacks; LiteLLM's default is true.
+	FallbackOnUnsupportedParams bool
+	// RetryPolicy and GroupRetryPolicy (by model group, which replaces it) set the retries by
+	// failure class.
 	RetryPolicy      RetryPolicy
 	GroupRetryPolicy map[string]RetryPolicy
 }
@@ -81,6 +75,8 @@ func DefaultSettings() Settings {
 		MaxFallbacks: DefaultMaxFallbacks,
 		AllowedFails: DefaultAllowedFails,
 		CooldownTime: DefaultCooldownTime,
+
+		FallbackOnUnsupportedParams: true,
 	}
 }
 
@@ -96,33 +92,30 @@ func (s Settings) validate() error {
 	}
 }
 
-// retryPolicyFields are RetryPolicy's fields by the failure classes they cover, in LiteLLM's order of
-// precedence.
-var retryPolicyFields = []struct{ field, class string }{
-	{"AuthenticationErrorRetries", "AuthenticationError"},
-	{"TimeoutErrorRetries", "Timeout"},
-	{"RateLimitErrorRetries", "RateLimitError"},
-	{"ContentPolicyViolationErrorRetries", "ContentPolicyViolationError"},
-	{"BadRequestErrorRetries", "BadRequestError"},
-	{"ServiceUnavailableErrorRetries", "ServiceUnavailableError"},
-	{"InternalServerErrorRetries", "InternalServerError"},
+// retryPolicyFields are RetryPolicy's fields by the failure class each covers.
+var retryPolicyFields = map[string]string{
+	"AuthenticationError":         "AuthenticationErrorRetries",
+	"Timeout":                     "TimeoutErrorRetries",
+	"RateLimitError":              "RateLimitErrorRetries",
+	"ContentPolicyViolationError": "ContentPolicyViolationErrorRetries",
+	"BadRequestError":             "BadRequestErrorRetries",
+	"ServiceUnavailableError":     "ServiceUnavailableErrorRetries",
+	"InternalServerError":         "InternalServerErrorRetries",
 }
 
-// retries is the policy's retries for f, ok false when the policy says nothing about it.
+// retries is the policy's retries for f (get_num_retries_from_retry_policy): NotFoundErrorRetries
+// for a 404, else the field of f's most specific class the policy sets, else DefaultRetries; ok
+// false when the policy says nothing about f.
 func (p RetryPolicy) retries(f Failure) (int, bool) {
 	if p == nil {
 		return 0, false
 	}
-	if f.Status == 404 {
-		n, ok := p["NotFoundErrorRetries"]
-		return n, ok
+	if n, ok := p["NotFoundErrorRetries"]; ok && f.Status == http.StatusNotFound {
+		return n, true
 	}
-	for _, rf := range retryPolicyFields {
-		if f.is(rf.class) {
-			if n, ok := p[rf.field]; ok {
-				return n, true
-			}
-			break
+	for _, c := range f.classes() {
+		if n, ok := p[retryPolicyFields[c]]; ok {
+			return n, true
 		}
 	}
 	n, ok := p["DefaultRetries"]
@@ -132,30 +125,57 @@ func (p RetryPolicy) retries(f Failure) (int, bool) {
 // RetryPolicyFields are the field names a retry policy may set.
 func RetryPolicyFields() []string {
 	out := []string{"NotFoundErrorRetries", "DefaultRetries"}
-	for _, rf := range retryPolicyFields {
-		out = append(out, rf.field)
+	for _, f := range retryPolicyFields {
+		out = append(out, f)
 	}
+	slices.Sort(out)
 	return out
 }
 
-// ParseTarget reads a fallback target as LiteLLM writes one: a model group, or {"model": group,
-// ...the request parameters the hop overrides}.
-func ParseTarget(t any) (Target, error) {
-	switch v := t.(type) {
-	case string:
-		return Target{Group: v}, nil
-	case map[string]any:
-		group, _ := v["model"].(string)
-		if group == "" {
-			return Target{}, errors.New("a fallback given as an object needs model")
+// allowedFailsFields are AllowedFailsPolicy's fields by the failure class each covers, in the order
+// LiteLLM matches them (_core_get_allowed_fails_from_policy).
+var allowedFailsFields = []struct{ class, field string }{
+	{"AuthenticationError", "AuthenticationErrorAllowedFails"},
+	{"Timeout", "TimeoutErrorAllowedFails"},
+	{"RateLimitError", "RateLimitErrorAllowedFails"},
+	{"ContentPolicyViolationError", "ContentPolicyViolationErrorAllowedFails"},
+	{"BadRequestError", "BadRequestErrorAllowedFails"},
+	{"InternalServerError", "InternalServerErrorAllowedFails"},
+	{"ServiceUnavailableError", "ServiceUnavailableErrorAllowedFails"},
+	{"BadGatewayError", "BadGatewayErrorAllowedFails"},
+	{"NotFoundError", "NotFoundErrorAllowedFails"},
+}
+
+// deploymentAllowedFailsFields are the same fields in the order LiteLLM matches a deployment's own
+// policy (_resolve_allowed_fails_from_policy): a content policy violation is a bad request, so it
+// comes first.
+var deploymentAllowedFailsFields = []struct{ class, field string }{
+	{"ContentPolicyViolationError", "ContentPolicyViolationErrorAllowedFails"},
+	{"BadRequestError", "BadRequestErrorAllowedFails"},
+	{"AuthenticationError", "AuthenticationErrorAllowedFails"},
+	{"Timeout", "TimeoutErrorAllowedFails"},
+	{"RateLimitError", "RateLimitErrorAllowedFails"},
+	{"InternalServerError", "InternalServerErrorAllowedFails"},
+	{"ServiceUnavailableError", "ServiceUnavailableErrorAllowedFails"},
+	{"BadGatewayError", "BadGatewayErrorAllowedFails"},
+	{"NotFoundError", "NotFoundErrorAllowedFails"},
+}
+
+// allowedFails is the first field of fields the policy sets whose class f is of.
+func allowedFails(policy map[string]int, fields []struct{ class, field string }, f Failure) (int, bool) {
+	for _, x := range fields {
+		if n, ok := policy[x.field]; ok && f.is(x.class) {
+			return n, true
 		}
-		params := map[string]any{}
-		for k, x := range v {
-			if k != "model" {
-				params[k] = x
-			}
-		}
-		return Target{Group: group, Params: params}, nil
 	}
-	return Target{}, errors.New("expected a model group or {model: ..., parameters}")
+	return 0, false
+}
+
+// AllowedFailsFields are the field names an allowed_fails_policy may set.
+func AllowedFailsFields() []string {
+	out := make([]string, 0, len(allowedFailsFields))
+	for _, x := range allowedFailsFields {
+		out = append(out, x.field)
+	}
+	return out
 }
