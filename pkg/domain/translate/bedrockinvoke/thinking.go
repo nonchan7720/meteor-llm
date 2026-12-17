@@ -96,7 +96,7 @@ func mapReasoningEffort(c capabilities, effort any) (map[string]any, error) {
 			return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 		}
 	}
-	return nil, invalidEffort(effort)
+	return nil, translate.InvalidReasoningEffort(effort)
 }
 
 // capThinkingBudget keeps a thinking budget below max_tokens, nil when max_tokens cannot fit the smallest
@@ -119,12 +119,6 @@ func capThinkingBudget(thinking map[string]any, maxTokens any) map[string]any {
 		typ = "enabled"
 	}
 	return map[string]any{"type": typ, "budget_tokens": limit - 1}
-}
-
-// invalidEffort refuses a reasoning_effort that is none of OpenAI's levels.
-func invalidEffort(effort any) error {
-	return translate.BadRequest("reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got " +
-		jsonText(effort))
 }
 
 // effortError is the refusal of an effort level the model does not take, or "".
@@ -163,7 +157,7 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 	}
 	level, ok := outputConfigEfforts[effort]
 	if !ok {
-		return invalidEffort(effort)
+		return translate.InvalidReasoningEffort(effort)
 	}
 	if msg := effortError(model, c, level); msg != "" {
 		return translate.BadRequest(msg)

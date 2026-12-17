@@ -177,15 +177,7 @@ func refuseThread(thread any, drop bool) error {
 	if thread == nil {
 		return nil
 	}
-	if continuesThread(thread) {
-		return notFound("thread: message threads are not supported on Bedrock, so this thread cannot be continued. " +
-			"Send the full conversation to start over.")
-	}
-	if drop {
-		return nil
-	}
-	return translate.BadRequest("thread: message threads are not supported on Bedrock. Send the request without thread. " +
-		translate.DropParamsHint)
+	return translate.RefuseThread("Bedrock", continuesThread(thread), drop)
 }
 
 // continuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.

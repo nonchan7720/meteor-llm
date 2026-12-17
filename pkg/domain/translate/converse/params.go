@@ -408,7 +408,7 @@ func (m *mapper) reasoningEffort(effort string) error {
 		}
 		mappedEffort, ok := outputConfigEffort[effort]
 		if !ok {
-			return translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
+			return translate.InvalidReasoningEffort(effort)
 		}
 		oc, ok := jsonvalue.Object(out["output_config"])
 		if !ok {
@@ -440,7 +440,7 @@ func mapReasoningEffort(model, effort string) (map[string]any, error) {
 	}
 	budget, ok := effortBudgets[effort]
 	if !ok {
-		return nil, translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
+		return nil, translate.InvalidReasoningEffort(effort)
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 }
@@ -451,7 +451,7 @@ func validateAdaptiveEffort(model string, effort any) error {
 	switch e {
 	case "high", "medium", "low", "xhigh", "max":
 	default:
-		return translate.BadRequest("invalid reasoning_effort or output_config.effort " + describeValue(effort) + ": it must be one of low, medium, high, xhigh or max")
+		return translate.BadRequest("reasoning_effort or output_config.effort must be one of low, medium, high, xhigh or max, got " + describeValue(effort))
 	}
 	if e == "max" && !cmHas(model, capAdaptiveThinking) && !cmHas(model, capEffortMax) {
 		return translate.BadRequest(model + " does not support the effort max")

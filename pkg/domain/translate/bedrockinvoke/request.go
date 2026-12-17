@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -155,16 +154,9 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 // serve. With drop only a thread to continue is refused; the rest is served without them.
 func refuseUnsupported(body map[string]any, drop bool) error {
 	if thread := body["thread"]; thread != nil {
-		if jsonvalue.Map(thread)["type"] == "continue" {
-			return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError",
-				Detail: "Bedrock does not support message threads, so this thread cannot be continued. " +
-					"Send the full conversation instead."}
+		if err := translate.RefuseThread("Bedrock", jsonvalue.Map(thread)["type"] == "continue", drop); err != nil {
+			return err
 		}
-		if drop {
-			return nil
-		}
-		return translate.BadRequest("Bedrock does not support message threads. Send the request without thread, or " +
-			"set `drop_params: true` to serve it without one.")
 	}
 	if body["diagnostics"] != nil && !drop {
 		return translate.UnsupportedParams("diagnostics is not supported for provider bedrock. " + translate.DropParamsHint)

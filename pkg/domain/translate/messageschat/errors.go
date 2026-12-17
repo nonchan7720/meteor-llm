@@ -3,9 +3,7 @@ package messageschat
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -57,9 +55,4 @@ func jsonText(value any) string {
 		return fmt.Sprint(value)
 	}
 	return string(b)
-}
-
-// notFound is a 404 (LiteLLM's NotFoundError).
-func notFound(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Detail: message}
 }

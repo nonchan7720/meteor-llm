@@ -26,3 +26,46 @@ func TestErrorsCarryStatusAndClass(t *testing.T) {
 		}
 	}
 }
+
+// Every Bedrock route refuses an unknown reasoning_effort with the same message, the value shown as JSON.
+func TestInvalidReasoningEffort(t *testing.T) {
+	for _, tc := range []struct {
+		effort any
+		want   string
+	}{
+		{"extreme", `reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got "extreme"`},
+		{3.0, `reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got 3`},
+		{nil, `reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got null`},
+	} {
+		he, ok := errors.AsType[*hook.HTTPError](translate.InvalidReasoningEffort(tc.effort))
+		if !ok || he.StatusCode != 400 || he.Class != "BadRequestError" || he.Detail != tc.want {
+			t.Errorf("InvalidReasoningEffort(%#v) = %#v, want 400 BadRequestError %q", tc.effort, he, tc.want)
+		}
+	}
+}
+
+// Every Bedrock route refuses a message thread with the same message: a thread to continue cannot be
+// served at all (404), a new one is served without it only with drop_params.
+func TestRefuseThread(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		continues, drop bool
+		status          int
+		class, want     string
+	}{
+		{"continue", true, false, 404, "NotFoundError",
+			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead."},
+		{"continue with drop", true, true, 404, "NotFoundError",
+			"Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead."},
+		{"new", false, false, 400, "BadRequestError",
+			"Bedrock does not support message threads. Send the request without thread. " + translate.DropParamsHint},
+	} {
+		he, ok := errors.AsType[*hook.HTTPError](translate.RefuseThread("Bedrock", tc.continues, tc.drop))
+		if !ok || he.StatusCode != tc.status || he.Class != tc.class || he.Detail != tc.want {
+			t.Errorf("%s: %#v, want %d %s %q", tc.name, he, tc.status, tc.class, tc.want)
+		}
+	}
+	if err := translate.RefuseThread("Bedrock", false, true); err != nil {
+		t.Errorf("new thread with drop: %v, want it served without the thread", err)
+	}
+}
