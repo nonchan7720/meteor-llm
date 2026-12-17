@@ -129,6 +129,12 @@ var known = []knownDiff{
 		tests: []string{"TestBedrockClaude/"},
 	},
 	{
+		reason: "Bedrock: a chunk with NaN or Infinity, which Python's json reads and JSON cannot hold, is relayed " +
+			"by LiteLLM (as Python writes it back); meteor-llm ends the stream with an error",
+		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*"},
+		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
+	},
+	{
 		reason: "the StandardLoggingPayload differs from LiteLLM's (fields, usage shape, messages, ids, tags)",
 		paths:  []string{"$.log*"},
 	},

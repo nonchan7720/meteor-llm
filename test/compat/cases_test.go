@@ -30,7 +30,7 @@ type compatCase struct {
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
-var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type"}
+var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team"}
 
 // sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
 // credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs
@@ -377,6 +377,115 @@ func TestBedrockClaude(t *testing.T) {
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamExceptionFirst}},
 		},
 		{
+			name: "messages/metadata-without-user",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{"session":"s-1"},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/metadata-empty",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			// a deployment on the invoke/ route with extra_headers
+			name: "messages/invoke-route-extra-headers",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/invoke-route-refused-speed",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/stream-undecodable-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamUndecodable}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-truncated-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"content_block_delta", "index":0,`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-array-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`[1]`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-nan-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping","x":NaN}`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-latin1-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream("{\"type\":\"ping\",\"x\":\"\xff\"}")}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-extra-data-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping"} {"a":"é"}`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-string-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`"x"`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-number-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`1.5`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-null-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`null`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-undecodable-first",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: sse(`chunk`, `not json`, `message_stop`, `{"type":"message_stop"}`)}},
+		},
+		{
+			name: "messages/deep-tool-schema",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"tools":[{"name":"deep","input_schema":` + deepSchema(1100) + `}],"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			// the schema inlined into the last user turn is nested deeper than LiteLLM's walk goes (1024 levels)
+			name: "messages/deep-output-schema",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + deepSchema(1100) + `},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+			// the inlined schema has sorted keys (bedrockinvoke's documented deviation); the same
+			// schema, all 1100 levels, as checked by decoding both
+			allow: []string{"$.upstream[0].body.messages[0].content[1].text"},
+		},
+		{
 			name: "messages/no-max-tokens",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
@@ -436,6 +545,37 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "responses-nova/stream-error-frame",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
+		},
+		{
+			// a deployment with extra_headers (and an api_base ending in an OpenAI route)
+			name:    "responses-nova/extra-headers",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello"}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "messages-nova/extra-headers",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "responses-nova/stream-undecodable-event",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
+		},
+		{
+			name:    "messages-nova/stream-undecodable-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
+		},
+		{
+			name:    "responses-nova/stream-array-event",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
+		},
+		{
+			name:    "messages-nova/stream-array-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
 		},
 		{
 			name:    "responses-nova/stream-truncated",

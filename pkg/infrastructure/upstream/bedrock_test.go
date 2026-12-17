@@ -427,3 +427,53 @@ func TestBedrockRequestBody(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestBedrockUndecodableChunk: a chunk LiteLLM's relay cannot read ends the stream with an api_error
+// naming Python's exception, or, as the first chunk, is answered as a 500 JSON error.
+func TestBedrockUndecodableChunk(t *testing.T) {
+	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
+	f := &fakeBedrock{events: []string{start, `not json`, `{"type":"message_stop"}`}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	want := "event: message_start\ndata: " + start + "\n\n" +
+		"event: error\ndata: " + `{"type":"error","error":{"type":"api_error","message":"Expecting value: line 1 column 1 (char 0)"}}` + "\n\n"
+	if !sameEvents(t, out, want) {
+		t.Errorf("stream\n%s\nwant\n%s", out, want)
+	}
+
+	f.events = []string{`[1]`, `{"type":"message_stop"}`}
+	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	wantErr := `{"type":"error","error":{"type":"api_error","message":"pop expected at most 1 argument, got 2"}}`
+	if resp.StatusCode != http.StatusInternalServerError || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+		t.Errorf("undecodable first: %d %v %s", resp.StatusCode, resp.Header, out)
+	}
+}
+
+// TestBedrockExtraHeaders: a deployment's extra_headers go with the request to Bedrock, signed, as
+// LiteLLM sends them.
+func TestBedrockExtraHeaders(t *testing.T) {
+	f := &fakeBedrock{message: `{"id":"msg_1"}`}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+	d.ExtraHeaders = map[string]string{"X-Team": "a", "X-Amzn-Bedrock-Trace": "ENABLED"}
+	sendBedrock(t, upstream.New(srv.Client()), d, nil, `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	r := f.reqs[0]
+	if r.Header.Get("X-Team") != "a" {
+		t.Errorf("headers %v", r.Header)
+	}
+	// signed as LiteLLM signs them: AWS's own headers are, others are added after signing
+	if auth := r.Header.Get("Authorization"); strings.Contains(auth, "x-team") || !strings.Contains(auth, "x-amzn-bedrock-trace") {
+		t.Errorf("signed headers: %s", auth)
+	}
+
+	// an Authorization that is not SigV4 replaces the signature
+	d.ExtraHeaders = map[string]string{"Authorization": "Basic Zm9vOmJhcg=="}
+	sendBedrock(t, upstream.New(srv.Client()), d, nil, `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	if got := f.reqs[1].Header.Get("Authorization"); got != "Basic Zm9vOmJhcg==" {
+		t.Errorf("authorization %s", got)
+	}
+}

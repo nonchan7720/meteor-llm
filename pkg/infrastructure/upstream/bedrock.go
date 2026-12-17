@@ -175,7 +175,10 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		ctx, cancel = context.WithTimeout(ctx, t)
 	}
 	var header http.Header
-	capture := func(o *bedrockruntime.Options) { o.APIOptions = append(o.APIOptions, captureHeader(&header)) }
+	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
+	capture := func(o *bedrockruntime.Options) {
+		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(d.ExtraHeaders, bearer))
+	}
 	if !stream {
 		out, err := client.InvokeModel(ctx, &bedrockruntime.InvokeModelInput{
 			ModelId: aws.String(modelID), Body: body,
@@ -203,6 +206,17 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	// As LiteLLM's proxy, a stream that fails before its first chunk is answered as a JSON error with
 	// the exception's status, not as a 200 stream.
 	first, ok := <-events.Events()
+	if chunk, isChunk := first.(*types.ResponseStreamMemberChunk); isChunk {
+		if _, err := bedrockinvoke.DecodeChunk(chunk.Value.Bytes); err != nil {
+			_ = events.Close()
+			cancel()
+			return &llm.UpstreamResponse{
+				StatusCode: http.StatusInternalServerError,
+				Header:     withContentType(header, "application/json"),
+				Body:       io.NopCloser(bytes.NewReader(anthropicError(http.StatusInternalServerError, err.Error()))),
+			}, nil
+		}
+	}
 	if !ok {
 		if ae, isAPI := errors.AsType[smithy.APIError](events.Err()); isAPI {
 			_ = events.Close()
@@ -278,27 +292,30 @@ func bedrockResponse(body []byte) []byte {
 // first is the stream's first event, already received (nil for none).
 func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
 	s := bedrockinvoke.NewInvokeStream()
+	// relay writes the events of a chunk; a chunk LiteLLM cannot read ends the stream with the
+	// api_error of Python's exception (errStreamEnded)
 	relay := func(e types.ResponseStream) error {
 		chunk, ok := e.(*types.ResponseStreamMemberChunk)
 		if !ok {
 			return nil
 		}
-		var data map[string]any
-		dec := json.NewDecoder(bytes.NewReader(chunk.Value.Bytes))
-		dec.UseNumber()
-		if err := dec.Decode(&data); err != nil || data == nil {
-			return nil
+		data, err := bedrockinvoke.DecodeChunk(chunk.Value.Bytes)
+		if err != nil {
+			if _, err := w.Write(sse.Encode("error", anthropicError(http.StatusInternalServerError, err.Error()))); err != nil {
+				return err
+			}
+			return errStreamEnded
 		}
 		return writeEvents(w, s.Chunk(data))
 	}
 	if first != nil {
 		if err := relay(first); err != nil {
-			return err
+			return ignoreEnded(err)
 		}
 	}
 	for e := range events {
 		if err := relay(e); err != nil {
-			return err
+			return ignoreEnded(err)
 		}
 	}
 	if err := streamErr(); err != nil {
@@ -312,6 +329,16 @@ func relayBedrockStream(first types.ResponseStream, events <-chan types.Response
 		return err
 	}
 	return writeEvents(w, s.Close())
+}
+
+// errStreamEnded is a stream relayBedrockStream ended with an error event.
+var errStreamEnded = errors.New("bedrock: the stream ended with an error")
+
+func ignoreEnded(err error) error {
+	if errors.Is(err, errStreamEnded) {
+		return nil
+	}
+	return err
 }
 
 // bedrockStreamException is an exception of Bedrock's event stream as LiteLLM answers it: the SDK names
