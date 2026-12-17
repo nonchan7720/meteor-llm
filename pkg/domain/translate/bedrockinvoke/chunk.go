@@ -20,38 +20,18 @@ func DecodeChunk(b []byte) (map[string]any, error) {
 	if err := pyvalue.LoadsError(text); err != nil {
 		return nil, err
 	}
-	doc := strings.TrimLeft(text, " \t\n\r")
-	switch {
-	case strings.HasPrefix(doc, "{"):
-	case strings.HasPrefix(doc, "["):
+	switch typ := pyvalue.LoadsType(text); typ {
+	case "dict":
+	case "list":
 		return nil, errors.New("pop expected at most 1 argument, got 2")
 	default:
-		return nil, fmt.Errorf("'%s' object has no attribute 'pop'", pyScalarType(doc))
+		return nil, fmt.Errorf("'%s' object has no attribute 'pop'", typ)
 	}
 	var chunk map[string]any
-	dec := json.NewDecoder(strings.NewReader(doc))
+	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	if err := dec.Decode(&chunk); err != nil {
 		return nil, errNonFinite
 	}
 	return chunk, nil
-}
-
-// pyScalarType is the Python type of the JSON scalar a document (Python accepts) starts with.
-func pyScalarType(doc string) string {
-	switch doc[0] {
-	case '"':
-		return "str"
-	case 'n':
-		return "NoneType"
-	case 't', 'f':
-		return "bool"
-	case 'N', 'I':
-		return "float"
-	}
-	number := strings.TrimRight(doc, " \t\n\r")
-	if strings.ContainsAny(number, ".eEI") {
-		return "float"
-	}
-	return "int"
 }

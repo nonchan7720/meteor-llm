@@ -33,3 +33,14 @@ func TestLoadsError(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadsType(t *testing.T) {
+	for doc, want := range map[string]string{
+		` {"a":1} `: "dict", `[]`: "list", `"x"`: "str", `null`: "NoneType", `true`: "bool", `false`: "bool",
+		`NaN`: "float", `-Infinity`: "float", `Infinity`: "float", `1`: "int", `-10`: "int", `1.5`: "float", `1e3`: "float",
+	} {
+		if got := LoadsType(doc); got != want {
+			t.Errorf("%s: %s, want %s", doc, got, want)
+		}
+	}
+}
