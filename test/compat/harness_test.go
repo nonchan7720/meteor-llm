@@ -180,6 +180,11 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: claude-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5-20250929
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
   - model_name: gpt-pair
     litellm_params:
       model: openai/gpt-upstream-a

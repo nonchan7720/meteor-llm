@@ -35,6 +35,8 @@ type call struct {
 	deployment llm.Deployment
 	// bridge translates the call for a deployment of the other API; nil when none is needed.
 	bridge *bridge
+	// betas are the beta headers the translated request needs.
+	betas []string
 	// completionStart is when the first byte of the response arrived.
 	completionStart time.Time
 	// response is the response as it is logged.
@@ -177,6 +179,9 @@ func (c *call) upstreamBody() ([]byte, error) {
 			return nil, err
 		}
 		body = translated
+		if c.bridge.betas != nil {
+			c.betas = c.bridge.betas(body)
+		}
 		if c.req.Stream {
 			body["stream"] = true
 		}
@@ -196,7 +201,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
-		Header:     forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header),
+		Header:     withBetas(forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header), c.betas),
 		Body:       body,
 		Stream:     c.req.Stream,
 		DropParams: c.dropsParams(),

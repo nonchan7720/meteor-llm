@@ -213,3 +213,29 @@ func inputExamples(tools []map[string]any) bool {
 		return len(pyvalue.List(t["input_examples"])) > 0 || len(pyvalue.List(pyvalue.Map(t["function"])["input_examples"])) > 0
 	})
 }
+
+// HeaderBetas is the anthropic-beta header InvokeModel is sent with, besides the anthropic_beta of
+// the body: the client's betas Bedrock serves, under Bedrock's names and sorted, then those the
+// model accepts as sent. "" when there are none.
+func HeaderBetas(model string, header http.Header) string {
+	c := modelCapabilities(model)
+	var mapped, kept []string
+	for _, v := range header.Values("Anthropic-Beta") {
+		for b := range strings.SplitSeq(v, ",") {
+			b = strings.TrimSpace(b)
+			if c.perTurnControl && b == perTurnControlBeta {
+				kept = append(kept, b)
+			} else if m := bedrockBetas[b]; m != "" {
+				mapped = append(mapped, m)
+			}
+		}
+	}
+	slices.Sort(mapped)
+	var out []string
+	for _, b := range append(mapped, kept...) {
+		if !slices.Contains(out, b) {
+			out = append(out, b)
+		}
+	}
+	return strings.Join(out, ",")
+}

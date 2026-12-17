@@ -135,7 +135,8 @@ func TestBedrockInvoke(t *testing.T) {
 	if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/") || !strings.Contains(auth, "/us-east-1/bedrock/aws4_request") {
 		t.Errorf("not signed for bedrock in us-east-1: %q", auth)
 	}
-	if r.Header.Get("Anthropic-Version") != "" || r.Header.Get("Anthropic-Beta") != "" {
+	// the version is not sent; the betas Bedrock serves are, as LiteLLM sends them
+	if r.Header.Get("Anthropic-Version") != "" || r.Header.Get("Anthropic-Beta") != "context-1m-2025-08-07" {
 		t.Errorf("Anthropic headers sent to AWS: %v", r.Header)
 	}
 	// as LiteLLM's AmazonAnthropicClaudeMessagesConfig (pkg/domain/translate/bedrockinvoke): the version
@@ -357,17 +358,22 @@ func TestBedrockBetas(t *testing.T) {
 	defer srv.Close()
 	g := upstream.New(srv.Client())
 	for i, tt := range []struct {
-		header []string
-		want   any
+		header     []string
+		want       any
+		wantHeader string
 	}{
-		{nil, nil},
-		{[]string{"files-api-2025-04-14"}, nil},
-		{[]string{"tool-search-tool-2025-10-19", "advanced-tool-use-2025-11-20, context-1m-2025-08-07"}, []any{"context-1m-2025-08-07", "tool-search-tool-2025-10-19"}},
+		{nil, nil, ""},
+		{[]string{"files-api-2025-04-14"}, nil, ""},
+		{[]string{"tool-search-tool-2025-10-19", "advanced-tool-use-2025-11-20, context-1m-2025-08-07"},
+			[]any{"context-1m-2025-08-07", "tool-search-tool-2025-10-19"}, "context-1m-2025-08-07,tool-search-tool-2025-10-19"},
 	} {
 		sendBedrock(t, g, bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0"), http.Header{"Anthropic-Beta": tt.header},
 			`{"max_tokens":1,"anthropic_beta":["x"],"messages":[{"role":"user","content":"hi"}]}`)
 		if !reflect.DeepEqual(f.bodies[i]["anthropic_beta"], tt.want) {
 			t.Errorf("%q: anthropic_beta %v, want %v", tt.header, f.bodies[i]["anthropic_beta"], tt.want)
+		}
+		if got := f.reqs[i].Header.Values("Anthropic-Beta"); strings.Join(got, "|") != tt.wantHeader {
+			t.Errorf("%q: anthropic-beta header %q, want %q", tt.header, got, tt.wantHeader)
 		}
 	}
 }

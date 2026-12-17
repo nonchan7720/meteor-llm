@@ -302,6 +302,13 @@ func TestCrossFormat(t *testing.T) {
 			replies: []reply{streamReply(anthropicStreamToolUse)},
 		},
 		{
+			// a model with native structured output gets output_format and the beta it needs
+			name: "responses-to-anthropic/json-schema",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-sonnet","input":"Say hello","text":{"format":{"type":"json_schema",` +
+				`"name":"greeting","schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}}}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
 			name:    "responses-to-anthropic/upstream-429",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi"}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),

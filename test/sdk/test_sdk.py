@@ -70,7 +70,7 @@ def test_responses_unknown_model(oai):
 
 def test_models_list(oai):
     ids = [m.id for m in oai.models.list()]
-    assert set(ids) == {"gpt-native", "gpt-pair", "gpt-native-timeout", "claude-native", "claude-native-timeout", "claude-bedrock", "claude-bedrock-timeout", "claude-bedrock-invoke", "nova-bedrock", "nova-bedrock-timeout"}
+    assert set(ids) == {"gpt-native", "gpt-pair", "gpt-native-timeout", "claude-native", "claude-native-timeout", "claude-sonnet", "claude-bedrock", "claude-bedrock-timeout", "claude-bedrock-invoke", "nova-bedrock", "nova-bedrock-timeout"}
 
 
 def test_wrong_key(target):
