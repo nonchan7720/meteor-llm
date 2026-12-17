@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +19,18 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
-var proxyOnlyFields = []string{"guardrails", "litellm_metadata", "drop_params"}
+var proxyOnlyFields = []string{
+	"guardrails", "litellm_metadata", "drop_params",
+	// the router's
+	"num_retries", "fallbacks", "max_fallbacks", "disable_fallbacks", "context_window_fallbacks",
+	"content_policy_fallbacks", "mock_testing_fallbacks", "cooldown_time",
+}
 
 // maxErrorBody is the most of a provider's error response that is read.
 const maxErrorBody = 1 << 20
@@ -46,6 +53,8 @@ type call struct {
 	endpoint string
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
+	// pinned is the deployment the call must stay on (the one holding its previous response).
+	pinned string
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -91,24 +100,103 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.preCall(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
 	}
-	upstreamBody, err := c.upstreamBody()
+	call, err := c.routerCall()
 	if err != nil {
 		return err
 	}
-	resp, err := c.send(ctx, upstreamBody)
+	var resp *llm.UpstreamResponse
+	res, err := c.s.router.Run(ctx, call, func(ctx context.Context, d llm.Deployment, params map[string]any) error {
+		r, err := c.attempt(ctx, d, params)
+		resp = r
+		return err
+	})
 	if err != nil {
+		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
+		}
 		// a during_call passthrough guardrail is answered as a pre_call one is
 		return c.blockOr(ctx, w, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	c.routed(w, res)
 	c.endpoint = resp.URL
-	if resp.StatusCode >= http.StatusBadRequest {
-		return c.providerError(resp)
-	}
 	if c.req.Stream && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return c.stream(ctx, w, resp)
 	}
 	return c.complete(ctx, w, resp)
+}
+
+// attempt sends the call to the deployment the router picked; params are what a fallback hop
+// overrides. A provider's error response is returned as an error, for the router to retry.
+func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
+	// a deployment that cannot take the request was not called: its health is not at stake
+	if err := c.use(d); err != nil {
+		return nil, router.Unsent(err)
+	}
+	c.betas = nil
+	body, err := c.upstreamBody(params)
+	if err != nil {
+		return nil, router.Unsent(err)
+	}
+	resp, err := c.send(ctx, body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		defer func() { _ = resp.Body.Close() }()
+		c.endpoint = resp.URL
+		return nil, c.providerError(resp)
+	}
+	return resp, nil
+}
+
+// routed sends the headers that say how the router served the call.
+func (c *call) routed(w Sink, res router.Result) {
+	h := w.Header()
+	h.Set("x-litellm-model-id", res.Deployment.ID)
+	h.Set("x-litellm-attempted-retries", strconv.Itoa(res.Retries))
+	h.Set("x-litellm-attempted-fallbacks", strconv.Itoa(res.Fallbacks))
+	if res.Retries > 0 {
+		h.Set("x-litellm-max-retries", strconv.Itoa(res.MaxRetries))
+	}
+}
+
+// routerCall is what the request asks of the router.
+func (c *call) routerCall() (router.Call, error) {
+	body := c.req.Body
+	call := router.Call{Group: c.req.Model, Pinned: c.pinned}
+	for name, dst := range map[string]**int{"num_retries": &call.NumRetries, "max_fallbacks": &call.MaxFallbacks} {
+		v, ok := body[name]
+		if !ok || v == nil {
+			continue
+		}
+		n, ok := wholeNumber(v)
+		if !ok {
+			return call, badRequest(name + " must be a whole number")
+		}
+		*dst = &n
+	}
+	call.DisableFallbacks, _ = body["disable_fallbacks"].(bool)
+	if fb, ok := body["fallbacks"].([]any); ok {
+		for _, t := range fb {
+			target, err := router.ParseTarget(t)
+			if err != nil {
+				return call, badRequest("fallbacks: " + err.Error())
+			}
+			call.Fallbacks = append(call.Fallbacks, target)
+		}
+	}
+	return call, nil
+}
+
+// wholeNumber is a JSON number with no fraction.
+func wholeNumber(v any) (int, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	i, err := n.Int64()
+	return int(i), err == nil
 }
 
 // parse reads the body and picks the deployment.
@@ -144,21 +232,30 @@ func (c *call) parse() error {
 		if d, ok := llm.DecodeResponseID(prev); ok {
 			if pinned, ok := c.s.deployments.FindByID(d.ModelID); ok && pinned.ModelName == model {
 				dep = pinned
+				c.pinned = pinned.ID
 			}
 			body["previous_response_id"] = d.ResponseID
 		}
 	}
-	if !dep.Serves(c.in.CallType) {
+	// the deployment the router will pick from, until it does (a refused call is logged with it)
+	c.deployment = dep
+	return nil
+}
+
+// use makes d the deployment of the call, with the translation its API needs.
+func (c *call) use(d llm.Deployment) error {
+	model := c.req.Model
+	if !d.Serves(c.in.CallType) {
 		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: %s on it is not served by this proxy, "+
 			"which sends Bedrock the Messages API (InvokeModel for Claude) and the models LiteLLM reaches through Converse",
-			model, dep.Provider, dep.UpstreamModel, c.in.Route))
+			model, d.Provider, d.UpstreamModel, c.in.Route))
 	}
-	b, ok := bridgeFor(c.in.CallType, dep.API(c.in.CallType))
+	b, ok := bridgeFor(c.in.CallType, d.API(c.in.CallType))
 	if !ok {
-		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
+		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, d.Provider, c.in.Route))
 	}
 	c.bridge = b
-	c.deployment = dep
+	c.deployment = d
 	return nil
 }
 
@@ -188,9 +285,11 @@ func (c *call) dropsParams() bool {
 	return c.deployment.DropParams.For(requested, llm.IsCodingAgent(c.in.Header.Get("User-Agent")))
 }
 
-// upstreamBody is the request as the provider gets it.
-func (c *call) upstreamBody() ([]byte, error) {
+// upstreamBody is the request as the provider gets it; params override the client's (a fallback
+// hop's).
+func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	body := maps.Clone(c.req.Body)
+	maps.Copy(body, params)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
@@ -246,7 +345,8 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 			if r := <-done; r.resp != nil {
 				_ = r.resp.Body.Close()
 			}
-			return nil, err
+			// a guardrail's verdict: no other deployment is asked
+			return nil, router.Final(err)
 		}
 	}
 	r := <-done
@@ -289,6 +389,10 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	if err == nil {
 		return resp, nil
 	}
+	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+		// refused before it was sent: no failure of the deployment
+		return nil, router.Unsent(err)
+	}
 	return nil, unreachable(ctx, c.deployment.Provider, err)
 }
 
@@ -304,7 +408,7 @@ func unreachable(ctx context.Context, p llm.Provider, err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return &hook.ServiceError{Service: string(p), StatusCode: http.StatusRequestTimeout, Message: "Request timed out: " + err.Error()}
 	default:
-		return &hook.ServiceError{Service: string(p), StatusCode: http.StatusInternalServerError, Message: "Connection error: " + err.Error()}
+		return &hook.ServiceError{Service: string(p), StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Message: "Connection error: " + err.Error()}
 	}
 }
 
@@ -343,6 +447,11 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 // format, so only its status and message reach the client, in the client's format.
 func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	err := providerError(c.deployment.Provider, resp)
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+		svc.Class = llm.ProviderErrorClass(c.deployment.Provider, svc.StatusCode, string(svc.Body))
+		// the router waits as the provider asks; the client's answer does not say it (LiteLLM's)
+		svc.Header.Del("Retry-After")
+	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
 		if c.bridge.upstreamError != nil {
 			svc.StatusCode, svc.Class, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))

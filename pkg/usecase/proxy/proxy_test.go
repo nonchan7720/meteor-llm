@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -143,7 +144,12 @@ func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
 	gw := &gateway{reply: reply(200, "application/json", `{}`)}
-	return &env{svc: proxy.New(deployments, gw, gs, cbs), gw: gw, rec: rec, cbs: cbs}
+	// the router picks a group's first deployment: a random 0 always does
+	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{svc: proxy.New(deployments, gw, gs, cbs, proxy.WithRouter(r)), gw: gw, rec: rec, cbs: cbs}
 }
 
 // flush waits for the callbacks.

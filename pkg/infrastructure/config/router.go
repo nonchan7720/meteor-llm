@@ -1,0 +1,245 @@
+package config
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+)
+
+// RouterSettings are the settings of the router (router_settings), LiteLLM's names.
+type RouterSettings struct {
+	RoutingStrategy        string                    `yaml:"routing_strategy"`
+	NumRetries             *int                      `yaml:"num_retries"`
+	MaxFallbacks           *int                      `yaml:"max_fallbacks"`
+	AllowedFails           *int                      `yaml:"allowed_fails"`
+	CooldownTime           Number                    `yaml:"cooldown_time"`
+	DisableCooldowns       Flag                      `yaml:"disable_cooldowns"`
+	RetryAfter             Number                    `yaml:"retry_after"`
+	Fallbacks              []any                     `yaml:"fallbacks"`
+	DefaultFallbacks       []string                  `yaml:"default_fallbacks"`
+	ContextWindowFallbacks []any                     `yaml:"context_window_fallbacks"`
+	ContentPolicyFallbacks []any                     `yaml:"content_policy_fallbacks"`
+	RetryPolicy            map[string]int            `yaml:"retry_policy"`
+	ModelGroupRetryPolicy  map[string]map[string]int `yaml:"model_group_retry_policy"`
+	Unsupported            map[string]any            `yaml:",inline"`
+}
+
+// Router are the router's settings: router_settings, then litellm_settings, then LiteLLM's defaults.
+func (c *Config) Router() (router.Settings, error) {
+	rs, ls := c.RouterSettings, c.LiteLLMSettings
+	s := router.DefaultSettings()
+	if rs.RoutingStrategy != "" {
+		s.Strategy = rs.RoutingStrategy
+	}
+	if n := firstSet(rs.NumRetries, ls.NumRetries); n != nil {
+		s.NumRetries = *n
+	}
+	if n := firstSet(rs.MaxFallbacks, ls.MaxFallbacks); n != nil {
+		s.MaxFallbacks = *n
+	}
+	if n := firstSet(rs.AllowedFails, ls.AllowedFails); n != nil {
+		s.AllowedFails, s.AllowedFailsSet = *n, true
+	}
+	// a cooldown_time of 0 is LiteLLM's default, not none (disable_cooldowns turns them off)
+	if rs.CooldownTime > 0 {
+		s.CooldownTime = seconds(rs.CooldownTime)
+	}
+	s.DisableCooldowns = bool(rs.DisableCooldowns)
+	s.RetryAfter = seconds(rs.RetryAfter)
+	var errs []error
+	fallbacks := rs.Fallbacks
+	if fallbacks == nil {
+		fallbacks = ls.Fallbacks
+	}
+	var err error
+	if s.Fallbacks, err = parseFallbacks("fallbacks", fallbacks); err != nil {
+		errs = append(errs, err)
+	}
+	defaults := rs.DefaultFallbacks
+	if defaults == nil {
+		defaults = ls.DefaultFallbacks
+	}
+	for _, g := range defaults {
+		if s.Fallbacks == nil {
+			s.Fallbacks = router.Fallbacks{}
+		}
+		s.Fallbacks[router.Generic] = append(s.Fallbacks[router.Generic], router.Target{Group: g})
+	}
+	if s.ContextWindowFallbacks, err = parseFallbacks("context_window_fallbacks", rs.ContextWindowFallbacks); err != nil {
+		errs = append(errs, err)
+	}
+	if s.ContentPolicyFallbacks, err = parseFallbacks("content_policy_fallbacks", rs.ContentPolicyFallbacks); err != nil {
+		errs = append(errs, err)
+	}
+	if err := checkRetryPolicy("retry_policy", rs.RetryPolicy); err != nil {
+		errs = append(errs, err)
+	}
+	s.RetryPolicy = router.RetryPolicy(rs.RetryPolicy)
+	for g, p := range rs.ModelGroupRetryPolicy {
+		if err := checkRetryPolicy("model_group_retry_policy."+g, p); err != nil {
+			errs = append(errs, err)
+		}
+		if s.GroupRetryPolicy == nil {
+			s.GroupRetryPolicy = map[string]router.RetryPolicy{}
+		}
+		s.GroupRetryPolicy[g] = router.RetryPolicy(p)
+	}
+	return s, errors.Join(errs...)
+}
+
+func firstSet[T any](vs ...*T) *T {
+	for _, v := range vs {
+		if v != nil {
+			return v
+		}
+	}
+	return nil
+}
+
+// checkRetryPolicy refuses a field a retry policy does not have.
+func checkRetryPolicy(name string, p map[string]int) error {
+	fields := router.RetryPolicyFields()
+	for k := range p {
+		known := false
+		for _, f := range fields {
+			known = known || f == k
+		}
+		if !known {
+			return fmt.Errorf("router_settings.%s: %q is not a retry policy field (%s)", name, k, strings.Join(fields, ", "))
+		}
+	}
+	return nil
+}
+
+// parseFallbacks reads LiteLLM's fallback list: [{"group": ["target", {"model": "target", params...}]}],
+// where a bare target in the list falls back from any group.
+func parseFallbacks(name string, list []any) (router.Fallbacks, error) {
+	if len(list) == 0 {
+		return nil, nil
+	}
+	out := router.Fallbacks{}
+	for i, entry := range list {
+		switch e := entry.(type) {
+		case string:
+			out[router.Generic] = append(out[router.Generic], router.Target{Group: e})
+		case map[string]any:
+			for group, targets := range e {
+				ts, ok := targets.([]any)
+				if !ok {
+					return nil, fmt.Errorf("router_settings.%s[%d].%s: expected a list of model groups", name, i, group)
+				}
+				for j, t := range ts {
+					target, err := router.ParseTarget(t)
+					if err != nil {
+						return nil, fmt.Errorf("router_settings.%s[%d].%s[%d]: %w", name, i, group, j, err)
+					}
+					out[group] = append(out[group], target)
+				}
+			}
+		default:
+			return nil, fmt.Errorf("router_settings.%s[%d]: expected {model group: [fallbacks]}", name, i)
+		}
+	}
+	return out, nil
+}
+
+// routing reads the deployment's routing from litellm_params and model_info.
+func (m ModelEntry) routing() (llm.Routing, error) {
+	var r llm.Routing
+	var errs []error
+	num := func(name string, vs ...any) (float64, bool) {
+		for _, v := range vs {
+			if v == nil {
+				continue
+			}
+			f, ok := number(v)
+			if !ok {
+				errs = append(errs, fmt.Errorf("%s %v: not a number", name, v))
+			}
+			return f, ok
+		}
+		return 0, false
+	}
+	p, info := m.LiteLLMParams, m.ModelInfo
+	r.Weight, _ = num("weight", p.Weight)
+	r.RPM, _ = num("rpm", p.RPM, info["rpm"])
+	r.TPM, _ = num("tpm", p.TPM, info["tpm"])
+	if o, ok := num("order", p.Order, info["order"]); ok {
+		if o != math.Trunc(o) {
+			errs = append(errs, fmt.Errorf("order %v: not a whole number", o))
+		}
+		n := int(o)
+		r.Order = &n
+	}
+	if c, ok := num("cooldown_time", info["cooldown_time"], p.CooldownTime); ok && c >= 0 {
+		d := time.Duration(c * float64(time.Second))
+		r.CooldownTime = &d
+	}
+	if n, ok := num("num_retries", p.NumRetries); ok {
+		r.NumRetries = intOf(n)
+	}
+	if n, ok := num("allowed_fails", info["allowed_fails"]); ok {
+		r.AllowedFails = intOf(n)
+	}
+	return r, errors.Join(errs...)
+}
+
+func intOf(f float64) *int {
+	n := int(f)
+	return &n
+}
+
+// number is a number of the configuration: a number, a boolean (0 or 1), or a string holding one.
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case float64:
+		return n, true
+	case bool:
+		if n {
+			return 1, true
+		}
+		return 0, true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// uniqueIDs gives each deployment without model_info.id an id of its own: the model group's name
+// when it is the group's only deployment (as before), else a hash of its parameters.
+func uniqueIDs(entries []ModelEntry, deps []llm.Deployment, from []int) {
+	size := map[string]int{}
+	for _, d := range deps {
+		size[d.ModelName]++
+	}
+	seen := map[string]int{}
+	for i := range deps {
+		e := entries[from[i]]
+		if explicit, _ := e.ModelInfo["id"].(string); explicit != "" || size[deps[i].ModelName] == 1 {
+			continue
+		}
+		b, _ := json.Marshal(e.LiteLLMParams)
+		sum := sha256.Sum256(append([]byte(deps[i].ModelName+"\x00"), b...))
+		id := hex.EncodeToString(sum[:])
+		if n := seen[id]; n > 0 {
+			deps[i].ID = id + "-" + strconv.Itoa(n)
+		} else {
+			deps[i].ID = id
+		}
+		seen[id]++
+	}
+}

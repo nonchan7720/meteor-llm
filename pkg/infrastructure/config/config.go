@@ -53,6 +53,7 @@ type Config struct {
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
 	GeneralSettings GeneralSettings  `yaml:"general_settings"`
+	RouterSettings  RouterSettings   `yaml:"router_settings"`
 	Guardrails      []GuardrailEntry `yaml:"guardrails"`
 	// CallbackSettings are the settings of each callback, by name (a top-level section, as in
 	// LiteLLM). An entry with `callback_type: generic_api` defines a generic_api callback under its
@@ -97,7 +98,14 @@ type ModelParams struct {
 	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
 	// refusing them, unless a call says otherwise.
 	DropParams any `yaml:"drop_params"`
-	// Unsupported holds the LiteLLM parameters this proxy does not use (rpm, tpm, ...).
+	// The deployment's routing (see llm.Routing): numbers, or strings holding them.
+	Weight       any `yaml:"weight"`
+	RPM          any `yaml:"rpm"`
+	TPM          any `yaml:"tpm"`
+	Order        any `yaml:"order"`
+	CooldownTime any `yaml:"cooldown_time"`
+	NumRetries   any `yaml:"num_retries"`
+	// Unsupported holds the LiteLLM parameters this proxy does not use.
 	Unsupported map[string]any `yaml:",inline"`
 }
 
@@ -115,8 +123,14 @@ type LiteLLMSettings struct {
 	RequestTimeout Number `yaml:"request_timeout"`
 	// DropParams, when true, sends every call without the parameters its provider has no equivalent
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
-	DropParams  any            `yaml:"drop_params"`
-	Unsupported map[string]any `yaml:",inline"`
+	DropParams any `yaml:"drop_params"`
+	// The router settings LiteLLM also reads from litellm_settings; router_settings wins.
+	NumRetries       *int           `yaml:"num_retries"`
+	MaxFallbacks     *int           `yaml:"max_fallbacks"`
+	AllowedFails     *int           `yaml:"allowed_fails"`
+	Fallbacks        []any          `yaml:"fallbacks"`
+	DefaultFallbacks []string       `yaml:"default_fallbacks"`
+	Unsupported      map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
@@ -403,6 +417,7 @@ func (c *Config) MasterKeys() []string {
 // forward to is an error.
 func (c *Config) Deployments() ([]llm.Deployment, error) {
 	var out []llm.Deployment
+	var from []int // the model_list index of each deployment
 	var errs []error
 	fallback, err := c.requestTimeout()
 	if err != nil {
@@ -444,7 +459,14 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			DropParams:    drop,
 			AWS:           m.LiteLLMParams.aws(),
 		})
+		routing, err := m.routing()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+		}
+		out[len(out)-1].Routing = routing
+		from = append(from, i)
 	}
+	uniqueIDs(c.ModelList, out, from)
 	return out, errors.Join(errs...)
 }
 
@@ -530,6 +552,7 @@ func (c *Config) UnsupportedKeys() []string {
 	add("", c.Unsupported)
 	add("litellm_settings.", c.LiteLLMSettings.Unsupported)
 	add("general_settings.", c.GeneralSettings.Unsupported)
+	add("router_settings.", c.RouterSettings.Unsupported)
 	for _, m := range c.ModelList {
 		add("model_list["+m.ModelName+"].litellm_params.", m.LiteLLMParams.Unsupported)
 	}

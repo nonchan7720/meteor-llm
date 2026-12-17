@@ -1,0 +1,108 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+)
+
+// openAIError500 is a provider failing on its side.
+const openAIError500 = `{"error":{"message":"The server had an error while processing your request.","type":"server_error","param":null,"code":null}}`
+
+// anthropicError500 is the Messages API failing on the provider's side.
+const anthropicError500 = `{"type":"error","error":{"type":"api_error","message":"Internal server error"}}`
+
+// openAIError429 is a provider's rate limit.
+const openAIError429 = `{"error":{"message":"Rate limit reached for requests","type":"requests","param":null,"code":"rate_limit_exceeded"}}`
+
+// openAIContextWindow is a request longer than the model's context window.
+const openAIContextWindow = `{"error":{"message":"This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens.","type":"invalid_request_error","param":"input","code":"context_length_exceeded"}}`
+
+// TestRouter compares how a call is routed: the deployment picked in a group, the retries on a
+// failure, the fallbacks to another group and the cooldown of a failing deployment. Each case has
+// its own group (see the config), as a cooldown outlives the case that caused it.
+func TestRouter(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			// a deployment that fails is retried at once on the other deployment of the group
+			name:    "retry/other-deployment",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-retry","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+		},
+		{
+			name:    "retry/stream-before-output",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"router-retry","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), streamReply(openAIStream)},
+		},
+		{
+			// a request that may not be retried is answered with the provider's error
+			name:    "retry/not-retried",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-retry","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil), jsonReply(openAIText)},
+		},
+		{
+			// the group's retries run out, then the group it falls back to serves the call
+			name: "fallback/after-retries",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi"}`},
+			replies: append(slices.Repeat([]reply{errorReply(http.StatusInternalServerError, openAIError500, nil)}, 3),
+				jsonReply(openAIText)),
+		},
+		{
+			name: "fallback/no-retries",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIText)},
+		},
+		{
+			name: "fallback/all-fail",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+		},
+		{
+			// a request longer than the context window goes to the context-window fallback at once
+			name:    "fallback/context-window",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-ctx","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIContextWindow, nil), jsonReply(openAIText)},
+		},
+		{
+			// the fallbacks a request names
+			name: "fallback/from-request",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-client-fallback","max_tokens":20,` +
+				`"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["router-backup"]}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, anthropicError500, nil), jsonReply(openAIText)},
+		},
+		{
+			// a rate limit cools the deployment down; with both down, the call fails
+			name: "cooldown/trip",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"}),
+				errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"})},
+		},
+		{
+			// no deployment of the group is left to call
+			name: "cooldown/no-deployments",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
+		},
+		{
+			// a deployment of weight 0 is never picked while another has weight
+			name:    "pick/weight",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-weight","input":"hi"}`},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
+			// the deployments of the lowest order are picked first; the next order is a fallback
+			name:    "pick/order",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi"}`},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
+			name: "fallback/next-order",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIText)},
+		},
+	})
+}

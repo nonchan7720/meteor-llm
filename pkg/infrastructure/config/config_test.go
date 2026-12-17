@@ -237,6 +237,9 @@ func TestExampleConfig(t *testing.T) {
 	if _, err := cfg.Deployments(); err != nil {
 		t.Error(err)
 	}
+	if s, err := cfg.Router(); err != nil || len(s.Fallbacks["claude"]) == 0 {
+		t.Errorf("router settings %+v: %v", s, err)
+	}
 }
 
 // A Bedrock deployment takes LiteLLM's aws_* parameters; its api_key is a Bedrock API key.

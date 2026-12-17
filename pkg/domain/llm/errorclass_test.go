@@ -1,0 +1,38 @@
+package llm_test
+
+import (
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// A provider's error gets the class LiteLLM maps it to: by what its body says, then by its status.
+func TestProviderErrorClass(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider llm.Provider
+		status   int
+		body     string
+		want     string
+	}{
+		{"openai context window", llm.ProviderOpenAI, 400, `{"error":{"message":"This model's maximum context length is 8192 tokens.","code":"context_length_exceeded"}}`, "ContextWindowExceededError"},
+		{"openai rate limit phrase on a 400", llm.ProviderOpenAI, 400, `{"error":{"message":"Rate limit reached"}}`, "RateLimitError"},
+		{"openai bare 429 in a 400 is no rate limit", llm.ProviderOpenAI, 400, `{"error":{"message":"token 429 is invalid"}}`, "BadRequestError"},
+		{"openai content policy", llm.ProviderOpenAI, 400, `{"error":{"type":"invalid_request_error","code":"content_policy_violation","message":"no"}}`, "ContentPolicyViolationError"},
+		{"openai model not found", llm.ProviderOpenAI, 404, `{"error":{"type":"invalid_request_error","code":"model_not_found"}}`, "NotFoundError"},
+		{"openai 500", llm.ProviderOpenAI, 500, `{"error":{"message":"oops"}}`, "InternalServerError"},
+		{"openai 503", llm.ProviderOpenAI, 503, `{}`, "ServiceUnavailableError"},
+		{"anthropic prompt too long", llm.ProviderAnthropic, 400, `{"type":"error","error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, "ContextWindowExceededError"},
+		{"anthropic overloaded", llm.ProviderAnthropic, 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "InternalServerError"},
+		{"anthropic content filter", llm.ProviderAnthropic, 400, `{"error":{"message":"Output blocked by content filtering policy"}}`, "ContentPolicyViolationError"},
+		{"anthropic 401", llm.ProviderAnthropic, 401, `{}`, "AuthenticationError"},
+		{"anthropic 504", llm.ProviderAnthropic, 504, `{}`, "Timeout"},
+		{"403", llm.ProviderOpenAI, 403, `{}`, "PermissionDeniedError"},
+		{"422", llm.ProviderOpenAI, 422, `{}`, "UnprocessableEntityError"},
+		{"402", llm.ProviderOpenAI, 402, `{}`, "APIError"},
+	} {
+		if got := llm.ProviderErrorClass(tc.provider, tc.status, tc.body); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

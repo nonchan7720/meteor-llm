@@ -1,0 +1,139 @@
+package router
+
+import (
+	"cmp"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// Failure is what the router reads of a failed attempt.
+type Failure struct {
+	Status int
+	// Class is LiteLLM's exception class ("RateLimitError", "ContextWindowExceededError", ...).
+	Class string
+	// RetryAfter is how long the provider asked the caller to wait; 0 for not said.
+	RetryAfter time.Duration
+	// final is a failure no retry or fallback can serve (a guardrail's verdict, ...).
+	final bool
+	// unsent is a call refused before it reached the deployment: it says nothing of the
+	// deployment's health.
+	unsent bool
+}
+
+// classParents are the classes a class is also caught as (LiteLLM's exception hierarchy).
+var classParents = map[string][]string{
+	"ContextWindowExceededError":  {"BadRequestError"},
+	"ContentPolicyViolationError": {"BadRequestError"},
+	"UnsupportedParamsError":      {"BadRequestError"},
+	"BadGatewayError":             {"InternalServerError"},
+}
+
+// is is whether the failure is of class, or of a class caught as it.
+func (f Failure) is(class string) bool {
+	return f.Class == class || slices.Contains(classParents[f.Class], class)
+}
+
+// connection is a provider that did not answer: there is no status to cool down by.
+func (f Failure) connection() bool { return f.Class == "APIConnectionError" }
+
+// retryStatus is LiteLLM's should_retry_status: a timeout, a conflict, a rate limit or the
+// provider's own failure. A provider that did not answer counts as one.
+func (f Failure) retryStatus() bool {
+	switch f.Status {
+	case http.StatusRequestTimeout, http.StatusConflict, http.StatusTooManyRequests:
+		return true
+	}
+	return f.connection() || f.Status >= http.StatusInternalServerError
+}
+
+// retryable is whether a retry may serve the failure: one of retryStatus, or a credential another
+// deployment may not share.
+func (f Failure) retryable() bool {
+	return f.retryStatus() || f.Status == http.StatusUnauthorized || f.Status == http.StatusForbidden
+}
+
+// final wraps an error no retry or fallback may serve.
+type finalError struct{ error }
+
+func (e finalError) Unwrap() error { return e.error }
+
+// Final marks err as one that ends the call as it is: neither retried nor sent to a fallback (a
+// guardrail that rejected the call while it ran, ...).
+func Final(err error) error {
+	if err == nil {
+		return nil
+	}
+	return finalError{err}
+}
+
+// unsentError wraps an error raised before the call reached the deployment.
+type unsentError struct{ error }
+
+func (e unsentError) Unwrap() error { return e.error }
+
+// Unsent marks err as raised before the call reached the deployment (a request the provider's API
+// cannot express, ...). It is retried and sent to a fallback as its status says, but neither counts
+// as the deployment's failure nor cools it down, as LiteLLM does not for an error it raises before
+// calling the deployment.
+func Unsent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return unsentError{err}
+}
+
+// FailureOf reads a failed attempt's error.
+func FailureOf(err error) Failure {
+	if ue, ok := errors.AsType[unsentError](err); ok {
+		f := FailureOf(ue.error)
+		f.unsent = true
+		return f
+	}
+	if _, ok := errors.AsType[finalError](err); ok {
+		return Failure{final: true}
+	}
+	if _, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
+		return Failure{final: true}
+	}
+	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
+		return Failure{final: true}
+	}
+	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
+		f := Failure{Status: e.StatusCode, Class: e.Class}
+		if f.Class == "" {
+			f.Class = llm.StatusClass(f.Status)
+		}
+		if e.Header != nil {
+			f.RetryAfter = retryAfter(cmp.Or(e.Header.Get("Retry-After"), e.Header.Get("Llm_provider-Retry-After")))
+		}
+		return f
+	}
+	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
+		f := Failure{Status: e.StatusCode, Class: e.Class}
+		if f.Class == "" {
+			f.Class = llm.StatusClass(f.Status)
+		}
+		return f
+	}
+	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
+		return Failure{Status: e.StatusCode, Class: llm.StatusClass(e.StatusCode)}
+	}
+	// a failure that is none of the proxy's (the call's context ended, ...)
+	return Failure{final: true}
+}
+
+// retryAfter is a Retry-After header in whole seconds; 0 when absent or not a number of seconds.
+func retryAfter(v string) time.Duration {
+	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return time.Duration(n * float64(time.Second))
+}
