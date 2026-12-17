@@ -56,12 +56,24 @@ type Deployment struct {
 	Provider      Provider
 	UpstreamModel string
 	// APIBase is the provider's base URL; empty for the provider's default.
-	APIBase      string
-	APIKey       string
-	Timeout      time.Duration
-	ExtraHeaders map[string]string
+	APIBase string
+	APIKey  string
+	// Timeout bounds each read of the provider's answer (its headers, then each read of its body),
+	// as LiteLLM's timeout does; none if 0.
+	Timeout time.Duration
+	// StreamTimeout replaces Timeout for a stream when it is set (LiteLLM's stream_timeout).
+	StreamTimeout time.Duration
+	ExtraHeaders  map[string]string
 	// AWS are the AWS settings of a Bedrock deployment.
 	AWS AWS
+}
+
+// ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.
+func (d Deployment) ReadTimeout(stream bool) time.Duration {
+	if stream && d.StreamTimeout > 0 {
+		return d.StreamTimeout
+	}
+	return d.Timeout
 }
 
 // AWS are LiteLLM's aws_* parameters of a deployment. Empty fields fall back to the SDK's default
@@ -238,6 +250,8 @@ type UpstreamRequest struct {
 	// Header holds the client headers to forward (e.g. anthropic-version).
 	Header http.Header
 	Body   []byte
+	// Stream is whether the call asks for a stream.
+	Stream bool
 }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.

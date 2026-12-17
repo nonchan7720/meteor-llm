@@ -459,6 +459,16 @@ func (s *mbStream) complete(response map[string]any) {
 	s.sentMessageStop = true
 }
 
+// Fail ends the stream with the error event of a failure reading the upstream stream.
+func (s *mbStream) Fail(emit translate.Emit, status int, message string) error {
+	if s.failed || s.sentMessageStop {
+		return nil
+	}
+	s.startMessage()
+	s.fail(status, message)
+	return s.flush(emit)
+}
+
 // fail ends the stream with an error event.
 func (s *mbStream) fail(status int, message string) {
 	s.failed = true

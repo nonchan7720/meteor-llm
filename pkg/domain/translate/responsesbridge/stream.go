@@ -309,6 +309,14 @@ func (s *rbResponsesStream) complete(emit translate.Emit) {
 	s.ended = true
 }
 
+// Fail ends the stream with response.failed: reading the upstream stream failed.
+func (s *rbResponsesStream) Fail(emit translate.Emit, status int, message string) error {
+	if !s.ended {
+		s.fail(emit, FailureCode(status), message)
+	}
+	return nil
+}
+
 // fail is format_failure: response.failed for a stream that raised.
 func (s *rbResponsesStream) fail(emit translate.Emit, code, message string) {
 	createdAt := s.createdAt

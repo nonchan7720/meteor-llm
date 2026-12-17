@@ -63,23 +63,35 @@ func decode(b []byte) (any, error) {
 	return v, nil
 }
 
-// normalize replaces volatile values with their type.
+// errorTexts are the keys of an error's text in the logged payload. The text of an error (these, and
+// the message of an "error" object) is meteor-llm's own wording, not LiteLLM's (whose comes from
+// Python's exceptions): it is compared only for presence and type. An error's type, code and status
+// are compared as they are.
+var errorTexts = map[string]bool{"error_str": true, "error_message": true}
+
+// normalize replaces volatile values and error texts with their type.
 func normalize(v any) any {
+	return normalizeIn(v, false)
+}
+
+// normalizeIn normalizes v; inError says v is the value of an "error" key.
+func normalizeIn(v any, inError bool) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, item := range x {
-			if volatile[k] && item != nil {
+			text := errorTexts[k] || inError && k == "message"
+			if (volatile[k] || text) && item != nil {
 				out[k] = volatileValue(item)
 				continue
 			}
-			out[k] = normalize(item)
+			out[k] = normalizeIn(item, k == "error")
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, item := range x {
-			out[i] = normalize(item)
+			out[i] = normalizeIn(item, false)
 		}
 		return out
 	}

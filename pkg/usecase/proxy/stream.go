@@ -79,7 +79,12 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 		if !started {
 			return err
 		}
-		// the client already has part of the response: there is nothing more to send
+		// the client already has part of the response: a failure reading the rest ends it with an
+		// error event (response.failed on the Responses API), as LiteLLM's does
+		if re, ok := errors.AsType[*llm.ReadError](readErr); ok {
+			tr.fail(re.Status(), re.Error())
+			err = &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: re.Status(), Message: re.Error()}
+		}
 		c.log(ctx, err)
 		return nil
 	}
@@ -105,7 +110,7 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 
 // streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
 func (c *call) streamTranslator(pass func(sse.Event) error) *streamTranslation {
-	t := &streamTranslation{pass: pass}
+	t := &streamTranslation{pass: pass, native: &nativeStream{ct: c.in.CallType, model: c.req.Model}}
 	if c.bridge != nil {
 		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
@@ -117,6 +122,7 @@ func (c *call) streamTranslator(pass func(sse.Event) error) *streamTranslation {
 type streamTranslation struct {
 	pass    func(sse.Event) error
 	stream  translate.Stream
+	native  *nativeStream
 	service string
 	// passErr is the first error of sending a translated event
 	passErr error
@@ -131,6 +137,7 @@ func (t *streamTranslation) emit(name string, data []byte) {
 // event handles one event of the provider's stream.
 func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {
+		t.native.see(ev.Data)
 		return t.pass(ev)
 	}
 	if err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit); err != nil {
@@ -148,6 +155,18 @@ func (t *streamTranslation) close() error {
 		return t.failed(err)
 	}
 	return t.passErr
+}
+
+// fail ends the client's stream with the exception of status and message: reading the provider's
+// stream failed.
+func (t *streamTranslation) fail(status int, message string) {
+	if t.stream == nil {
+		_ = t.pass(t.native.failure(status, message))
+		return
+	}
+	if f, ok := t.stream.(translate.Failer); ok {
+		_ = f.Fail(t.emit, status, message)
+	}
 }
 
 func (t *streamTranslation) failed(err error) error {

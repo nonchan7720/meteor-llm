@@ -133,3 +133,88 @@ func TestDefaultBases(t *testing.T) {
 		t.Error("anthropic base with the messages path")
 	}
 }
+
+// trickle answers with chunks of a stream, each after pause; with drop set, it then closes the
+// connection without the stream's last chunk.
+func trickle(t *testing.T, chunks []string, pause time.Duration, drop bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		for _, c := range chunks {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(pause):
+			}
+			_, _ = io.WriteString(w, c)
+			w.(http.Flusher).Flush()
+		}
+		if drop {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestTimeoutPerRead: as LiteLLM's transport (aiohttp's sock_read), the timeout bounds each read of
+// the body, not the whole call.
+func TestTimeoutPerRead(t *testing.T) {
+	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n", "data: 3\n\n", "data: 4\n\n"}, 40*time.Millisecond, false)
+	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL, Timeout: 100 * time.Millisecond},
+		Method:     "POST", Path: "/responses", Stream: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil || strings.Count(string(b), "data:") != 4 {
+		t.Errorf("read %q, %v", b, err)
+	}
+}
+
+// TestStreamTimeout: a stream's reads are bounded by stream_timeout when it is set.
+func TestStreamTimeout(t *testing.T) {
+	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n"}, 80*time.Millisecond, false)
+	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+		Deployment: llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: srv.URL, Timeout: time.Second, StreamTimeout: 30 * time.Millisecond},
+		Method:     "POST", Path: "/v1/messages", Stream: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, err = io.ReadAll(resp.Body)
+	var re *llm.ReadError
+	if !errors.As(err, &re) || re.Kind != llm.ReadTimeout || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want a read timeout", err)
+	}
+}
+
+// TestReadFailure: a body cut short fails with an llm.ReadError saying so.
+func TestReadFailure(t *testing.T) {
+	srv := trickle(t, []string{"data: 1\n\n"}, 0, true)
+	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL},
+		Method:     "POST", Path: "/responses", Stream: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	var re *llm.ReadError
+	if !errors.As(err, &re) || re.Kind != llm.ReadIncomplete {
+		t.Errorf("read %q, err = %#v, want an incomplete body", b, err)
+	}
+	if string(b) != "data: 1\n\n" {
+		t.Errorf("read %q", b)
+	}
+}

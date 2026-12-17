@@ -276,3 +276,38 @@ func TestBedrockDeployment(t *testing.T) {
 		t.Errorf("unsupported keys: %v", keys)
 	}
 }
+
+// TestTimeouts: a deployment without a timeout gets LiteLLM's: litellm_settings.request_timeout, else
+// REQUEST_TIMEOUT, else 600 seconds (the completion timeout LiteLLM falls back to). stream_timeout
+// is a stream's.
+func TestTimeouts(t *testing.T) {
+	const models = "model_list:\n" +
+		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +
+		"  - {model_name: b, litellm_params: {model: openai/x, timeout: 30, stream_timeout: 5}}\n"
+	for _, tt := range []struct {
+		name, env, settings string
+		want                time.Duration
+	}{
+		{"default", "", "", 600 * time.Second},
+		{"env", "120", "", 120 * time.Second},
+		{"settings", "120", "litellm_settings: {request_timeout: 45}\n", 45 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("REQUEST_TIMEOUT", tt.env)
+			cfg, err := config.Parse([]byte(models + tt.settings))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ds, err := cfg.Deployments()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ds[0].Timeout != tt.want || ds[0].StreamTimeout != 0 {
+				t.Errorf("without a timeout: %s, stream %s", ds[0].Timeout, ds[0].StreamTimeout)
+			}
+			if ds[1].Timeout != 30*time.Second || ds[1].StreamTimeout != 5*time.Second {
+				t.Errorf("with timeouts: %s, stream %s", ds[1].Timeout, ds[1].StreamTimeout)
+			}
+		})
+	}
+}

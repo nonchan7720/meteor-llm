@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 
@@ -33,6 +34,11 @@ type fakeBedrock struct {
 	// exception, if set, is the type and message of an exception the stream ends with
 	exception [2]string
 	status    int
+	// pause comes before each event; after breakAfter events (when set), the stream stalls or
+	// drops as broken says
+	pause      time.Duration
+	breakAfter int
+	broken     string
 }
 
 func (f *fakeBedrock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,13 +60,25 @@ func (f *fakeBedrock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/invoke-with-response-stream") {
 		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
 		enc := eventstream.NewEncoder()
-		for _, e := range f.events {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		for i, e := range f.events {
+			if f.broken != "" && i == f.breakAfter {
+				if f.broken == "stall" {
+					<-r.Context().Done()
+				} else if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+					_ = conn.Close()
+				}
+				return
+			}
+			time.Sleep(f.pause)
 			payload, _ := json.Marshal(map[string]string{"bytes": base64.StdEncoding.EncodeToString([]byte(e))})
 			_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
 				{Name: ":message-type", Value: eventstream.StringValue("event")},
 				{Name: ":event-type", Value: eventstream.StringValue("chunk")},
 				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
 			}, Payload: payload})
+			w.(http.Flusher).Flush()
 		}
 		if f.exception[0] != "" {
 			payload, _ := json.Marshal(map[string]string{"message": f.exception[1]})
@@ -475,5 +493,50 @@ func TestBedrockExtraHeaders(t *testing.T) {
 	sendBedrock(t, upstream.New(srv.Client()), d, nil, `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
 	if got := f.reqs[1].Header.Get("Authorization"); got != "Basic Zm9vOmJhcg==" {
 		t.Errorf("authorization %s", got)
+	}
+}
+
+// TestBedrockBrokenStream: as LiteLLM's, the timeout bounds each read of an InvokeModel stream, and a
+// stream that stalls or is cut short ends with the error event of its transport's exception.
+func TestBedrockBrokenStream(t *testing.T) {
+	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
+	delta := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`
+	events := []string{start, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`, delta,
+		`{"type":"content_block_stop","index":0}`, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`}
+	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
+	for _, tt := range []struct {
+		name    string
+		f       *fakeBedrock
+		message string
+	}{
+		{"slow", &fakeBedrock{events: events, pause: 60 * time.Millisecond}, ""},
+		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, "reading the provider's response: nothing came for 150ms"},
+		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"},
+			"reading the provider's response: the connection closed before the response was complete"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(tt.f)
+			defer srv.Close()
+			d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
+			d.Timeout = 150 * time.Millisecond
+			_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+			if tt.message == "" {
+				if !strings.Contains(string(out), "event: message_stop") || strings.Contains(string(out), "event: error") {
+					t.Errorf("stream\n%s", out)
+				}
+				return
+			}
+			last := strings.TrimSpace(string(out))
+			last = last[strings.LastIndex(last, "\n\n")+2:]
+			data, isError := strings.CutPrefix(last, "event: error\ndata: ")
+			var e struct {
+				Type  string            `json:"type"`
+				Error map[string]string `json:"error"`
+			}
+			if !isError || json.Unmarshal([]byte(data), &e) != nil || e.Type != "error" || e.Error["type"] != "api_error" ||
+				e.Error["message"] != tt.message || !strings.Contains(string(out), `"text":"hi"`) {
+				t.Errorf("stream\n%s\nwant it to end with the api_error %q", out, tt.message)
+			}
+		})
 	}
 }
