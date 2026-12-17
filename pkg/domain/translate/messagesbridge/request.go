@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -22,7 +23,7 @@ var mbFieldsWithoutEquivalent = []string{"top_k", "inference_geo", "container"}
 
 // ToResponsesRequest translates an Anthropic Messages request body into an OpenAI Responses API
 // request body for the upstream model `model`. `stream` is never set (non-streaming only).
-func ToResponsesRequest(body map[string]any, model string) (map[string]any, error) {
+func ToResponsesRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
 	if body == nil {
 		return nil, mbBadRequest("messages: Field required")
 	}
@@ -92,8 +93,9 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 		{fields: mbTextFormatFields(body)},
 	}
 	if pyvalue.Truthy(body["stop_sequences"]) {
-		// LiteLLM sends these to Chat Completions instead; the proxy has no such route.
-		translations = append(translations, mbTranslation{unsupported: []string{"stop_sequences"}})
+		// LiteLLM sends these to Chat Completions instead; the proxy has no such route. Dropping them
+		// would change the answer, so they are refused whatever the call asks.
+		return nil, mbUnsupportedParamsError(model, []string{"stop_sequences"})
 	}
 	for _, field := range mbFieldsWithoutEquivalent {
 		if body[field] != nil {
@@ -104,14 +106,14 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 	for _, translation := range translations {
 		unsupported = append(unsupported, translation.unsupported...)
 	}
-	if len(unsupported) > 0 {
+	if len(unsupported) > 0 && !opts.DropParams {
 		return nil, mbUnsupportedParamsError(model, unsupported)
 	}
 	for _, translation := range translations {
 		maps.Copy(out, translation.fields)
 	}
 
-	reasoning, err := mbReasoning(body)
+	reasoning, err := mbReasoning(body, opts.DropParams)
 	if err != nil {
 		return nil, err
 	}

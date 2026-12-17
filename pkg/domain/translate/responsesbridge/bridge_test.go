@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -97,7 +99,7 @@ func TestRbRefusedTurnReplay(t *testing.T) {
 	input := []any{map[string]any{"role": "user", "content": "Write the exploit."}}
 	input = append(input, refused["output"].([]any)...)
 	input = append(input, map[string]any{"role": "user", "content": "Then explain what SFT is."})
-	body, err := ToAnthropicRequest(map[string]any{"input": input}, rbTestModel)
+	body, err := ToAnthropicRequest(map[string]any{"input": input}, rbTestModel, translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +172,7 @@ func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 		map[string]any{"type": "reasoning", "id": "rs_" + "0b6e8a43-5d4c-4f3e-9c6e-3f1a2b7c9d10", "summary": []any{}, "encrypted_content": wrapped},
 		map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "Paris."}}},
 		map[string]any{"role": "user", "content": "And of Italy?"},
-	}}, rbTestModel)
+	}}, rbTestModel, translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +261,7 @@ func TestRbInputsAreNotMutated(t *testing.T) {
 		"content": [{"type": "text", "text": "{\"a\": \"b\"}"}]}`
 	body, response := rbTestDecode(t, req), rbTestDecode(t, resp)
 	before, beforeResp := rbTestCanonical(t, body), rbTestCanonical(t, response)
-	if _, err := ToAnthropicRequest(body, "claude-sonnet-4-5"); err != nil {
+	if _, err := ToAnthropicRequest(body, "claude-sonnet-4-5", translate.RequestOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ToResponsesResponse(response, body, "m"); err != nil {
@@ -275,8 +277,8 @@ func TestRbInputsAreNotMutated(t *testing.T) {
 
 // Session-backed features are not ported and are rejected with a 400.
 func TestRbExcludedFeatures(t *testing.T) {
-	_, err := ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "previous_response_id": "resp_1"}`), rbTestModel)
+	_, err := ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "previous_response_id": "resp_1"}`), rbTestModel, translate.RequestOptions{})
 	rbTestBadRequest(t, err, "previous_response_id")
-	_, err = ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "context_management": [{"type": "compaction"}]}`), rbTestModel)
+	_, err = ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "context_management": [{"type": "compaction"}]}`), rbTestModel, translate.RequestOptions{})
 	rbTestBadRequest(t, err, "context_management")
 }

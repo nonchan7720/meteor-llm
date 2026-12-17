@@ -64,6 +64,8 @@ type Deployment struct {
 	// StreamTimeout replaces Timeout for a stream when it is set (LiteLLM's stream_timeout).
 	StreamTimeout time.Duration
 	ExtraHeaders  map[string]string
+	// DropParams is how calls to the deployment treat parameters its provider has no equivalent for.
+	DropParams DropParams
 	// AWS are the AWS settings of a Bedrock deployment.
 	AWS AWS
 }
@@ -252,6 +254,9 @@ type UpstreamRequest struct {
 	Body   []byte
 	// Stream is whether the call asks for a stream.
 	Stream bool
+	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
+	// where the gateway translates the request itself.
+	DropParams bool
 }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.

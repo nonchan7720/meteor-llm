@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 )
 
@@ -78,7 +79,7 @@ func mbRequest(t *testing.T, fields string) map[string]any {
 // mbTranslate translates body and fails the test on an error.
 func mbTranslate(t *testing.T, body map[string]any) map[string]any {
 	t.Helper()
-	out, err := messagesbridge.ToResponsesRequest(body, mbModel)
+	out, err := messagesbridge.ToResponsesRequest(body, mbModel, translate.RequestOptions{})
 	if err != nil {
 		t.Fatalf("ToResponsesRequest: %v", err)
 	}
@@ -111,7 +112,7 @@ func mbInput(t *testing.T, messages string) any {
 // mbRejected translates body, expects a 400 HTTPError and returns its message.
 func mbRejected(t *testing.T, body map[string]any) string {
 	t.Helper()
-	_, err := messagesbridge.ToResponsesRequest(body, mbModel)
+	_, err := messagesbridge.ToResponsesRequest(body, mbModel, translate.RequestOptions{})
 	httpErr, ok := errors.AsType[*hook.HTTPError](err)
 	if !ok {
 		t.Fatalf("want a *hook.HTTPError, got %v", err)

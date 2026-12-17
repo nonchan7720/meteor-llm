@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -130,7 +132,7 @@ func TestGoldenRequests(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			before := mcCanon(t, c.Body)
-			messages, params, err := RequestToChat(c.Body, c.Model)
+			messages, params, err := RequestToChat(c.Body, c.Model, translate.RequestOptions{})
 			if mcCanon(t, c.Body) != before {
 				t.Fatal("RequestToChat changed the body")
 			}

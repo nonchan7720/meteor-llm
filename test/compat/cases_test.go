@@ -833,3 +833,52 @@ func TestBedrockConverse(t *testing.T) {
 		},
 	})
 }
+
+// TestDropParams: a call whose parameters the deployment has no equivalent for is refused, unless
+// it drops them: by asking for it, or by coming from a coding agent, which does so by default.
+func TestDropParams(t *testing.T) {
+	const claudeCode, codex = "claude-cli/2.1.0 (external, cli)", "codex_cli_rs/0.50.0 (Linux; x86_64)"
+	messages := func(model, extra string) string {
+		return `{"model":"` + model + `",` + extra + `"max_tokens":256,"messages":[{"role":"user","content":"Say hello"}]}`
+	}
+	runCases(t, []compatCase{
+		{
+			name: "messages-to-openai/top-k",
+			req:  clientRequest{Path: "/v1/messages", Body: messages("gpt-native", `"top_k":5,`)},
+		},
+		{
+			name:    "messages-to-openai/top-k-asked-to-drop",
+			req:     clientRequest{Path: "/v1/messages", Body: messages("gpt-native", `"top_k":5,"drop_params":true,`)},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
+			name: "messages-to-openai/top-k-claude-code",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
+				Body: messages("gpt-native", `"top_k":5,`)},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
+			name: "messages-to-openai/top-k-claude-code-keeps-them",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
+				Body: messages("gpt-native", `"top_k":5,"drop_params":false,`)},
+		},
+		{
+			name: "responses-to-anthropic/verbosity-codex",
+			req: clientRequest{Path: "/v1/responses", Header: map[string]string{"User-Agent": codex},
+				Body: `{"model":"claude-native","input":"Say hello","text":{"verbosity":"low"}}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "responses-nova/tool-choice-none-codex",
+			req: clientRequest{Path: "/v1/responses", Header: map[string]string{"User-Agent": codex},
+				Body: `{"model":"nova-bedrock","tools":[` + weatherToolOpenAI + `],"tool_choice":"none","input":"Say hello"}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name: "messages-bedrock-invoke/speed-claude-code",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
+				Body: messages("claude-bedrock-invoke", `"speed":"fast",`)},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+	})
+}

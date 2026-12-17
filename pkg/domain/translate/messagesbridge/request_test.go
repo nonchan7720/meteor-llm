@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 )
 
@@ -366,7 +367,7 @@ func TestMessagesBridgeRawPromptCacheBreakpointsAreSentAsIs(t *testing.T) {
 // Stop sequences have no Responses API equivalent. LiteLLM sends such a request to Chat Completions instead; the
 // proxy has no such route, so it refuses them rather than answer without stopping.
 func TestMessagesBridgeStopSequencesAreRefused(t *testing.T) {
-	_, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"stop_sequences": ["END"]}`), "gpt-4o")
+	_, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"stop_sequences": ["END"]}`), "gpt-4o", translate.RequestOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no equivalent for stop_sequences") {
 		t.Fatalf("err = %v", err)
 	}
@@ -398,7 +399,44 @@ func TestMessagesBridgeMessagesMustBeAList(t *testing.T) {
 	for _, body := range []string{`{"model": "m", "max_tokens": 1}`, `{"model": "m", "messages": "hi"}`} {
 		mbContains(t, mbRejected(t, mbObject(t, body)), "messages")
 	}
-	if _, err := messagesbridge.ToResponsesRequest(nil, mbModel); err == nil {
+	if _, err := messagesbridge.ToResponsesRequest(nil, mbModel, translate.RequestOptions{}); err == nil {
 		t.Error("a nil body must be rejected")
+	}
+}
+
+// With drop_params, the fields the Responses API has no equivalent for are left out instead of
+// failing the request.
+func TestMessagesBridgeDropParamsLeavesUnsupportedFieldsOut(t *testing.T) {
+	out, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"speed": "turbo", "top_k": 40,
+	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]}]}`),
+		mbModel, translate.RequestOptions{DropParams: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"speed", "top_k"} {
+		mbField(t, out, key, mbAbsent)
+	}
+	mbField(t, out, "tools", `[{"type": "function", "name": "lookup", "strict": false, "parameters": {"type": "object", "properties": {}}}]`)
+}
+
+// stop_sequences are refused even with drop_params: LiteLLM serves them (through Chat Completions),
+// so a call without them would answer differently.
+func TestMessagesBridgeDropParamsKeepsRefusingStopSequences(t *testing.T) {
+	_, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"top_k": 40, "stop_sequences": ["END"]}`),
+		mbModel, translate.RequestOptions{DropParams: true})
+	if err == nil || !strings.Contains(err.Error(), "stop_sequences") || strings.Contains(err.Error(), "top_k") {
+		t.Fatalf("error %v, want one naming stop_sequences alone", err)
+	}
+}
+
+// With drop_params, a thinking budget that is not a number is dropped: no reasoning effort comes of it.
+func TestMessagesBridgeDropParamsDropsANonNumericBudget(t *testing.T) {
+	out, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"thinking": {"type": "enabled", "budget_tokens": "lots"}}`),
+		mbModel, translate.RequestOptions{DropParams: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := out["reasoning"].(map[string]any); r["effort"] != nil {
+		t.Errorf("reasoning %v", out["reasoning"])
 	}
 }

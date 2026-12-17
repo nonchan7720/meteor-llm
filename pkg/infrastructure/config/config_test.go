@@ -311,3 +311,48 @@ func TestTimeouts(t *testing.T) {
 		})
 	}
 }
+
+func TestDropParamsConfig(t *testing.T) {
+	const models = "model_list:\n" +
+		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +
+		"  - {model_name: b, litellm_params: {model: openai/x, drop_params: true}}\n"
+	for _, tt := range []struct {
+		name, env, settings string
+		want                [2]llm.DropParams
+	}{
+		{"default", "", "", [2]llm.DropParams{{}, {Default: true}}},
+		{"env", "true", "", [2]llm.DropParams{{Always: true}, {Always: true, Default: true}}},
+		{"settings", "", "litellm_settings: {drop_params: \"yes\"}\n", [2]llm.DropParams{{Always: true}, {Always: true, Default: true}}},
+		{"settings off", "true", "litellm_settings: {drop_params: false}\n",
+			[2]llm.DropParams{{NoAgentDefault: true}, {NoAgentDefault: true, Default: true}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("LITELLM_DROP_PARAMS", tt.env)
+			cfg, err := config.Parse([]byte(models + tt.settings))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ds, err := cfg.Deployments()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := [2]llm.DropParams{ds[0].DropParams, ds[1].DropParams}; got != tt.want {
+				t.Errorf("DropParams = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+	for _, bad := range []struct{ env, yaml string }{
+		{"maybe", models},
+		{"", models + "litellm_settings: {drop_params: maybe}\n"},
+		{"", "model_list:\n  - {model_name: a, litellm_params: {model: openai/x, drop_params: 2}}\n"},
+	} {
+		t.Setenv("LITELLM_DROP_PARAMS", bad.env)
+		cfg, err := config.Parse([]byte(bad.yaml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Deployments(); err == nil || !strings.Contains(err.Error(), "drop_params") && !strings.Contains(err.Error(), "LITELLM_DROP_PARAMS") {
+			t.Errorf("env %q, config %q: error %v, want one naming the setting", bad.env, bad.yaml, err)
+		}
+	}
+}

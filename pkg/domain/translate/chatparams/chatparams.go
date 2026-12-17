@@ -34,6 +34,21 @@ var unvalidated = []string{"user", "stream_options", "stream", "max_retries"}
 // Unsupported is _check_valid_arg without drop_params: the message LiteLLM refuses a call with when
 // chat sets parameters the model does not support (supported), or "" when it sets none.
 func Unsupported(provider, model string, chat map[string]any, supported []string) string {
+	names := unsupportedNames(chat, supported)
+	if len(names) == 0 {
+		return ""
+	}
+	return Refusal(provider, model, names, "")
+}
+
+// DropUnsupported takes the parameters Unsupported would refuse out of chat.
+func DropUnsupported(chat map[string]any, supported []string) {
+	for _, k := range unsupportedNames(chat, supported) {
+		delete(chat, k.(string))
+	}
+}
+
+func unsupportedNames(chat map[string]any, supported []string) []any {
 	var names []any
 	for _, k := range order {
 		v, ok := chat[k]
@@ -50,10 +65,7 @@ func Unsupported(provider, model string, chat map[string]any, supported []string
 		}
 		names = append(names, k)
 	}
-	if len(names) == 0 {
-		return ""
-	}
-	return Refusal(provider, model, names, "")
+	return names
 }
 
 // Refusal is the message of LiteLLM's UnsupportedParamsError for the parameters names of a call to

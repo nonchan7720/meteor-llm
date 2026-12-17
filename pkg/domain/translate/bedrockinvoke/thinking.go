@@ -53,7 +53,7 @@ func clampReasoningEffort(c capabilities, params map[string]any) {
 
 // translateThinking reshapes reasoning_effort, thinking and output_config.effort into what the model takes,
 // in LiteLLM's order.
-func translateThinking(model string, c capabilities, params map[string]any, maxTokens any) error {
+func translateThinking(model string, c capabilities, params map[string]any, maxTokens any, drop bool) error {
 	if err := translateReasoningEffort(model, c, params, maxTokens); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func translateThinking(model string, c capabilities, params map[string]any, maxT
 		// an always-on model refuses thinking disabled; left out, it thinks adaptively
 		delete(params, "thinking")
 	}
-	if err := translateLegacyThinking(c, params); err != nil {
+	if err := translateLegacyThinking(c, params, drop); err != nil {
 		return err
 	}
 	if err := translateAdaptiveForNonAdaptive(model, c, params, maxTokens); err != nil {
@@ -188,7 +188,7 @@ func numericBudget(v any) (int64, bool) {
 
 // translateLegacyThinking turns thinking enabled into adaptive thinking on the adaptive-thinking models
 // that refuse the legacy shape (4.7 and later), its budget becoming output_config.effort.
-func translateLegacyThinking(c capabilities, params map[string]any) error {
+func translateLegacyThinking(c capabilities, params map[string]any, drop bool) error {
 	th := pyvalue.Map(params["thinking"])
 	if !c.adaptive || c.legacyThinking || th["type"] != "enabled" {
 		return nil
@@ -198,7 +198,7 @@ func translateLegacyThinking(c capabilities, params map[string]any) error {
 		raw = 0
 	}
 	budget, ok := numericBudget(raw)
-	if !ok {
+	if !ok && !drop {
 		return unsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(raw) +
 			". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
 	}
@@ -210,6 +210,10 @@ func translateLegacyThinking(c capabilities, params map[string]any) error {
 		adaptive["display"] = d
 	}
 	params["thinking"] = adaptive
+	if !ok {
+		// the budget is dropped: the model picks the effort
+		return nil
+	}
 	effort := "low"
 	switch {
 	case budget >= effortBudgets["xhigh"] && c.supportsEffort("xhigh"):

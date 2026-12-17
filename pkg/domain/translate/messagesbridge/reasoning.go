@@ -58,8 +58,9 @@ func mbBetweenToolCalls(messages []any) bool {
 	return false
 }
 
-// mbRequestedEffort is the adapter's _requested_effort, with no deployment default effort.
-func mbRequestedEffort(thinking map[string]any, configured any, between bool) (any, error) {
+// mbRequestedEffort is the adapter's _requested_effort, with no deployment default effort. With
+// dropParams, a budget that is not a number is dropped rather than refused.
+func mbRequestedEffort(thinking map[string]any, configured any, between, dropParams bool) (any, error) {
 	switch thinking["type"] {
 	case "adaptive":
 		if pyvalue.Truthy(configured) {
@@ -67,8 +68,12 @@ func mbRequestedEffort(thinking map[string]any, configured any, between bool) (a
 		}
 		return mbUnsetEffort, nil
 	case "enabled":
-		effort, err := mbBudgetEffort(thinking)
-		if err != nil {
+		var effort any
+		budgetEffort, err := mbBudgetEffort(thinking)
+		switch {
+		case err == nil:
+			effort = budgetEffort
+		case !dropParams:
 			return nil, err
 		}
 		if s, ok := configured.(string); ok && s != "" && s != "default" {
@@ -115,7 +120,7 @@ func mbRequestedSummary(thinking map[string]any) any {
 
 // mbReasoning is the adapter's translate_thinking_to_reasoning with reasoning_auto_summary off (LiteLLM's default):
 // the Responses reasoning param, or nil.
-func mbReasoning(body map[string]any) (map[string]any, error) {
+func mbReasoning(body map[string]any, dropParams bool) (map[string]any, error) {
 	thinking := pyvalue.Map(body["thinking"])
 	if thinking == nil {
 		thinking = map[string]any{}
@@ -125,7 +130,7 @@ func mbReasoning(body map[string]any) (map[string]any, error) {
 		configured = output["effort"]
 	}
 	between := mbBetweenToolCalls(pyvalue.List(body["messages"]))
-	effort, err := mbRequestedEffort(thinking, configured, between)
+	effort, err := mbRequestedEffort(thinking, configured, between, dropParams)
 	if err != nil {
 		return nil, err
 	}

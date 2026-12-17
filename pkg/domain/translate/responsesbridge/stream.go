@@ -101,7 +101,7 @@ func NewResponsesStream(body map[string]any, requestModel string) translate.Stre
 // responseContext is what the request built for the upstream model tells the parser (tool-name
 // reverse mapping, JSON mode); empty when the request cannot be built.
 func (s *rbResponsesStream) responseContext(model string) rbResponseContext {
-	if built, err := rbBuildRequest(s.req, model); err == nil {
+	if built, err := rbBuildRequest(s.req, model, rbAnsweredRequest); err == nil {
 		return built.rbResponseContext
 	}
 	return rbResponseContext{}

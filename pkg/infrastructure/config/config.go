@@ -43,6 +43,9 @@ const EnvDatabaseURL = "DATABASE_URL"
 // EnvRequestTimeout is the timeout, in seconds, of a deployment without one, as LiteLLM's.
 const EnvRequestTimeout = "REQUEST_TIMEOUT"
 
+// EnvDropParams is litellm_settings.drop_params when the configuration does not set it, as LiteLLM's.
+const EnvDropParams = "LITELLM_DROP_PARAMS"
+
 const envPrefix = "os.environ/"
 
 // Config is the proxy's configuration.
@@ -91,6 +94,9 @@ type ModelParams struct {
 	// StreamTimeout replaces Timeout for a stream when set.
 	StreamTimeout float64           `yaml:"stream_timeout"`
 	ExtraHeaders  map[string]string `yaml:"extra_headers"`
+	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
+	// refusing them, unless a call says otherwise.
+	DropParams any `yaml:"drop_params"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use (rpm, tpm, ...).
 	Unsupported map[string]any `yaml:",inline"`
 }
@@ -106,8 +112,11 @@ type LiteLLMSettings struct {
 	// GenericLoggerHeaders are headers every generic_api callback sends.
 	GenericLoggerHeaders map[string]string `yaml:"generic_logger_headers"`
 	// RequestTimeout is the timeout, in seconds, of a deployment without one (REQUEST_TIMEOUT when 0).
-	RequestTimeout float64        `yaml:"request_timeout"`
-	Unsupported    map[string]any `yaml:",inline"`
+	RequestTimeout float64 `yaml:"request_timeout"`
+	// DropParams, when true, sends every call without the parameters its provider has no equivalent
+	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
+	DropParams  any            `yaml:"drop_params"`
+	Unsupported map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
@@ -333,6 +342,10 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	dropParams, err := c.dropParams()
+	if err != nil {
+		errs = append(errs, err)
+	}
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
@@ -344,6 +357,14 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if id == "" {
 			id = m.ModelName
 		}
+		drop := dropParams
+		if v := m.LiteLLMParams.DropParams; v != nil {
+			on, ok := llm.ParseFlag(v)
+			if !ok {
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params %v: not true or false", i, m.ModelName, v))
+			}
+			drop.Default = on
+		}
 		out = append(out, llm.Deployment{
 			ModelName:     m.ModelName,
 			ID:            id,
@@ -354,6 +375,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
+			DropParams:    drop,
 			AWS:           m.LiteLLMParams.aws(),
 		})
 	}
@@ -378,6 +400,26 @@ func (c *Config) requestTimeout() (time.Duration, error) {
 		return seconds(t), nil
 	}
 	return defaultRequestTimeout, nil
+}
+
+// dropParams is what litellm_settings.drop_params, else the LITELLM_DROP_PARAMS environment
+// variable, makes of every deployment's drop_params.
+func (c *Config) dropParams() (llm.DropParams, error) {
+	if v := c.LiteLLMSettings.DropParams; v != nil {
+		on, ok := llm.ParseFlag(v)
+		if !ok {
+			return llm.DropParams{}, fmt.Errorf("litellm_settings.drop_params %v: not true or false", v)
+		}
+		return llm.DropParams{Always: on, NoAgentDefault: !on}, nil
+	}
+	if v := strings.TrimSpace(os.Getenv(EnvDropParams)); v != "" {
+		on, ok := llm.ParseFlag(v)
+		if !ok {
+			return llm.DropParams{}, fmt.Errorf("%s=%q: not true or false", EnvDropParams, v)
+		}
+		return llm.DropParams{Always: on}, nil
+	}
+	return llm.DropParams{}, nil
 }
 
 func seconds(s float64) time.Duration {

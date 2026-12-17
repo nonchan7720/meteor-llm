@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -37,13 +38,14 @@ const dropParamsHint = "To drop unsupported params, set `litellm.drop_params = T
 // InvokeRequest is the InvokeModel body of a Messages request (body, as decoded with json.Number numbers) to the
 // Bedrock model id model (an id, a cross-region inference profile id or an ARN), with the client's
 // anthropic-beta in header, as LiteLLM's AmazonAnthropicClaudeMessagesConfig makes it. A request LiteLLM
-// refuses is a *hook.HTTPError with LiteLLM's status and message. body is not changed.
-func InvokeRequest(model string, body map[string]any, header http.Header) (map[string]any, error) {
+// refuses is a *hook.HTTPError with LiteLLM's status and message; with opts.DropParams, what the model
+// cannot serve is left out instead. body is not changed.
+func InvokeRequest(model string, body map[string]any, header http.Header, opts translate.RequestOptions) (map[string]any, error) {
 	if body["max_tokens"] == nil {
 		// the proxy's own check, before it routes the request
 		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "anthropic_messages: Missing required parameter: 'max_tokens'."}
 	}
-	if err := refuseUnsupported(body); err != nil {
+	if err := refuseUnsupported(body, opts.DropParams); err != nil {
 		return nil, err
 	}
 	c := modelCapabilities(model)
@@ -60,7 +62,9 @@ func InvokeRequest(model string, body map[string]any, header http.Header) (map[s
 			params["metadata"] = map[string]any{"user_id": v}
 		}
 	}
-	if err := checkParams(model, c, params); err != nil {
+	if opts.DropParams {
+		dropParams(c, params)
+	} else if err := checkParams(model, c, params); err != nil {
 		return nil, err
 	}
 	messages := pyvalue.Clone(body["messages"])
@@ -69,7 +73,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header) (map[s
 	clampReasoningEffort(c, params)
 	maxTokens := params["max_tokens"]
 	delete(params, "max_tokens")
-	if err := translateThinking(model, c, params, maxTokens); err != nil {
+	if err := translateThinking(model, c, params, maxTokens, opts.DropParams); err != nil {
 		return nil, err
 	}
 	if system, ok := params["system"]; ok {
@@ -150,19 +154,23 @@ func InvokeRequest(model string, body map[string]any, header http.Header) (map[s
 	return req, nil
 }
 
-// refuseUnsupported is the proxy's refusal of a message thread and of diagnostics, which Bedrock does not serve.
-func refuseUnsupported(body map[string]any) error {
+// refuseUnsupported is the proxy's refusal of a message thread and of diagnostics, which Bedrock does not
+// serve. With drop only a thread to continue is refused; the rest is served without them.
+func refuseUnsupported(body map[string]any, drop bool) error {
 	if thread := body["thread"]; thread != nil {
 		if pyvalue.Map(thread)["type"] == "continue" {
 			return &hook.HTTPError{StatusCode: http.StatusNotFound, Detail: "litellm.NotFoundError: BedrockException - " +
 				threadError("not_found_error", "thread_not_found", "message threads are not supported for provider bedrock, "+
 					"so this thread cannot be continued. Send the full conversation to start over")}
 		}
+		if drop {
+			return nil
+		}
 		return bedrockBadRequest(threadError("invalid_request_error", "thread_unsupported_request",
 			"message threads are not supported for provider bedrock. Send the request without thread, or set "+
 				"drop_params to serve it without a server-side thread"))
 	}
-	if body["diagnostics"] != nil {
+	if body["diagnostics"] != nil && !drop {
 		return unsupportedParams("diagnostics is not supported for provider bedrock. Send the request without " +
 			"diagnostics, or set drop_params to drop it")
 	}
@@ -194,6 +202,16 @@ func checkParams(model string, c capabilities, params map[string]any) error {
 		return unsupportedParams(model + " does not support " + p + "=" + pyvalue.PyStr(v) + ". " + hint + dropParamsHint)
 	}
 	return nil
+}
+
+// dropParams takes out the parameters checkParams refuses.
+func dropParams(c capabilities, params map[string]any) {
+	delete(params, "speed")
+	for _, p := range []string{"temperature", "top_p", "top_k"} {
+		if v, ok := params[p]; ok && !c.sampling && (p != "temperature" || !isOne(v)) {
+			delete(params, p)
+		}
+	}
 }
 
 // isOne is Python's v == 1.

@@ -58,7 +58,7 @@ func BedrockModel(model string) (id, region string) {
 
 // bedrockInvokeBody is the InvokeModel body of a Messages request, as LiteLLM makes it for the model,
 // and whether the client asked for a stream. A request LiteLLM refuses is a *hook.HTTPError.
-func bedrockInvokeBody(model string, body []byte, header http.Header) (out []byte, stream bool, err error) {
+func bedrockInvokeBody(model string, body []byte, header http.Header, opts translate.RequestOptions) (out []byte, stream bool, err error) {
 	var req map[string]any
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
@@ -66,7 +66,7 @@ func bedrockInvokeBody(model string, body []byte, header http.Header) (out []byt
 		return nil, false, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "invalid JSON body: the request body must be a JSON object"}
 	}
 	stream = req["stream"] == true
-	invoke, err := bedrockinvoke.InvokeRequest(model, req, header)
+	invoke, err := bedrockinvoke.InvokeRequest(model, req, header, opts)
 	if err != nil {
 		return nil, false, err
 	}
@@ -161,7 +161,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
-	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header)
+	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams})
 	if err != nil {
 		return nil, err
 	}

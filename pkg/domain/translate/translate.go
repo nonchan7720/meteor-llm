@@ -20,6 +20,13 @@ type Stream interface {
 	Close(emit Emit) error
 }
 
+// RequestOptions are how a request is translated.
+type RequestOptions struct {
+	// DropParams leaves out what the other API has no equivalent for, instead of failing the
+	// request (LiteLLM's drop_params).
+	DropParams bool
+}
+
 // Failer is a Stream that ends the client's stream with an error when reading the provider's
 // stream failed: the exception of the status and message LiteLLM's mapping gives the failure.
 type Failer interface {

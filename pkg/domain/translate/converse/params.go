@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -49,9 +50,9 @@ var cvParamOrder = []string{
 // "us.anthropic.claude-sonnet-4-5-20250929-v1:0" or an inference profile ARN. Parameters LiteLLM's
 // map_openai_params does not read (user, metadata, n, ...) are ignored; get_optional_params' check
 // against SupportedParams is the caller's. Errors are *hook.HTTPError with LiteLLM's message.
-func MapParams(model string, chat map[string]any) (map[string]any, error) {
+func MapParams(model string, chat map[string]any, opts translate.RequestOptions) (map[string]any, error) {
 	chat, _ = pyvalue.Clone(chat).(map[string]any)
-	m := &cvMapper{model: model, chat: chat, out: map[string]any{}}
+	m := &cvMapper{model: model, chat: chat, out: map[string]any{}, drop: opts.DropParams}
 	if err := m.run(); err != nil {
 		return nil, err
 	}
@@ -62,6 +63,8 @@ type cvMapper struct {
 	model string
 	chat  map[string]any
 	out   map[string]any
+	// drop leaves out what has no equivalent instead of refusing it.
+	drop bool
 }
 
 func (m *cvMapper) run() error {
@@ -137,12 +140,18 @@ func (m *cvMapper) apply(param string, value any) error {
 				out[key] = value
 				return nil
 			}
+			if m.drop {
+				return nil
+			}
 			hint := ""
 			if param == "temperature" {
 				hint = "Only temperature=1 is supported. "
 			}
 			return cvUnsupported(model + " does not support " + param + "=" + pyvalue.PyStr(value) + ". " + hint + cvDropParamsHint)
 		case !cmHas(model, capSampling):
+			if m.drop {
+				return nil
+			}
 			return cvUnsupported(model + " does not support " + param + "=" + pyvalue.PyStr(value) + ". " + cvDropParamsHint)
 		default:
 			out[key] = value
@@ -155,11 +164,13 @@ func (m *cvMapper) apply(param string, value any) error {
 			}
 		}
 	case "tool_choice":
-		tc, err := cvMapToolChoice(model, value)
+		tc, err := cvMapToolChoice(model, value, m.drop)
 		if err != nil {
 			return err
 		}
-		out["tool_choice"] = tc
+		if tc != nil {
+			out["tool_choice"] = tc
+		}
 	case "parallel_tool_calls":
 		out["_parallel_tool_use_config"] = map[string]any{
 			"tool_choice": map[string]any{"type": "auto", "disable_parallel_tool_use": !pyvalue.Truthy(value)},
@@ -172,6 +183,9 @@ func (m *cvMapper) apply(param string, value any) error {
 			return nil
 		}
 		if cmIsOpenAIGPT(model) && cmEffortDisabled(model, effort) {
+			if m.drop {
+				return nil
+			}
 			return cvUnsupported(model + " does not support reasoning_effort=" + effort + ". " + cvDropParamsHint)
 		}
 		return m.reasoningEffort(effort)
@@ -220,24 +234,29 @@ func cvAddTools(out map[string]any, tools []any) {
 	out["tools"] = append(append([]any{}, existing...), tools...)
 }
 
-func cvMapToolChoice(model string, value any) (any, error) {
+// cvMapToolChoice is map_tool_choice_values; with drop, tool_choice none is left out (nil) and a
+// forced tool use the model cannot honour becomes auto.
+func cvMapToolChoice(model string, value any, drop bool) (any, error) {
 	auto := map[string]any{"auto": map[string]any{}}
 	switch v := value.(type) {
 	case string:
 		switch v {
 		case "none":
+			if drop {
+				return nil, nil
+			}
 			return nil, cvUnsupported("Bedrock doesn't support tool_choice=none. To drop it from the call, set `litellm.drop_params = True.")
 		case "required":
-			if err := cvForcedToolUse(model); err != nil {
-				return nil, err
+			if downgraded, err := cvForcedToolUse(model, drop); downgraded || err != nil {
+				return auto, err
 			}
 			return map[string]any{"any": map[string]any{}}, nil
 		case "auto":
 			return auto, nil
 		}
 	case map[string]any:
-		if err := cvForcedToolUse(model); err != nil {
-			return nil, err
+		if downgraded, err := cvForcedToolUse(model, drop); downgraded || err != nil {
+			return auto, err
 		}
 		fn, _ := pyvalue.Object(v["function"])
 		name, _ := fn["name"].(string)
@@ -247,12 +266,16 @@ func cvMapToolChoice(model string, value any) (any, error) {
 		". Supported tool_choice values=['auto', 'required', json object]. To drop it from the call, set `litellm.drop_params = True.")
 }
 
-// cvForcedToolUse is forced_tool_use_downgraded with drop_params False.
-func cvForcedToolUse(model string) error {
+// cvForcedToolUse is whether a forced tool use on the model becomes auto: on a model that cannot
+// force it, with drop; without, it is refused.
+func cvForcedToolUse(model string, drop bool) (bool, error) {
 	if !cmHas(model, capForcedToolUseUnsupported) {
-		return nil
+		return false, nil
 	}
-	return cvUnsupported(model + " does not support forced tool use (tool_choice='required' or a named tool). " +
+	if drop {
+		return true, nil
+	}
+	return false, cvUnsupported(model + " does not support forced tool use (tool_choice='required' or a named tool). " +
 		"Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set " +
 		"`litellm.drop_params = True` to downgrade to 'auto' automatically.")
 }
@@ -274,7 +297,7 @@ func (m *cvMapper) thinking(value any) error {
 		return nil
 	}
 	out["thinking"] = value
-	return cvTranslateLegacyThinking(model, out)
+	return cvTranslateLegacyThinking(model, out, m.drop)
 }
 
 // cvCapThinkingBudget is cap_thinking_budget_to_max_tokens; false means thinking is dropped.
@@ -293,8 +316,9 @@ func cvCapThinkingBudget(thinking map[string]any, maxTokens any) (map[string]any
 	return map[string]any{"type": cvGetOr(thinking, "type", "enabled"), "budget_tokens": maxN - 1}, true
 }
 
-// cvTranslateLegacyThinking is translate_legacy_thinking_for_adaptive_model.
-func cvTranslateLegacyThinking(model string, out map[string]any) error {
+// cvTranslateLegacyThinking is translate_legacy_thinking_for_adaptive_model. A budget that is no
+// number is refused, or with drop left out: the model then picks the effort.
+func cvTranslateLegacyThinking(model string, out map[string]any, drop bool) error {
 	if !cmHas(model, capAdaptiveThinking) || cmHas(model, capLegacyThinking) {
 		return nil
 	}
@@ -303,7 +327,7 @@ func cvTranslateLegacyThinking(model string, out map[string]any) error {
 		return nil
 	}
 	budget, err := cvLegacyBudget(cvGetOr(thinking, "budget_tokens", int64(0)))
-	if err != nil {
+	if err != nil && !drop {
 		return err
 	}
 	adaptive := map[string]any{}
@@ -317,6 +341,9 @@ func cvTranslateLegacyThinking(model string, out map[string]any) error {
 		adaptive["display"] = d
 	}
 	out["thinking"] = adaptive
+	if err != nil {
+		return nil
+	}
 	effort := "low"
 	switch {
 	case budget >= cvEffortBudgets["xhigh"] && cmHas(model, capEffortXhigh):
@@ -334,7 +361,7 @@ func cvTranslateLegacyThinking(model string, out map[string]any) error {
 	return nil
 }
 
-// cvLegacyBudget is _legacy_budget_tokens with drop_params False.
+// cvLegacyBudget is the legacy thinking budget as a number.
 func cvLegacyBudget(v any) (int64, error) {
 	if _, isBool := v.(bool); !isBool {
 		if f, ok := pyvalue.Float(v); ok {
@@ -454,6 +481,9 @@ func (m *cvMapper) serviceTier(value any) error {
 			m.out["serviceTier"] = map[string]any{"type": tier}
 			return nil
 		}
+	}
+	if m.drop {
+		return nil
 	}
 	return cvUnsupported(m.model + " does not support service_tier=" + cvPyRepr(value) +
 		" on this Bedrock route, which takes auto, standard, or one of " + strings.Join(cvServiceTiers, ", ") +
