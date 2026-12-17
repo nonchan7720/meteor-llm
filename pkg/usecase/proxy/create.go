@@ -78,6 +78,9 @@ type call struct {
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
 	failureLogged, attemptLogged, ended, served bool
+	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
+	// proxy's: the call is refused before a deployment is asked
+	unreadable, unknownModel bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -349,7 +352,9 @@ func (c *call) parse() error {
 	dec.UseNumber()
 	var body map[string]any
 	if err := dec.Decode(&body); err != nil || body == nil {
-		return badRequest("invalid JSON body: the request body must be a JSON object")
+		c.unreadable = true
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException",
+			Detail: "invalid JSON body: the request body must be a JSON object"}
 	}
 	c.req.Body = body
 	model, _ := body["model"].(string)
@@ -368,7 +373,9 @@ func (c *call) parse() error {
 
 	dep, ok := c.s.deployments.Find(model)
 	if !ok {
-		return badRequest(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model))
+		c.unknownModel = true
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError",
+			Detail: fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model)}
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
 		// the response id names the deployment that holds the conversation: the call stays on it
@@ -932,6 +939,8 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		UpstreamModel:       c.deployment.UpstreamModel,
 		ModelID:             c.deployment.ID,
 		RequesterIP:         c.in.RequesterIP,
+		NoModel:             c.unknownModel,
+		Unreadable:          c.unreadable,
 	}
 }
 

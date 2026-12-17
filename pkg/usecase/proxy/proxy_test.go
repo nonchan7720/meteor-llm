@@ -397,6 +397,44 @@ func TestBadRequests(t *testing.T) {
 	}
 }
 
+// A call refused before the proxy found its model is logged as LiteLLM logs it: a model it does not
+// know as ProxyModelNotFoundError, with no model group or parameters; a body it cannot read as
+// ProxyException, without the requester's details.
+func TestBadRequestsLogged(t *testing.T) {
+	for _, tt := range []struct {
+		ct                hook.CallType
+		body, class       string
+		noModel, unreadOK bool
+	}{
+		{hook.CallTypeAnthropicMessages, `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`, "ProxyModelNotFoundError", true, false},
+		{hook.CallTypeResponses, `{"model":`, "ProxyException", false, true},
+	} {
+		e := newEnv(t)
+		err := e.svc.Create(context.Background(), proxy.CallInput{
+			CallType: tt.ct, Route: "/route", Body: []byte(tt.body), RequesterIP: "10.0.0.1",
+			Header: http.Header{"User-Agent": {"ua/1"}}, Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"},
+		}, httptest.NewRecorder())
+		if err == nil {
+			t.Fatalf("%s: no error", tt.body)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 {
+			t.Fatalf("%s: %d failures logged", tt.body, len(e.rec.failures))
+		}
+		p := e.rec.failures[0].Payload
+		if p.ErrorInformation.ErrorClass != tt.class {
+			t.Errorf("%s: logged as %s", tt.body, p.ErrorInformation.ErrorClass)
+		}
+		if tt.noModel && (p.ModelGroup != "" || len(p.ModelParameters) != 0 || p.Model != "nope") {
+			t.Errorf("%s: model %q, group %q, parameters %v", tt.body, p.Model, p.ModelGroup, p.ModelParameters)
+		}
+		if read := p.RequesterIPAddress == "10.0.0.1" && p.UserAgent == "ua/1"; read == tt.unreadOK ||
+			(tt.unreadOK && (p.RequesterIPAddress != "" || p.UserAgent != "")) {
+			t.Errorf("%s: requester %q, %q", tt.body, p.RequesterIPAddress, p.UserAgent)
+		}
+	}
+}
+
 func sseBody(events ...string) string {
 	var b strings.Builder
 	for _, e := range events {

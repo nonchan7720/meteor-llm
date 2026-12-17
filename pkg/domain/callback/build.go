@@ -35,6 +35,12 @@ type PayloadInput struct {
 	// ModelID identifies the deployment.
 	ModelID     string
 	RequesterIP string
+	// NoModel says the call names no model the proxy knows: LiteLLM's log of it names no model group
+	// and has no model parameters, as no deployment was asked.
+	NoModel bool
+	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
+	// message and none of the requester's details, which it had not read yet.
+	Unreadable bool
 	// Counted is the usage of a stream cut short, which has no response to read it from: what the
 	// proxy counted of it. It is logged in place of the response's.
 	Counted *CountedUsage
@@ -110,7 +116,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if req == nil {
 		req = &hook.Request{}
 	}
-	userAgent := req.Headers.Get("User-Agent")
+	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
+	if in.Unreadable {
+		userAgent, requesterIP = "", ""
+	}
 	model := in.UpstreamModel
 	if model == "" {
 		model = req.Model
@@ -142,8 +151,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		APIBase:            in.APIBase,
 		RequestTags:        requestTags(req, userAgent),
 		EndUser:            OptionalString(endUser),
-		RequesterIPAddress: in.RequesterIP,
-		UserAgent:          userAgent,
+		RequesterIPAddress: OptionalString(requesterIP),
+		UserAgent:          OptionalString(userAgent),
 		Messages:           messages(req),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
@@ -155,8 +164,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			UserAPIKeyTeamID:       OptionalString(req.Auth.TeamID),
 			UserAPIKeyEndUserID:    OptionalString(endUser),
 			UserAPIKeyRequestRoute: req.Route,
-			RequesterIPAddress:     in.RequesterIP,
-			UserAgent:              userAgent,
+			RequesterIPAddress:     OptionalString(requesterIP),
+			UserAgent:              OptionalString(userAgent),
 			RequesterMetadata:      requesterMetadata,
 			RequesterCustomHeaders: map[string]string{},
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
@@ -174,13 +183,21 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if !in.CompletionStartTime.IsZero() {
 		p.CompletionStartTime = seconds(in.CompletionStartTime)
 	}
-	for k, v := range req.Body {
-		if !contentKeys[k] {
-			p.ModelParameters[k] = v
+	switch {
+	case in.NoModel:
+		p.ModelGroup = ""
+	case in.Unreadable:
+		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+		p.Metadata.RequesterCustomHeaders = nil
+	default:
+		for k, v := range req.Body {
+			if !contentKeys[k] {
+				p.ModelParameters[k] = v
+			}
 		}
-	}
-	if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages {
-		p.ModelParameters["stream"] = false
+		if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages {
+			p.ModelParameters["stream"] = false
+		}
 	}
 	if req.Stream || in.Err != nil {
 		// LiteLLM leaves it unset only on a successful call that was not streamed

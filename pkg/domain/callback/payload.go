@@ -46,8 +46,8 @@ type StandardLoggingPayload struct {
 	SavedCacheCost      float64                     `json:"saved_cache_cost"`
 	RequestTags         []string                    `json:"request_tags"`
 	EndUser             OptionalString              `json:"end_user"`
-	RequesterIPAddress  string                      `json:"requester_ip_address"`
-	UserAgent           string                      `json:"user_agent"`
+	RequesterIPAddress  OptionalString              `json:"requester_ip_address"`
+	UserAgent           OptionalString              `json:"user_agent"`
 	Messages            any                         `json:"messages"`
 	Response            any                         `json:"response"`
 	ErrorStr            *string                     `json:"error_str"`
@@ -102,8 +102,8 @@ type Metadata struct {
 	UserAPIKeyTeamID       OptionalString    `json:"user_api_key_team_id"`
 	UserAPIKeyEndUserID    OptionalString    `json:"user_api_key_end_user_id"`
 	UserAPIKeyRequestRoute string            `json:"user_api_key_request_route"`
-	RequesterIPAddress     string            `json:"requester_ip_address"`
-	UserAgent              string            `json:"user_agent"`
+	RequesterIPAddress     OptionalString    `json:"requester_ip_address"`
+	UserAgent              OptionalString    `json:"user_agent"`
 	RequesterMetadata      map[string]any    `json:"requester_metadata"`
 	RequesterCustomHeaders map[string]string `json:"requester_custom_headers"`
 	AppliedGuardrails      []string          `json:"applied_guardrails"`

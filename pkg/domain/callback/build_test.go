@@ -41,7 +41,7 @@ func TestNewPayloadSuccess(t *testing.T) {
 	if p.Model != "anthropic/claude-x" || p.ModelGroup != "claude" || p.CustomLLMProvider != "anthropic" || p.APIBase != "https://api.anthropic.com" {
 		t.Errorf("model: %+v", p)
 	}
-	if p.Metadata.UserAPIKeyHash != "h" || p.Metadata.UserAgent != "ua" || p.RequesterIPAddress != "10.0.0.1" || p.Metadata.UserAPIKeyRequestRoute != "/v1/messages" {
+	if p.Metadata.UserAPIKeyHash != "h" || string(p.Metadata.UserAgent) != "ua" || p.RequesterIPAddress != "10.0.0.1" || p.Metadata.UserAPIKeyRequestRoute != "/v1/messages" {
 		t.Errorf("metadata: %+v", p.Metadata)
 	}
 	if len(p.RequestTags) != 3 || p.RequestTags[2] != "User-Agent: ua" || p.StatusFields.GuardrailStatus != hook.GuardrailSuccess {
@@ -352,6 +352,46 @@ func TestNewPayloadEstimatedChatUsage(t *testing.T) {
 	} {
 		if g := lookup(got, path); g != want {
 			t.Errorf("%s: %s, want %s", path, g, want)
+		}
+	}
+}
+
+// TestNewPayloadRefusedBeforeRouting: a call refused before the proxy found its model is logged as
+// LiteLLM logs it: a model it does not know has no model group and no model parameters; a body it
+// could not read has LiteLLM's default message and none of the requester's details.
+func TestNewPayloadRefusedBeforeRouting(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "nope",
+		Headers: http.Header{"User-Agent": {"ua/1"}}, Body: map[string]any{"model": "nope", "max_tokens": 5, "messages": []any{}}}
+	unknown := marshal(t, callback.NewPayload(callback.PayloadInput{
+		Request: req, Err: &hook.HTTPError{StatusCode: 400, Class: "ProxyModelNotFoundError", Detail: "no such model"},
+		RequesterIP: "127.0.0.1", NoModel: true,
+	}))
+	unread := marshal(t, callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Headers: http.Header{"User-Agent": {"ua/1"}}},
+		Err:     &hook.HTTPError{StatusCode: 400, Class: "ProxyException", Detail: "invalid JSON"}, RequesterIP: "127.0.0.1", Unreadable: true,
+	}))
+	for _, tt := range []struct {
+		got        map[string]any
+		path, want string
+	}{
+		{unknown, "model", `"nope"`},
+		{unknown, "model_group", `""`},
+		{unknown, "model_parameters", `{}`},
+		{unknown, "error_information.error_class", `"ProxyModelNotFoundError"`},
+		{unknown, "error_information.llm_provider", `""`},
+		{unknown, "requester_ip_address", `"127.0.0.1"`},
+		{unknown, "user_agent", `"ua/1"`},
+		{unread, "error_information.error_class", `"ProxyException"`},
+		{unread, "messages", `[{"content":"default-message-value","role":"user"}]`},
+		{unread, "requester_ip_address", `null`},
+		{unread, "user_agent", `null`},
+		{unread, "request_tags", `[]`},
+		{unread, "metadata.requester_ip_address", `null`},
+		{unread, "metadata.user_agent", `null`},
+		{unread, "metadata.requester_custom_headers", `null`},
+	} {
+		if g := lookup(tt.got, tt.path); g != tt.want {
+			t.Errorf("%s: %s, want %s", tt.path, g, tt.want)
 		}
 	}
 }

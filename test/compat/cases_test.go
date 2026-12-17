@@ -383,9 +383,9 @@ func TestProxyEdges(t *testing.T) {
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
-		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}},
-		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
-		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}},
+		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}, logs: 1},
+		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}, logs: 1},
+		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}, logs: 1},
 		{
 			name:    "messages/upstream-429",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
