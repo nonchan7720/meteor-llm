@@ -26,6 +26,12 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
+		reason: "usage-based-routing-v2: a deployment with rpm N takes N calls a minute; LiteLLM's selection " +
+			"leaves it out once N-1 are counted (rpm + 1 >= N), one call short of what its own pre-call check admits",
+		paths: []string{"$.responses[1].*", "$.upstream[1]"},
+		tests: []string{"TestRouterLoad/usage/rpm"},
+	},
+	{
 		reason: "max_parallel_requests: a deployment's slot is held until its stream ends, as LiteLLM holds it " +
 			"for a chat stream; LiteLLM gives it back once a Responses or Messages stream starts, so the limit " +
 			"only bounds how many of those start (its own slots.py says it should not)",

@@ -28,15 +28,20 @@ func newLoad() *load {
 
 // start picks a deployment of the candidates with choose and counts a call to it in flight, at
 // once, so concurrent picks see each other. It returns the deployment and the function that ends
-// the call; a deployment whose slots are all in use refuses the call with LiteLLM's 429.
-func (l *load) start(group string, candidates []llm.Deployment, choose func(inFlight []int) int, limit func(llm.Deployment) int) (llm.Deployment, func(), error) {
+// the call; a deployment whose slots are all in use refuses the call with LiteLLM's 429, and the
+// error of a choose that picked none is returned as it is.
+func (l *load) start(group string, candidates []llm.Deployment, choose func(inFlight []int) (int, error), limit func(llm.Deployment) int) (llm.Deployment, func(), error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	counts := make([]int, len(candidates))
 	for i, d := range candidates {
 		counts[i] = l.inGroup[groupDeployment{group, d.ID}]
 	}
-	d := candidates[choose(counts)]
+	i, err := choose(counts)
+	if err != nil {
+		return llm.Deployment{}, nil, err
+	}
+	d := candidates[i]
 	if n := limit(d); n != 0 && l.inDeployment[d.ID] >= n {
 		return d, nil, Unsent(&hook.ProxyError{
 			StatusCode: http.StatusTooManyRequests,

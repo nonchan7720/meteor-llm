@@ -1,0 +1,240 @@
+package router_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+)
+
+func strategy(name string) router.Settings {
+	s := router.DefaultSettings()
+	s.Strategy = name
+	return s
+}
+
+// answer serves a call that takes took on the clock and reports o.
+func answer(t *testing.T, r *router.Router, c *clock, call router.Call, took time.Duration, o router.Outcome) string {
+	t.Helper()
+	res := served(t, r, call)
+	c.at = c.at.Add(took)
+	o.Answered = true
+	res.Done(o)
+	return res.Deployment.ID
+}
+
+// Latency-based routing tries each deployment it has not measured before the measured ones, then
+// keeps to the fastest: by seconds per output token.
+func TestLatencyKeepsToTheFastest(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
+	call := router.Call{Group: "g"}
+	got := []string{
+		answer(t, r, c, call, 4*time.Second, router.Outcome{OutputTokens: 4}), // a: 1 s a token
+		answer(t, r, c, call, 2*time.Second, router.Outcome{OutputTokens: 1}), // b: 2 s a token
+	}
+	c.random = 0.99
+	for range 2 {
+		got = append(got, answer(t, r, c, call, time.Second, router.Outcome{OutputTokens: 1}))
+	}
+	if want := []string{"a", "b", "a", "a"}; !equal(got, want) {
+		t.Errorf("picked %v, want %v", got, want)
+	}
+}
+
+// The buffer widens the band picked from at random: within lowest*(1+buffer).
+func TestLatencyBuffer(t *testing.T) {
+	for _, tc := range []struct {
+		buffer float64
+		want   string
+	}{{0, "a"}, {0.5, "b"}} {
+		s := strategy(router.LatencyBased)
+		s.StrategyArgs.LowestLatencyBuffer = tc.buffer
+		r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+		call := router.Call{Group: "g"}
+		answer(t, r, c, call, time.Second, router.Outcome{})
+		answer(t, r, c, call, 1400*time.Millisecond, router.Outcome{})
+		c.random = 0.99
+		if got := answer(t, r, c, call, 0, router.Outcome{}); got != tc.want {
+			t.Errorf("buffer %v: picked %s, want %s", tc.buffer, got, tc.want)
+		}
+	}
+}
+
+// A streamed call ranks deployments by their time to first token; one with none yet by its latency.
+func TestLatencyStreamByTimeToFirstToken(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
+	stream := router.Call{Group: "g", Stream: true}
+	// a answers its first token late, b early; a is faster over the whole response
+	start := c.at
+	answer(t, r, c, stream, 2*time.Second, router.Outcome{FirstByte: start.Add(1900 * time.Millisecond), OutputTokens: 100})
+	start = c.at
+	answer(t, r, c, stream, 5*time.Second, router.Outcome{FirstByte: start.Add(100 * time.Millisecond), OutputTokens: 100})
+	if got := answer(t, r, c, stream, 0, router.Outcome{}); got != "b" {
+		t.Errorf("stream picked %s, want b (first token sooner)", got)
+	}
+	if got := answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{}); got != "a" {
+		t.Errorf("non-stream picked %s, want a (less time a token)", got)
+	}
+}
+
+// A timeout sets the deployment back as if it took 1000 seconds; a call given up teaches nothing.
+func TestLatencyTimeoutAndGivenUp(t *testing.T) {
+	s := strategy(router.LatencyBased)
+	s.DisableCooldowns = true
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+	call := router.Call{Group: "g"}
+	answer(t, r, c, call, time.Second, router.Outcome{})
+	answer(t, r, c, call, 2*time.Second, router.Outcome{})
+	sc := &script{errs: []error{failClass(408, "Timeout")}}
+	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil || !equal(sc.got, []string{"a", "b"}) {
+		t.Fatalf("%v, went to %v", err, sc.got)
+	}
+	res := served(t, r, call)
+	res.Done(router.Outcome{}) // given up: b keeps its 2 s
+	if res.Deployment.ID != "b" {
+		t.Errorf("after a's timeout picked %s, want b", res.Deployment.ID)
+	}
+}
+
+// Latency-based routing skips a deployment whose tpm (with the request's estimate) or rpm the
+// minute's answered calls leave no room for; with none left the call is refused for the router's
+// cooldown time. 0 is no limit.
+func TestLatencyLimits(t *testing.T) {
+	a, b := dep("g", "a"), dep("g", "b")
+	a.Routing.TPM, b.Routing.RPM = new(100.0), new(1.0)
+	r, c := newRouter(t, []llm.Deployment{a, b}, strategy(router.LatencyBased))
+	call := router.Call{Group: "g", NumRetries: new(0), InputTokens: func() int { return 50 }}
+	answer(t, r, c, call, time.Second, router.Outcome{TotalTokens: 60}) // a: 60 + 50 > 100 from now
+	answer(t, r, c, call, time.Second, router.Outcome{})                // b: its 1 call this minute
+	_, err := r.Run(context.Background(), call, (&script{}).attempt)
+	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
+	if !ok || nd.StatusCode != 429 || nd.Type != "rate_limit_error" || nd.RetryAfter != 5 {
+		t.Fatalf("%v, want a 429 rate_limit_error for 5 seconds", err)
+	}
+	c.at = c.at.Add(time.Minute)
+	if got := answer(t, r, c, call, 0, router.Outcome{}); got != "a" {
+		t.Errorf("next minute picked %s, want a", got)
+	}
+	zero := dep("h", "z")
+	zero.Routing.TPM, zero.Routing.RPM = new(0.0), new(0.0)
+	r, c = newRouter(t, []llm.Deployment{zero}, strategy(router.LatencyBased))
+	if got := answer(t, r, c, router.Call{Group: "h", InputTokens: func() int { return 50 }}, 0, router.Outcome{}); got != "z" {
+		t.Errorf("tpm and rpm 0 picked %s", got)
+	}
+}
+
+// The samples of a group are forgotten ttl after the first.
+func TestLatencyTTL(t *testing.T) {
+	s := strategy(router.LatencyBased)
+	s.StrategyArgs.TTL = 10 * time.Second
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+	call := router.Call{Group: "g"}
+	answer(t, r, c, call, 3*time.Second, router.Outcome{})
+	answer(t, r, c, call, time.Second, router.Outcome{})
+	if got := answer(t, r, c, call, 0, router.Outcome{}); got != "b" {
+		t.Fatalf("picked %s, want b", got)
+	}
+	c.at = c.at.Add(10 * time.Second)
+	if got := answer(t, r, c, call, 0, router.Outcome{}); got != "a" {
+		t.Errorf("after the ttl picked %s, want a (unmeasured again)", got)
+	}
+}
+
+// Usage-based routing picks at random among the deployments with the fewest tokens this minute.
+func TestUsagePicksTheFewestTokens(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b"), dep("g", "c")}, strategy(router.UsageBasedV2))
+	call := router.Call{Group: "g"}
+	got := []string{answer(t, r, c, call, 0, router.Outcome{TotalTokens: 100})}
+	c.random = 0.99
+	got = append(got, answer(t, r, c, call, 0, router.Outcome{TotalTokens: 50}))
+	got = append(got, answer(t, r, c, call, 0, router.Outcome{TotalTokens: 10}))
+	got = append(got, answer(t, r, c, call, 0, router.Outcome{}))
+	if want := []string{"a", "c", "b", "b"}; !equal(got, want) {
+		t.Errorf("picked %v, want %v", got, want)
+	}
+	c.at = c.at.Add(time.Minute)
+	if got := answer(t, r, c, call, 0, router.Outcome{}); got != "c" {
+		t.Errorf("next minute picked %s, want c (all at 0)", got)
+	}
+}
+
+// A deployment at its rpm, or with no room for the request's tokens, is not picked; with none left
+// the call is refused with a 429 that asks for a minute, retried as a provider's would be and not
+// cooled down.
+func TestUsageNoRoom(t *testing.T) {
+	a := dep("g", "a")
+	a.Routing.RPM = new(2.0)
+	r, c := newRouter(t, []llm.Deployment{a}, strategy(router.UsageBasedV2))
+	call := router.Call{Group: "g"}
+	answer(t, r, c, call, 0, router.Outcome{})
+	answer(t, r, c, call, 0, router.Outcome{})
+	sc := &script{}
+	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, sc.attempt)
+	le, ok := errors.AsType[*router.LimitError](err)
+	if !ok || le.StatusCode != 429 || le.Type != "throttling_error" || le.RetryAfterHeader() != "60" || len(sc.got) != 0 {
+		t.Fatalf("%v (sent to %v), want a 429 throttling_error asking for 60 seconds", err, sc.got)
+	}
+	// a retry waits the minute out, and the deployment was not cooled down
+	res, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(1)}, sc.attempt)
+	if err != nil || res.Retries != 1 || len(c.slept) != 1 || c.slept[0] < time.Minute {
+		t.Errorf("%v: retries %d, slept %v, want one retry after a minute", err, res.Retries, c.slept)
+	}
+}
+
+// A request alone over the tpm of every deployment of its group, the cooling ones included, is not
+// retried: it goes to the fallbacks.
+func TestUsageRequestOverEveryTPM(t *testing.T) {
+	a, big := dep("g", "a"), dep("h", "big")
+	a.Routing.TPM, big.Routing.TPM = new(10.0), new(1000.0)
+	s := strategy(router.UsageBasedV2)
+	s.Fallbacks = list(t, `[{"g": ["h"]}]`)
+	r, c := newRouter(t, []llm.Deployment{a, big}, s)
+	sc := &script{}
+	res, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(3), InputTokens: func() int { return 20 }}, sc.attempt)
+	if err != nil || res.Deployment.ID != "big" || len(c.slept) != 0 || res.Fallbacks != 1 {
+		t.Fatalf("%v: served by %q, slept %v", err, res.Deployment.ID, c.slept)
+	}
+	s.Fallbacks = router.FallbackList{}
+	r, _ = newRouter(t, []llm.Deployment{a}, s)
+	_, err = r.Run(context.Background(), router.Call{Group: "g", InputTokens: func() int { return 20 }}, sc.attempt)
+	le, ok := errors.AsType[*router.LimitError](err)
+	if !ok || le.StatusCode != 429 || le.RetryAfterHeader() != "" {
+		t.Errorf("%v, want a 429 that asks for no wait", err)
+	}
+}
+
+// Usage-based routing counts the tokens of calls answered under any strategy, so a request that
+// names it picks by them.
+func TestUsageOverride(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{TotalTokens: 100})
+	if got := answer(t, r, c, router.Call{Group: "g", Strategy: router.UsageBasedV2}, 0, router.Outcome{}); got != "b" {
+		t.Errorf("picked %s, want b", got)
+	}
+}
+
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// A call given up before its response ended teaches latency-based routing nothing.
+func TestLatencyGivenUpTeachesNothing(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
+	res := served(t, r, router.Call{Group: "g"})
+	c.at = c.at.Add(5 * time.Second)
+	res.Done(router.Outcome{})
+	if got := answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{}); got != "a" {
+		t.Errorf("picked %s, want a (still unmeasured)", got)
+	}
+}

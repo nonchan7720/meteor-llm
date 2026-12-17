@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -378,6 +379,52 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 100
     model_info:
       id: router-parallel-tpm
+  - model_name: router-latency
+    litellm_params:
+      model: openai/gpt-latency-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-latency-a
+  - model_name: router-latency
+    litellm_params:
+      model: openai/gpt-latency-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-latency-b
+  - model_name: router-latency-rpm
+    litellm_params:
+      model: openai/gpt-latency-rpm
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 1
+    model_info:
+      id: router-latency-rpm
+  - model_name: router-usage-tpm
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      tpm: 0
+    model_info:
+      id: router-usage-tpm
+  - model_name: router-usage-rpm
+    litellm_params:
+      model: openai/gpt-usage-rpm
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 2
+    model_info:
+      id: router-usage-rpm
+  - model_name: router-usage-claude-tpm
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      tpm: 0
+    model_info:
+      id: router-usage-claude-tpm
 litellm_settings:
   callbacks: ["generic_api"]
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
@@ -565,6 +612,8 @@ type reply struct {
 	Body        string
 	// Delay is how long the upstream waits before it answers.
 	Delay time.Duration
+	// Model, when set, answers only a request for this upstream model.
+	Model string
 }
 
 // received is a request the upstream got.
@@ -620,10 +669,16 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	u.mu.Lock()
 	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body})
+	// the first reply scripted for the request's model, or for any
+	var asked struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(body, &asked)
 	var rep reply
-	ok := len(u.replies) > 0
+	i := slices.IndexFunc(u.replies, func(r reply) bool { return r.Model == "" || r.Model == asked.Model })
+	ok := i >= 0
 	if ok {
-		rep, u.replies = u.replies[0], u.replies[1:]
+		rep, u.replies = u.replies[i], slices.Delete(slices.Clone(u.replies), i, i+1)
 	}
 	u.mu.Unlock()
 	if !ok {

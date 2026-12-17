@@ -109,7 +109,11 @@ func (c *call) stream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) e
 		_, _ = w.Write(raw)
 	}
 	w.Flush()
-	c.log(ctx, tr.classify(failure))
+	failed := tr.classify(failure)
+	if failed == nil {
+		c.done(c.answered(c.response))
+	}
+	c.log(ctx, failed)
 	return nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -249,5 +250,57 @@ func TestRouterCallEndsWithTheBody(t *testing.T) {
 	}
 	if len(e.gw.reqs) != 2 || e.gw.reqs[0].Deployment.ID != "gpt-dep" || e.gw.reqs[1].Deployment.ID != "gpt-dep" {
 		t.Errorf("calls went to %v, want gpt-dep twice", e.gw.reqs)
+	}
+}
+
+// The tokens of a response reach the router, streamed or not: usage-based routing sends the next
+// call to the deployment that has used fewer this minute.
+func TestRouterUsageCountsTheResponseTokens(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		e := routedEnv(t, router.DefaultSettings())
+		if stream {
+			e.gw.reply = reply(200, "text/event-stream", "event: response.completed\n"+
+				`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":90,"total_tokens":100}}}`+"\n\n")
+		} else {
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":90,"total_tokens":100}}`)
+		}
+		body := `{"model":"gpt","input":"x","routing_strategy":"usage-based-routing-v2","stream":` + strconv.FormatBool(stream) + `}`
+		for range 2 {
+			if _, err := e.create(t, hook.CallTypeResponses, body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(e.gw.reqs) != 2 || e.gw.reqs[0].Deployment.ID != "gpt-dep" || e.gw.reqs[1].Deployment.ID != "gpt-dep-2" {
+			t.Errorf("stream %v: calls went to %v, want gpt-dep then gpt-dep-2", stream, e.gw.reqs)
+		}
+	}
+}
+
+// The token counter's estimate of the request is held against the deployments' tpm; without one a
+// request counts no tokens.
+func TestRouterTokenCounter(t *testing.T) {
+	deps := deployments.All()
+	deps[0].Routing.TPM = new(10.0) // gpt-dep, which random 0 picks first
+	for _, tc := range []struct {
+		name    string
+		counter *tokens.Counter
+		want    string
+	}{
+		{"estimate over gpt-dep's tpm", tokens.NewCounter(func(string) int { return 50 }), "gpt-dep-2"},
+		{"no counter", nil, "gpt-dep"},
+	} {
+		e := newEnv(t)
+		r, err := router.New(deps, router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.svc = proxy.New(llm.NewDeployments(deps), e.gw, nil, e.cbs, proxy.WithRouter(r), proxy.WithTokenCounter(tc.counter))
+		e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"usage-based-routing-v2"}`); err != nil {
+			t.Fatal(err)
+		}
+		if req, _ := e.gw.last(t); req.Deployment.ID != tc.want {
+			t.Errorf("%s: went to %s, want %s", tc.name, req.Deployment.ID, tc.want)
+		}
 	}
 }

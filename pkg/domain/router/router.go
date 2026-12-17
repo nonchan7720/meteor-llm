@@ -19,9 +19,12 @@ type Router struct {
 	groups   map[string][]llm.Deployment
 	state    State
 	load     *load
-	random   func() float64
-	now      func() time.Time
-	sleep    func(context.Context, time.Duration) error
+	// latencies and usage are what latency- and usage-based routing learn of the calls served.
+	latencies *latencies
+	usage     *usage
+	random    func() float64
+	now       func() time.Time
+	sleep     func(context.Context, time.Duration) error
 }
 
 // Option sets up a Router.
@@ -41,13 +44,15 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 		return nil, err
 	}
 	r := &Router{
-		settings: settings,
-		groups:   map[string][]llm.Deployment{},
-		state:    NewMemoryState(),
-		load:     newLoad(),
-		random:   rand.Float64,
-		now:      time.Now,
-		sleep:    sleepContext,
+		settings:  settings,
+		groups:    map[string][]llm.Deployment{},
+		state:     NewMemoryState(),
+		load:      newLoad(),
+		latencies: newLatencies(),
+		usage:     newUsage(),
+		random:    rand.Float64,
+		now:       time.Now,
+		sleep:     sleepContext,
 	}
 	for _, d := range deployments {
 		r.groups[d.ModelName] = append(r.groups[d.ModelName], d)
@@ -96,6 +101,9 @@ type pickInput struct {
 	// refused are the call's picks full deployments refused, by deployment id: least-busy counts
 	// them in flight.
 	refused map[string]int
+	// stream is a streamed call; inputTokens estimates its input tokens.
+	stream      bool
+	inputTokens func() int
 }
 
 // candidates are the deployments of the group a call may go to, and the group's cooldowns.
@@ -136,22 +144,39 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 
 // pick chooses the deployment of the call by the strategy and counts the call in flight on it; it
 // returns the function that ends the call there. It fails with the 429 of a group with no
-// deployment left, or of a deployment with no slot left.
+// deployment left, of a deployment with no slot left, or of the limits of the strategy.
 func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, func(), error) {
 	healthy, cooling := r.candidates(ctx, in)
 	if len(healthy) == 0 {
 		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)
 	}
-	choose := func(inFlight []int) int {
-		if strategy == LeastBusy {
+	choose := func(inFlight []int) (int, error) {
+		switch strategy {
+		case LeastBusy:
 			for i, d := range healthy {
 				inFlight[i] += in.refused[d.ID]
 			}
-			return leastBusy(inFlight)
+			return leastBusy(inFlight), nil
+		case LatencyBased:
+			i, ok := r.latencies.choose(in.group, healthy, in.stream, in.tokens(), r.now(), r.settings.StrategyArgs, r.random)
+			if !ok {
+				return 0, r.noDeployments(in.group, nil)
+			}
+			return i, nil
+		case UsageBasedV2:
+			return r.usage.choose(in.group, healthy, r.groups[in.group], in.tokens(), r.now(), r.random)
 		}
-		return r.shuffle(healthy)
+		return r.shuffle(healthy), nil
 	}
 	return r.load.start(in.group, healthy, choose, r.parallelLimit)
+}
+
+// tokens is the call's estimated input tokens; 0 when it has no estimate.
+func (in pickInput) tokens() int {
+	if in.inputTokens == nil {
+		return 0
+	}
+	return in.inputTokens()
 }
 
 // shuffle is simple-shuffle: a random pick weighted by weight, else rpm, else tpm, else even.
@@ -161,8 +186,8 @@ func (r *Router) shuffle(deps []llm.Deployment) int {
 	}
 	for _, metric := range []func(llm.Routing) float64{
 		func(x llm.Routing) float64 { return x.Weight },
-		func(x llm.Routing) float64 { return x.RPM },
-		func(x llm.Routing) float64 { return x.TPM },
+		func(x llm.Routing) float64 { return valueOr(x.RPM, 0) },
+		func(x llm.Routing) float64 { return valueOr(x.TPM, 0) },
 	} {
 		weights := make([]float64, len(deps))
 		var top float64
@@ -189,6 +214,14 @@ func (r *Router) shuffle(deps []llm.Deployment) int {
 		return len(deps) - 1
 	}
 	return int(r.random() * float64(len(deps)))
+}
+
+// valueOr is *p, or def when p is nil.
+func valueOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
 }
 
 // noDeployments is the 429 of a group none of whose deployments may take the call.

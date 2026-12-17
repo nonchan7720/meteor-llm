@@ -9,7 +9,9 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/tokenizer"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/keyadmin"
@@ -62,7 +64,8 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	}
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
-	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes))).Register(a.mux)
+	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
+		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)))).Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)

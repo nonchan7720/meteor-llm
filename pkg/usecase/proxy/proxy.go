@@ -16,6 +16,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 )
 
 // Sink is where the response goes (an http.ResponseWriter that can flush).
@@ -44,6 +45,8 @@ type Proxy struct {
 	gateway     llm.Gateway
 	guardrails  []guardrail.Guardrail
 	callbacks   *callback.Manager
+	// tokens estimates a request's input tokens for the router's tpm limits; nil for none.
+	tokens *tokens.Counter
 }
 
 // Option sets up a Proxy.
@@ -52,6 +55,10 @@ type Option func(*Proxy)
 // WithRouter serves the calls with r (the router of the same deployments) instead of a router with
 // LiteLLM's default settings.
 func WithRouter(r *router.Router) Option { return func(s *Proxy) { s.router = r } }
+
+// WithTokenCounter estimates the input tokens of a request, for the tpm limits of latency- and
+// usage-based routing, with c. Without it a request counts no input tokens.
+func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.tokens = c } }
 
 // New returns the proxy of the deployments. Guardrails run in their order; callbacks log every call
 // and their hooks run on it.

@@ -95,7 +95,7 @@ func TestPickWeights(t *testing.T) {
 	}
 	// rpm weighs when no weight is set: 1:3
 	a, b := dep("h", "a"), dep("h", "b")
-	a.Routing.RPM, b.Routing.RPM = 10, 30
+	a.Routing.RPM, b.Routing.RPM = new(10.0), new(30.0)
 	r, c = newRouter(t, []llm.Deployment{a, b}, router.DefaultSettings())
 	for x, want := range map[float64]string{0.2: "a", 0.3: "b"} {
 		c.random = x
