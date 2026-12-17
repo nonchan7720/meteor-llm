@@ -28,6 +28,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
 )
 
 // Name is the callback name.
@@ -160,9 +161,9 @@ func service() string { return cmp.Or(os.Getenv("DD_SERVICE"), "litellm-server")
 // truncatedJSON is the payload as JSON with messages, response and error_str cut to 10,000
 // characters when longer (LiteLLM's truncate_standard_logging_payload_content). The payload, shared
 // by every callback, is not modified. A field is measured as its JSON text (LiteLLM measures its
-// Python str()).
+// Python str()). Values nested more than 100 levels deep are cut as safe_dumps cuts them.
 func truncatedJSON(p *callback.StandardLoggingPayload) (string, error) {
-	b, err := json.Marshal(p)
+	b, err := safejson.Marshal(p)
 	if err != nil {
 		return "", err
 	}

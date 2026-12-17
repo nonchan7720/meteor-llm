@@ -226,3 +226,39 @@ func TestCloseGivesUpOnAnEndpointThatDoesNotAnswer(t *testing.T) {
 		t.Errorf("Close took %v", d)
 	}
 }
+
+// TestDepthCappedAsLiteLLM checks the payload is encoded as LiteLLM's safe_dumps does: a value more
+// than 100 levels below what is sent (the batch, or the payload alone) is "MaxDepthExceeded".
+func TestDepthCappedAsLiteLLM(t *testing.T) {
+	deep := func() *callback.LogEvent {
+		var v any = 1
+		for range 99 { // model_parameters and 99 levels below it: the leaf is at depth 100 in the payload
+			v = map[string]any{"a": v}
+		}
+		return &callback.LogEvent{Payload: &callback.StandardLoggingPayload{ID: "a", ModelParameters: v.(map[string]any)}}
+	}
+	for _, tt := range []struct {
+		format string
+		capped bool
+	}{
+		{"json_array", true}, // the batch is depth 0, so the leaf is at 101
+		{"ndjson", false},
+		{"single", false},
+	} {
+		t.Run(tt.format, func(t *testing.T) {
+			srv := &server{}
+			ts := httptest.NewServer(srv)
+			defer ts.Close()
+			l := newLogger(t, callback.Settings{"endpoint": ts.URL, "log_format": tt.format})
+			_ = l.LogSuccessEvent(t.Context(), deep())
+			_ = l.Close(t.Context())
+			got := srv.got()
+			if len(got) != 1 {
+				t.Fatalf("requests: %d", len(got))
+			}
+			if capped := strings.Contains(got[0].body, `"a":"MaxDepthExceeded"`); capped != tt.capped {
+				t.Errorf("capped = %v, want %v", capped, tt.capped)
+			}
+		})
+	}
+}
