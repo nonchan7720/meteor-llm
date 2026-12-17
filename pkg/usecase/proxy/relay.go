@@ -148,6 +148,8 @@ type hop struct {
 	started map[string]any
 	// asked is the Responses request the stream answers, when its provider speaks that API
 	asked map[string]any
+	// reported is set once the attempt that opened the stream logged its failure
+	reported bool
 }
 
 // open starts the stream of resp, the attempt at.
@@ -712,7 +714,10 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	if h.readErr != nil {
 		err := h.readFailure(ctx)
 		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
+			// answered with the failure, which is logged as the stream's
 			cs.attempted(cs.fallbacks)
+			c.logStream(ctx, h, err)
+			c.ended = true
 			return err
 		}
 		return cs.end(ctx, h, err)

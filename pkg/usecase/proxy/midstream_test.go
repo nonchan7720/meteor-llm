@@ -83,8 +83,9 @@ func TestMidStreamBeforeOutputFallsBack(t *testing.T) {
 	if len(e.rec.successes) != 1 || len(e.rec.failures) != 1 {
 		t.Fatalf("logged %d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
 	}
-	if f, ok := e.rec.failures[0].Payload, e.rec.successes[0].Payload; f.ModelID != "gpt-dep" || ok.ModelGroup != "gpt-b" {
-		t.Errorf("failure on %s, success of %s", f.ModelID, ok.ModelGroup)
+	if f, ok := e.rec.failures[0].Payload, e.rec.successes[0].Payload; f.ModelID != "gpt-dep" || ok.ModelGroup != "gpt-b" ||
+		f.ErrorInformation.ErrorClass != "MidStreamFallbackError" || f.CompletionTokens != 0 {
+		t.Errorf("failure %s on %s (%d tokens), success of %s", f.ErrorInformation.ErrorClass, f.ModelID, f.CompletionTokens, ok.ModelGroup)
 	}
 }
 

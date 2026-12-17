@@ -115,6 +115,10 @@ func Unsent(err error) error {
 	return unsentError{err}
 }
 
+// IsFinal is whether err ends the call as it is (see Final): a verdict on the call, not a failure
+// of the attempt.
+func IsFinal(err error) bool { return FailureOf(err).final }
+
 // FailureOf reads a failed attempt's error.
 func FailureOf(err error) Failure {
 	if ue, ok := errors.AsType[unsentError](err); ok {

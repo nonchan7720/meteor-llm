@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,8 +75,9 @@ type call struct {
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
-	// failure before its stream was; served once an attempt served the call
-	failureLogged, attemptLogged, served bool
+	// failure before its stream was, ended once the call's end was logged with its last stream's
+	// failure; served once an attempt served the call
+	failureLogged, attemptLogged, ended, served bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -177,7 +179,8 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	if c.continuation == nil {
 		// LiteLLM's router logs an attempt that fails as it fails (a continuation's, the cut)
 		defer func() {
-			if err != nil {
+			// a verdict on the call (a during_call guardrail's) is the call's to log
+			if err != nil && !router.IsFinal(err) {
 				c.logAttempt(ctx, err)
 			}
 		}()
@@ -777,7 +780,9 @@ func (c *call) log(ctx context.Context, err error) {
 		p.ModelGroup = c.servedGroup
 	}
 	if err != nil {
-		c.logFailure(ctx, in, p, failedCall)
+		if !c.ended {
+			c.logFailure(ctx, in, p, failedCall)
+		}
 		return
 	}
 	for k := range p.ModelParameters {
@@ -843,11 +848,14 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 // logAttempt logs an attempt that failed with err, on its deployment.
 func (c *call) logAttempt(ctx context.Context, err error) {
 	if ce, ok := errors.AsType[*cutError](err); ok {
+		ce.hop.reported = true
 		in, p := c.streamFailure(ce.hop, ce.err)
 		c.logFailure(ctx, in, p, failedStream)
 		return
 	}
 	in := c.payloadInput(err)
+	// the call goes on: the row keeps the request as it is now
+	in.Request = c.snapshot()
 	p := c.payload(in)
 	p.ModelGroup = c.deployment.ModelName
 	c.logFailure(ctx, in, p, failedAttempt)
@@ -858,6 +866,10 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 // stream's failure (see streamFailure); any other failure as the call's. A Messages stream that
 // relayed the provider's error event is a failure too, which LiteLLM logs as a success.
 func (c *call) logStream(ctx context.Context, h *hop, err error) {
+	if h.reported {
+		// the attempt logged the stream's failure as it failed
+		return
+	}
 	if _, dropped := h.dropped(); dropped || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
 		in, p := c.streamFailure(h, err)
 		c.logFailure(ctx, in, p, failedStream)
@@ -871,14 +883,25 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callback.StandardLoggingPayload) {
 	c.deployment, c.endpoint = h.deployment, h.resp.URL
 	in := c.payloadInput(h.logged(err))
-	req := *c.req
-	// logged by the router, not by the stream
+	// logged by the router, not by the stream; the call may go on, so the row keeps the request
+	// as it is now
+	req := c.snapshot()
 	req.Stream = false
-	in.Request = &req
+	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
 	p.ModelGroup = h.deployment.ModelName
 	return in, p
+}
+
+// snapshot is a copy of the request that later attempts do not change (a during_call guardrail
+// rewrites the body), for a log emitted while the call goes on: callbacks read it concurrently.
+func (c *call) snapshot() *hook.Request {
+	req := *c.req
+	req.Body = deepCopy(c.req.Body)
+	req.Metadata = deepCopy(c.req.Metadata)
+	req.GuardrailInformation = slices.Clone(c.req.GuardrailInformation)
+	return &req
 }
 
 func (c *call) payloadInput(err error) callback.PayloadInput {
