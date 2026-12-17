@@ -159,13 +159,15 @@ func TestProxyLogsAuthFailures(t *testing.T) {
 	if len(f.logs) != 2 {
 		t.Fatalf("%d failures logged", len(f.logs))
 	}
-	if got := string(f.logs[0].Payload.Metadata.UserAPIKeyHash); got != apikey.Hash("sk-wrong") {
-		t.Errorf("key hash %q", got)
+	// the callbacks run concurrently: the logs arrive in either order
+	hashes := map[string]bool{}
+	for _, l := range f.logs {
+		hashes[string(l.Payload.Metadata.UserAPIKeyHash)] = true
+		if got := l.Payload.ModelGroup; got != "gpt" {
+			t.Errorf("model group %q", got)
+		}
 	}
-	if got := f.logs[1].Payload.Metadata.UserAPIKeyHash; got != "" {
-		t.Errorf("key hash without a key %q", got)
-	}
-	if got := f.logs[0].Payload.ModelGroup; got != "gpt" {
-		t.Errorf("model group %q", got)
+	if !hashes[apikey.Hash("sk-wrong")] || !hashes[""] {
+		t.Errorf("key hashes %v, want the wrong key's and none", hashes)
 	}
 }
