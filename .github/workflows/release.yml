@@ -2,7 +2,7 @@ name: release
 
 # release-please keeps a release PR open from Conventional Commits; merging it tags vX.Y.Z and
 # creates the GitHub release, and goreleaser then attaches the binaries and pushes the image to
-# ghcr.io/nonchan7720/meteor-llm. Every other push builds a prerelease v<manifest>-dev.<short sha>
+# ghcr.io/nonchan7720/meteor-llm. Every other push builds a prerelease v<manifest>-dev.g<short sha>
 # (and its image, without the latest tag).
 on:
   push:
@@ -66,7 +66,8 @@ jobs:
         run: |
           BASE=$(jq -r '."."' release-please/manifest.json)
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
-          git tag "v${BASE}-dev.${SHORT_SHA}"
+          # "g" before the hash: semver forbids a numeric identifier with a leading zero (0412345)
+          git tag "v${BASE}-dev.g${SHORT_SHA}"
       # a multi-platform image needs a BuildKit builder (the docker driver builds one platform);
       # the Dockerfile only copies the binaries, so no emulation is needed. BuildKit pinned by digest.
       - name: Set up the image builder

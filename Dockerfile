@@ -7,7 +7,8 @@ ARG TARGETPLATFORM
 COPY ${TARGETPLATFORM}/meteor-llm /usr/local/bin/meteor-llm
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/meteor-llm/
 
-USER nonroot:nonroot
+# numeric, so a runtime can check it is not root (Kubernetes runAsNonRoot): the base image's nonroot
+USER 65532:65532
 EXPOSE 4000
 ENTRYPOINT ["/usr/local/bin/meteor-llm"]
 CMD ["proxy"]

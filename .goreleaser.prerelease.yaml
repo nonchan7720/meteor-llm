@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Dev build of every push that is not a release (tag v<manifest>-dev.<sha>).
+# Dev build of every push that is not a release (tag v<manifest>-dev.g<sha>).
 # Same as .goreleaser.yaml except release.prerelease: true and the image tags (no latest);
 # keep the two in sync.
 version: 2

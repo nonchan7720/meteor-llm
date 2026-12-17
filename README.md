@@ -18,7 +18,7 @@ docker run --rm -p 4000:4000 -v "$PWD/config.yaml:/config.yaml:ro" \
 - **イメージ:** [distroless](https://github.com/GoogleContainerTools/distroless) の static をベースにしています。シェルはなく、nonroot ユーザーで動きます。既定のコマンドは `proxy` です。
 - **タグ:**
   - リリースごとに `X.Y.Z`・`X.Y`・`latest` を付けます。
-  - `main` への push ごとに開発版 `X.Y.Z-dev.<commit>` も出します（`latest` は付けません）。
+  - `main` への push ごとに開発版 `X.Y.Z-dev.g<commit>` も出します（`latest` は付けません）。
 - **ライセンス表記:** アーカイブとイメージ（`/usr/share/doc/meteor-llm/`）には、`LICENSE` と、同梱する Go モジュールのライセンスをまとめた `THIRD_PARTY_NOTICES.md` を入れています。
 - **バージョン:** `meteor-llm version`（または `--version`）で表示します。
 
@@ -149,7 +149,7 @@ mise run ci           # tidy / vet / lint / test / build / licenses:check / rele
 
 - **リリース PR:** release-please が Conventional Commits の PR タイトル（squash したコミット）からリリース PR を作り、更新し続けます。
 - **リリースされるもの:** リリース PR をマージすると、release-please がタグ `vX.Y.Z` と GitHub Release を作ります。GoReleaser がそこにバイナリを付け、イメージを GHCR に push します。
-- **開発版:** それ以外の `main` への push ごとに、開発版 `v<最新の版>-dev.<commit>` をプレリリースとして出します。
+- **開発版:** それ以外の `main` への push ごとに、開発版 `v<最新の版>-dev.g<commit>` をプレリリースとして出します。
 - **必要な設定:** ワークフローは GitHub App のトークンを使います。リポジトリの secrets `RELEASE_PLEASE_CLIENT_ID` と `RELEASE_PLEASE_APP_PRIVATE_PEM` に設定してください。
 - **ローカルでの確認:**
   - `mise run release:snapshot`: 公開せずに `dist/` にアーカイブとイメージを作ります（Docker と buildx が必要）。
