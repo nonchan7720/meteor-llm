@@ -167,6 +167,24 @@ func (s *Store) IncrBy(ctx context.Context, key string, by float64, ttl time.Dur
 	return total, err
 }
 
+// incrementWithFloor is LiteLLM's _INCREMENT_WITH_FLOOR_LUA, byte for byte.
+const incrementWithFloor = "local count = redis.call('INCRBY', KEYS[1], ARGV[1]) " +
+	"if count < 0 then count = redis.call('INCRBY', KEYS[1], -count) end " +
+	"if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end " +
+	"return count"
+
+// IncrFloor adds delta to the key, never below 0, and gives a key without a time to live ttl, in
+// one script (EVAL) as LiteLLM does.
+func (s *Store) IncrFloor(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
+	var n int64
+	err := s.call(func() error {
+		var err error
+		n, err = s.client.Eval(ctx, incrementWithFloor, []string{s.key(key)}, delta, int64(ttl/time.Second)).Int64()
+		return err
+	})
+	return n, err
+}
+
 // call runs f unless the breaker is open, and counts its failure.
 func (s *Store) call(f func() error) error {
 	if !s.allow() {

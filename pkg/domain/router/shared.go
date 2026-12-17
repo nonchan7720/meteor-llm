@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -16,7 +17,14 @@ type Store interface {
 	// IncrBy adds by to the key and returns its total; a key that has no time to live yet gets ttl
 	// (in whole seconds).
 	IncrBy(ctx context.Context, key string, by float64, ttl time.Duration) (float64, error)
+	// IncrFloor adds delta to the key, never taking it below 0, and returns its total; a key that
+	// has no time to live yet gets ttl (LiteLLM's increment_with_floor).
+	IncrFloor(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
 }
+
+// inFlightTTL is how long a shared count of calls in flight lives from its first call
+// (IN_FLIGHT_COUNT_TTL_SECONDS).
+const inFlightTTL = time.Hour
 
 // cooldownReadEvery is how often an instance reads the store for a deployment it holds no
 // cooldown of (DEFAULT_COOLDOWN_REDIS_READ_INTERVAL_SECONDS).
@@ -97,4 +105,34 @@ func (s *SharedState) AddFailure(ctx context.Context, key string, window time.Du
 
 func (s *SharedState) Outcome(ctx context.Context, id string, failed bool, now time.Time) (int, int) {
 	return s.memory.Outcome(ctx, id, failed, now)
+}
+
+func inFlightKey(group, id string) string { return group + "_request_count:" + id }
+
+// InFlight reads the calls in flight every instance counted for the group's deployments, as
+// least-busy shares them; nil when the store cannot be read.
+func (s *SharedState) InFlight(ctx context.Context, group string, ids []string) map[string]int {
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = inFlightKey(group, id)
+	}
+	values, err := s.store.MGet(ctx, keys)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]int, len(ids))
+	for i, id := range ids {
+		if v, ok := values[keys[i]]; ok {
+			n, err := strconv.Atoi(v)
+			if err == nil {
+				out[id] = n
+			}
+		}
+	}
+	return out
+}
+
+// AddInFlight counts a call least-busy picked in or out of flight for every instance.
+func (s *SharedState) AddInFlight(ctx context.Context, group, id string, delta int) {
+	_, _ = s.store.IncrFloor(context.WithoutCancel(ctx), inFlightKey(group, id), int64(delta), inFlightTTL)
 }

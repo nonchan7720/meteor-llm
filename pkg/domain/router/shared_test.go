@@ -90,6 +90,49 @@ func (s *store) IncrBy(ctx context.Context, key string, by float64, ttl time.Dur
 	return n, nil
 }
 
+// IncrFloor is LiteLLM's increment_with_floor: add delta, never below 0, and set ttl when the key
+// has none.
+func (s *store) IncrFloor(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.down {
+		return 0, errDown
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	n := int64(mustFloat(s.values[key])) + delta
+	n = max(n, 0)
+	s.values[key] = strconv.FormatInt(n, 10)
+	if _, ok := s.ttls[key]; !ok {
+		s.ttls[key] = ttl
+	}
+	return n, nil
+}
+
+func (s *store) value(key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.values[key]
+	return v, ok
+}
+
+// eventually waits for the key to hold want (a call's end is counted in the background).
+func (s *store) eventually(t *testing.T, key, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if v, _ := s.value(key); v == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			v, _ := s.value(key)
+			t.Fatalf("%s = %q, want %q", key, v, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func mustFloat(s string) float64 {
 	n, _ := strconv.ParseFloat(s, 64)
 	return n
@@ -240,5 +283,59 @@ func TestRoutersShareCooldowns(t *testing.T) {
 	sc = &script{}
 	if _, err := two.Run(context.Background(), router.Call{Group: "g"}, sc.attempt); err != nil || !equal(sc.got, []string{"b"}) {
 		t.Errorf("%v: the other router went to %v, want b (a cooling down)", err, sc.got)
+	}
+}
+
+// Least-busy counts the calls it picks in flight under LiteLLM's {group}_request_count:{id}, which
+// every instance reads, taking the larger of the shared count and its own.
+func TestSharedLeastBusy(t *testing.T) {
+	st := newStore()
+	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
+	newShared := func(s router.Settings) *router.Router {
+		r, err := router.New(deps, s, router.WithState(router.NewSharedState(st)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	one, two := newShared(leastBusy()), newShared(leastBusy())
+	first := served(t, one, router.Call{Group: "g"})
+	if v, _ := st.value("g_request_count:a"); first.Deployment.ID != "a" || v != "1" || st.ttls["g_request_count:a"] != time.Hour {
+		t.Fatalf("picked %s; count %q for %v", first.Deployment.ID, v, st.ttls["g_request_count:a"])
+	}
+	second := served(t, two, router.Call{Group: "g"})
+	if second.Deployment.ID != "b" {
+		t.Errorf("the other instance picked %s, want b (a is busy on the first)", second.Deployment.ID)
+	}
+	first.Done(router.Outcome{})
+	second.Done(router.Outcome{})
+	st.eventually(t, "g_request_count:a", "0")
+	st.eventually(t, "g_request_count:b", "0")
+
+	// with the store down, an instance still counts its own calls
+	st.down = true
+	busy := served(t, one, router.Call{Group: "g"})
+	if next := served(t, one, router.Call{Group: "g"}); busy.Deployment.ID != "a" || next.Deployment.ID != "b" {
+		t.Errorf("with the store down picked %s then %s, want a then b", busy.Deployment.ID, next.Deployment.ID)
+	}
+}
+
+// Like LiteLLM, only the calls least-busy picked are counted in the store.
+func TestSharedLeastBusyOnlyItsPicks(t *testing.T) {
+	st := newStore()
+	r, err := router.New([]llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings(),
+		router.WithState(router.NewSharedState(st)), router.WithRandom(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := served(t, r, router.Call{Group: "g"})
+	defer res.Done(router.Outcome{})
+	if len(st.values) != 0 {
+		t.Errorf("a simple-shuffle call wrote %v", st.values)
+	}
+	picked := served(t, r, router.Call{Group: "g", Strategy: router.LeastBusy})
+	defer picked.Done(router.Outcome{})
+	if v, _ := st.value("g_request_count:" + picked.Deployment.ID); v != "1" {
+		t.Errorf("a call least-busy picked counted %q", v)
 	}
 }

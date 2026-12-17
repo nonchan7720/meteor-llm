@@ -140,3 +140,23 @@ func TestURLUsername(t *testing.T) {
 		t.Errorf("ping: %v", err)
 	}
 }
+
+// IncrFloor is LiteLLM's increment_with_floor Lua script: a count never below 0, its time to live
+// set once.
+func TestIncrFloor(t *testing.T) {
+	s, m, _ := newStore(t, "ns")
+	ctx := context.Background()
+	if n, err := s.IncrFloor(ctx, "g_request_count:a", 1, time.Hour); err != nil || n != 1 {
+		t.Fatalf("%d, %v", n, err)
+	}
+	m.SetTTL("ns:g_request_count:a", 10*time.Second)
+	if n, _ := s.IncrFloor(ctx, "g_request_count:a", -1, time.Hour); n != 0 || m.TTL("ns:g_request_count:a") != 10*time.Second {
+		t.Errorf("decremented to %d, ttl %v", n, m.TTL("ns:g_request_count:a"))
+	}
+	if n, _ := s.IncrFloor(ctx, "g_request_count:a", -1, time.Hour); n != 0 {
+		t.Errorf("went below 0: %d", n)
+	}
+	if v, _ := m.Get("ns:g_request_count:a"); v != "0" {
+		t.Errorf("stored %q", v)
+	}
+}

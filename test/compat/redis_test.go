@@ -78,6 +78,47 @@ func TestRouterSharesRedis(t *testing.T) {
 		t.Errorf("the cooldowns differ (litellm vs meteor-llm):\n%v", diffs)
 	}
 
+	for _, c := range []struct {
+		name       string
+		busy, pick *proxy
+	}{
+		{"least-busy/litellm-to-meteor", litellmRedis, meteorRedis},
+		{"least-busy/meteor-to-litellm", meteorRedis, litellmRedis},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// one proxy's call keeps router-busy-a busy; least-busy on the other picks router-busy-b
+			body := `{"model":"router-busy","input":"hi","routing_strategy":"least-busy"}`
+			slow := jsonReply(openAIText)
+			slow.Delay = 3 * time.Second
+			done := make(chan []received, 1)
+			go func() {
+				_, got := call(t, c.busy, body, slow)
+				done <- got
+			}()
+			key := "router-busy_request_count:router-busy-a"
+			if v := waitValue(t, rdb, key, "1"); v != "1" {
+				t.Fatalf("%s's call in flight: %s = %s", c.busy.name, key, v)
+			}
+			status, got := call(t, c.pick, body, jsonReply(openAIText))
+			var sent struct{ Model string }
+			if len(got) == 1 {
+				_ = json.Unmarshal(got[0].Body, &sent)
+			}
+			if status != http.StatusOK || sent.Model != "gpt-busy-b" {
+				t.Errorf("%s answered %d from %q; want gpt-busy-b, a being busy on %s", c.pick.name, status, sent.Model, c.busy.name)
+			}
+			if busy := <-done; len(busy) != 1 {
+				t.Fatalf("%s's slow call reached the upstream %d times", c.busy.name, len(busy))
+			}
+			for _, id := range []string{"router-busy-a", "router-busy-b"} {
+				k := "router-busy_request_count:" + id
+				if v := waitValue(t, rdb, k, "0"); v != "0" {
+					t.Errorf("after both calls %s = %s", k, v)
+				}
+			}
+		})
+	}
+
 	t.Run("allowed-fails", func(t *testing.T) {
 		// router-shared-fails allows 1 failure in 30 s: the one each proxy counts make 2, and the
 		// deployment is cooled down for both
@@ -138,5 +179,18 @@ func waitKey(t *testing.T, rdb *redis.Client, key string) string {
 			t.Fatalf("%s: %v", key, err)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitValue returns the key's value once it is want, or the last value after a few seconds.
+func waitValue(t *testing.T, rdb *redis.Client, key, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, _ := rdb.Get(context.Background(), key).Result()
+		if v == want || time.Now().After(deadline) {
+			return v
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

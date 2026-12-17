@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -158,11 +159,17 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if strategy == LatencyBased || strategy == UsageBasedV2 {
 		tokens = in.tokens()
 	}
+	// least-busy also reads the calls other instances have in flight, before the lock (LiteLLM's MGET)
+	shared, sharing := r.state.(sharedInFlight)
+	var others map[string]int
+	if sharing && strategy == LeastBusy {
+		others = shared.InFlight(ctx, in.group, ids(healthy))
+	}
 	choose := func(inFlight []int) (int, error) {
 		switch strategy {
 		case LeastBusy:
 			for i, d := range healthy {
-				inFlight[i] += in.refused[d.ID]
+				inFlight[i] = max(inFlight[i], others[d.ID]) + in.refused[d.ID]
 			}
 			return leastBusy(inFlight), nil
 		case LatencyBased:
@@ -176,7 +183,23 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 		}
 		return r.shuffle(healthy), nil
 	}
-	return r.load.start(in.group, healthy, choose, r.parallelLimit)
+	d, done, err := r.load.start(in.group, healthy, choose, r.parallelLimit)
+	if err != nil || !sharing || strategy != LeastBusy {
+		return d, done, err
+	}
+	// like LiteLLM, only the calls least-busy picked are shared: counted now, and out of flight in
+	// the background when the call ends
+	shared.AddInFlight(ctx, in.group, d.ID, 1)
+	return d, sync.OnceFunc(func() {
+		done()
+		go shared.AddInFlight(context.WithoutCancel(ctx), in.group, d.ID, -1)
+	}), nil
+}
+
+// sharedInFlight is a state that shares least-busy's calls in flight with other instances.
+type sharedInFlight interface {
+	InFlight(ctx context.Context, group string, ids []string) map[string]int
+	AddInFlight(ctx context.Context, group, id string, delta int)
 }
 
 // tokens is the call's estimated input tokens; 0 when it has no estimate.
