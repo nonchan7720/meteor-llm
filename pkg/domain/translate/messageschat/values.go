@@ -3,59 +3,59 @@ package messageschat
 import (
 	"maps"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are json.Number; float64 and Go
 // integers are accepted too) the way LiteLLM's Python reads them.
 
-func mcMap(v any) map[string]any {
+func asMap(v any) map[string]any {
 	m, _ := v.(map[string]any)
 	return m
 }
 
-func mcList(v any) []any {
+func list(v any) []any {
 	l, _ := v.([]any)
 	return l
 }
 
-func mcString(v any) string {
+func asString(v any) string {
 	s, _ := v.(string)
 	return s
 }
 
-// mcGet is Python's dict.get(key, def).
-func mcGet(m map[string]any, key string, def any) any {
+// get is Python's dict.get(key, def).
+func get(m map[string]any, key string, def any) any {
 	if v, ok := m[key]; ok {
 		return v
 	}
 	return def
 }
 
-// mcOr is Python's `v or def`.
-func mcOr(v, def any) any {
-	if pyvalue.Truthy(v) {
+// or is Python's `v or def`.
+func or(v, def any) any {
+	if jsonvalue.Truthy(v) {
 		return v
 	}
 	return def
 }
 
-// mcCopy is Python's {**m}: a shallow copy.
-func mcCopy(m map[string]any) map[string]any {
+// copy is Python's {**m}: a shallow copy.
+func copy(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m)+1)
 	maps.Copy(out, m)
 	return out
 }
 
-// mcWith is Python's {**m, key: value}.
-func mcWith(m map[string]any, key string, value any) map[string]any {
-	out := mcCopy(m)
+// with is Python's {**m, key: value}.
+func with(m map[string]any, key string, value any) map[string]any {
+	out := copy(m)
 	out[key] = value
 	return out
 }
 
-// mcEqual compares two JSON values as Python's == does.
-func mcEqual(a, b any) bool {
+// equal compares two JSON values as Python's == does.
+func equal(a, b any) bool {
 	switch x := a.(type) {
 	case map[string]any:
 		y, ok := b.(map[string]any)
@@ -64,7 +64,7 @@ func mcEqual(a, b any) bool {
 		}
 		for k, v := range x {
 			w, present := y[k]
-			if !present || !mcEqual(v, w) {
+			if !present || !equal(v, w) {
 				return false
 			}
 		}
@@ -75,23 +75,23 @@ func mcEqual(a, b any) bool {
 			return false
 		}
 		for i := range x {
-			if !mcEqual(x[i], y[i]) {
+			if !equal(x[i], y[i]) {
 				return false
 			}
 		}
 		return true
 	}
-	if pyvalue.IsNumber(a) && pyvalue.IsNumber(b) {
-		fa, _ := pyvalue.Float(a)
-		fb, _ := pyvalue.Float(b)
+	if jsonvalue.IsNumber(a) && jsonvalue.IsNumber(b) {
+		fa, _ := jsonvalue.Float(a)
+		fb, _ := jsonvalue.Float(b)
 		return fa == fb
 	}
 	return a == b
 }
 
-// mcItems are the items LiteLLM reads from the field it loops over: an array's items, a string's characters, an
+// items are the items LiteLLM reads from the field it loops over: an array's items, a string's characters, an
 // object's keys. Any other value fails (500).
-func mcItems(field string, value any) ([]any, error) {
+func items(field string, value any) ([]any, error) {
 	switch v := value.(type) {
 	case []any:
 		return v, nil
@@ -102,12 +102,12 @@ func mcItems(field string, value any) ([]any, error) {
 		}
 		return out, nil
 	case map[string]any:
-		keys := pyvalue.SortedKeys(v)
+		keys := jsonvalue.SortedKeys(v)
 		out := make([]any, len(keys))
 		for i, k := range keys {
 			out[i] = k
 		}
 		return out, nil
 	}
-	return nil, mcInvalid(field, "an array", value)
+	return nil, invalid(field, "an array", value)
 }

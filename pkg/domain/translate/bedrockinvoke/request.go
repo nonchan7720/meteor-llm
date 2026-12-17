@@ -9,7 +9,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // anthropicVersion is the anthropic_version Bedrock's InvokeModel takes for Claude.
@@ -49,7 +49,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	params := map[string]any{}
 	for _, k := range optionalParams {
 		if v := body[k]; v != nil {
-			params[k] = pyvalue.Clone(v)
+			params[k] = jsonvalue.Clone(v)
 		}
 	}
 	if metadata, ok := params["metadata"].(map[string]any); ok {
@@ -64,7 +64,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	} else if err := checkParams(model, c, params); err != nil {
 		return nil, err
 	}
-	messages := pyvalue.Clone(body["messages"])
+	messages := jsonvalue.Clone(body["messages"])
 	requestedThinking := params["thinking"]
 
 	clampReasoningEffort(c, params)
@@ -86,7 +86,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 		}
 	}
 	if list, ok := messages.([]any); ok {
-		if !slices.ContainsFunc(pyvalue.Maps(params["tools"]), func(t map[string]any) bool { return t["type"] == "advisor_20260301" }) {
+		if !slices.ContainsFunc(jsonvalue.Maps(params["tools"]), func(t map[string]any) bool { return t["type"] == "advisor_20260301" }) {
 			list = withoutAdvisorExchanges(list)
 		}
 		list = withoutEncryptedReasoning(list)
@@ -100,7 +100,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	req["messages"] = messages
 	req["max_tokens"] = maxTokens
 	if displayUpdates(requestedThinking) {
-		if th := pyvalue.Map(req["thinking"]); th != nil && th["type"] == "adaptive" {
+		if th := jsonvalue.Map(req["thinking"]); th != nil && th["type"] == "adaptive" {
 			th = maps.Clone(th)
 			th["display"] = "updates"
 			req["thinking"] = th
@@ -118,7 +118,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 		req["output_config"] = maps.Clone(oc)
 	}
 	structuredOutput(c, req)
-	clampEffort(c, pyvalue.Map(req["output_config"]))
+	clampEffort(c, jsonvalue.Map(req["output_config"]))
 	stripUnsupportedOutputConfig(c, req)
 	normalizeTools(req)
 
@@ -134,9 +134,9 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 			delete(req, "compaction")
 		}
 	}
-	if tools, ok := req["tools"].([]any); ok && len(pyvalue.Maps(tools)) == len(tools) {
+	if tools, ok := req["tools"].([]any); ok && len(jsonvalue.Maps(tools)) == len(tools) {
 		out := make([]any, len(tools))
-		for i, t := range pyvalue.Maps(tools) {
+		for i, t := range jsonvalue.Maps(tools) {
 			t = maps.Clone(t)
 			delete(t, "eager_input_streaming")
 			out[i] = t
@@ -155,7 +155,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 // serve. With drop only a thread to continue is refused; the rest is served without them.
 func refuseUnsupported(body map[string]any, drop bool) error {
 	if thread := body["thread"]; thread != nil {
-		if pyvalue.Map(thread)["type"] == "continue" {
+		if jsonvalue.Map(thread)["type"] == "continue" {
 			return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError",
 				Detail: "Bedrock does not support message threads, so this thread cannot be continued. " +
 					"Send the full conversation instead."}
@@ -208,7 +208,7 @@ func isOne(v any) bool {
 	if b, ok := v.(bool); ok {
 		return b
 	}
-	f, ok := pyvalue.Float(v)
+	f, ok := jsonvalue.Float(v)
 	return ok && f == 1
 }
 
@@ -216,14 +216,14 @@ func isOne(v any) bool {
 func jsonText(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return pyvalue.JSONType(v)
+		return jsonvalue.JSONType(v)
 	}
 	return string(b)
 }
 
 // refuseWebSearch refuses Anthropic's server-side web search tool, which Bedrock cannot run.
 func refuseWebSearch(model string, req map[string]any) error {
-	for _, t := range pyvalue.Maps(req["tools"]) {
+	for _, t := range jsonvalue.Maps(req["tools"]) {
 		typ, _ := t["type"].(string)
 		if strings.HasPrefix(typ, "web_search_") {
 			return translate.BadRequest("Bedrock cannot run Anthropic's server-side web search tool (" + typ + ", model " +
@@ -236,10 +236,10 @@ func refuseWebSearch(model string, req map[string]any) error {
 // dropCacheScope drops the scope of each cache_control of the tools, the system blocks and the message
 // blocks, which Bedrock refuses. Unlike LiteLLM, the ttl is kept on every model (see the package doc).
 func dropCacheScope(req map[string]any) {
-	blocks := pyvalue.Maps(req["tools"])
-	blocks = append(blocks, pyvalue.Maps(req["system"])...)
-	for _, m := range pyvalue.Maps(req["messages"]) {
-		blocks = append(blocks, pyvalue.Maps(m["content"])...)
+	blocks := jsonvalue.Maps(req["tools"])
+	blocks = append(blocks, jsonvalue.Maps(req["system"])...)
+	for _, m := range jsonvalue.Maps(req["messages"]) {
+		blocks = append(blocks, jsonvalue.Maps(m["content"])...)
 	}
 	for _, b := range blocks {
 		if cc, ok := b["cache_control"].(map[string]any); ok {

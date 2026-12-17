@@ -12,17 +12,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
-// cvNewID returns a "chatcmpl-<uuid4>" id, as ModelResponse does; cvNow is the created timestamp.
+// newID returns a "chatcmpl-<uuid4>" id, as ModelResponse does; now is the created timestamp.
 // Both are variables so tests can pin them.
 var (
-	cvNewID = func() string { return "chatcmpl-" + cvUUID4() }
-	cvNow   = func() int64 { return time.Now().Unix() }
+	newID = func() string { return "chatcmpl-" + uuid4() }
+	now   = func() int64 { return time.Now().Unix() }
 )
 
-func cvUUID4() string {
+func uuid4() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
@@ -31,8 +32,8 @@ func cvUUID4() string {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// cvMissing is a Bedrock response without a field LiteLLM requires (which it fails as a KeyError).
-func cvMissing(field string) error { return translate.Internal("the Bedrock response has no " + field) }
+// missing is a Bedrock response without a field LiteLLM requires (which it fails as a KeyError).
+func missing(field string) error { return translate.Internal("the Bedrock response has no " + field) }
 
 // Response is AmazonConverseConfig.transform_response for a Converse response body:
 // ModelResponse.model_dump(exclude_none=True). The id is a fresh "chatcmpl-<uuid4>" and created the
@@ -44,26 +45,26 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	jsonMode := optional["json_mode"] == true
 	output, ok := body["output"]
 	if !ok {
-		return nil, cvMissing("output")
+		return nil, missing("output")
 	}
-	outputObj, _ := pyvalue.Object(output)
+	outputObj, _ := jsonvalue.Object(output)
 	message, ok := outputObj["message"]
 	if !ok {
-		return nil, cvMissing("output.message")
+		return nil, missing("output.message")
 	}
-	names := cvToolNameMap(optional)
+	names := toolNameMap(optional)
 	msg := map[string]any{"role": "assistant"}
 	content := ""
 	var tools []map[string]any
 	var reasoningBlocks, citations []any
-	if m, ok := pyvalue.Object(message); ok {
+	if m, ok := jsonvalue.Object(message); ok {
 		blocks, ok := m["content"]
 		if !ok {
-			return nil, cvMissing("output.message.content")
+			return nil, missing("output.message.content")
 		}
-		list, _ := pyvalue.Array(blocks)
+		list, _ := jsonvalue.Array(blocks)
 		var err error
-		content, tools, reasoningBlocks, citations, err = cvTranslateContent(list, names)
+		content, tools, reasoningBlocks, citations, err = translateContent(list, names)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +79,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	if len(psf) > 0 {
 		msg["provider_specific_fields"] = psf
 	}
-	citationsText, annotations := cvCitationsToAnnotations(citations)
+	citationsText, annotations := citationsToAnnotations(citations)
 	included := false
 	if citationsText != "" {
 		stripped := strings.TrimSpace(content)
@@ -96,13 +97,13 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	}
 	var reasoningText *string
 	if reasoningBlocks != nil {
-		text := cvReasoningText(reasoningBlocks)
+		text := joinReasoningText(reasoningBlocks)
 		reasoningText = &text
 		msg["reasoning_content"] = text
-		msg["thinking_blocks"] = cvThinkingBlocks(reasoningBlocks)
+		msg["thinking_blocks"] = thinkingBlocks(reasoningBlocks)
 	}
 	msg["content"] = content
-	filtered := cvFilterJSONModeTools(jsonMode, tools, msg)
+	filtered := filterJSONModeTools(jsonMode, tools, msg)
 	if len(filtered) > 0 {
 		calls := make([]any, len(filtered))
 		for i, t := range filtered {
@@ -112,25 +113,25 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	}
 	rawUsage, ok := body["usage"]
 	if !ok {
-		return nil, cvMissing("usage")
+		return nil, missing("usage")
 	}
-	usageObj, _ := pyvalue.Object(rawUsage)
-	usage, err := cvUsage(usageObj, reasoningText, reasoningBlocks != nil, cvThinkingTokens(body["additionalModelResponseFields"]))
+	usageObj, _ := jsonvalue.Object(rawUsage)
+	usage, err := chatUsage(usageObj, reasoningText, reasoningBlocks != nil, thinkingTokens(body["additionalModelResponseFields"]))
 	if err != nil {
 		return nil, err
 	}
 	stop, ok := body["stopReason"]
 	if !ok {
-		return nil, cvMissing("stopReason")
+		return nil, missing("stopReason")
 	}
-	finish := cvMapFinishReason(stop)
+	finish := mapFinishReason(stop)
 	if jsonMode && len(filtered) == 0 && len(tools) > 0 && finish == "tool_calls" {
 		finish = "stop"
 	}
-	finish = cvToolCallInContent(msg, optional["tools"], finish)
+	finish = toolCallInContent(msg, optional["tools"], finish)
 	resp := map[string]any{
-		"id":      cvNewID(),
-		"created": cvNow(),
+		"id":      newID(),
+		"created": now(),
 		"model":   model,
 		"object":  "chat.completion",
 		"choices": []any{map[string]any{"finish_reason": finish, "index": 0, "message": msg}},
@@ -139,7 +140,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	if trace, ok := body["trace"]; ok && trace != nil {
 		resp["trace"] = trace
 	}
-	if tier, ok := pyvalue.Object(body["serviceTier"]); ok {
+	if tier, ok := jsonvalue.Object(body["serviceTier"]); ok {
 		if t, ok := tier["type"]; ok && t != nil {
 			resp["service_tier"] = t
 		}
@@ -147,19 +148,19 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	return resp, nil
 }
 
-var cvReasoningTag = regexp.MustCompile(`(?s)^<(?:think|thinking|budget:thinking)>(.*?)</(?:think|thinking|budget:thinking)>(.*)`)
+var reasoningTag = regexp.MustCompile(`(?s)^<(?:think|thinking|budget:thinking)>(.*?)</(?:think|thinking|budget:thinking)>(.*)`)
 
-// cvTranslateContent is _translate_message_content.
-func cvTranslateContent(blocks []any, names map[string]string) (string, []map[string]any, []any, []any, error) {
+// translateContent is _translate_message_content.
+func translateContent(blocks []any, names map[string]string) (string, []map[string]any, []any, []any, error) {
 	var content strings.Builder
 	var tools []map[string]any
 	var reasoning, citations []any
 	for idx, b := range blocks {
-		block, _ := pyvalue.Object(b)
+		block, _ := jsonvalue.Object(b)
 		var extracted *string
 		if t, ok := block["text"]; ok {
 			text, _ := t.(string)
-			if m := cvReasoningTag.FindStringSubmatch(text); text != "" && m != nil {
+			if m := reasoningTag.FindStringSubmatch(text); text != "" && m != nil {
 				extracted = &m[1]
 				content.WriteString(m[2])
 			} else {
@@ -167,19 +168,19 @@ func cvTranslateContent(blocks []any, names map[string]string) (string, []map[st
 			}
 		}
 		if tu, ok := block["toolUse"]; ok {
-			use, _ := pyvalue.Object(tu)
-			name := pyvalue.PyStr(use["name"])
+			use, _ := jsonvalue.Object(tu)
+			name := pytext.Str(use["name"])
 			if original, ok := names[name]; ok {
 				name = original
 			}
 			input, ok := use["input"]
 			if !ok {
-				return "", nil, nil, nil, cvMissing("toolUse.input")
+				return "", nil, nil, nil, missing("toolUse.input")
 			}
 			tools = append(tools, map[string]any{
 				"id":       use["toolUseId"],
 				"type":     "function",
-				"function": map[string]any{"name": name, "arguments": pyvalue.PyDumps(input)},
+				"function": map[string]any{"name": name, "arguments": pytext.Dumps(input)},
 				"index":    idx,
 			})
 		}
@@ -196,12 +197,12 @@ func cvTranslateContent(blocks []any, names map[string]string) (string, []map[st
 	return content.String(), tools, reasoning, citations, nil
 }
 
-// cvReasoningText is _transform_reasoning_content.
-func cvReasoningText(blocks []any) string {
+// joinReasoningText is _transform_reasoning_content.
+func joinReasoningText(blocks []any) string {
 	var b strings.Builder
 	for _, x := range blocks {
-		block, _ := pyvalue.Object(x)
-		if rt, ok := pyvalue.Object(block["reasoningText"]); ok {
+		block, _ := jsonvalue.Object(x)
+		if rt, ok := jsonvalue.Object(block["reasoningText"]); ok {
 			text, _ := rt["text"].(string)
 			b.WriteString(text)
 		}
@@ -209,12 +210,12 @@ func cvReasoningText(blocks []any) string {
 	return b.String()
 }
 
-// cvThinkingBlocks is _transform_thinking_blocks.
-func cvThinkingBlocks(blocks []any) []any {
+// thinkingBlocks is _transform_thinking_blocks.
+func thinkingBlocks(blocks []any) []any {
 	var out []any
 	for _, x := range blocks {
-		block, _ := pyvalue.Object(x)
-		if rt, ok := pyvalue.Object(block["reasoningText"]); ok {
+		block, _ := jsonvalue.Object(x)
+		if rt, ok := jsonvalue.Object(block["reasoningText"]); ok {
 			tb := map[string]any{"type": "thinking"}
 			if t, ok := rt["text"]; ok && t != nil {
 				tb["thinking"] = t
@@ -225,7 +226,7 @@ func cvThinkingBlocks(blocks []any) []any {
 			out = append(out, tb)
 		} else if red, ok := block["redactedContent"]; ok {
 			data, _ := red.(string)
-			out = append(out, map[string]any{"type": "redacted_thinking", "data": cvNativeRedactedData(data)})
+			out = append(out, map[string]any{"type": "redacted_thinking", "data": nativeRedactedData(data)})
 		}
 	}
 	if out == nil {
@@ -234,17 +235,17 @@ func cvThinkingBlocks(blocks []any) []any {
 	return out
 }
 
-// cvCitationsToAnnotations is _transform_citations_to_annotations.
-func cvCitationsToAnnotations(blocks []any) (string, []any) {
+// citationsToAnnotations is _transform_citations_to_annotations.
+func citationsToAnnotations(blocks []any) (string, []any) {
 	var texts []string
 	var annotations []any
 	offset := 0
 	for _, b := range blocks {
-		block, _ := pyvalue.Object(b)
+		block, _ := jsonvalue.Object(b)
 		var text strings.Builder
-		if parts, ok := pyvalue.Array(block["content"]); ok {
+		if parts, ok := jsonvalue.Array(block["content"]); ok {
 			for _, p := range parts {
-				if part, ok := pyvalue.Object(p); ok {
+				if part, ok := jsonvalue.Object(p); ok {
 					if t, ok := part["text"].(string); ok {
 						text.WriteString(t)
 					}
@@ -257,32 +258,32 @@ func cvCitationsToAnnotations(blocks []any) (string, []any) {
 			texts = append(texts, blockText)
 			offset += utf8.RuneCountInString(blockText)
 		}
-		list, ok := pyvalue.Array(block["citations"])
+		list, ok := jsonvalue.Array(block["citations"])
 		if !ok {
 			continue
 		}
 		for _, c := range list {
-			citation, ok := pyvalue.Object(c)
+			citation, ok := jsonvalue.Object(c)
 			if !ok {
 				continue
 			}
-			location, _ := pyvalue.Object(citation["location"])
-			search, ok := pyvalue.Object(location["searchResultLocation"])
+			location, _ := jsonvalue.Object(citation["location"])
+			search, ok := jsonvalue.Object(location["searchResultLocation"])
 			if !ok {
 				continue
 			}
-			start, ok1 := pyvalue.PyInt(search["start"])
-			end, ok2 := pyvalue.PyInt(search["end"])
+			start, ok1 := pytext.Int(search["start"])
+			end, ok2 := pytext.Int(search["end"])
 			if !ok1 || !ok2 {
 				continue
 			}
 			title := ""
-			if pyvalue.Truthy(citation["title"]) {
-				title = pyvalue.PyStr(citation["title"])
+			if jsonvalue.Truthy(citation["title"]) {
+				title = pytext.Str(citation["title"])
 			}
 			source := ""
-			if pyvalue.Truthy(citation["source"]) {
-				source = pyvalue.PyStr(citation["source"])
+			if jsonvalue.Truthy(citation["source"]) {
+				source = pytext.Str(citation["source"])
 			}
 			annotations = append(annotations, map[string]any{"type": "url_citation", "url_citation": map[string]any{
 				"start_index": int64(blockOffset) + start, "end_index": int64(blockOffset) + end, "title": title, "url": source,
@@ -292,8 +293,8 @@ func cvCitationsToAnnotations(blocks []any) (string, []any) {
 	return strings.Join(texts, ""), annotations
 }
 
-// cvUnwrapProperties is _unwrap_bedrock_properties.
-func cvUnwrapProperties(s string) string {
+// unwrapProperties is _unwrap_bedrock_properties.
+func unwrapProperties(s string) string {
 	dec := json.NewDecoder(strings.NewReader(s))
 	dec.UseNumber()
 	var v any
@@ -302,21 +303,21 @@ func cvUnwrapProperties(s string) string {
 	}
 	if obj, ok := v.(map[string]any); ok && len(obj) == 1 {
 		if props, ok := obj["properties"]; ok {
-			return pyvalue.PyDumps(props)
+			return pytext.Dumps(props)
 		}
 	}
 	return s
 }
 
-// cvFilterJSONModeTools is _filter_json_mode_tools.
-func cvFilterJSONModeTools(jsonMode bool, tools []map[string]any, msg map[string]any) []map[string]any {
+// filterJSONModeTools is _filter_json_mode_tools.
+func filterJSONModeTools(jsonMode bool, tools []map[string]any, msg map[string]any) []map[string]any {
 	if !jsonMode || len(tools) == 0 {
 		return tools
 	}
 	var jsonIdx []int
 	for i, t := range tools {
-		fn, _ := pyvalue.Object(t["function"])
-		if fn["name"] == cvResponseFormatToolName {
+		fn, _ := jsonvalue.Object(t["function"])
+		if fn["name"] == responseFormatToolName {
 			jsonIdx = append(jsonIdx, i)
 		}
 	}
@@ -324,9 +325,9 @@ func cvFilterJSONModeTools(jsonMode bool, tools []map[string]any, msg map[string
 		return tools
 	}
 	argsOf := func(i int) string {
-		fn, _ := pyvalue.Object(tools[i]["function"])
+		fn, _ := jsonvalue.Object(tools[i]["function"])
 		s, _ := fn["arguments"].(string)
-		return cvUnwrapProperties(s)
+		return unwrapProperties(s)
 	}
 	if len(jsonIdx) == len(tools) {
 		msg["content"] = argsOf(0)
@@ -347,10 +348,10 @@ func cvFilterJSONModeTools(jsonMode bool, tools []map[string]any, msg map[string
 	return real
 }
 
-// cvToolCallInContent is apply_tool_call_transformation_if_needed: a text reply that is a JSON
+// toolCallInContent is apply_tool_call_transformation_if_needed: a text reply that is a JSON
 // {"type": "function", "name": <a request tool>} object becomes a tool call.
-func cvToolCallInContent(msg map[string]any, tools any, finish string) string {
-	list, ok := pyvalue.Array(tools)
+func toolCallInContent(msg map[string]any, tools any, finish string) string {
+	list, ok := jsonvalue.Array(tools)
 	if !ok || tools == nil {
 		return finish
 	}
@@ -370,9 +371,9 @@ func cvToolCallInContent(msg map[string]any, tools any, finish string) string {
 	}
 	names := map[string]bool{}
 	for _, t := range list {
-		tool, _ := pyvalue.Object(t)
+		tool, _ := jsonvalue.Object(t)
 		for _, key := range []string{"toolSpec", "function"} {
-			if inner, ok := pyvalue.Object(tool[key]); ok {
+			if inner, ok := jsonvalue.Object(tool[key]); ok {
 				if n, ok := inner["name"].(string); ok {
 					names[n] = true
 				}
@@ -388,20 +389,20 @@ func cvToolCallInContent(msg map[string]any, tools any, finish string) string {
 		if s, ok := a.(string); ok {
 			args = s
 		} else {
-			args = pyvalue.PyDumps(a)
+			args = pytext.Dumps(a)
 		}
 	} else if p, ok := obj["parameters"]; ok {
-		args = pyvalue.PyDumps(p)
+		args = pytext.Dumps(p)
 	}
 	msg["tool_calls"] = []any{map[string]any{
-		"id": cvUUID4(), "type": "function", "function": map[string]any{"name": name, "arguments": args},
+		"id": uuid4(), "type": "function", "function": map[string]any{"name": name, "arguments": args},
 	}}
 	delete(msg, "content")
 	return "tool_calls"
 }
 
-// cvMapFinishReason is map_finish_reason.
-func cvMapFinishReason(reason any) string {
+// mapFinishReason is map_finish_reason.
+func mapFinishReason(reason any) string {
 	if s, ok := reason.(string); ok {
 		if mapped, ok := cmFinishReasons[s]; ok {
 			return mapped
@@ -410,53 +411,53 @@ func cvMapFinishReason(reason any) string {
 	return "stop"
 }
 
-// cvThinkingTokens is thinking_tokens_from_additional_fields.
-func cvThinkingTokens(fields any) *int64 {
-	f, ok := pyvalue.Object(fields)
+// thinkingTokens is thinking_tokens_from_additional_fields.
+func thinkingTokens(fields any) *int64 {
+	f, ok := jsonvalue.Object(fields)
 	if !ok {
 		return nil
 	}
-	usage, ok := pyvalue.Object(f["usage"])
+	usage, ok := jsonvalue.Object(f["usage"])
 	if !ok {
 		return nil
 	}
-	details, ok := pyvalue.Object(usage["output_tokens_details"])
+	details, ok := jsonvalue.Object(usage["output_tokens_details"])
 	if !ok {
 		return nil
 	}
-	n, ok := pyvalue.PyInt(details["thinking_tokens"])
+	n, ok := pytext.Int(details["thinking_tokens"])
 	if !ok {
 		return nil
 	}
 	return &n
 }
 
-func cvUsageCount(usage map[string]any, keys ...string) int64 {
+func usageCount(usage map[string]any, keys ...string) int64 {
 	for _, k := range keys {
 		if _, isBool := usage[k].(bool); isBool {
 			continue
 		}
-		if f, ok := pyvalue.Float(usage[k]); ok {
+		if f, ok := jsonvalue.Float(usage[k]); ok {
 			return int64(f)
 		}
 	}
 	return 0
 }
 
-// cvUsage is transform_usage.
-func cvUsage(usage map[string]any, reasoningText *string, thinkingRan bool, providerTokens *int64) (map[string]any, error) {
+// chatUsage is transform_usage.
+func chatUsage(usage map[string]any, reasoningText *string, thinkingRan bool, providerTokens *int64) (map[string]any, error) {
 	rawInput, ok := usage["inputTokens"]
 	if !ok {
-		return nil, cvMissing("usage.inputTokens")
+		return nil, missing("usage.inputTokens")
 	}
 	rawOutput, ok := usage["outputTokens"]
 	if !ok {
-		return nil, cvMissing("usage.outputTokens")
+		return nil, missing("usage.outputTokens")
 	}
-	input, _ := pyvalue.PyInt(rawInput)
-	output, _ := pyvalue.PyInt(rawOutput)
-	cacheRead := cvUsageCount(usage, "cacheReadInputTokens", "cacheReadInputTokenCount")
-	cacheWrite := cvUsageCount(usage, "cacheWriteInputTokens", "cacheWriteInputTokenCount")
+	input, _ := pytext.Int(rawInput)
+	output, _ := pytext.Int(rawOutput)
+	cacheRead := usageCount(usage, "cacheReadInputTokens", "cacheReadInputTokenCount")
+	cacheWrite := usageCount(usage, "cacheWriteInputTokens", "cacheWriteInputTokenCount")
 	prompt := input + cacheRead + cacheWrite
 	total := any(prompt + output)
 	if t, ok := usage["totalTokens"]; ok {
@@ -465,7 +466,7 @@ func cvUsage(usage map[string]any, reasoningText *string, thinkingRan bool, prov
 	promptDetails := map[string]any{
 		"cached_tokens": cacheRead, "cache_creation_tokens": cacheWrite, "cache_write_tokens": cacheWrite, "text_tokens": input,
 	}
-	if details := cvCacheDetails(usage, cacheWrite); details != nil {
+	if details := cacheDetails(usage, cacheWrite); details != nil {
 		promptDetails["cache_creation_token_details"] = details
 	}
 	var reasoning int64
@@ -495,16 +496,16 @@ func cvUsage(usage map[string]any, reasoningText *string, thinkingRan bool, prov
 	}, nil
 }
 
-// cvCacheDetails is _parse_cache_details.
-func cvCacheDetails(usage map[string]any, cacheWrite int64) map[string]any {
-	details, ok := pyvalue.Array(usage["cacheDetails"])
+// cacheDetails is _parse_cache_details.
+func cacheDetails(usage map[string]any, cacheWrite int64) map[string]any {
+	details, ok := jsonvalue.Array(usage["cacheDetails"])
 	if !ok || len(details) == 0 {
 		return nil
 	}
 	var t5, t1 int64
 	for _, d := range details {
-		detail, _ := pyvalue.Object(d)
-		n, _ := pyvalue.PyInt(detail["inputTokens"])
+		detail, _ := jsonvalue.Object(d)
+		n, _ := pytext.Int(detail["inputTokens"])
 		switch detail["ttl"] {
 		case "5m":
 			t5 += n

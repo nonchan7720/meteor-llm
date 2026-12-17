@@ -19,21 +19,21 @@ func TestMessagesBridgeContextManagement(t *testing.T) {
 			`{"edits": [{"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 150000}}]}`,
 			`[{"type": "compaction", "compact_threshold": 150000}]`},
 		{"compact_edit_without_trigger", `{"edits": [{"type": "compact_20260112"}]}`, `[{"type": "compaction"}]`},
-		{"unknown_edit_type_is_dropped", `{"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}`, mbAbsent},
+		{"unknown_edit_type_is_dropped", `{"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}`, absent},
 		{"mixed_edits_only_known_types_kept",
 			`{"edits": [{"type": "clear_thinking_20251015", "keep": "all"}, {"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 200000}}]}`,
 			`[{"type": "compaction", "compact_threshold": 200000}]`},
-		{"non_dict_returns_none", `[]`, mbAbsent},
+		{"non_dict_returns_none", `[]`, absent},
 		{"translate_request_includes_context_management",
 			`{"edits": [{"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 100000}}]}`,
 			`[{"type": "compaction", "compact_threshold": 100000}]`},
 		{"translate_request_drops_anthropic_only_context_management",
-			`{"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}`, mbAbsent},
+			`{"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}`, absent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, `{"context_management": `+tc.cm+`}`))
-			mbField(t, out, "context_management", tc.want)
+			out := mustTranslate(t, request(t, `{"context_management": `+tc.cm+`}`))
+			field(t, out, "context_management", tc.want)
 		})
 	}
 }
@@ -46,7 +46,7 @@ func TestMessagesBridgeRequestFields(t *testing.T) {
 		{"system_string_becomes_leading_developer_input", `{"system": "You are a helpful assistant."}`, "input",
 			`[{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "You are a helpful assistant."}]},
 			  {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}]`},
-		{"system_string_sets_no_instructions", `{"system": "You are a helpful assistant."}`, "instructions", mbAbsent},
+		{"system_string_sets_no_instructions", `{"system": "You are a helpful assistant."}`, "instructions", absent},
 		{"top_level_system_and_midturn_correction_are_not_duplicated",
 			`{"system": "Trusted top-level prompt.", "messages": [
 			   {"role": "user", "content": "First question."},
@@ -79,25 +79,25 @@ func TestMessagesBridgeRequestFields(t *testing.T) {
 		{"metadata_user_id_truncated_to_64_chars", `{"metadata": {"user_id": "` + strings.Repeat("x", 100) + `"}}`, "user",
 			`"` + strings.Repeat("x", 64) + `"`},
 		{"metadata_empty_user_id_maps_to_empty_user", `{"metadata": {"user_id": ""}}`, "user", `""`},
-		{"metadata_empty_user_id_sets_no_prompt_cache_key", `{"metadata": {"user_id": ""}}`, "prompt_cache_key", mbAbsent},
-		{"metadata_null_user_id_sets_no_prompt_cache_key", `{"metadata": {"user_id": null}}`, "prompt_cache_key", mbAbsent},
+		{"metadata_empty_user_id_sets_no_prompt_cache_key", `{"metadata": {"user_id": ""}}`, "prompt_cache_key", absent},
+		{"metadata_null_user_id_sets_no_prompt_cache_key", `{"metadata": {"user_id": null}}`, "prompt_cache_key", absent},
 		{"metadata_null_user_id_is_sent_as_python_str", `{"metadata": {"user_id": null}}`, "user", `"None"`},
 		{"model_is_the_upstream_model", ``, "model", `"openai.gpt-5.1-codex"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mbField(t, mbTranslate(t, mbRequest(t, tc.fields)), tc.key, tc.want)
+			field(t, mustTranslate(t, request(t, tc.fields)), tc.key, tc.want)
 		})
 	}
 }
 
 func TestMessagesBridgeNoOptionalFieldsAddsNoSpuriousKeys(t *testing.T) {
-	out := mbTranslate(t, mbRequest(t, ""))
+	out := mustTranslate(t, request(t, ""))
 	for _, key := range []string{"instructions", "temperature", "top_p", "tools", "tool_choice", "reasoning", "text",
 		"context_management", "user", "prompt_cache_key", "stream", "max_tool_calls", "parallel_tool_calls", "service_tier"} {
-		mbField(t, out, key, mbAbsent)
+		field(t, out, key, absent)
 	}
-	mbField(t, out, "input", `[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}]`)
+	field(t, out, "input", `[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}]`)
 }
 
 // Ported from test_metadata_claude_code_*: Claude Code's per-session id keys the prompt cache.
@@ -106,16 +106,16 @@ func TestMessagesBridgePromptCacheKeyFromClaudeCodeSession(t *testing.T) {
 		return `{\"device_id\": \"` + strings.Repeat("d", 64) + `\", \"account_uuid\": \"\", \"session_id\": \"` + session + `\"}`
 	}
 	t.Run("session_id_mapped_to_prompt_cache_key", func(t *testing.T) {
-		body := mbRequest(t, `{"metadata": {"user_id": "`+userID("session-42")+`"}}`)
+		body := request(t, `{"metadata": {"user_id": "`+userID("session-42")+`"}}`)
 		raw := body["metadata"].(map[string]any)["user_id"].(string)
-		out := mbTranslate(t, body)
-		mbField(t, out, "user", mbCanon(t, raw[:64]))
-		mbField(t, out, "prompt_cache_key", `"session-42"`)
+		out := mustTranslate(t, body)
+		field(t, out, "user", canon(t, raw[:64]))
+		field(t, out, "prompt_cache_key", `"session-42"`)
 	})
 	t.Run("sessions_get_distinct_prompt_cache_keys", func(t *testing.T) {
 		for _, sid := range []string{"11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"} {
-			out := mbTranslate(t, mbRequest(t, `{"metadata": {"user_id": "`+userID(sid)+`"}}`))
-			mbField(t, out, "prompt_cache_key", `"`+sid+`"`)
+			out := mustTranslate(t, request(t, `{"metadata": {"user_id": "`+userID(sid)+`"}}`))
+			field(t, out, "prompt_cache_key", `"`+sid+`"`)
 		}
 	})
 	digits := strings.Builder{}
@@ -125,11 +125,11 @@ func TestMessagesBridgePromptCacheKeyFromClaudeCodeSession(t *testing.T) {
 	plain := []string{"user-42", digits.String(), `{\"device_id\": \"` + strings.Repeat("d", 64) + `\"}`, "{not json"}
 	for _, id := range plain {
 		t.Run("plain_user_id_sets_no_prompt_cache_key", func(t *testing.T) {
-			body := mbRequest(t, `{"metadata": {"user_id": "`+id+`"}}`)
+			body := request(t, `{"metadata": {"user_id": "`+id+`"}}`)
 			raw := []rune(body["metadata"].(map[string]any)["user_id"].(string))
-			out := mbTranslate(t, body)
-			mbField(t, out, "user", mbCanon(t, string(raw[:min(64, len(raw))])))
-			mbField(t, out, "prompt_cache_key", mbAbsent)
+			out := mustTranslate(t, body)
+			field(t, out, "user", canon(t, string(raw[:min(64, len(raw))])))
+			field(t, out, "prompt_cache_key", absent)
 		})
 	}
 }
@@ -142,14 +142,14 @@ func TestMessagesBridgeClaudeCodeBillingHeaderDoesNotChangeInput(t *testing.T) {
 		billing := "x-anthropic-billing-header: cc_version=2.1.263.abc; cc_entrypoint=cli; " + field + ";"
 		t.Run(field+"/blocks", func(t *testing.T) {
 			withBilling := `[{"type": "text", "text": "` + billing + `"}, ` + system[1:]
-			got := mbTranslate(t, mbRequest(t, `{"system": `+withBilling+`}`))
-			want := mbTranslate(t, mbRequest(t, `{"system": `+system+`}`))
-			mbSameJSON(t, got, mbCanon(t, want))
+			got := mustTranslate(t, request(t, `{"system": `+withBilling+`}`))
+			want := mustTranslate(t, request(t, `{"system": `+system+`}`))
+			sameJSON(t, got, canon(t, want))
 		})
 		t.Run(field+"/string", func(t *testing.T) {
-			got := mbTranslate(t, mbRequest(t, `{"system": "`+billing+`\n`+userInstruction+`"}`))
-			want := mbTranslate(t, mbRequest(t, `{"system": "`+userInstruction+`"}`))
-			mbSameJSON(t, got, mbCanon(t, want))
+			got := mustTranslate(t, request(t, `{"system": "`+billing+`\n`+userInstruction+`"}`))
+			want := mustTranslate(t, request(t, `{"system": "`+userInstruction+`"}`))
+			sameJSON(t, got, canon(t, want))
 		})
 	}
 }
@@ -158,11 +158,11 @@ func TestMessagesBridgeClaudeCodeBillingHeaderDoesNotChangeInput(t *testing.T) {
 func TestMessagesBridgeEmptyOrNonTextSystemAddsNoInstructionMessage(t *testing.T) {
 	for _, system := range []string{`null`, `""`, `[]`, `[{"type": "image", "source": {}}]`} {
 		t.Run(system, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, `{"system": `+system+`}`))
+			out := mustTranslate(t, request(t, `{"system": `+system+`}`))
 			if s, _ := out["instructions"].(string); s != "" {
 				t.Errorf("instructions = %q, want none", s)
 			}
-			mbField(t, out, "input", `[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}]`)
+			field(t, out, "input", `[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}]`)
 		})
 	}
 }
@@ -173,14 +173,14 @@ func TestMessagesBridgeDisableParallelToolUse(t *testing.T) {
 		{"auto", `{"type": "auto", "disable_parallel_tool_use": true}`, `false`},
 		{"any", `{"type": "any", "disable_parallel_tool_use": true}`, `false`},
 		{"tool", `{"type": "tool", "name": "lookup", "disable_parallel_tool_use": true}`, `false`},
-		{"none-calls-no-tools", `{"type": "none", "disable_parallel_tool_use": true}`, mbAbsent},
-		{"parallel-allowed", `{"type": "auto", "disable_parallel_tool_use": false}`, mbAbsent},
-		{"unset", `{"type": "auto"}`, mbAbsent},
+		{"none-calls-no-tools", `{"type": "none", "disable_parallel_tool_use": true}`, absent},
+		{"parallel-allowed", `{"type": "auto", "disable_parallel_tool_use": false}`, absent},
+		{"unset", `{"type": "auto"}`, absent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, `{"tools": [`+mbLookupTool+`], "tool_choice": `+tc.toolChoice+`}`))
-			mbField(t, out, "parallel_tool_calls", tc.want)
+			out := mustTranslate(t, request(t, `{"tools": [`+lookupTool+`], "tool_choice": `+tc.toolChoice+`}`))
+			field(t, out, "parallel_tool_calls", tc.want)
 		})
 	}
 }
@@ -190,8 +190,8 @@ func TestMessagesBridgeDisableParallelToolUse(t *testing.T) {
 func TestMessagesBridgeSpeedAndServiceTier(t *testing.T) {
 	cases := []struct{ name, fields, want string }{
 		{"fast", `{"speed": "fast"}`, `"priority"`},
-		{"standard", `{"speed": "standard"}`, mbAbsent},
-		{"null", `{"speed": null}`, mbAbsent},
+		{"standard", `{"speed": "standard"}`, absent},
+		{"null", `{"speed": null}`, absent},
 		{"forwarded-tier-wins-over-fast", `{"speed": "fast", "service_tier": "flex"}`, `"flex"`},
 		{"fast-wins-over-auto", `{"speed": "fast", "service_tier": "auto"}`, `"priority"`},
 		{"forwarded-tier", `{"service_tier": "flex"}`, `"flex"`},
@@ -199,16 +199,16 @@ func TestMessagesBridgeSpeedAndServiceTier(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, tc.fields))
-			mbField(t, out, "service_tier", tc.want)
-			mbField(t, out, "speed", mbAbsent)
+			out := mustTranslate(t, request(t, tc.fields))
+			field(t, out, "service_tier", tc.want)
+			field(t, out, "speed", absent)
 		})
 	}
 }
 
 // Ported from test_an_unknown_speed_answers_400_unless_drop_params_drops_it (the 400 half).
 func TestMessagesBridgeUnknownSpeedAnswers400(t *testing.T) {
-	mbContains(t, mbRejected(t, mbRequest(t, `{"speed": "turbo"}`)), `speed "turbo"`)
+	contains(t, rejected(t, request(t, `{"speed": "turbo"}`)), `speed "turbo"`)
 }
 
 // Ported from test_a_field_without_a_responses_equivalent_answers_400_unless_drop_params_drops_it.
@@ -221,15 +221,15 @@ func TestMessagesBridgeFieldWithoutResponsesEquivalentAnswers400(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := mbRejected(t, mbRequest(t, `{"`+tc.field+`": `+tc.value+`}`))
-			mbContains(t, msg, "no equivalent for "+tc.field+". "+translate.DropParamsHint)
+			msg := rejected(t, request(t, `{"`+tc.field+`": `+tc.value+`}`))
+			contains(t, msg, "no equivalent for "+tc.field+". "+translate.DropParamsHint)
 		})
 	}
 }
 
 // Ported from test_one_400_names_every_unsupported_field_and_how_to_drop_them.
 func TestMessagesBridgeOne400NamesEveryUnsupportedField(t *testing.T) {
-	msg := mbRejected(t, mbRequest(t, `{"speed": "turbo", "container": {"id": "container_abc"},
+	msg := rejected(t, request(t, `{"speed": "turbo", "container": {"id": "container_abc"},
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]},
 	            {"name": "fetch", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["direct"]}]}`))
 	prefix := "openai.gpt-5.1-codex is served through the OpenAI Responses API, which has no " +
@@ -237,19 +237,19 @@ func TestMessagesBridgeOne400NamesEveryUnsupportedField(t *testing.T) {
 	if !strings.HasPrefix(msg, prefix) {
 		t.Errorf("message %q\ndoes not start with %q", msg, prefix)
 	}
-	mbContains(t, msg, translate.DropParamsHint)
+	contains(t, msg, translate.DropParamsHint)
 }
 
 // Ported from the handler's test_messages_rejects_previous_response_id_before_calling_the_provider.
 func TestMessagesBridgeRejectsPreviousResponseID(t *testing.T) {
 	for _, value := range []string{`"resp_prior"`, `""`} {
 		t.Run(value, func(t *testing.T) {
-			msg := mbRejected(t, mbRequest(t, `{"system": "Stable prefix", "previous_response_id": `+value+`}`))
-			mbContains(t, msg, "/v1/responses")
+			msg := rejected(t, request(t, `{"system": "Stable prefix", "previous_response_id": `+value+`}`))
+			contains(t, msg, "/v1/responses")
 		})
 	}
 	t.Run("null", func(t *testing.T) {
-		mbField(t, mbTranslate(t, mbRequest(t, `{"previous_response_id": null}`)), "previous_response_id", mbAbsent)
+		field(t, mustTranslate(t, request(t, `{"previous_response_id": null}`)), "previous_response_id", absent)
 	})
 }
 
@@ -257,23 +257,23 @@ func TestMessagesBridgeRejectsPreviousResponseID(t *testing.T) {
 func TestMessagesBridgeHandlerPromptCacheKeyAndInclude(t *testing.T) {
 	claudeCode := `{\"device_id\": \"` + strings.Repeat("d", 64) + `\", \"account_uuid\": \"\", \"session_id\": \"session-abc\"}`
 	t.Run("derives_prompt_cache_key_from_claude_code_session_id", func(t *testing.T) {
-		out := mbTranslate(t, mbRequest(t, `{"metadata": {"user_id": "`+claudeCode+`"}}`))
-		mbField(t, out, "prompt_cache_key", `"session-abc"`)
+		out := mustTranslate(t, request(t, `{"metadata": {"user_id": "`+claudeCode+`"}}`))
+		field(t, out, "prompt_cache_key", `"session-abc"`)
 	})
 	t.Run("sets_no_prompt_cache_key_for_plain_user_id", func(t *testing.T) {
-		out := mbTranslate(t, mbRequest(t, `{"metadata": {"user_id": "session-abc"}}`))
-		mbField(t, out, "user", `"session-abc"`)
-		mbField(t, out, "prompt_cache_key", mbAbsent)
+		out := mustTranslate(t, request(t, `{"metadata": {"user_id": "session-abc"}}`))
+		field(t, out, "user", `"session-abc"`)
+		field(t, out, "prompt_cache_key", absent)
 	})
 	t.Run("asks_openai_for_encrypted_reasoning_without_thinking", func(t *testing.T) {
-		out := mbTranslate(t, mbRequest(t, ""))
-		mbField(t, out, "include", `["reasoning.encrypted_content"]`)
-		mbField(t, out, "reasoning", mbAbsent)
+		out := mustTranslate(t, request(t, ""))
+		field(t, out, "include", `["reasoning.encrypted_content"]`)
+		field(t, out, "reasoning", absent)
 	})
 	t.Run("without_metadata_sets_no_prompt_cache_key", func(t *testing.T) {
-		out := mbTranslate(t, mbRequest(t, ""))
-		mbField(t, out, "user", mbAbsent)
-		mbField(t, out, "prompt_cache_key", mbAbsent)
+		out := mustTranslate(t, request(t, ""))
+		field(t, out, "user", absent)
+		field(t, out, "prompt_cache_key", absent)
 	})
 }
 
@@ -288,9 +288,9 @@ func TestMessagesBridgeSystemGoesInInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, `{"max_tokens": 16, "system": "Stable prefix", "messages": [`+tc.history+`{"role": "user", "content": "hi"}]}`))
-			mbField(t, out, "instructions", mbAbsent)
-			mbField(t, out, "input", `[{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Stable prefix"}]}, `+
+			out := mustTranslate(t, request(t, `{"max_tokens": 16, "system": "Stable prefix", "messages": [`+tc.history+`{"role": "user", "content": "hi"}]}`))
+			field(t, out, "instructions", absent)
+			field(t, out, "input", `[{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Stable prefix"}]}, `+
 				tc.earlier+`{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}]`)
 		})
 	}
@@ -317,19 +317,19 @@ func TestMessagesBridgeFieldsReachTheResponsesBody(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := mbTranslate(t, mbRequest(t, tc.fields))
+			out := mustTranslate(t, request(t, tc.fields))
 			sent := maps.Clone(out)
-			for _, tool := range mbItems(t, out["tools"]) {
+			for _, tool := range items(t, out["tools"]) {
 				sent[tool["type"].(string)] = tool
 			}
-			want := mbObject(t, tc.want)
+			want := object(t, tc.want)
 			got := map[string]any{}
 			for k := range want {
 				got[k] = sent[k]
 			}
-			mbSameJSON(t, got, tc.want)
+			sameJSON(t, got, tc.want)
 			for _, k := range []string{"speed", "mcp_servers", "output_format"} {
-				mbField(t, out, k, mbAbsent)
+				field(t, out, k, absent)
 			}
 		})
 	}
@@ -339,66 +339,66 @@ func TestMessagesBridgeFieldsReachTheResponsesBody(t *testing.T) {
 // without the deployment's model info, every deployment is one that does not read prompt_cache_breakpoint.
 func TestMessagesBridgeClientCacheControlChangesNothing(t *testing.T) {
 	request := func(mark string) map[string]any {
-		return mbRequest(t, `{"system": [{"type": "text", "text": "Be concise."}, {"type": "text", "text": "Be helpful."`+mark+`}],
+		return request(t, `{"system": [{"type": "text", "text": "Be concise."}, {"type": "text", "text": "Be helpful."`+mark+`}],
 		  "messages": [{"role": "user", "content": [{"type": "text", "text": "look"`+mark+`}, {"type": "text", "text": "now"}]}],
 		  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}`+mark+`}]}`)
 	}
-	marked := mbTranslate(t, request(`, "cache_control": {"type": "ephemeral"}`))
-	unmarked := mbTranslate(t, request(``))
-	mbSameJSON(t, marked, mbCanon(t, unmarked))
+	marked := mustTranslate(t, request(`, "cache_control": {"type": "ephemeral"}`))
+	unmarked := mustTranslate(t, request(``))
+	sameJSON(t, marked, canon(t, unmarked))
 }
 
 // Ported from the handler's test_raw_prompt_cache_breakpoints_reach_a_deployment_unless_drop_params_drops_them_for_a_model_that_takes_none
 // (the sent-as-is case).
 func TestMessagesBridgeRawPromptCacheBreakpointsAreSentAsIs(t *testing.T) {
-	out := mbTranslate(t, mbRequest(t, `{
+	out := mustTranslate(t, request(t, `{
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "prompt_cache_breakpoint": {"mode": "explicit"}}],
 	  "messages": [{"role": "user", "content": [
 	    {"type": "text", "text": "q", "prompt_cache_breakpoint": {"mode": "explicit"}},
 	    {"type": "tool_result", "tool_use_id": "toolu_log", "content": [{"type": "text", "text": "build ok", "prompt_cache_breakpoint": {"mode": "explicit"}}]}]}]}`))
-	mbField(t, out, "input", `[
+	field(t, out, "input", `[
 	  {"type": "function_call_output", "call_id": "toolu_log", "output": [{"type": "input_text", "text": "build ok", "prompt_cache_breakpoint": {"mode": "explicit"}}]},
 	  {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "q", "prompt_cache_breakpoint": {"mode": "explicit"}}]}]`)
-	mbField(t, out, "tools", `[{"type": "function", "name": "lookup", "strict": false, "parameters": {"type": "object", "properties": {}},
+	field(t, out, "tools", `[{"type": "function", "name": "lookup", "strict": false, "parameters": {"type": "object", "properties": {}},
 	  "prompt_cache_breakpoint": {"mode": "explicit"}}]`)
 }
 
 // Stop sequences have no Responses API equivalent. LiteLLM sends such a request to Chat Completions instead; the
 // proxy has no such route, so it refuses them rather than answer without stopping.
 func TestMessagesBridgeStopSequencesAreRefused(t *testing.T) {
-	_, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"stop_sequences": ["END"]}`), "gpt-4o", translate.RequestOptions{})
+	_, err := messagesbridge.ToResponsesRequest(request(t, `{"stop_sequences": ["END"]}`), "gpt-4o", translate.RequestOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no equivalent for stop_sequences") {
 		t.Fatalf("err = %v", err)
 	}
-	out := mbTranslate(t, mbRequest(t, `{"stop_sequences": [], "stream": true}`))
+	out := mustTranslate(t, request(t, `{"stop_sequences": [], "stream": true}`))
 	for _, key := range []string{"stop", "stop_sequences", "stream"} {
-		mbField(t, out, key, mbAbsent)
+		field(t, out, key, absent)
 	}
 }
 
 func TestMessagesBridgeRequestIsNotMutated(t *testing.T) {
-	body := mbRequest(t, `{"system": [{"type": "text", "text": "s", "prompt_cache_breakpoint": {"mode": "explicit"}}],
+	body := request(t, `{"system": [{"type": "text", "text": "s", "prompt_cache_breakpoint": {"mode": "explicit"}}],
 	  "tools": [{"name": "tag", "input_schema": {"type": "object", "properties": {"cache_control": {"type": "string"}}}}],
 	  "output_format": {"type": "json_schema", "schema": {"type": "object", "properties": {"x": {"type": "number", "default": 1}}, "required": []}},
 	  "messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "prompt_cache_breakpoint": {"mode": "explicit"},
 	    "content": [{"type": "image", "source": {"type": "url", "url": "https://example.com/a.png"}}]}]}]}`)
-	before := mbCanon(t, body)
-	out := mbTranslate(t, body)
-	if after := mbCanon(t, body); after != before {
+	before := canon(t, body)
+	out := mustTranslate(t, body)
+	if after := canon(t, body); after != before {
 		t.Errorf("input changed:\nbefore %s\nafter  %s", before, after)
 	}
 	// Changing the output must not reach the input either.
 	out["tools"].([]any)[0].(map[string]any)["parameters"].(map[string]any)["properties"] = nil
-	if after := mbCanon(t, body); after != before {
+	if after := canon(t, body); after != before {
 		t.Errorf("output shares the input's maps")
 	}
 }
 
 func TestMessagesBridgeMessagesMustBeAList(t *testing.T) {
 	for _, body := range []string{`{"model": "m", "max_tokens": 1}`, `{"model": "m", "messages": "hi"}`} {
-		mbContains(t, mbRejected(t, mbObject(t, body)), "messages")
+		contains(t, rejected(t, object(t, body)), "messages")
 	}
-	if _, err := messagesbridge.ToResponsesRequest(nil, mbModel, translate.RequestOptions{}); err == nil {
+	if _, err := messagesbridge.ToResponsesRequest(nil, model, translate.RequestOptions{}); err == nil {
 		t.Error("a nil body must be rejected")
 	}
 }
@@ -406,23 +406,23 @@ func TestMessagesBridgeMessagesMustBeAList(t *testing.T) {
 // With drop_params, the fields the Responses API has no equivalent for are left out instead of
 // failing the request.
 func TestMessagesBridgeDropParamsLeavesUnsupportedFieldsOut(t *testing.T) {
-	out, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"speed": "turbo", "top_k": 40,
+	out, err := messagesbridge.ToResponsesRequest(request(t, `{"speed": "turbo", "top_k": 40,
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]}]}`),
-		mbModel, translate.RequestOptions{DropParams: true})
+		model, translate.RequestOptions{DropParams: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"speed", "top_k"} {
-		mbField(t, out, key, mbAbsent)
+		field(t, out, key, absent)
 	}
-	mbField(t, out, "tools", `[{"type": "function", "name": "lookup", "strict": false, "parameters": {"type": "object", "properties": {}}}]`)
+	field(t, out, "tools", `[{"type": "function", "name": "lookup", "strict": false, "parameters": {"type": "object", "properties": {}}}]`)
 }
 
 // stop_sequences are refused even with drop_params: LiteLLM serves them (through Chat Completions),
 // so a call without them would answer differently.
 func TestMessagesBridgeDropParamsKeepsRefusingStopSequences(t *testing.T) {
-	_, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"top_k": 40, "stop_sequences": ["END"]}`),
-		mbModel, translate.RequestOptions{DropParams: true})
+	_, err := messagesbridge.ToResponsesRequest(request(t, `{"top_k": 40, "stop_sequences": ["END"]}`),
+		model, translate.RequestOptions{DropParams: true})
 	if err == nil || !strings.Contains(err.Error(), "stop_sequences") || strings.Contains(err.Error(), "top_k") {
 		t.Fatalf("error %v, want one naming stop_sequences alone", err)
 	}
@@ -430,8 +430,8 @@ func TestMessagesBridgeDropParamsKeepsRefusingStopSequences(t *testing.T) {
 
 // With drop_params, a thinking budget that is not a number is dropped: no reasoning effort comes of it.
 func TestMessagesBridgeDropParamsDropsANonNumericBudget(t *testing.T) {
-	out, err := messagesbridge.ToResponsesRequest(mbRequest(t, `{"thinking": {"type": "enabled", "budget_tokens": "lots"}}`),
-		mbModel, translate.RequestOptions{DropParams: true})
+	out, err := messagesbridge.ToResponsesRequest(request(t, `{"thinking": {"type": "enabled", "budget_tokens": "lots"}}`),
+		model, translate.RequestOptions{DropParams: true})
 	if err != nil {
 		t.Fatal(err)
 	}

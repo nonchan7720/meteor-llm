@@ -7,38 +7,39 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // LiteLLM constants the parameter mapping reads.
 const (
-	cvDefaultMaxTokens         = 4096 // DEFAULT_MAX_TOKENS
-	cvMinThinkingBudget        = 1024 // BEDROCK_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS
-	cvOpenAICompatMinMaxTokens = 16   // BEDROCK_OPENAI_COMPAT_MIN_MAX_TOKENS
-	cvResponseFormatToolName   = "json_tool_call"
-	cvUnforcedToolDescription  = "When you are ready to answer, call this tool with your final answer as its input. " +
+	defaultMaxTokens         = 4096 // DEFAULT_MAX_TOKENS
+	minThinkingBudget        = 1024 // BEDROCK_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS
+	openAICompatMinMaxTokens = 16   // BEDROCK_OPENAI_COMPAT_MIN_MAX_TOKENS
+	responseFormatToolName   = "json_tool_call"
+	unforcedToolDescription  = "When you are ready to answer, call this tool with your final answer as its input. " +
 		"Do not reply in plain text."
 )
 
-// cvEffortBudgets are the DEFAULT_REASONING_EFFORT_*_THINKING_BUDGET values map_reasoning_effort
+// effortBudgets are the DEFAULT_REASONING_EFFORT_*_THINKING_BUDGET values map_reasoning_effort
 // uses (minimal is raised to the 1024 minimum).
-var cvEffortBudgets = map[string]int64{
-	"minimal": cvMinThinkingBudget, "low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384,
+var effortBudgets = map[string]int64{
+	"minimal": minThinkingBudget, "low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384,
 }
 
-// cvOutputConfigEffort is REASONING_EFFORT_TO_OUTPUT_CONFIG_EFFORT.
-var cvOutputConfigEffort = map[string]string{
+// outputConfigEffort is REASONING_EFFORT_TO_OUTPUT_CONFIG_EFFORT.
+var outputConfigEffort = map[string]string{
 	"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max",
 }
 
-// cvServiceTiers is BEDROCK_SERVICE_TIERS.
-var cvServiceTiers = []string{"default", "flex", "priority", "reserved"}
+// serviceTiers is BEDROCK_SERVICE_TIERS.
+var serviceTiers = []string{"default", "flex", "priority", "reserved"}
 
-// cvParamOrder is the order MapParams applies the request's parameters in, which is the order
+// paramOrder is the order MapParams applies the request's parameters in, which is the order
 // LiteLLM's map_openai_params sees them: get_optional_params collects the OpenAI parameters in its
 // signature order, then the provider-specific ones in the order the client sent them. A decoded Go
 // map has no order, so those last ones (which do not interact) come in a fixed order.
-var cvParamOrder = []string{
+var paramOrder = []string{
 	"temperature", "top_p", "stream", "stop", "max_tokens", "max_completion_tokens", "response_format",
 	"tools", "tool_choice", "parallel_tool_calls", "reasoning_effort", "thinking", "web_search_options",
 	"output_config", "context_management", "requestMetadata", "service_tier",
@@ -52,15 +53,15 @@ var cvParamOrder = []string{
 // map_openai_params does not read (user, metadata, n, ...) are ignored; get_optional_params' check
 // against SupportedParams is the caller's. Errors are *hook.HTTPError with LiteLLM's message.
 func MapParams(model string, chat map[string]any, opts translate.RequestOptions) (map[string]any, error) {
-	chat, _ = pyvalue.Clone(chat).(map[string]any)
-	m := &cvMapper{model: model, chat: chat, out: map[string]any{}, drop: opts.DropParams}
+	chat, _ = jsonvalue.Clone(chat).(map[string]any)
+	m := &mapper{model: model, chat: chat, out: map[string]any{}, drop: opts.DropParams}
 	if err := m.run(); err != nil {
 		return nil, err
 	}
 	return m.out, nil
 }
 
-type cvMapper struct {
+type mapper struct {
 	model string
 	chat  map[string]any
 	out   map[string]any
@@ -68,12 +69,12 @@ type cvMapper struct {
 	drop bool
 }
 
-func (m *cvMapper) run() error {
+func (m *mapper) run() error {
 	model, chat, out := m.model, m.chat, m.out
-	if tools, ok := pyvalue.Array(chat["tools"]); ok {
-		chat["tools"] = cvWithoutHostedMCP(tools)
+	if tools, ok := jsonvalue.Array(chat["tools"]); ok {
+		chat["tools"] = withoutHostedMCP(tools)
 	}
-	for _, param := range cvParamOrder {
+	for _, param := range paramOrder {
 		value, ok := chat[param]
 		if !ok {
 			continue
@@ -83,17 +84,17 @@ func (m *cvMapper) run() error {
 		}
 	}
 	if !strings.Contains(model, "gpt-oss") && !cmIsNova2(model) {
-		cvClampThinkingBudget(out)
-		if cvThinkingEnabled(out) && !cvHasMaxTokens(chat) {
-			if thinking, ok := pyvalue.Object(out["thinking"]); ok {
-				if budget, ok := pyvalue.Integer(thinking["budget_tokens"]); ok {
-					out["maxTokens"] = budget + cvDefaultMaxTokens
+		clampThinkingBudget(out)
+		if thinkingEnabled(out) && !hasMaxTokens(chat) {
+			if thinking, ok := jsonvalue.Object(out["thinking"]); ok {
+				if budget, ok := jsonvalue.Integer(thinking["budget_tokens"]); ok {
+					out["maxTokens"] = budget + defaultMaxTokens
 				}
 			}
 		}
 	}
-	if cvThinkingEnabled(out) {
-		if tc, ok := pyvalue.Object(out["tool_choice"]); ok {
+	if thinkingEnabled(out) {
+		if tc, ok := jsonvalue.Object(out["tool_choice"]); ok {
 			_, isAny := tc["any"]
 			_, isTool := tc["tool"]
 			if isAny || isTool {
@@ -104,16 +105,16 @@ func (m *cvMapper) run() error {
 	return nil
 }
 
-func (m *cvMapper) apply(param string, value any) error {
+func (m *mapper) apply(param string, value any) error {
 	model, chat, out := m.model, m.chat, m.out
 	switch param {
 	case "response_format":
-		if rf, ok := pyvalue.Object(value); ok {
+		if rf, ok := jsonvalue.Object(value); ok {
 			return m.responseFormat(rf)
 		}
 	case "max_tokens", "max_completion_tokens":
-		if n, ok := pyvalue.PyInt(value); ok && cmMinMaxTokens.MatchString(model) {
-			out["maxTokens"] = max(n, cvOpenAICompatMinMaxTokens)
+		if n, ok := pytext.Int(value); ok && cmMinMaxTokens.MatchString(model) {
+			out["maxTokens"] = max(n, openAICompatMinMaxTokens)
 		} else {
 			out["maxTokens"] = value
 		}
@@ -137,7 +138,7 @@ func (m *cvMapper) apply(param string, value any) error {
 		}
 		switch {
 		case cmIsAnthropic(model):
-			if cmHas(model, capAnthropicSampling) || (param == "temperature" && cvEqualsOne(value)) {
+			if cmHas(model, capAnthropicSampling) || (param == "temperature" && equalsOne(value)) {
 				out[key] = value
 				return nil
 			}
@@ -148,24 +149,24 @@ func (m *cvMapper) apply(param string, value any) error {
 			if param == "temperature" {
 				hint = "Only temperature=1 is supported. "
 			}
-			return translate.UnsupportedParams(model + " does not support " + param + "=" + cvValue(value) + ". " + hint + translate.DropParamsHint)
+			return translate.UnsupportedParams(model + " does not support " + param + "=" + describeValue(value) + ". " + hint + translate.DropParamsHint)
 		case !cmHas(model, capSampling):
 			if m.drop {
 				return nil
 			}
-			return translate.UnsupportedParams(model + " does not support " + param + "=" + cvValue(value) + ". " + translate.DropParamsHint)
+			return translate.UnsupportedParams(model + " does not support " + param + "=" + describeValue(value) + ". " + translate.DropParamsHint)
 		default:
 			out[key] = value
 		}
 	case "tools":
-		if tools, ok := pyvalue.Array(value); ok {
-			cvAddTools(out, tools)
+		if tools, ok := jsonvalue.Array(value); ok {
+			addTools(out, tools)
 			if strings.Contains(model, "meta.llama3-3-70b-instruct-v1:0") && chat["stream"] == true {
 				out["fake_stream"] = true
 			}
 		}
 	case "tool_choice":
-		tc, err := cvMapToolChoice(model, value, m.drop)
+		tc, err := mapToolChoice(model, value, m.drop)
 		if err != nil {
 			return err
 		}
@@ -174,7 +175,7 @@ func (m *cvMapper) apply(param string, value any) error {
 		}
 	case "parallel_tool_calls":
 		out["_parallel_tool_use_config"] = map[string]any{
-			"tool_choice": map[string]any{"type": "auto", "disable_parallel_tool_use": !pyvalue.Truthy(value)},
+			"tool_choice": map[string]any{"type": "auto", "disable_parallel_tool_use": !jsonvalue.Truthy(value)},
 		}
 	case "thinking":
 		return m.thinking(value)
@@ -191,8 +192,8 @@ func (m *cvMapper) apply(param string, value any) error {
 		}
 		return m.reasoningEffort(effort)
 	case "output_config":
-		if oc, ok := pyvalue.Object(value); ok {
-			mapped := pyvalue.CloneObject(oc)
+		if oc, ok := jsonvalue.Object(value); ok {
+			mapped := jsonvalue.CloneObject(oc)
 			cmNormalizeEffort(model, mapped)
 			out["output_config"] = mapped
 		}
@@ -203,25 +204,25 @@ func (m *cvMapper) apply(param string, value any) error {
 			out["context_management"] = value
 		}
 	case "requestMetadata":
-		if md, ok := pyvalue.Object(value); ok {
+		if md, ok := jsonvalue.Object(value); ok {
 			out["requestMetadata"] = md
 		}
 	case "service_tier":
 		return m.serviceTier(value)
 	case "web_search_options":
-		if _, ok := pyvalue.Object(value); ok && strings.Contains(strings.ToLower(model), "nova") {
-			cvAddTools(out, []any{map[string]any{"systemTool": map[string]any{"name": "nova_grounding"}}})
+		if _, ok := jsonvalue.Object(value); ok && strings.Contains(strings.ToLower(model), "nova") {
+			addTools(out, []any{map[string]any{"systemTool": map[string]any{"name": "nova_grounding"}}})
 		}
 	}
 	return nil
 }
 
-// cvWithoutHostedMCP drops hosted MCP tools (tool_params_without_hosted_mcp with the "drops"
+// withoutHostedMCP drops hosted MCP tools (tool_params_without_hosted_mcp with the "drops"
 // handling Bedrock uses).
-func cvWithoutHostedMCP(tools []any) []any {
+func withoutHostedMCP(tools []any) []any {
 	out := make([]any, 0, len(tools))
 	for _, t := range tools {
-		if tool, ok := pyvalue.Object(t); ok && tool["type"] == "mcp" {
+		if tool, ok := jsonvalue.Object(t); ok && tool["type"] == "mcp" {
 			continue
 		}
 		out = append(out, t)
@@ -229,15 +230,15 @@ func cvWithoutHostedMCP(tools []any) []any {
 	return out
 }
 
-// cvAddTools is _add_tools_to_optional_params.
-func cvAddTools(out map[string]any, tools []any) {
-	existing, _ := pyvalue.Array(out["tools"])
+// addTools is _add_tools_to_optional_params.
+func addTools(out map[string]any, tools []any) {
+	existing, _ := jsonvalue.Array(out["tools"])
 	out["tools"] = append(append([]any{}, existing...), tools...)
 }
 
-// cvMapToolChoice is map_tool_choice_values; with drop, tool_choice none is left out (nil) and a
+// mapToolChoice is map_tool_choice_values; with drop, tool_choice none is left out (nil) and a
 // forced tool use the model cannot honour becomes auto.
-func cvMapToolChoice(model string, value any, drop bool) (any, error) {
+func mapToolChoice(model string, value any, drop bool) (any, error) {
 	auto := map[string]any{"auto": map[string]any{}}
 	switch v := value.(type) {
 	case string:
@@ -248,7 +249,7 @@ func cvMapToolChoice(model string, value any, drop bool) (any, error) {
 			}
 			return nil, translate.UnsupportedParams("Bedrock does not support tool_choice=none. " + translate.DropParamsHint)
 		case "required":
-			if downgraded, err := cvForcedToolUse(model, drop); downgraded || err != nil {
+			if downgraded, err := forcedToolUse(model, drop); downgraded || err != nil {
 				return auto, err
 			}
 			return map[string]any{"any": map[string]any{}}, nil
@@ -256,20 +257,20 @@ func cvMapToolChoice(model string, value any, drop bool) (any, error) {
 			return auto, nil
 		}
 	case map[string]any:
-		if downgraded, err := cvForcedToolUse(model, drop); downgraded || err != nil {
+		if downgraded, err := forcedToolUse(model, drop); downgraded || err != nil {
 			return auto, err
 		}
-		fn, _ := pyvalue.Object(v["function"])
+		fn, _ := jsonvalue.Object(v["function"])
 		name, _ := fn["name"].(string)
-		return map[string]any{"tool": map[string]any{"name": cvValidToolName(name)}}, nil
+		return map[string]any{"tool": map[string]any{"name": validToolName(name)}}, nil
 	}
-	return nil, translate.UnsupportedParams("Bedrock does not support tool_choice=" + cvValue(value) +
+	return nil, translate.UnsupportedParams("Bedrock does not support tool_choice=" + describeValue(value) +
 		": it takes auto, required or a named tool. " + translate.DropParamsHint)
 }
 
-// cvForcedToolUse is whether a forced tool use on the model becomes auto: on a model that cannot
+// forcedToolUse is whether a forced tool use on the model becomes auto: on a model that cannot
 // force it, with drop; without, it is refused.
-func cvForcedToolUse(model string, drop bool) (bool, error) {
+func forcedToolUse(model string, drop bool) (bool, error) {
 	if !cmHas(model, capForcedToolUseUnsupported) {
 		return false, nil
 	}
@@ -281,53 +282,53 @@ func cvForcedToolUse(model string, drop bool) (bool, error) {
 		"`drop_params: true` to downgrade it to auto.")
 }
 
-func (m *cvMapper) thinking(value any) error {
+func (m *mapper) thinking(value any) error {
 	model, chat, out := m.model, m.chat, m.out
 	if cmIsDeepseek(model) || cmIsOpenAIGPT(model) {
 		return nil
 	}
-	if t, ok := pyvalue.Object(value); ok && t["type"] == "adaptive" && !cmHas(model, capAdaptiveThinking) {
+	if t, ok := jsonvalue.Object(value); ok && t["type"] == "adaptive" && !cmHas(model, capAdaptiveThinking) {
 		maxTokens := chat["max_completion_tokens"]
-		if !pyvalue.Truthy(maxTokens) {
+		if !jsonvalue.Truthy(maxTokens) {
 			maxTokens = chat["max_tokens"]
 		}
-		thinking := map[string]any{"type": "enabled", "budget_tokens": cvEffortBudgets["medium"]}
-		if capped, ok := cvCapThinkingBudget(thinking, maxTokens); ok {
+		thinking := map[string]any{"type": "enabled", "budget_tokens": effortBudgets["medium"]}
+		if capped, ok := capThinkingBudget(thinking, maxTokens); ok {
 			out["thinking"] = capped
 		}
 		return nil
 	}
 	out["thinking"] = value
-	return cvTranslateLegacyThinking(model, out, m.drop)
+	return translateLegacyThinking(model, out, m.drop)
 }
 
-// cvCapThinkingBudget is cap_thinking_budget_to_max_tokens; false means thinking is dropped.
-func cvCapThinkingBudget(thinking map[string]any, maxTokens any) (map[string]any, bool) {
-	budget, ok := pyvalue.PyInt(thinking["budget_tokens"])
-	maxN, isInt := pyvalue.PyInt(maxTokens)
+// capThinkingBudget is cap_thinking_budget_to_max_tokens; false means thinking is dropped.
+func capThinkingBudget(thinking map[string]any, maxTokens any) (map[string]any, bool) {
+	budget, ok := pytext.Int(thinking["budget_tokens"])
+	maxN, isInt := pytext.Int(maxTokens)
 	if maxTokens == nil || !ok || !isInt {
 		return thinking, true
 	}
-	if maxN <= cvMinThinkingBudget {
+	if maxN <= minThinkingBudget {
 		return nil, false
 	}
 	if budget < maxN {
 		return thinking, true
 	}
-	return map[string]any{"type": cvGetOr(thinking, "type", "enabled"), "budget_tokens": maxN - 1}, true
+	return map[string]any{"type": getOr(thinking, "type", "enabled"), "budget_tokens": maxN - 1}, true
 }
 
-// cvTranslateLegacyThinking is translate_legacy_thinking_for_adaptive_model. A budget that is no
+// translateLegacyThinking is translate_legacy_thinking_for_adaptive_model. A budget that is no
 // number is refused, or with drop left out: the model then picks the effort.
-func cvTranslateLegacyThinking(model string, out map[string]any, drop bool) error {
+func translateLegacyThinking(model string, out map[string]any, drop bool) error {
 	if !cmHas(model, capAdaptiveThinking) || cmHas(model, capLegacyThinking) {
 		return nil
 	}
-	thinking, ok := pyvalue.Object(out["thinking"])
+	thinking, ok := jsonvalue.Object(out["thinking"])
 	if !ok || thinking["type"] != "enabled" {
 		return nil
 	}
-	budget, err := cvLegacyBudget(cvGetOr(thinking, "budget_tokens", int64(0)))
+	budget, err := legacyBudget(getOr(thinking, "budget_tokens", int64(0)))
 	if err != nil && !drop {
 		return err
 	}
@@ -347,37 +348,37 @@ func cvTranslateLegacyThinking(model string, out map[string]any, drop bool) erro
 	}
 	effort := "low"
 	switch {
-	case budget >= cvEffortBudgets["xhigh"] && cmHas(model, capEffortXhigh):
+	case budget >= effortBudgets["xhigh"] && cmHas(model, capEffortXhigh):
 		effort = "xhigh"
-	case budget >= cvEffortBudgets["high"]:
+	case budget >= effortBudgets["high"]:
 		effort = "high"
-	case budget >= cvEffortBudgets["medium"]:
+	case budget >= effortBudgets["medium"]:
 		effort = "medium"
 	}
 	oc := map[string]any{"effort": effort}
-	if existing, ok := pyvalue.Object(out["output_config"]); ok {
+	if existing, ok := jsonvalue.Object(out["output_config"]); ok {
 		maps.Copy(oc, existing)
 	}
 	out["output_config"] = oc
 	return nil
 }
 
-// cvLegacyBudget is the legacy thinking budget as a number.
-func cvLegacyBudget(v any) (int64, error) {
+// legacyBudget is the legacy thinking budget as a number.
+func legacyBudget(v any) (int64, error) {
 	if _, isBool := v.(bool); !isBool {
-		if f, ok := pyvalue.Float(v); ok {
+		if f, ok := jsonvalue.Float(v); ok {
 			return int64(f), nil
 		}
 		if s, ok := v.(string); ok {
-			if n, ok := cvParseInt(s); ok {
+			if n, ok := parseInt(s); ok {
 				return n, nil
 			}
 		}
 	}
-	return 0, translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(v) + ". " + translate.DropParamsHint)
+	return 0, translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + jsonvalue.JSONType(v) + ". " + translate.DropParamsHint)
 }
 
-func (m *cvMapper) reasoningEffort(effort string) error {
+func (m *mapper) reasoningEffort(effort string) error {
 	model, out := m.model, m.out
 	switch {
 	case strings.Contains(model, "gpt-oss") || strings.Contains(model, "deepseek") || cmHas(model, capUnknown):
@@ -390,7 +391,7 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 		}
 		out["reasoningConfig"] = map[string]any{"type": "enabled", "maxReasoningEffort": effort}
 	default:
-		mapped, err := cvMapReasoningEffort(model, effort)
+		mapped, err := mapReasoningEffort(model, effort)
 		if err != nil {
 			return err
 		}
@@ -405,11 +406,11 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 		if mapped["type"] == "disabled" || !cmHas(model, capAdaptiveThinking) {
 			return nil
 		}
-		mappedEffort, ok := cvOutputConfigEffort[effort]
+		mappedEffort, ok := outputConfigEffort[effort]
 		if !ok {
 			return translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
 		}
-		oc, ok := pyvalue.Object(out["output_config"])
+		oc, ok := jsonvalue.Object(out["output_config"])
 		if !ok {
 			oc = map[string]any{}
 		}
@@ -417,7 +418,7 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 			oc["effort"] = mappedEffort
 		}
 		cmNormalizeEffort(model, oc)
-		if err := cvValidateAdaptiveEffort(model, oc["effort"]); err != nil {
+		if err := validateAdaptiveEffort(model, oc["effort"]); err != nil {
 			return err
 		}
 		out["output_config"] = oc
@@ -426,8 +427,8 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 	return nil
 }
 
-// cvMapReasoningEffort is AnthropicConfig.map_reasoning_effort for Bedrock.
-func cvMapReasoningEffort(model, effort string) (map[string]any, error) {
+// mapReasoningEffort is AnthropicConfig.map_reasoning_effort for Bedrock.
+func mapReasoningEffort(model, effort string) (map[string]any, error) {
 	if effort == "none" {
 		if cmHas(model, capThinksByDefault) && !cmHas(model, capAlwaysOnThinking) {
 			return map[string]any{"type": "disabled"}, nil
@@ -437,20 +438,20 @@ func cvMapReasoningEffort(model, effort string) (map[string]any, error) {
 	if cmHas(model, capAdaptiveThinking) {
 		return map[string]any{"type": "adaptive", "display": "summarized"}, nil
 	}
-	budget, ok := cvEffortBudgets[effort]
+	budget, ok := effortBudgets[effort]
 	if !ok {
 		return nil, translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 }
 
-// cvValidateAdaptiveEffort is _validate_anthropic_adaptive_effort.
-func cvValidateAdaptiveEffort(model string, effort any) error {
+// validateAdaptiveEffort is _validate_anthropic_adaptive_effort.
+func validateAdaptiveEffort(model string, effort any) error {
 	e, _ := effort.(string)
 	switch e {
 	case "high", "medium", "low", "xhigh", "max":
 	default:
-		return translate.BadRequest("invalid reasoning_effort or output_config.effort " + cvValue(effort) + ": it must be one of low, medium, high, xhigh or max")
+		return translate.BadRequest("invalid reasoning_effort or output_config.effort " + describeValue(effort) + ": it must be one of low, medium, high, xhigh or max")
 	}
 	if e == "max" && !cmHas(model, capAdaptiveThinking) && !cmHas(model, capEffortMax) {
 		return translate.BadRequest(model + " does not support the effort max")
@@ -461,7 +462,7 @@ func cvValidateAdaptiveEffort(model string, effort any) error {
 	return nil
 }
 
-func (m *cvMapper) serviceTier(value any) error {
+func (m *mapper) serviceTier(value any) error {
 	if value == nil {
 		return nil
 	}
@@ -473,7 +474,7 @@ func (m *cvMapper) serviceTier(value any) error {
 		if tier == "auto" {
 			return nil
 		}
-		if slices.Contains(cvServiceTiers, tier) {
+		if slices.Contains(serviceTiers, tier) {
 			m.out["serviceTier"] = map[string]any{"type": tier}
 			return nil
 		}
@@ -481,25 +482,25 @@ func (m *cvMapper) serviceTier(value any) error {
 	if m.drop {
 		return nil
 	}
-	return translate.UnsupportedParams(m.model + " does not support service_tier=" + cvValue(value) +
-		" on this Bedrock route, which takes auto, standard, or one of " + strings.Join(cvServiceTiers, ", ") +
+	return translate.UnsupportedParams(m.model + " does not support service_tier=" + describeValue(value) +
+		" on this Bedrock route, which takes auto, standard, or one of " + strings.Join(serviceTiers, ", ") +
 		". " + translate.DropParamsHint)
 }
 
-// cvThinkingEnabled is is_thinking_enabled.
-func cvThinkingEnabled(params map[string]any) bool {
+// thinkingEnabled is is_thinking_enabled.
+func thinkingEnabled(params map[string]any) bool {
 	thinking := params["thinking"]
-	t, _ := pyvalue.Object(thinking)
+	t, _ := jsonvalue.Object(thinking)
 	return thinking == true || (t != nil && t["type"] == "enabled") || params["reasoning_effort"] != nil
 }
 
-// cvThinkingRequested is is_thinking_requested.
-func cvThinkingRequested(params map[string]any) bool {
+// thinkingRequested is is_thinking_requested.
+func thinkingRequested(params map[string]any) bool {
 	if thinking, ok := params["thinking"]; ok {
 		if thinking == true {
 			return true
 		}
-		if t, ok := pyvalue.Object(thinking); ok && (t["type"] == "enabled" || t["type"] == "adaptive") {
+		if t, ok := jsonvalue.Object(thinking); ok && (t["type"] == "enabled" || t["type"] == "adaptive") {
 			return true
 		}
 	}
@@ -507,13 +508,13 @@ func cvThinkingRequested(params map[string]any) bool {
 	return ok && effort != nil && effort != "none"
 }
 
-// cvWillThink is AnthropicModelInfo.will_think.
-func cvWillThink(model string, params map[string]any) bool {
+// willThink is AnthropicModelInfo.will_think.
+func willThink(model string, params map[string]any) bool {
 	if cmHas(model, capAlwaysOnThinking) {
 		return true
 	}
 	thinking, hasThinking := params["thinking"]
-	t, _ := pyvalue.Object(thinking)
+	t, _ := jsonvalue.Object(thinking)
 	if hasThinking && (thinking == true || (t != nil && (t["type"] == "enabled" || t["type"] == "adaptive"))) {
 		return true
 	}
@@ -526,24 +527,24 @@ func cvWillThink(model string, params map[string]any) bool {
 	return cmHas(model, capThinksByDefault)
 }
 
-func cvHasMaxTokens(params map[string]any) bool {
+func hasMaxTokens(params map[string]any) bool {
 	_, a := params["max_tokens"]
 	_, b := params["max_completion_tokens"]
 	return a || b
 }
 
-// cvClampThinkingBudget is _clamp_thinking_budget_tokens.
-func cvClampThinkingBudget(out map[string]any) {
-	thinking, ok := pyvalue.Object(out["thinking"])
+// clampThinkingBudget is _clamp_thinking_budget_tokens.
+func clampThinkingBudget(out map[string]any) {
+	thinking, ok := jsonvalue.Object(out["thinking"])
 	if !ok {
 		return
 	}
-	if budget, ok := pyvalue.PyInt(thinking["budget_tokens"]); ok && budget < cvMinThinkingBudget {
-		thinking["budget_tokens"] = int64(cvMinThinkingBudget)
+	if budget, ok := pytext.Int(thinking["budget_tokens"]); ok && budget < minThinkingBudget {
+		thinking["budget_tokens"] = int64(minThinkingBudget)
 	}
 }
 
-func (m *cvMapper) responseFormat(value map[string]any) error {
+func (m *mapper) responseFormat(value map[string]any) error {
 	model, chat, out := m.model, m.chat, m.out
 	if _, ok := value["type"]; !ok {
 		return translate.Internal("response_format needs a type")
@@ -555,7 +556,7 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 	if s, ok := value["response_schema"]; ok {
 		rawSchema = s
 	} else if js, ok := value["json_schema"]; ok {
-		jsObj, _ := pyvalue.Object(js)
+		jsObj, _ := jsonvalue.Object(js)
 		if _, ok := jsObj["schema"]; !ok {
 			return translate.Internal("response_format.json_schema needs a schema")
 		}
@@ -563,13 +564,13 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 		name, description = jsObj["name"], jsObj["description"]
 	}
 	hasSchema := rawSchema != nil
-	schema, _ := pyvalue.Object(rawSchema)
-	thinkingRequested := cvThinkingRequested(chat)
+	schema, _ := jsonvalue.Object(rawSchema)
+	thinkingRequested := thinkingRequested(chat)
 	var native map[string]any
-	if schema != nil && cvUsesNativeOutput(model, cvWillThink(model, chat), thinkingRequested) {
+	if schema != nil && usesNativeOutput(model, willThink(model, chat), thinkingRequested) {
 		native = schema
 		if cmIsAnthropic(model) {
-			native = cvCleanedOutputSchema(model, schema)
+			native = cleanedOutputSchema(model, schema)
 		}
 	}
 	switch {
@@ -578,7 +579,7 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 		d, _ := description.(string)
 		_, nameIsStr := name.(string)
 		_, descIsStr := description.(string)
-		jsonSchema := map[string]any{"schema": pyvalue.PyDumps(cvAddAdditionalProperties(native))}
+		jsonSchema := map[string]any{"schema": pytext.Dumps(addAdditionalProperties(native))}
 		if nameIsStr {
 			jsonSchema["name"] = n
 		}
@@ -589,18 +590,18 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 			"type": "json_schema", "structure": map[string]any{"jsonSchema": jsonSchema},
 		}}
 	case hasSchema:
-		forced := cmHas(model, capToolChoice) && !cmHas(model, capForcedToolUseUnsupported) && !cvWillThink(model, chat)
+		forced := cmHas(model, capToolChoice) && !cmHas(model, capForcedToolUseUnsupported) && !willThink(model, chat)
 		desc, _ := description.(string)
 		if !forced && cmIsAnthropic(model) {
-			desc = strings.TrimSpace(strings.Join(cvNonEmpty(cvUnforcedToolDescription, desc), " "))
+			desc = strings.TrimSpace(strings.Join(nonEmpty(unforcedToolDescription, desc), " "))
 		}
-		fn := map[string]any{"name": cvResponseFormatToolName, "parameters": rawSchema}
+		fn := map[string]any{"name": responseFormatToolName, "parameters": rawSchema}
 		if desc != "" {
 			fn["description"] = desc
 		}
-		cvAddTools(out, []any{map[string]any{"type": "function", "function": fn}})
+		addTools(out, []any{map[string]any{"type": "function", "function": fn}})
 		if forced {
-			out["tool_choice"] = map[string]any{"tool": map[string]any{"name": cvResponseFormatToolName}}
+			out["tool_choice"] = map[string]any{"tool": map[string]any{"name": responseFormatToolName}}
 		}
 	}
 	streamsNatively := native != nil && (cmHas(model, capNativeOutputEnabled) || (thinkingRequested && cmHas(model, capNativeOutputOptIn)))
@@ -611,7 +612,7 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 	return nil
 }
 
-func cvNonEmpty(parts ...string) []string {
+func nonEmpty(parts ...string) []string {
 	var out []string
 	for _, p := range parts {
 		if p != "" {
@@ -621,9 +622,9 @@ func cvNonEmpty(parts ...string) []string {
 	return out
 }
 
-// cvUsesNativeOutput is bedrock_chat_uses_native_structured_output for a deployment without
+// usesNativeOutput is bedrock_chat_uses_native_structured_output for a deployment without
 // model_info.
-func cvUsesNativeOutput(model string, willThink, thinkingRequested bool) bool {
+func usesNativeOutput(model string, willThink, thinkingRequested bool) bool {
 	return cmHas(model, capNativeOutputEnabled) || (willThink && cmHas(model, capNativeOutputOptIn)) ||
 		(!thinkingRequested && cmHas(model, capNativeOutputReplacesTool))
 }

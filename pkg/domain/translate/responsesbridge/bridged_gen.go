@@ -2,8 +2,8 @@
 
 package responsesbridge
 
-// rbNamedParams are the parameters litellm.responses() names: the rest of a request is its **kwargs.
-var rbNamedParams = []string{
+// namedParams are the parameters litellm.responses() names: the rest of a request is its **kwargs.
+var namedParams = []string{
 	"allowed_openai_params",
 	"background",
 	"custom_llm_provider",
@@ -35,14 +35,14 @@ var rbNamedParams = []string{
 	"user",
 }
 
-// rbNeverBridged is _RESPONSES_ONLY_REQUEST_FIELDS_NEVER_BRIDGED.
-var rbNeverBridged = []string{
+// neverBridged is _RESPONSES_ONLY_REQUEST_FIELDS_NEVER_BRIDGED.
+var neverBridged = []string{
 	"client_metadata",
 }
 
-// rbUntranslatable are the Responses fields that arrive in **kwargs and completion() cannot take:
+// untranslatableFields are the Responses fields that arrive in **kwargs and completion() cannot take:
 // _bridge_kwargs refuses them when they are not null.
-var rbUntranslatable = []string{
+var untranslatableFields = []string{
 	"background_options",
 	"max_tool_calls",
 	"moderation",

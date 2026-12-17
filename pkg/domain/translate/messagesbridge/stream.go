@@ -14,7 +14,8 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // NewMessagesStream translates the Responses API event stream answering a Messages request (body is the client's
@@ -24,7 +25,7 @@ import (
 // The body is not read: what LiteLLM takes from the request for the stream (the client tool-search tool's name, the
 // context-management edits it emulates) is not ported.
 func NewMessagesStream(_ map[string]any, requestModel string) translate.Stream {
-	return &mbStream{
+	return &stream{
 		model:                 requestModel,
 		messageID:             "msg_" + ids.UUID(),
 		currentBlock:          -1,
@@ -35,8 +36,8 @@ func NewMessagesStream(_ map[string]any, requestModel string) translate.Stream {
 	}
 }
 
-// mbStream is LiteLLM's AnthropicResponsesStreamWrapper: the state one translated stream keeps.
-type mbStream struct {
+// stream is LiteLLM's AnthropicResponsesStreamWrapper: the state one translated stream keeps.
+type stream struct {
 	model     string
 	messageID string
 	// currentBlock is the index of the last content block opened, -1 before the first.
@@ -49,8 +50,8 @@ type mbStream struct {
 	settledToolInputs map[int]bool
 	// thinkingWithoutItemID is the thinking block reasoning deltas without an item id opened, -1 when none is open.
 	thinkingWithoutItemID int
-	summarySent           mbSentThinking
-	reasoningTextSent     mbSentThinking
+	summarySent           sentThinking
+	reasoningTextSent     sentThinking
 	sentMessageStart      bool
 	sentMessageStop       bool
 	failed                bool
@@ -60,7 +61,7 @@ type mbStream struct {
 
 // Event translates one upstream event. LiteLLM's iterator sends message_start before it reads the upstream, and
 // reads no further once the stream failed.
-func (s *mbStream) Event(_ string, data []byte, emit translate.Emit) error {
+func (s *stream) Event(_ string, data []byte, emit translate.Emit) error {
 	if s.failed {
 		return nil
 	}
@@ -72,7 +73,7 @@ func (s *mbStream) Event(_ string, data []byte, emit translate.Emit) error {
 }
 
 // Close ends the stream: one that ended without its terminal event, or before any event, closes with an error.
-func (s *mbStream) Close(emit translate.Emit) error {
+func (s *stream) Close(emit translate.Emit) error {
 	s.startMessage()
 	if !s.sentMessageStop && !s.failed {
 		s.fail(500, translate.IncompleteStreamMessage)
@@ -80,7 +81,7 @@ func (s *mbStream) Close(emit translate.Emit) error {
 	return s.flush(emit)
 }
 
-func (s *mbStream) startMessage() {
+func (s *stream) startMessage() {
 	if s.sentMessageStart {
 		return
 	}
@@ -106,7 +107,7 @@ func (s *mbStream) startMessage() {
 }
 
 // flush emits the queued events, each under its type.
-func (s *mbStream) flush(emit translate.Emit) error {
+func (s *stream) flush(emit translate.Emit) error {
 	queue := s.queue
 	s.queue = nil
 	for _, chunk := range queue {
@@ -122,7 +123,7 @@ func (s *mbStream) flush(emit translate.Emit) error {
 
 // process decodes one upstream event and queues what it translates to. Like LiteLLM's Responses stream, it skips
 // [DONE] and data that is not a JSON object, and reads an object with an error but no type as an error event.
-func (s *mbStream) process(data []byte) error {
+func (s *stream) process(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || string(data) == "[DONE]" {
 		return nil
@@ -152,8 +153,8 @@ func (s *mbStream) process(data []byte) error {
 	case "response.refusal.delta":
 		s.refusalDelta(event)
 	case "response.output_text.delta":
-		itemID, hasID := mbItemID(event["item_id"])
-		s.queueDelta(s.textBlock(itemID, hasID), map[string]any{"type": "text_delta", "text": pyvalue.Get(event, "delta", "")})
+		itemID, hasID := itemID(event["item_id"])
+		s.queueDelta(s.textBlock(itemID, hasID), map[string]any{"type": "text_delta", "text": jsonvalue.Get(event, "delta", "")})
 	case "response.reasoning_summary_part.added":
 		s.summaryPartAdded(event)
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
@@ -163,25 +164,25 @@ func (s *mbStream) process(data []byte) error {
 	case "response.function_call_arguments.done":
 		s.streamUnstreamedToolInput(event["item_id"], event["arguments"])
 	case "response.output_item.done":
-		s.itemDone(pyvalue.Map(event["item"]))
+		s.itemDone(jsonvalue.Map(event["item"]))
 	case "response.failed":
-		s.fail(mbStreamErrorStatusAndMessage(pyvalue.Map(event["response"])["error"]))
+		s.fail(streamErrorStatusAndMessage(jsonvalue.Map(event["response"])["error"]))
 	case "error":
-		s.fail(mbStreamErrorStatusAndMessage(mbErrorEventError(event)))
+		s.fail(streamErrorStatusAndMessage(errorEventError(event)))
 	case "response.completed", "response.incomplete":
-		s.complete(pyvalue.Map(event["response"]))
+		s.complete(jsonvalue.Map(event["response"]))
 	}
 	return nil
 }
 
-// mbItemID is an item id LiteLLM keys a block by: a non-empty string.
-func mbItemID(v any) (string, bool) {
+// itemID is an item id LiteLLM keys a block by: a non-empty string.
+func itemID(v any) (string, bool) {
 	id, ok := v.(string)
 	return id, ok && id != ""
 }
 
 // blockOf is the block an event's item id names, or, without an id, the block opened last; -1 when there is none.
-func (s *mbStream) blockOf(itemID string, hasID bool) int {
+func (s *stream) blockOf(itemID string, hasID bool) int {
 	if !hasID {
 		return s.currentBlock
 	}
@@ -192,7 +193,7 @@ func (s *mbStream) blockOf(itemID string, hasID bool) int {
 }
 
 // openBlock queues a content_block_start for the next block, kept under the item id when there is one.
-func (s *mbStream) openBlock(itemID string, hasID bool, block map[string]any) int {
+func (s *stream) openBlock(itemID string, hasID bool, block map[string]any) int {
 	s.currentBlock++
 	if hasID {
 		s.itemBlocks[itemID] = s.currentBlock
@@ -201,17 +202,17 @@ func (s *mbStream) openBlock(itemID string, hasID bool, block map[string]any) in
 	return s.currentBlock
 }
 
-func (s *mbStream) queueDelta(index int, delta map[string]any) {
+func (s *stream) queueDelta(index int, delta map[string]any) {
 	s.queue = append(s.queue, map[string]any{"type": "content_block_delta", "index": index, "delta": delta})
 }
 
-func (s *mbStream) queueStop(index int) {
+func (s *stream) queueStop(index int) {
 	s.queue = append(s.queue, map[string]any{"type": "content_block_stop", "index": index})
 }
 
 // textBlock is the block a text delta goes to, a text block opened for it when there is none: some providers skip
 // response.output_item.added.
-func (s *mbStream) textBlock(itemID string, hasID bool) int {
+func (s *stream) textBlock(itemID string, hasID bool) int {
 	if index := s.blockOf(itemID, hasID); index >= 0 {
 		return index
 	}
@@ -220,9 +221,9 @@ func (s *mbStream) textBlock(itemID string, hasID bool) int {
 
 // itemAdded opens a text block for a message and a tool_use block for a function call; other items open theirs
 // when their content arrives, or when they are done.
-func (s *mbStream) itemAdded(event map[string]any) {
-	item := pyvalue.Map(event["item"])
-	itemID, hasID := mbItemID(item["id"])
+func (s *stream) itemAdded(event map[string]any) {
+	item := jsonvalue.Map(event["item"])
+	itemID, hasID := itemID(item["id"])
 	switch item["type"] {
 	case "message":
 		s.openBlock(itemID, hasID, map[string]any{"type": "text", "text": ""})
@@ -232,61 +233,61 @@ func (s *mbStream) itemAdded(event map[string]any) {
 		}
 		s.openBlock(itemID, hasID, map[string]any{
 			"type":  "tool_use",
-			"id":    mbOr(item["call_id"], ""),
-			"name":  mbOr(item["name"], ""),
+			"id":    or(item["call_id"], ""),
+			"name":  or(item["name"], ""),
 			"input": map[string]any{},
 		})
 	}
 }
 
 // refusalDelta streams refusal text as text, and keeps it for the stop details.
-func (s *mbStream) refusalDelta(event map[string]any) {
-	delta, ok := pyvalue.Get(event, "delta", "").(string)
+func (s *stream) refusalDelta(event map[string]any) {
+	delta, ok := jsonvalue.Get(event, "delta", "").(string)
 	if !ok || delta == "" {
 		return
 	}
 	s.refusalText += delta
-	itemID, hasID := mbItemID(event["item_id"])
+	itemID, hasID := itemID(event["item_id"])
 	s.queueDelta(s.textBlock(itemID, hasID), map[string]any{"type": "text_delta", "text": delta})
 }
 
 // summaryPartAdded separates a reasoning item's summary parts inside its one thinking block.
-func (s *mbStream) summaryPartAdded(event map[string]any) {
+func (s *stream) summaryPartAdded(event map[string]any) {
 	itemID, isString := event["item_id"].(string)
 	index, ok := s.itemBlocks[itemID]
-	if !isString || !ok || !mbNonZeroInt(event["summary_index"]) {
+	if !isString || !ok || !nonZeroInt(event["summary_index"]) {
 		return
 	}
-	s.queueDelta(index, map[string]any{"type": "thinking_delta", "thinking": mbReasoningSummarySeparator})
+	s.queueDelta(index, map[string]any{"type": "thinking_delta", "thinking": reasoningSummarySeparator})
 }
 
-// mbNonZeroInt is whether v is a Python int (bool included) other than 0.
-func mbNonZeroInt(v any) bool {
+// nonZeroInt is whether v is a Python int (bool included) other than 0.
+func nonZeroInt(v any) bool {
 	if b, ok := v.(bool); ok {
 		return b
 	}
-	if !pyvalue.IsInt(v) {
+	if !jsonvalue.IsInt(v) {
 		return false
 	}
-	n, ok := pyvalue.Float(v)
+	n, ok := jsonvalue.Float(v)
 	return ok && n != 0
 }
 
 // reasoningDelta streams reasoning summary or raw reasoning text as thinking, opening the thinking block on the
 // first non-empty delta so a reasoning item without text leaves no empty thinking block.
-func (s *mbStream) reasoningDelta(event map[string]any, summary bool) {
-	itemID, hasID := mbItemID(event["item_id"])
-	delta := pyvalue.Get(event, "delta", "")
+func (s *stream) reasoningDelta(event map[string]any, summary bool) {
+	itemID, hasID := itemID(event["item_id"])
+	delta := jsonvalue.Get(event, "delta", "")
 	index := s.blockOf(itemID, hasID)
 	if index < 0 {
-		if !pyvalue.Truthy(delta) {
+		if !jsonvalue.Truthy(delta) {
 			return
 		}
 		index = s.openBlock(itemID, hasID, map[string]any{"type": "thinking", "thinking": "", "signature": ""})
 		if !hasID {
 			s.thinkingWithoutItemID = index
-			s.summarySent = mbSentThinking{}
-			s.reasoningTextSent = mbSentThinking{}
+			s.summarySent = sentThinking{}
+			s.reasoningTextSent = sentThinking{}
 		}
 	}
 	if text, isString := delta.(string); isString && !hasID && index == s.thinkingWithoutItemID {
@@ -300,21 +301,21 @@ func (s *mbStream) reasoningDelta(event map[string]any, summary bool) {
 }
 
 // argumentsDelta streams function call arguments as the tool_use block's input JSON.
-func (s *mbStream) argumentsDelta(event map[string]any) {
-	itemID, hasID := mbItemID(event["item_id"])
+func (s *stream) argumentsDelta(event map[string]any) {
+	itemID, hasID := itemID(event["item_id"])
 	index := s.currentBlock
 	if known, ok := s.itemBlocks[itemID]; hasID && ok {
 		index = known
 	}
-	delta := pyvalue.Get(event, "delta", "")
-	if pyvalue.Truthy(delta) {
+	delta := jsonvalue.Get(event, "delta", "")
+	if jsonvalue.Truthy(delta) {
 		s.settledToolInputs[index] = true
 	}
 	s.queueDelta(index, map[string]any{"type": "input_json_delta", "partial_json": delta})
 }
 
 // streamUnstreamedToolInput streams a function call's whole arguments when no delta streamed them.
-func (s *mbStream) streamUnstreamedToolInput(itemID, arguments any) {
+func (s *stream) streamUnstreamedToolInput(itemID, arguments any) {
 	id, ok := itemID.(string)
 	if !ok || !s.pendingTools[id] {
 		return
@@ -329,8 +330,8 @@ func (s *mbStream) streamUnstreamedToolInput(itemID, arguments any) {
 }
 
 // itemDone closes an item's block: a reasoning item carries its signature, an MCP call streams whole.
-func (s *mbStream) itemDone(item map[string]any) {
-	itemID, hasID := mbItemID(item["id"])
+func (s *stream) itemDone(item map[string]any) {
+	itemID, hasID := itemID(item["id"])
 	switch item["type"] {
 	case "reasoning":
 		s.closeReasoningItem(item, itemID, hasID)
@@ -351,20 +352,20 @@ func (s *mbStream) itemDone(item map[string]any) {
 }
 
 // mcpCall streams an MCP call the Responses API ran as its mcp_tool_use and mcp_tool_result blocks.
-func (s *mbStream) mcpCall(item map[string]any) {
-	blocks := mbMcpBlocks(item)
+func (s *stream) mcpCall(item map[string]any) {
+	blocks := mcpBlocks(item)
 	toolUse, result := blocks[0].(map[string]any), blocks[1].(map[string]any)
 	started := maps.Clone(toolUse)
 	started["input"] = map[string]any{}
 	use := s.openBlock("", false, started)
-	s.queueDelta(use, map[string]any{"type": "input_json_delta", "partial_json": pyvalue.PyDumps(toolUse["input"])})
+	s.queueDelta(use, map[string]any{"type": "input_json_delta", "partial_json": pytext.Dumps(toolUse["input"])})
 	s.queueStop(use)
 	s.queueStop(s.openBlock("", false, result))
 }
 
 // closeReasoningItem closes the thinking block a reasoning item's deltas streamed, with the text the deltas left
 // out and the encrypted reasoning as its signature, or streams the whole item when no delta streamed it.
-func (s *mbStream) closeReasoningItem(item map[string]any, itemID string, hasID bool) {
+func (s *stream) closeReasoningItem(item map[string]any, itemID string, hasID bool) {
 	stillOpen := -1
 	if s.thinkingWithoutItemID == s.currentBlock {
 		stillOpen = s.currentBlock
@@ -391,7 +392,7 @@ func (s *mbStream) closeReasoningItem(item map[string]any, itemID string, hasID 
 	}
 	signature := ""
 	if enc, ok := item["encrypted_content"].(string); ok && enc != "" {
-		signature = mbEncryptedReasoningPrefix + enc
+		signature = encryptedReasoningPrefix + enc
 	}
 	s.queueDelta(index, map[string]any{"type": "signature_delta", "signature": signature})
 	s.queueStop(index)
@@ -399,22 +400,22 @@ func (s *mbStream) closeReasoningItem(item map[string]any, itemID string, hasID 
 
 // thinkingLeftOut is the text of a whole reasoning item past what its deltas without an item id streamed, when the
 // item continues them.
-func (s *mbStream) thinkingLeftOut(item map[string]any) (string, bool) {
+func (s *stream) thinkingLeftOut(item map[string]any) (string, bool) {
 	parts, sent := item["content"], &s.reasoningTextSent
-	if pyvalue.Truthy(item["summary"]) {
+	if jsonvalue.Truthy(item["summary"]) {
 		parts, sent = item["summary"], &s.summarySent
 	}
 	var whole []byte
-	for _, part := range pyvalue.List(parts) {
-		whole = append(whole, pyvalue.PyStr(mbOr(pyvalue.Map(part)["text"], ""))...)
+	for _, part := range jsonvalue.List(parts) {
+		whole = append(whole, pytext.Str(or(jsonvalue.Map(part)["text"], ""))...)
 	}
 	return sent.leftOutOf(string(whole))
 }
 
 // replayWholeReasoningItem streams a reasoning item no delta streamed as one closed thinking block, or a redacted
 // one when it has no text.
-func (s *mbStream) replayWholeReasoningItem(item map[string]any, itemID string, hasID bool) {
-	block := mbThinkingBlock(pyvalue.List(mbOr(item["summary"], item["content"])), item["encrypted_content"])
+func (s *stream) replayWholeReasoningItem(item map[string]any, itemID string, hasID bool) {
+	block := thinkingBlock(jsonvalue.List(or(item["summary"], item["content"])), item["encrypted_content"])
 	if block == nil {
 		return
 	}
@@ -429,15 +430,15 @@ func (s *mbStream) replayWholeReasoningItem(item map[string]any, itemID string, 
 }
 
 // complete ends the message with its stop reason and usage.
-func (s *mbStream) complete(response map[string]any) {
-	output := pyvalue.List(response["output"])
-	refusal, refused := mbRefusalText(output)
+func (s *stream) complete(response map[string]any) {
+	output := jsonvalue.List(response["output"])
+	refusal, refused := refusalText(output)
 	if !refused && s.refusalText != "" {
 		refusal, refused = s.refusalText, true
 	}
 	hasToolCall := false
 	for _, item := range output {
-		if pyvalue.Map(item)["type"] == "function_call" {
+		if jsonvalue.Map(item)["type"] == "function_call" {
 			hasToolCall = true
 		}
 	}
@@ -454,13 +455,13 @@ func (s *mbStream) complete(response map[string]any) {
 		delta["stop_reason"] = "end_turn"
 	}
 	s.queue = append(s.queue,
-		map[string]any{"type": "message_delta", "delta": delta, "usage": mbUsage(pyvalue.Map(response["usage"]))},
+		map[string]any{"type": "message_delta", "delta": delta, "usage": usage(jsonvalue.Map(response["usage"]))},
 		map[string]any{"type": "message_stop"})
 	s.sentMessageStop = true
 }
 
 // Fail ends the stream with the error event of a failure reading the upstream stream.
-func (s *mbStream) Fail(emit translate.Emit, status int, message string) error {
+func (s *stream) Fail(emit translate.Emit, status int, message string) error {
 	if s.failed || s.sentMessageStop {
 		return nil
 	}
@@ -470,19 +471,19 @@ func (s *mbStream) Fail(emit translate.Emit, status int, message string) error {
 }
 
 // fail ends the stream with an error event.
-func (s *mbStream) fail(status int, message string) {
+func (s *stream) fail(status int, message string) {
 	s.failed = true
 	s.queue = append(s.queue, AnthropicError(status, message))
 }
 
-// mbSentThinking is LiteLLM's _SentThinking: what a thinking block streamed, kept as a digest and a length in code
+// sentThinking is LiteLLM's _SentThinking: what a thinking block streamed, kept as a digest and a length in code
 // points so a long stream is not buffered again.
-type mbSentThinking struct {
+type sentThinking struct {
 	digest hash.Hash
 	chars  int
 }
 
-func (t *mbSentThinking) add(thinking string) {
+func (t *sentThinking) add(thinking string) {
 	if t.digest == nil {
 		t.digest = sha256.New()
 	}
@@ -491,11 +492,11 @@ func (t *mbSentThinking) add(thinking string) {
 }
 
 // leftOutOf is whole past what was streamed, when whole starts with it.
-func (t *mbSentThinking) leftOutOf(whole string) (string, bool) {
+func (t *sentThinking) leftOutOf(whole string) (string, bool) {
 	if t.chars == 0 {
 		return "", false
 	}
-	head := pyvalue.FirstRunes(whole, t.chars)
+	head := jsonvalue.FirstRunes(whole, t.chars)
 	sum := sha256.Sum256([]byte(head))
 	if !bytes.Equal(sum[:], t.digest.Sum(nil)) {
 		return "", false

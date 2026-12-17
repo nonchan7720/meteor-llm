@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Ported from LiteLLM test_anthropic_chat_transformation.py
@@ -17,11 +17,11 @@ func TestRbBasicSanitizeToolName(t *testing.T) {
 		"":                "",
 	}
 	for in, want := range tests {
-		if got := rbBasicSanitizeToolName(in); got != want {
-			t.Errorf("rbBasicSanitizeToolName(%q) = %q, want %q", in, got, want)
+		if got := basicSanitizeToolName(in); got != want {
+			t.Errorf("basicSanitizeToolName(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := rbBasicSanitizeToolName(strings.Repeat("a/", 200)); len(got) > 128 {
+	if got := basicSanitizeToolName(strings.Repeat("a/", 200)); len(got) > 128 {
 		t.Errorf("len = %d, want <= 128", len(got))
 	}
 }
@@ -50,9 +50,9 @@ func TestRbToolNameMaps(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			forward, reverse := rbToolNameMaps(tt.names)
-			rbTestEqualJSON(t, forward, tt.wantForward)
-			rbTestEqualJSON(t, reverse, tt.wantReverse)
+			forward, reverse := toolNameMaps(tt.names)
+			testEqualJSON(t, forward, tt.wantForward)
+			testEqualJSON(t, reverse, tt.wantReverse)
 		})
 	}
 }
@@ -67,9 +67,9 @@ func TestRbRewriteToolNames(t *testing.T) {
 		}}}
 	}
 	name := func(msg map[string]any) any {
-		calls, _ := pyvalue.Array(msg["tool_calls"])
-		first, _ := pyvalue.Object(calls[0])
-		function, _ := pyvalue.Object(first["function"])
+		calls, _ := jsonvalue.Array(msg["tool_calls"])
+		first, _ := jsonvalue.Object(calls[0])
+		function, _ := jsonvalue.Object(first["function"])
 		return function["name"]
 	}
 	messages := []map[string]any{
@@ -77,7 +77,7 @@ func TestRbRewriteToolNames(t *testing.T) {
 		call("actions/download-job-logs-for-workflow-run"),
 		{"role": "tool", "tool_call_id": "call_1", "content": "ok"},
 	}
-	out := rbRewriteToolNames(messages, map[string]string{
+	out := rewriteToolNames(messages, map[string]string{
 		"actions/download-job-logs-for-workflow-run": "actions_download-job-logs-for-workflow-run",
 	})
 	if got := name(messages[1]); got != "actions/download-job-logs-for-workflow-run" {
@@ -88,7 +88,7 @@ func TestRbRewriteToolNames(t *testing.T) {
 	}
 
 	unmapped := []map[string]any{call("foo_bar")}
-	out = rbRewriteToolNames(unmapped, map[string]string{"foo/bar": "foo_bar_2"})
+	out = rewriteToolNames(unmapped, map[string]string{"foo/bar": "foo_bar_2"})
 	if got := name(out[0]); got != "foo_bar" {
 		t.Errorf("unmapped name rewritten to %v", got)
 	}
@@ -98,28 +98,28 @@ func TestRbRewriteToolNames(t *testing.T) {
 // test_transform_parsed_response_does_not_rewrite_unmapped_names, through the bridge: the tool
 // name goes out sanitized and comes back as the client declared it.
 func TestRbToolNamesRoundTrip(t *testing.T) {
-	rbTestFixIDs(t)
+	testFixIDs(t)
 	req := `{"input": "fetch the logs", "tools": [
 		{"type": "function", "name": "actions/download-job-logs-for-workflow-run", "parameters": {"type": "object", "properties": {"job_id": {"type": "integer"}}}},
 		{"type": "function", "name": "foo_bar", "parameters": {"type": "object", "properties": {}}}]}`
-	body := rbTestRequest(t, req, "claude-sonnet-4-5")
-	tools, _ := pyvalue.Array(body["tools"])
+	body := testRequest(t, req, "claude-sonnet-4-5")
+	tools, _ := jsonvalue.Array(body["tools"])
 	var names []string
 	for _, tool := range tools {
-		m, _ := pyvalue.Object(tool)
-		names = append(names, pyvalue.TextOr(m["name"], ""))
+		m, _ := jsonvalue.Object(tool)
+		names = append(names, jsonvalue.TextOr(m["name"], ""))
 	}
-	rbTestEqualJSON(t, names, `["actions_download-job-logs-for-workflow-run", "foo_bar"]`)
+	testEqualJSON(t, names, `["actions_download-job-logs-for-workflow-run", "foo_bar"]`)
 
-	resp := rbTestDecode(t, `{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5",
+	resp := testDecode(t, `{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5",
 		"stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5}, "content": [
 		{"type": "tool_use", "id": "toolu_1", "name": "actions_download-job-logs-for-workflow-run", "input": {"job_id": 123}},
 		{"type": "tool_use", "id": "toolu_2", "name": "foo_bar", "input": {}}]}`)
-	out, err := ToResponsesResponse(resp, rbTestDecode(t, req), "claude-sonnet-4-5")
+	out, err := ToResponsesResponse(resp, testDecode(t, req), "claude-sonnet-4-5")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rbTestEqualJSON(t, out["output"], `[
+	testEqualJSON(t, out["output"], `[
 		{"type": "function_call", "name": "actions/download-job-logs-for-workflow-run", "arguments": "{\"job_id\": 123}",
 		 "call_id": "toolu_1", "id": "fc_toolu_1", "status": "completed"},
 		{"type": "function_call", "name": "foo_bar", "arguments": "{}", "call_id": "toolu_2", "id": "fc_toolu_2", "status": "completed"}]`)

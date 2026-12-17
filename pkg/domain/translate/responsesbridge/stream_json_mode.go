@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // JSON mode while streaming (ModelResponseIterator._handle_json_mode_chunk and its helpers): the
@@ -16,161 +16,161 @@ import (
 // before the tool is held and dropped once the tool is called.
 
 const (
-	rbVerdictUndecided   = "undecided"
-	rbVerdictPassThrough = "pass_through"
-	rbVerdictHold        = "hold"
-	// rbUndecidedPrefixLimit is _UNDECIDED_PREFIX_LIMIT.
-	rbUndecidedPrefixLimit = 4096
+	verdictUndecided   = "undecided"
+	verdictPassThrough = "pass_through"
+	verdictHold        = "hold"
+	// undecidedPrefixLimit is _UNDECIDED_PREFIX_LIMIT.
+	undecidedPrefixLimit = 4096
 )
 
 var (
-	rbFirstObjectKey     = regexp.MustCompile(`^\s*\{\s*"((?:[^"\\]|\\.)*)"\s*:`)
-	rbObjectKeyPrefix    = regexp.MustCompile(`^\s*(?:\{\s*(?:"(?:[^"\\]|\\.)*\\?(?:"\s*)?)?)?$`)
-	rbFirstNameValue     = regexp.MustCompile(`^\s*\{\s*"(?:name|tool_name)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
-	rbNameValuePrefix    = regexp.MustCompile(`^\s*\{\s*"(?:name|tool_name)"\s*:\s*(?:"(?:[^"\\]|\\.)*\\?)?$`)
-	rbStringValueThenKey = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*:`)
-	rbLabelThenKey       = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*:\s*`)
-	rbLeadingLabels      = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*:\s*)*`)
-	rbClosedString       = regexp.MustCompile(`^"((?:[^"\\]|\\.)*)"`)
+	firstObjectKey     = regexp.MustCompile(`^\s*\{\s*"((?:[^"\\]|\\.)*)"\s*:`)
+	objectKeyPrefix    = regexp.MustCompile(`^\s*(?:\{\s*(?:"(?:[^"\\]|\\.)*\\?(?:"\s*)?)?)?$`)
+	firstNameValue     = regexp.MustCompile(`^\s*\{\s*"(?:name|tool_name)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+	nameValuePrefix    = regexp.MustCompile(`^\s*\{\s*"(?:name|tool_name)"\s*:\s*(?:"(?:[^"\\]|\\.)*\\?)?$`)
+	stringValueThenKey = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"\s*,\s*"((?:[^"\\]|\\.)*)"\s*:`)
+	labelThenKey       = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*:\s*`)
+	leadingLabels      = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*:\s*)*`)
+	closedString       = regexp.MustCompile(`^"((?:[^"\\]|\\.)*)"`)
 )
 
-// rbKeyAfterAStringVerdict is _key_after_a_string_verdict.
-func rbKeyAfterAStringVerdict(valueStart string, schema *rbAnswerSchema) string {
-	next := rbStringValueThenKey.FindStringSubmatch(valueStart)
+// keyAfterAStringVerdict is _key_after_a_string_verdict.
+func keyAfterAStringVerdict(valueStart string, schema *answerSchema) string {
+	next := stringValueThenKey.FindStringSubmatch(valueStart)
 	switch {
 	case next == nil:
-		return rbVerdictUndecided
+		return verdictUndecided
 	case schema.declared[next[1]]:
-		return rbVerdictPassThrough
+		return verdictPassThrough
 	}
-	return rbVerdictHold
+	return verdictHold
 }
 
-func rbIsALabel(text string, schema *rbAnswerSchema) bool {
-	return schema.declared[text] || text == rbResponseFormatToolName
+func isALabel(text string, schema *answerSchema) bool {
+	return schema.declared[text] || text == responseFormatToolName
 }
 
-// rbLabelVerdict is _label_verdict.
-func rbLabelVerdict(label, nextKey string, schema *rbAnswerSchema) string {
+// labelVerdict is _label_verdict.
+func labelVerdict(label, nextKey string, schema *answerSchema) string {
 	switch {
-	case rbIsALabel(label, schema):
-		return rbVerdictHold
+	case isALabel(label, schema):
+		return verdictHold
 	case schema.declared[nextKey]:
-		return rbVerdictPassThrough
+		return verdictPassThrough
 	}
-	return rbVerdictUndecided
+	return verdictUndecided
 }
 
-// rbLeadingLabelsVerdict is _leading_labels_verdict.
-func rbLeadingLabelsVerdict(valueStart string, schema *rbAnswerSchema) string {
-	lastValueStart := valueStart[rbLeadingLabels.FindStringIndex(valueStart)[1]:]
+// leadingLabelsVerdict is _leading_labels_verdict.
+func leadingLabelsVerdict(valueStart string, schema *answerSchema) string {
+	lastValueStart := valueStart[leadingLabels.FindStringIndex(valueStart)[1]:]
 	labelled := valueStart[:len(valueStart)-len(lastValueStart)]
-	for _, pair := range rbLabelThenKey.FindAllStringSubmatch(labelled, -1) {
-		if verdict := rbLabelVerdict(pair[1], pair[2], schema); verdict != rbVerdictUndecided {
+	for _, pair := range labelThenKey.FindAllStringSubmatch(labelled, -1) {
+		if verdict := labelVerdict(pair[1], pair[2], schema); verdict != verdictUndecided {
 			return verdict
 		}
 	}
-	if last := rbClosedString.FindStringSubmatch(lastValueStart); last != nil && rbIsALabel(last[1], schema) {
-		return rbVerdictHold
+	if last := closedString.FindStringSubmatch(lastValueStart); last != nil && isALabel(last[1], schema) {
+		return verdictHold
 	}
 	if lastValueStart == "" || strings.HasPrefix(lastValueStart, `"`) {
-		return rbVerdictUndecided
+		return verdictUndecided
 	}
-	return rbVerdictPassThrough
+	return verdictPassThrough
 }
 
-// rbFirstValueVerdict is _first_value_verdict.
-func rbFirstValueVerdict(afterFirstKey string, schema *rbAnswerSchema) string {
+// firstValueVerdict is _first_value_verdict.
+func firstValueVerdict(afterFirstKey string, schema *answerSchema) string {
 	valueStart := strings.TrimLeftFunc(afterFirstKey, unicode.IsSpace)
 	switch {
 	case valueStart == "":
-		return rbVerdictUndecided
+		return verdictUndecided
 	case strings.HasPrefix(valueStart, `"`):
 		if len(schema.required) > 0 {
-			return rbKeyAfterAStringVerdict(valueStart, schema)
+			return keyAfterAStringVerdict(valueStart, schema)
 		}
-		return rbLeadingLabelsVerdict(valueStart, schema)
+		return leadingLabelsVerdict(valueStart, schema)
 	case strings.HasPrefix(valueStart, "{") && !schema.acceptsLoneUndeclaredKey():
-		return rbVerdictHold
+		return verdictHold
 	}
-	return rbVerdictPassThrough
+	return verdictPassThrough
 }
 
-// rbPrefixVerdict is _prefix_verdict: whether the json tool input written so far is the answer
+// prefixVerdict is _prefix_verdict: whether the json tool input written so far is the answer
 // itself (pass_through), an envelope around it (hold), or cannot tell yet.
-func rbPrefixVerdict(buffered string, schema *rbAnswerSchema) string {
-	firstKey := rbFirstObjectKey.FindStringSubmatchIndex(buffered)
+func prefixVerdict(buffered string, schema *answerSchema) string {
+	firstKey := firstObjectKey.FindStringSubmatchIndex(buffered)
 	if firstKey == nil {
-		if rbObjectKeyPrefix.MatchString(buffered) {
-			return rbVerdictUndecided
+		if objectKeyPrefix.MatchString(buffered) {
+			return verdictUndecided
 		}
-		return rbVerdictPassThrough
+		return verdictPassThrough
 	}
 	key := buffered[firstKey[2]:firstKey[3]]
 	if key == "name" || key == "tool_name" {
-		firstValue := rbFirstNameValue.FindStringSubmatch(buffered)
-		if firstValue != nil && firstValue[1] == rbResponseFormatToolName {
-			return rbVerdictHold
+		firstValue := firstNameValue.FindStringSubmatch(buffered)
+		if firstValue != nil && firstValue[1] == responseFormatToolName {
+			return verdictHold
 		}
-		if firstValue == nil && rbNameValuePrefix.MatchString(buffered) {
-			return rbVerdictUndecided
+		if firstValue == nil && nameValuePrefix.MatchString(buffered) {
+			return verdictUndecided
 		}
 	}
 	if key == "values" && !schema.declared["values"] {
-		return rbVerdictHold
+		return verdictHold
 	}
 	if schema.declared[key] || len(schema.declared) == 0 {
-		return rbVerdictPassThrough
+		return verdictPassThrough
 	}
-	return rbFirstValueVerdict(buffered[firstKey[1]:], schema)
+	return firstValueVerdict(buffered[firstKey[1]:], schema)
 }
 
-// rbEnvelopeVerdict is _envelope_verdict.
-func rbEnvelopeVerdict(buffered string, schema *rbAnswerSchema) string {
-	verdict := rbPrefixVerdict(buffered, schema)
-	if verdict == rbVerdictUndecided && utf8.RuneCountInString(buffered) > rbUndecidedPrefixLimit {
-		return rbVerdictHold
+// envelopeVerdict is _envelope_verdict.
+func envelopeVerdict(buffered string, schema *answerSchema) string {
+	verdict := prefixVerdict(buffered, schema)
+	if verdict == verdictUndecided && utf8.RuneCountInString(buffered) > undecidedPrefixLimit {
+		return verdictHold
 	}
 	return verdict
 }
 
-// rbUnwrappedValuesAnswer is _unwrapped_values_answer.
-func rbUnwrappedValuesAnswer(arguments string) string {
-	payload := rbAnswerObject(arguments)
+// unwrappedValuesAnswer is _unwrapped_values_answer.
+func unwrappedValuesAnswer(arguments string) string {
+	payload := answerObject(arguments)
 	if payload == nil || payload["values"] == nil {
 		return arguments
 	}
-	return pyvalue.PyDumps(payload["values"])
+	return pytext.Dumps(payload["values"])
 }
 
-// rbHeldAnswer is _held_answer.
-func rbHeldAnswer(held string, schema *rbAnswerSchema) string {
-	payload := rbAnswerObject(held)
+// heldAnswer is _held_answer.
+func heldAnswer(held string, schema *answerSchema) string {
+	payload := answerObject(held)
 	if payload == nil {
 		return held
 	}
-	contents, ok := rbEnvelopeContents(payload, schema, rbResponseFormatToolName)
+	contents, ok := envelopeContents(payload, schema, responseFormatToolName)
 	if !ok {
 		return held
 	}
-	return rbAnswerJSON(contents)
+	return answerJSON(contents)
 }
 
-// rbSplitAnswerText is _split_answer_text.
-func rbSplitAnswerText(blocks []string, schema *rbAnswerSchema) string {
-	if answer := rbSplitAnswer(blocks, schema); answer != nil {
-		return rbAnswerJSON(answer)
+// splitAnswerText is _split_answer_text.
+func splitAnswerText(blocks []string, schema *answerSchema) string {
+	if answer := splitAnswer(blocks, schema); answer != nil {
+		return answerJSON(answer)
 	}
 	var b strings.Builder
 	for _, block := range blocks {
-		b.WriteString(rbHeldAnswer(block, schema))
+		b.WriteString(heldAnswer(block, schema))
 	}
 	return b.String()
 }
 
-// rbPartialAnswer is partial_response_format_answer: an object whose keys the schema all declares.
-func rbPartialAnswer(encoded string, schema *rbAnswerSchema) map[string]any {
-	block := rbAnswerObject(encoded)
+// partialAnswer is partial_response_format_answer: an object whose keys the schema all declares.
+func partialAnswer(encoded string, schema *answerSchema) map[string]any {
+	block := answerObject(encoded)
 	if block == nil {
 		return nil
 	}
@@ -182,9 +182,9 @@ func rbPartialAnswer(encoded string, schema *rbAnswerSchema) map[string]any {
 	return block
 }
 
-// rbNamesAProperty is names_a_response_format_property.
-func rbNamesAProperty(encoded string, schema *rbAnswerSchema) bool {
-	for _, v := range rbAnswerObject(encoded) {
+// namesAProperty is names_a_response_format_property.
+func namesAProperty(encoded string, schema *answerSchema) bool {
+	for _, v := range answerObject(encoded) {
 		if s, ok := v.(string); ok && schema.declared[s] {
 			return true
 		}
@@ -193,12 +193,12 @@ func rbNamesAProperty(encoded string, schema *rbAnswerSchema) bool {
 }
 
 // handleJSONModeChunk is _handle_json_mode_chunk: the json tool's fragments become text.
-func (p *rbChunkParser) handleJSONModeChunk(text string, tool *rbToolCallDelta) (string, *rbToolCallDelta) {
+func (p *chunkParser) handleJSONModeChunk(text string, tool *toolCallDelta) (string, *toolCallDelta) {
 	if !p.ctx.jsonMode || tool == nil {
 		return text, tool
 	}
 	if tool.hasID {
-		p.isResponseFormatTool = tool.name == rbResponseFormatToolName
+		p.isResponseFormatTool = tool.name == responseFormatToolName
 		if p.isResponseFormatTool {
 			p.toolIndex--
 		}
@@ -214,7 +214,7 @@ func (p *rbChunkParser) handleJSONModeChunk(text string, tool *rbToolCallDelta) 
 }
 
 // streamSchemalessFragment is _stream_schemaless_fragment.
-func (p *rbChunkParser) streamSchemalessFragment(tool *rbToolCallDelta) string {
+func (p *chunkParser) streamSchemalessFragment(tool *toolCallDelta) string {
 	fragment := tool.arguments
 	if tool.hasID {
 		p.schemalessInputStarted = false
@@ -222,39 +222,39 @@ func (p *rbChunkParser) streamSchemalessFragment(tool *rbToolCallDelta) string {
 	firstPiece := !p.schemalessInputStarted
 	p.schemalessInputStarted = p.schemalessInputStarted || strings.TrimSpace(fragment) != ""
 	if firstPiece {
-		return rbUnwrappedValuesAnswer(fragment)
+		return unwrappedValuesAnswer(fragment)
 	}
 	return fragment
 }
 
 // streamResponseFormatFragment is _stream_response_format_fragment.
-func (p *rbChunkParser) streamResponseFormatFragment(tool *rbToolCallDelta, schema *rbAnswerSchema) string {
+func (p *chunkParser) streamResponseFormatFragment(tool *toolCallDelta, schema *answerSchema) string {
 	if tool.hasID {
 		p.responseFormatBuffer.Reset()
-		p.responseFormatVerdict = rbVerdictUndecided
+		p.responseFormatVerdict = verdictUndecided
 		if len(p.splitAnswerBlocks) > 0 || p.streamedAnswerKeys != nil {
-			p.responseFormatVerdict = rbVerdictHold
+			p.responseFormatVerdict = verdictHold
 		}
 		return ""
 	}
 	fragment := tool.arguments
 	p.responseFormatBuffer.WriteString(fragment)
 	switch p.responseFormatVerdict {
-	case rbVerdictPassThrough:
+	case verdictPassThrough:
 		return p.withholdAnswerClose(fragment)
-	case rbVerdictHold:
+	case verdictHold:
 		return ""
 	}
 	buffered := p.responseFormatBuffer.String()
-	p.responseFormatVerdict = rbEnvelopeVerdict(buffered, schema)
-	if p.responseFormatVerdict == rbVerdictPassThrough {
+	p.responseFormatVerdict = envelopeVerdict(buffered, schema)
+	if p.responseFormatVerdict == verdictPassThrough {
 		return p.withholdAnswerClose(buffered)
 	}
 	return ""
 }
 
 // holdProse is _hold_prose.
-func (p *rbChunkParser) holdProse(text string) string {
+func (p *chunkParser) holdProse(text string) string {
 	if !p.ctx.jsonMode || p.ctx.answerSchema == nil {
 		return text
 	}
@@ -264,20 +264,20 @@ func (p *rbChunkParser) holdProse(text string) string {
 
 // settleHeldProse is _settle_held_prose: prose held before a tool call goes out ahead of a client
 // tool and is dropped before the json tool.
-func (p *rbChunkParser) settleHeldProse(tool *rbToolCallDelta) string {
+func (p *chunkParser) settleHeldProse(tool *toolCallDelta) string {
 	if tool == nil || !tool.hasID || p.currentBlockType != "tool_use" {
 		return ""
 	}
 	held := p.heldProse
 	p.heldProse = ""
-	if tool.name == rbResponseFormatToolName {
+	if tool.name == responseFormatToolName {
 		return ""
 	}
 	return held
 }
 
 // releaseHeldProse is _release_held_prose.
-func (p *rbChunkParser) releaseHeldProse() string {
+func (p *chunkParser) releaseHeldProse() string {
 	held := p.heldProse
 	p.heldProse = ""
 	if p.convertedResponseFormatTool {
@@ -287,7 +287,7 @@ func (p *rbChunkParser) releaseHeldProse() string {
 }
 
 // withholdAnswerClose is _withhold_answer_close: a streamed answer's closing brace is held back.
-func (p *rbChunkParser) withholdAnswerClose(text string) string {
+func (p *chunkParser) withholdAnswerClose(text string) string {
 	pending := p.withheldAnswerClose + text
 	body := strings.TrimRightFunc(pending, unicode.IsSpace)
 	cut := len(pending)
@@ -299,7 +299,7 @@ func (p *rbChunkParser) withholdAnswerClose(text string) string {
 }
 
 // releaseAnswerClose is _release_answer_close.
-func (p *rbChunkParser) releaseAnswerClose() string {
+func (p *chunkParser) releaseAnswerClose() string {
 	closing := p.withheldAnswerClose
 	p.withheldAnswerClose = ""
 	p.streamedAnswerKeys = nil
@@ -308,9 +308,9 @@ func (p *rbChunkParser) releaseAnswerClose() string {
 
 // joinStreamedAnswer is _join_streamed_answer: the fields of a later block that only adds keys to
 // the streamed answer; ok is false when it cannot join it.
-func (p *rbChunkParser) joinStreamedAnswer(held string, schema *rbAnswerSchema) (string, bool) {
+func (p *chunkParser) joinStreamedAnswer(held string, schema *answerSchema) (string, bool) {
 	streamed := p.streamedAnswerKeys
-	fields := rbPartialAnswer(held, schema)
+	fields := partialAnswer(held, schema)
 	if streamed == nil || fields == nil {
 		return "", false
 	}
@@ -334,13 +334,13 @@ func (p *rbChunkParser) joinStreamedAnswer(held string, schema *rbAnswerSchema) 
 	if len(streamed) > 0 {
 		separator = ", "
 	}
-	encoded := rbAnswerJSON(fields)
+	encoded := answerJSON(fields)
 	return separator + encoded[1:len(encoded)-1], true
 }
 
 // flushResponseFormatBuffer is _flush_response_format_buffer: what the json tool's block leaves to
 // send when it ends.
-func (p *rbChunkParser) flushResponseFormatBuffer() string {
+func (p *chunkParser) flushResponseFormatBuffer() string {
 	schema := p.ctx.answerSchema
 	if schema == nil {
 		return ""
@@ -348,9 +348,9 @@ func (p *rbChunkParser) flushResponseFormatBuffer() string {
 	held := p.responseFormatBuffer.String()
 	verdict := p.responseFormatVerdict
 	p.responseFormatBuffer.Reset()
-	p.responseFormatVerdict = rbVerdictUndecided
-	if verdict == rbVerdictPassThrough {
-		answer := rbPartialAnswer(held, schema)
+	p.responseFormatVerdict = verdictUndecided
+	if verdict == verdictPassThrough {
+		answer := partialAnswer(held, schema)
 		if answer == nil {
 			return p.releaseAnswerClose()
 		}
@@ -365,22 +365,22 @@ func (p *rbChunkParser) flushResponseFormatBuffer() string {
 		return joined
 	}
 	released := p.releaseAnswerClose()
-	if len(p.splitAnswerBlocks) > 0 || rbNamesAProperty(held, schema) {
+	if len(p.splitAnswerBlocks) > 0 || namesAProperty(held, schema) {
 		p.splitAnswerBlocks = append(p.splitAnswerBlocks, held)
 		return released
 	}
 	if held == "" {
 		return released
 	}
-	return released + rbHeldAnswer(held, schema)
+	return released + heldAnswer(held, schema)
 }
 
 // drainSplitAnswerBlocks is _drain_split_answer_blocks.
-func (p *rbChunkParser) drainSplitAnswerBlocks() string {
+func (p *chunkParser) drainSplitAnswerBlocks() string {
 	blocks := p.splitAnswerBlocks
 	p.splitAnswerBlocks = nil
 	if p.ctx.answerSchema == nil || len(blocks) == 0 {
 		return ""
 	}
-	return rbSplitAnswerText(blocks, p.ctx.answerSchema)
+	return splitAnswerText(blocks, p.ctx.answerSchema)
 }

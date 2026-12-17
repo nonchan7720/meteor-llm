@@ -6,63 +6,63 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
 )
 
 // Native structured output (outputConfig.textFormat) schemas.
 
-const cvNativeOutputMaxProperties = 64 // BEDROCK_NATIVE_OUTPUT_MAX_PROPERTIES
+const nativeOutputMaxProperties = 64 // BEDROCK_NATIVE_OUTPUT_MAX_PROPERTIES
 
-// cvNativeOutputStringFormats is _NATIVE_OUTPUT_STRING_FORMATS.
-var cvNativeOutputStringFormats = []string{
+// nativeOutputStringFormats is _NATIVE_OUTPUT_STRING_FORMATS.
+var nativeOutputStringFormats = []string{
 	"date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid",
 }
 
 // The limits AnthropicConfig.native_output_schema puts on a schema Claude takes natively.
 const (
-	cvNativeOutputMaxUnion           = 16   // NATIVE_OUTPUT_MAX_UNION_PARAMETERS
-	cvNativeOutputMaxOptional        = 24   // NATIVE_OUTPUT_MAX_OPTIONAL_PARAMETERS
-	cvNativeOutputMaxGrammarBranches = 2048 // NATIVE_OUTPUT_MAX_GRAMMAR_BRANCHES
+	nativeOutputMaxUnion           = 16   // NATIVE_OUTPUT_MAX_UNION_PARAMETERS
+	nativeOutputMaxOptional        = 24   // NATIVE_OUTPUT_MAX_OPTIONAL_PARAMETERS
+	nativeOutputMaxGrammarBranches = 2048 // NATIVE_OUTPUT_MAX_GRAMMAR_BRANCHES
 )
 
-// cvCleanedOutputSchema is bedrock_cleaned_output_schema for a Claude model: nil when the schema
+// cleanedOutputSchema is bedrock_cleaned_output_schema for a Claude model: nil when the schema
 // cannot go native, else filter_anthropic_output_schema of it.
-func cvCleanedOutputSchema(model string, schema map[string]any) map[string]any {
-	if !cmHas(model, capAlwaysNativeOutput) && cvSchemaPropertyCount(schema) > cvNativeOutputMaxProperties {
+func cleanedOutputSchema(model string, schema map[string]any) map[string]any {
+	if !cmHas(model, capAlwaysNativeOutput) && schemaPropertyCount(schema) > nativeOutputMaxProperties {
 		return nil
 	}
-	if cvSchemaHasUnresolvableRef(schema) || outputschema.HasOpenObject(schema) || cvSchemaHasLookaround(schema) {
+	if schemaHasUnresolvableRef(schema) || outputschema.HasOpenObject(schema) || schemaHasLookaround(schema) {
 		return nil
 	}
-	for _, f := range cvSchemaStringFormats(schema) {
-		if !slices.Contains(cvNativeOutputStringFormats, f) {
+	for _, f := range schemaStringFormats(schema) {
+		if !slices.Contains(nativeOutputStringFormats, f) {
 			return nil
 		}
 	}
-	if cvSchemaUnionCount(schema) > cvNativeOutputMaxUnion ||
-		cvSchemaOptionalCount(schema) > cvNativeOutputMaxOptional ||
-		cvSchemaGrammarBranches(schema) > cvNativeOutputMaxGrammarBranches {
+	if schemaUnionCount(schema) > nativeOutputMaxUnion ||
+		schemaOptionalCount(schema) > nativeOutputMaxOptional ||
+		schemaGrammarBranches(schema) > nativeOutputMaxGrammarBranches {
 		return nil
 	}
 	return outputschema.Filter(schema)
 }
 
-// cvSchemaHasUnresolvableRef is schema_has_unresolvable_ref: a $ref that does not name a root
+// schemaHasUnresolvableRef is schema_has_unresolvable_ref: a $ref that does not name a root
 // "#/$defs/..." or "#/definitions/..." entry, or definitions that refer to each other in a cycle.
-func cvSchemaHasUnresolvableRef(schema map[string]any) bool {
+func schemaHasUnresolvableRef(schema map[string]any) bool {
 	defs := map[string]map[string]any{}
 	for _, key := range []string{"$defs", "definitions"} {
-		if block, ok := pyvalue.Object(schema[key]); ok {
+		if block, ok := jsonvalue.Object(schema[key]); ok {
 			for name, body := range block {
-				if b, ok := pyvalue.Object(body); ok {
+				if b, ok := jsonvalue.Object(body); ok {
 					defs["#/"+key+"/"+name] = b
 				}
 			}
 		}
 	}
-	for ref := range cvSchemaRefs(schema) {
+	for ref := range schemaRefs(schema) {
 		if _, ok := defs[ref]; !ok {
 			return true
 		}
@@ -83,7 +83,7 @@ func cvSchemaHasUnresolvableRef(schema map[string]any) bool {
 		}
 		state[ptr] = active
 		if body, ok := defs[ptr]; ok {
-			for ref := range cvSchemaRefs(body) {
+			for ref := range schemaRefs(body) {
 				if cyclic(ref) {
 					return true
 				}
@@ -100,10 +100,10 @@ func cvSchemaHasUnresolvableRef(schema map[string]any) bool {
 	return false
 }
 
-// cvSchemaRefs is _refs_in: every string $ref in a schema, "/$defs/x" read as "#/$defs/x".
-func cvSchemaRefs(schema map[string]any) map[string]bool {
+// schemaRefs is _refs_in: every string $ref in a schema, "/$defs/x" read as "#/$defs/x".
+func schemaRefs(schema map[string]any) map[string]bool {
 	refs := map[string]bool{}
-	cvSchemaNodes(schema, func(node map[string]any) {
+	schemaNodes(schema, func(node map[string]any) {
 		if ref, ok := node["$ref"].(string); ok {
 			if strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/") {
 				ref = "#" + ref
@@ -114,19 +114,19 @@ func cvSchemaRefs(schema map[string]any) map[string]bool {
 	return refs
 }
 
-// cvSchemaUnionCount is schema_union_property_count.
-func cvSchemaUnionCount(schema map[string]any) int {
+// schemaUnionCount is schema_union_property_count.
+func schemaUnionCount(schema map[string]any) int {
 	n := 0
-	cvSchemaNodes(schema, func(node map[string]any) {
-		props, _ := pyvalue.Object(node["properties"])
+	schemaNodes(schema, func(node map[string]any) {
+		props, _ := jsonvalue.Object(node["properties"])
 		for _, p := range props {
-			prop, ok := pyvalue.Object(p)
+			prop, ok := jsonvalue.Object(p)
 			if !ok {
 				continue
 			}
-			_, anyOf := pyvalue.Array(prop["anyOf"])
-			_, oneOf := pyvalue.Array(prop["oneOf"])
-			types, _ := pyvalue.Array(prop["type"])
+			_, anyOf := jsonvalue.Array(prop["anyOf"])
+			_, oneOf := jsonvalue.Array(prop["oneOf"])
+			types, _ := jsonvalue.Array(prop["type"])
 			if anyOf || oneOf || len(types) > 1 {
 				n++
 			}
@@ -135,14 +135,14 @@ func cvSchemaUnionCount(schema map[string]any) int {
 	return n
 }
 
-// cvOptionalProperties is _optional_property_names: the number of properties not listed in
+// optionalProperties is _optional_property_names: the number of properties not listed in
 // required, and the number of properties (-1 without a properties object).
-func cvOptionalProperties(node map[string]any) (optional, total int) {
-	props, ok := pyvalue.Object(node["properties"])
+func optionalProperties(node map[string]any) (optional, total int) {
+	props, ok := jsonvalue.Object(node["properties"])
 	if !ok {
 		return 0, -1
 	}
-	required, _ := pyvalue.Array(node["required"])
+	required, _ := jsonvalue.Array(node["required"])
 	for name := range props {
 		if !slices.Contains(required, any(name)) {
 			optional++
@@ -151,22 +151,22 @@ func cvOptionalProperties(node map[string]any) (optional, total int) {
 	return optional, len(props)
 }
 
-// cvSchemaOptionalCount is schema_optional_property_count.
-func cvSchemaOptionalCount(schema map[string]any) int {
+// schemaOptionalCount is schema_optional_property_count.
+func schemaOptionalCount(schema map[string]any) int {
 	n := 0
-	cvSchemaNodes(schema, func(node map[string]any) {
-		optional, _ := cvOptionalProperties(node)
+	schemaNodes(schema, func(node map[string]any) {
+		optional, _ := optionalProperties(node)
 		n += optional
 	})
 	return n
 }
 
-// cvSchemaGrammarBranches is schema_grammar_branch_count. It is only asked once the optional count
-// is at most cvNativeOutputMaxOptional, so the shift cannot overflow.
-func cvSchemaGrammarBranches(schema map[string]any) int {
+// schemaGrammarBranches is schema_grammar_branch_count. It is only asked once the optional count
+// is at most nativeOutputMaxOptional, so the shift cannot overflow.
+func schemaGrammarBranches(schema map[string]any) int {
 	n := 0
-	cvSchemaNodes(schema, func(node map[string]any) {
-		optional, total := cvOptionalProperties(node)
+	schemaNodes(schema, func(node map[string]any) {
+		optional, total := optionalProperties(node)
 		if total >= 0 {
 			n += (1 << optional) * (total - optional + 1)
 		}
@@ -174,9 +174,9 @@ func cvSchemaGrammarBranches(schema map[string]any) int {
 	return n
 }
 
-// cvSchemaNodes visits every subschema of a schema (the root included).
-func cvSchemaNodes(v any, visit func(map[string]any)) {
-	node, ok := pyvalue.Object(v)
+// schemaNodes visits every subschema of a schema (the root included).
+func schemaNodes(v any, visit func(map[string]any)) {
+	node, ok := jsonvalue.Object(v)
 	if !ok {
 		return
 	}
@@ -184,40 +184,40 @@ func cvSchemaNodes(v any, visit func(map[string]any)) {
 	for key, value := range node {
 		switch key {
 		case "properties", "$defs", "definitions", "patternProperties", "dependentSchemas":
-			if sub, ok := pyvalue.Object(value); ok {
+			if sub, ok := jsonvalue.Object(value); ok {
 				for _, s := range sub {
-					cvSchemaNodes(s, visit)
+					schemaNodes(s, visit)
 				}
 			}
 		case "allOf", "anyOf", "oneOf", "prefixItems", "items":
-			if list, ok := pyvalue.Array(value); ok {
+			if list, ok := jsonvalue.Array(value); ok {
 				for _, s := range list {
-					cvSchemaNodes(s, visit)
+					schemaNodes(s, visit)
 				}
 			} else {
-				cvSchemaNodes(value, visit)
+				schemaNodes(value, visit)
 			}
 		case "additionalProperties", "additionalItems", "not", "if", "then", "else", "contains", "propertyNames",
 			"unevaluatedProperties", "unevaluatedItems":
-			cvSchemaNodes(value, visit)
+			schemaNodes(value, visit)
 		}
 	}
 }
 
-func cvSchemaPropertyCount(schema map[string]any) int {
+func schemaPropertyCount(schema map[string]any) int {
 	n := 0
-	cvSchemaNodes(schema, func(node map[string]any) {
-		if props, ok := pyvalue.Object(node["properties"]); ok {
+	schemaNodes(schema, func(node map[string]any) {
+		if props, ok := jsonvalue.Object(node["properties"]); ok {
 			n += len(props)
 		}
 	})
 	return n
 }
 
-// cvSchemaHasRef reports whether a schema holds any $ref.
-func cvSchemaHasRef(schema map[string]any) bool {
+// schemaHasRef reports whether a schema holds any $ref.
+func schemaHasRef(schema map[string]any) bool {
 	found := false
-	cvSchemaNodes(schema, func(node map[string]any) {
+	schemaNodes(schema, func(node map[string]any) {
 		if _, ok := node["$ref"]; ok {
 			found = true
 		}
@@ -225,24 +225,24 @@ func cvSchemaHasRef(schema map[string]any) bool {
 	return found
 }
 
-var cvLookaround = regexp.MustCompile(`\(\?<?[=!]`)
+var lookaround = regexp.MustCompile(`\(\?<?[=!]`)
 
-func cvSchemaHasLookaround(schema map[string]any) bool {
+func schemaHasLookaround(schema map[string]any) bool {
 	found := false
-	cvSchemaNodes(schema, func(node map[string]any) {
-		if p, ok := node["pattern"].(string); ok && cvLookaround.MatchString(p) {
+	schemaNodes(schema, func(node map[string]any) {
+		if p, ok := node["pattern"].(string); ok && lookaround.MatchString(p) {
 			found = true
 		}
 	})
 	return found
 }
 
-func cvSchemaStringFormats(schema map[string]any) []string {
+func schemaStringFormats(schema map[string]any) []string {
 	var formats []string
-	cvSchemaNodes(schema, func(node map[string]any) {
+	schemaNodes(schema, func(node map[string]any) {
 		t := node["type"]
 		mayBeString := t == nil || t == "string"
-		if list, ok := pyvalue.Array(t); ok && slices.Contains(list, any("string")) {
+		if list, ok := jsonvalue.Array(t); ok && slices.Contains(list, any("string")) {
 			mayBeString = true
 		}
 		if f, ok := node["format"].(string); ok && mayBeString {
@@ -252,8 +252,8 @@ func cvSchemaStringFormats(schema map[string]any) []string {
 	return formats
 }
 
-// cvAddAdditionalProperties is _add_additional_properties_to_schema.
-func cvAddAdditionalProperties(schema map[string]any) map[string]any {
+// addAdditionalProperties is _add_additional_properties_to_schema.
+func addAdditionalProperties(schema map[string]any) map[string]any {
 	result := make(map[string]any, len(schema)+1)
 	maps.Copy(result, schema)
 	if outputschema.IsObject(result) {
@@ -262,13 +262,13 @@ func cvAddAdditionalProperties(schema map[string]any) map[string]any {
 		}
 	}
 	sub := func(v any) any {
-		if m, ok := pyvalue.Object(v); ok {
-			return cvAddAdditionalProperties(m)
+		if m, ok := jsonvalue.Object(v); ok {
+			return addAdditionalProperties(m)
 		}
 		return v
 	}
 	for _, key := range []string{"properties", "$defs", "definitions"} {
-		if props, ok := pyvalue.Object(result[key]); ok {
+		if props, ok := jsonvalue.Object(result[key]); ok {
 			out := make(map[string]any, len(props))
 			for k, v := range props {
 				out[k] = sub(v)
@@ -276,11 +276,11 @@ func cvAddAdditionalProperties(schema map[string]any) map[string]any {
 			result[key] = out
 		}
 	}
-	if items, ok := pyvalue.Object(result["items"]); ok {
-		result["items"] = cvAddAdditionalProperties(items)
+	if items, ok := jsonvalue.Object(result["items"]); ok {
+		result["items"] = addAdditionalProperties(items)
 	}
 	for _, key := range []string{"anyOf", "allOf", "oneOf"} {
-		if list, ok := pyvalue.Array(result[key]); ok {
+		if list, ok := jsonvalue.Array(result[key]); ok {
 			out := make([]any, len(list))
 			for i, v := range list {
 				out[i] = sub(v)

@@ -7,21 +7,21 @@ import (
 )
 
 const (
-	mbFreshTurn    = `{"role": "user", "content": "What is the weather in Denver?"}`
-	mbToolCallTurn = mbFreshTurn + `,
+	freshTurn    = `{"role": "user", "content": "What is the weather in Denver?"}`
+	toolCallTurn = freshTurn + `,
 	  {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "weather", "input": {"city": "Denver"}}]}`
-	mbToolCallTurns = mbToolCallTurn + `,
+	toolCallTurns = toolCallTurn + `,
 	  {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Sunny"}, {"type": "text", "text": "Keep it short."}]}`
-	mbNewQuestionAfterToolCalls = mbToolCallTurns + `,
+	newQuestionAfterToolCalls = toolCallTurns + `,
 	  {"role": "assistant", "content": "It is sunny."}, {"role": "user", "content": [{"type": "text", "text": "And tomorrow?"}]}`
-	mbToolResultSplitFromText = mbToolCallTurn + `,
+	toolResultSplitFromText = toolCallTurn + `,
 	  {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Sunny"}]}, {"role": "user", "content": "Keep it short."}`
-	mbLowBudget    = `{"type": "enabled", "budget_tokens": 1024}`
-	mbMediumBudget = `{"type": "enabled", "budget_tokens": 2048}`
+	lowBudget    = `{"type": "enabled", "budget_tokens": 1024}`
+	mediumBudget = `{"type": "enabled", "budget_tokens": 2048}`
 )
 
-// mbReasoning is the reasoning the thinking and output_config (JSON, empty for unset) translate to.
-func mbReasoning(t *testing.T, messages, thinking, outputConfig string) map[string]any {
+// reasoning is the reasoning the thinking and output_config (JSON, empty for unset) translate to.
+func reasoning(t *testing.T, messages, thinking, outputConfig string) map[string]any {
 	t.Helper()
 	fields := `{"messages": [` + messages + `]`
 	if thinking != "" {
@@ -30,7 +30,7 @@ func mbReasoning(t *testing.T, messages, thinking, outputConfig string) map[stri
 	if outputConfig != "" {
 		fields += `, "output_config": ` + outputConfig
 	}
-	return mbTranslate(t, mbRequest(t, fields+`}`))
+	return mustTranslate(t, request(t, fields+`}`))
 }
 
 // Ported from TestTranslateThinkingToReasoning (with reasoning_auto_summary off, LiteLLM's default).
@@ -38,18 +38,18 @@ func TestMessagesBridgeThinkingBudgetToEffort(t *testing.T) {
 	cases := []struct{ name, thinking, want string }{
 		{"budget_high_effort", `{"type": "enabled", "budget_tokens": 10000}`, `{"effort": "high"}`},
 		{"budget_above_threshold_high_effort", `{"type": "enabled", "budget_tokens": 50000}`, `{"effort": "high"}`},
-		{"budget_medium_effort", mbMediumBudget, `{"effort": "medium"}`},
-		{"budget_low_effort", mbLowBudget, `{"effort": "low"}`},
+		{"budget_medium_effort", mediumBudget, `{"effort": "medium"}`},
+		{"budget_low_effort", lowBudget, `{"effort": "low"}`},
 		{"budget_minimal_effort", `{"type": "enabled", "budget_tokens": 500}`, `{"effort": "minimal"}`},
 		{"budget_at_exact_threshold_high", `{"type": "enabled", "budget_tokens": 4096}`, `{"effort": "high"}`},
 		{"budget_just_below_high", `{"type": "enabled", "budget_tokens": 4095}`, `{"effort": "medium"}`},
 		{"float_budget", `{"type": "enabled", "budget_tokens": 1024.5}`, `{"effort": "low"}`},
-		{"non_dict_returns_none", `"enabled"`, mbAbsent},
+		{"non_dict_returns_none", `"enabled"`, absent},
 		{"missing_budget_defaults_to_minimal", `{"type": "enabled"}`, `{"effort": "minimal"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mbField(t, mbReasoning(t, mbFreshTurn, tc.thinking, ""), "reasoning", tc.want)
+			field(t, reasoning(t, freshTurn, tc.thinking, ""), "reasoning", tc.want)
 		})
 	}
 }
@@ -57,30 +57,30 @@ func TestMessagesBridgeThinkingBudgetToEffort(t *testing.T) {
 // Ported from test_translate_request_turns_thinking_and_output_effort_into_reasoning.
 func TestMessagesBridgeThinkingAndOutputEffortIntoReasoning(t *testing.T) {
 	cases := []struct{ name, thinking, outputConfig, messages, want string }{
-		{"disabled", `{"type": "disabled"}`, `{"effort": "high"}`, mbFreshTurn, `{"effort": "none"}`},
-		{"between-fresh", `{"type": "between_tools"}`, `{"effort": "high"}`, mbFreshTurn, `{"effort": "none"}`},
-		{"between-new-question-after-tool-calls", `{"type": "between_tools"}`, `{"effort": "high"}`, mbNewQuestionAfterToolCalls, `{"effort": "none"}`},
-		{"between-tool-result", `{"type": "between_tools"}`, `{"effort": "high"}`, mbToolCallTurns, `{"effort": "high", "summary": "auto"}`},
-		{"between-tool-result-split-from-text", `{"type": "between_tools"}`, `{"effort": "high"}`, mbToolResultSplitFromText,
+		{"disabled", `{"type": "disabled"}`, `{"effort": "high"}`, freshTurn, `{"effort": "none"}`},
+		{"between-fresh", `{"type": "between_tools"}`, `{"effort": "high"}`, freshTurn, `{"effort": "none"}`},
+		{"between-new-question-after-tool-calls", `{"type": "between_tools"}`, `{"effort": "high"}`, newQuestionAfterToolCalls, `{"effort": "none"}`},
+		{"between-tool-result", `{"type": "between_tools"}`, `{"effort": "high"}`, toolCallTurns, `{"effort": "high", "summary": "auto"}`},
+		{"between-tool-result-split-from-text", `{"type": "between_tools"}`, `{"effort": "high"}`, toolResultSplitFromText,
 			`{"effort": "high", "summary": "auto"}`},
-		{"between-default", `{"type": "between_tools"}`, ``, mbToolCallTurns, `{"effort": "high", "summary": "auto"}`},
-		{"between-tool-result-own-summary", `{"type": "between_tools", "summary": "concise"}`, `{"effort": "high"}`, mbToolCallTurns,
+		{"between-default", `{"type": "between_tools"}`, ``, toolCallTurns, `{"effort": "high", "summary": "auto"}`},
+		{"between-tool-result-own-summary", `{"type": "between_tools", "summary": "concise"}`, `{"effort": "high"}`, toolCallTurns,
 			`{"effort": "high", "summary": "concise"}`},
-		{"between-tool-result-omitted", `{"type": "between_tools", "display": "omitted"}`, `{"effort": "high"}`, mbToolCallTurns, `{"effort": "high"}`},
-		{"output-effort-alone", ``, `{"effort": "low"}`, mbFreshTurn, `{"effort": "low"}`},
-		{"unknown-type-effort", `{"type": "future"}`, `{"effort": "low"}`, mbFreshTurn, `{"effort": "low"}`},
-		{"adaptive-effort", `{"type": "adaptive"}`, `{"effort": "xhigh"}`, mbFreshTurn, `{"effort": "xhigh"}`},
-		{"adaptive-default", `{"type": "adaptive"}`, ``, mbFreshTurn, `{"effort": "high"}`},
-		{"enabled-stronger-effort-wins", mbLowBudget, `{"effort": "high"}`, mbFreshTurn, `{"effort": "high"}`},
-		{"enabled-lower-effort-wins", mbMediumBudget, `{"effort": "low"}`, mbFreshTurn, `{"effort": "low"}`},
-		{"enabled-unknown-effort-goes-to-the-target", mbMediumBudget, `{"effort": "turbo"}`, mbFreshTurn, `{"effort": "turbo"}`},
-		{"nothing-set", ``, ``, mbFreshTurn, mbAbsent},
-		{"unknown-type-alone", `{"type": "future"}`, ``, mbFreshTurn, mbAbsent},
-		{"null-thinking-and-output-config", `null`, `null`, mbFreshTurn, mbAbsent},
+		{"between-tool-result-omitted", `{"type": "between_tools", "display": "omitted"}`, `{"effort": "high"}`, toolCallTurns, `{"effort": "high"}`},
+		{"output-effort-alone", ``, `{"effort": "low"}`, freshTurn, `{"effort": "low"}`},
+		{"unknown-type-effort", `{"type": "future"}`, `{"effort": "low"}`, freshTurn, `{"effort": "low"}`},
+		{"adaptive-effort", `{"type": "adaptive"}`, `{"effort": "xhigh"}`, freshTurn, `{"effort": "xhigh"}`},
+		{"adaptive-default", `{"type": "adaptive"}`, ``, freshTurn, `{"effort": "high"}`},
+		{"enabled-stronger-effort-wins", lowBudget, `{"effort": "high"}`, freshTurn, `{"effort": "high"}`},
+		{"enabled-lower-effort-wins", mediumBudget, `{"effort": "low"}`, freshTurn, `{"effort": "low"}`},
+		{"enabled-unknown-effort-goes-to-the-target", mediumBudget, `{"effort": "turbo"}`, freshTurn, `{"effort": "turbo"}`},
+		{"nothing-set", ``, ``, freshTurn, absent},
+		{"unknown-type-alone", `{"type": "future"}`, ``, freshTurn, absent},
+		{"null-thinking-and-output-config", `null`, `null`, freshTurn, absent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mbField(t, mbReasoning(t, tc.messages, tc.thinking, tc.outputConfig), "reasoning", tc.want)
+			field(t, reasoning(t, tc.messages, tc.thinking, tc.outputConfig), "reasoning", tc.want)
 		})
 	}
 }
@@ -101,7 +101,7 @@ func TestMessagesBridgeReasoningSummaryTheClientShows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			mbField(t, mbReasoning(t, mbFreshTurn, tc.thinking, tc.outputConfig), "reasoning", tc.want)
+			field(t, reasoning(t, freshTurn, tc.thinking, tc.outputConfig), "reasoning", tc.want)
 		})
 	}
 }
@@ -112,7 +112,7 @@ func TestMessagesBridgeNonNumericThinkingBudgetAnswers400(t *testing.T) {
 		`"4096"`: "string", `null`: "null", `true`: "boolean", `{}`: "object", `[1]`: "array",
 	} {
 		t.Run(budget, func(t *testing.T) {
-			msg := mbRejected(t, mbRequest(t, `{"thinking": {"type": "enabled", "budget_tokens": `+budget+`}}`))
+			msg := rejected(t, request(t, `{"thinking": {"type": "enabled", "budget_tokens": `+budget+`}}`))
 			want := "thinking.budget_tokens must be a number, got " + typeName + ". " + translate.DropParamsHint
 			if msg != want {
 				t.Errorf("got  %q\nwant %q", msg, want)

@@ -5,7 +5,7 @@ package anthropicmsg
 import (
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // NonStringText reports whether block is a text block whose text is present but not a string (_non_str_text).
@@ -31,20 +31,20 @@ func IsClaudeCodeBillingHeader(text any) bool {
 	if !ok {
 		return false
 	}
-	stripped := pyvalue.PyStrip(s)
+	stripped := pytext.Strip(s)
 	if strings.ContainsAny(stripped, "\n\r") || !strings.HasPrefix(stripped, billingHeaderPrefix) {
 		return false
 	}
 	keys := map[string]bool{}
 	fields := 0
 	for raw := range strings.SplitSeq(strings.TrimPrefix(stripped, billingHeaderPrefix), ";") {
-		field := pyvalue.PyStrip(raw)
+		field := pytext.Strip(raw)
 		if field == "" {
 			continue
 		}
 		fields++
 		key, value, found := strings.Cut(field, "=")
-		key, value = pyvalue.PyStrip(key), pyvalue.PyStrip(value)
+		key, value = pytext.Strip(key), pytext.Strip(value)
 		if !found || key == "" || value == "" {
 			return false
 		}

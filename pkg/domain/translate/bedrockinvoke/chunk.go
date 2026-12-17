@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // DecodeChunk decodes the bytes of an InvokeModelWithResponseStream chunk, a JSON object (numbers
@@ -24,7 +24,7 @@ func DecodeChunk(b []byte) (map[string]any, error) {
 	}
 	chunk, ok := v.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("the Bedrock chunk is a JSON %s, not an object", pyvalue.JSONType(v))
+		return nil, fmt.Errorf("the Bedrock chunk is a JSON %s, not an object", jsonvalue.JSONType(v))
 	}
 	return chunk, nil
 }

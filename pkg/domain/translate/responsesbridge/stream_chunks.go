@@ -6,15 +6,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // The streaming direction, first hop: Anthropic Messages stream events into Chat Completions chunks
 // (LiteLLM's ModelResponseIterator.chunk_parser in litellm/llms/anthropic/chat/handler.py).
 
-// rbToolCallDelta is one streamed tool-call fragment (ChatCompletionToolCallChunk). A fragment with
+// toolCallDelta is one streamed tool-call fragment (ChatCompletionToolCallChunk). A fragment with
 // an id opens a call; the others carry argument text for the call at index.
-type rbToolCallDelta struct {
+type toolCallDelta struct {
 	id        string
 	hasID     bool
 	name      string
@@ -22,10 +23,10 @@ type rbToolCallDelta struct {
 	index     int
 }
 
-// rbChatChunk is one streamed chat chunk's first choice (ModelResponseStream).
-type rbChatChunk struct {
+// chatChunk is one streamed chat chunk's first choice (ModelResponseStream).
+type chatChunk struct {
 	content          string
-	toolCall         *rbToolCallDelta
+	toolCall         *toolCallDelta
 	thinkingBlocks   []map[string]any
 	reasoningContent *string
 	// fields are the delta's provider_specific_fields; nil when there are none.
@@ -36,21 +37,21 @@ type rbChatChunk struct {
 
 // carries is CustomStreamWrapper.is_chunk_non_empty: a chunk without any of these is dropped
 // before the finish reason.
-func (c *rbChatChunk) carries() bool {
+func (c *chatChunk) carries() bool {
 	return c.content != "" || c.toolCall != nil || c.reasoningContent != nil || c.fields != nil ||
 		len(c.thinkingBlocks) > 0 || c.refusal != ""
 }
 
-// rbStreamError is an exception the chunk parser raises (AnthropicError for an error event).
-type rbStreamError struct {
+// streamError is an exception the chunk parser raises (AnthropicError for an error event).
+type streamError struct {
 	message string
 }
 
-func (e *rbStreamError) Error() string { return e.message }
+func (e *streamError) Error() string { return e.message }
 
-// rbChunkParser is ModelResponseIterator: the state the Anthropic stream's chunks are parsed with.
-type rbChunkParser struct {
-	ctx rbResponseContext
+// chunkParser is ModelResponseIterator: the state the Anthropic stream's chunks are parsed with.
+type chunkParser struct {
+	ctx responseContext
 	// event is the JSON text of the event being parsed, whose key order str(chunk) keeps.
 	event []byte
 
@@ -59,7 +60,7 @@ type rbChunkParser struct {
 	thinkingBlockIndex int
 	currentBlockType   string
 	cumulativeUsage    map[string]any
-	usage              *rbChatUsage
+	usage              *chatUsage
 	reasoningChunks    []string
 
 	isResponseFormatTool        bool
@@ -83,25 +84,25 @@ type rbChunkParser struct {
 	serverToolCalls       []map[string]any
 }
 
-func rbNewChunkParser(ctx rbResponseContext) *rbChunkParser {
-	return &rbChunkParser{
+func newChunkParser(ctx responseContext) *chunkParser {
+	return &chunkParser{
 		ctx:                   ctx,
 		toolIndex:             -1,
 		thinkingBlockIndex:    -1,
 		cumulativeUsage:       map[string]any{},
-		responseFormatVerdict: rbVerdictUndecided,
+		responseFormatVerdict: verdictUndecided,
 		webSearchCalls:        map[string]map[string]any{},
 		serverToolInputs:      map[string]any{},
 	}
 }
 
 // parse is chunk_parser.
-func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
-	chunkType, _ := pyvalue.Text(chunk["type"])
-	c := &rbChatChunk{}
+func (p *chunkParser) parse(chunk map[string]any) (*chatChunk, error) {
+	chunkType, _ := jsonvalue.Text(chunk["type"])
+	c := &chatChunk{}
 	fields := map[string]any{}
 	text := ""
-	var tool *rbToolCallDelta
+	var tool *toolCallDelta
 	switch chunkType {
 	case "content_block_delta":
 		text, tool = p.blockDelta(chunk, c, fields)
@@ -112,11 +113,11 @@ func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
 	case "message_delta":
 		text = p.messageDelta(chunk, c, fields)
 	case "message_start":
-		message, _ := pyvalue.Object(chunk["message"])
+		message, _ := jsonvalue.Object(chunk["message"])
 		if transformations, ok := message["input_transformations"]; ok && transformations != nil {
 			fields["input_transformations"] = transformations
 		}
-		if usage, ok := pyvalue.Object(message["usage"]); ok {
+		if usage, ok := jsonvalue.Object(message["usage"]); ok {
 			p.handleUsage(usage)
 		}
 	case "error":
@@ -125,67 +126,67 @@ func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
 	c.content, c.toolCall = p.handleJSONModeChunk(text+p.settleHeldProse(tool), tool)
 	if len(fields) > 0 {
 		c.fields = fields
-		c.refusal = rbRefusalOf(fields)
+		c.refusal = refusalOf(fields)
 	}
 	return c, nil
 }
 
 // anthropicError ends the stream on an Anthropic error event: LiteLLM raises it as an
 // InternalServerError (status 500), with the event's message, or the event itself if it has none.
-func (p *rbChunkParser) anthropicError(chunk map[string]any) error {
-	errorObject, _ := pyvalue.Object(chunk["error"])
-	message, _ := pyvalue.Text(errorObject["message"])
+func (p *chunkParser) anthropicError(chunk map[string]any) error {
+	errorObject, _ := jsonvalue.Object(chunk["error"])
+	message, _ := jsonvalue.Text(errorObject["message"])
 	if message == "" {
 		message = string(bytes.TrimSpace(p.event))
 	}
-	return &rbStreamError{"Anthropic stream error: " + message}
+	return &streamError{"Anthropic stream error: " + message}
 }
 
-// rbRefusalOf is refusal_params: the explanation of a refusal stop.
-func rbRefusalOf(fields map[string]any) string {
+// refusalOf is refusal_params: the explanation of a refusal stop.
+func refusalOf(fields map[string]any) string {
 	if fields["stop_reason"] != "refusal" {
 		return ""
 	}
-	details, _ := pyvalue.Object(fields["stop_details"])
-	explanation, _ := pyvalue.Text(details["explanation"])
+	details, _ := jsonvalue.Object(fields["stop_details"])
+	explanation, _ := jsonvalue.Text(details["explanation"])
 	return explanation
 }
 
-func (p *rbChunkParser) handleUsage(usage map[string]any) {
+func (p *chunkParser) handleUsage(usage map[string]any) {
 	maps.Copy(p.cumulativeUsage, usage)
 	var reasoning *string
 	if len(p.reasoningChunks) > 0 {
 		joined := strings.Join(p.reasoningChunks, "")
 		reasoning = &joined
 	}
-	u := rbCalculateUsage(p.cumulativeUsage, reasoning, nil)
+	u := calculateUsage(p.cumulativeUsage, reasoning, nil)
 	p.usage = &u
 }
 
 // blockDelta is _content_block_delta_helper.
-func (p *rbChunkParser) blockDelta(chunk map[string]any, c *rbChatChunk, fields map[string]any) (string, *rbToolCallDelta) {
-	delta, _ := pyvalue.Object(chunk["delta"])
+func (p *chunkParser) blockDelta(chunk map[string]any, c *chatChunk, fields map[string]any) (string, *toolCallDelta) {
+	delta, _ := jsonvalue.Object(chunk["delta"])
 	if text, has := delta["text"]; has {
-		t, _ := pyvalue.Text(text)
+		t, _ := jsonvalue.Text(text)
 		return p.holdProse(t), nil
 	}
 	p.contentBlocks = append(p.contentBlocks, delta)
-	var tool *rbToolCallDelta
+	var tool *toolCallDelta
 	if partial, has := delta["partial_json"]; has {
 		if p.currentBlockType == "tool_use" {
-			arguments, _ := pyvalue.Text(partial)
-			tool = &rbToolCallDelta{arguments: arguments, index: p.toolIndex}
+			arguments, _ := jsonvalue.Text(partial)
+			tool = &toolCallDelta{arguments: arguments, index: p.toolIndex}
 		}
 	} else if citation, has := delta["citation"]; has {
 		fields["citation"] = citation
-	} else if rbHasThinkingDelta(delta) {
-		if thinking, _ := pyvalue.Text(delta["thinking"]); thinking != "" {
+	} else if hasThinkingDelta(delta) {
+		if thinking, _ := jsonvalue.Text(delta["thinking"]); thinking != "" {
 			p.reasoningChunks = append(p.reasoningChunks, thinking)
 			c.reasoningContent = &thinking
 			c.thinkingBlocks = []map[string]any{{"type": "thinking", "thinking": thinking, "index": p.thinkingBlockIndex}}
 			fields["thinking_blocks"] = c.thinkingBlocks
 		}
-		if signature, _ := pyvalue.Text(delta["signature"]); signature != "" {
+		if signature, _ := jsonvalue.Text(delta["signature"]); signature != "" {
 			c.thinkingBlocks = []map[string]any{{"type": "thinking", "thinking": "", "signature": signature, "index": p.thinkingBlockIndex}}
 			fields["thinking_blocks"] = c.thinkingBlocks
 			if c.reasoningContent == nil {
@@ -198,7 +199,7 @@ func (p *rbChunkParser) blockDelta(chunk map[string]any, c *rbChatChunk, fields 
 }
 
 // webSearchCallSnapshot is _web_search_call_snapshot: the calls so far, in the order they began.
-func (p *rbChunkParser) webSearchCallSnapshot() []map[string]any {
+func (p *chunkParser) webSearchCallSnapshot() []map[string]any {
 	calls := make([]map[string]any, len(p.webSearchCallIDs))
 	for i, id := range p.webSearchCallIDs {
 		calls[i] = p.webSearchCalls[id]
@@ -206,21 +207,21 @@ func (p *rbChunkParser) webSearchCallSnapshot() []map[string]any {
 	return calls
 }
 
-func (p *rbChunkParser) setWebSearchCall(id string, call map[string]any) {
+func (p *chunkParser) setWebSearchCall(id string, call map[string]any) {
 	if _, known := p.webSearchCalls[id]; !known {
 		p.webSearchCallIDs = append(p.webSearchCallIDs, id)
 	}
 	p.webSearchCalls[id] = call
 }
 
-// rbPendingWebSearchCall is build_web_search_call(..., {"content": []}, status="in_progress").
-func rbPendingWebSearchCall(id, toolName string, input any) map[string]any {
-	call := rbWebSearchCall(id, toolName, input, map[string]any{"content": []any{}})
+// pendingWebSearchCall is build_web_search_call(..., {"content": []}, status="in_progress").
+func pendingWebSearchCall(id, toolName string, input any) map[string]any {
+	call := webSearchCall(id, toolName, input, map[string]any{"content": []any{}})
 	call["status"] = "in_progress"
 	return call
 }
 
-func (p *rbChunkParser) serverToolInput(id string) any {
+func (p *chunkParser) serverToolInput(id string) any {
 	if input, ok := p.serverToolInputs[id]; ok {
 		return input
 	}
@@ -228,9 +229,9 @@ func (p *rbChunkParser) serverToolInput(id string) any {
 }
 
 // blockStart is the content_block_start branch of chunk_parser.
-func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields map[string]any) (string, *rbToolCallDelta) {
-	block, _ := pyvalue.Object(chunk["content_block"])
-	blockType, _ := pyvalue.Text(block["type"])
+func (p *chunkParser) blockStart(chunk map[string]any, c *chatChunk, fields map[string]any) (string, *toolCallDelta) {
+	block, _ := jsonvalue.Object(chunk["content_block"])
+	blockType, _ := jsonvalue.Text(block["type"])
 	p.contentBlocks = nil
 	p.currentBlockType = blockType
 	if blockType == "thinking" || blockType == "redacted_thinking" {
@@ -238,17 +239,17 @@ func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields 
 	}
 	switch {
 	case blockType == "text":
-		text, _ := pyvalue.Text(block["text"])
+		text, _ := jsonvalue.Text(block["text"])
 		return p.releaseAnswerClose() + p.holdProse(text), nil
 	case blockType == "tool_use" || blockType == "server_tool_use":
-		name, _ := pyvalue.Text(block["name"])
+		name, _ := jsonvalue.Text(block["name"])
 		if original, ok := p.ctx.reverseToolNames[name]; ok {
 			name = original
 		}
-		id, _ := pyvalue.Text(block["id"])
+		id, _ := jsonvalue.Text(block["id"])
 		if blockType == "tool_use" {
 			p.toolIndex++
-			return "", &rbToolCallDelta{id: id, hasID: true, name: name, index: p.toolIndex}
+			return "", &toolCallDelta{id: id, hasID: true, name: name, index: p.toolIndex}
 		}
 		p.currentServerToolID, p.currentServerToolName = id, name
 		input, has := block["input"]
@@ -257,7 +258,7 @@ func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields 
 		}
 		p.serverToolInputs[id] = input
 		if name == "web_search" || name == "web_fetch" {
-			p.setWebSearchCall(id, rbPendingWebSearchCall(id, name, input))
+			p.setWebSearchCall(id, pendingWebSearchCall(id, name, input))
 			fields["web_search_calls"] = p.webSearchCallSnapshot()
 		}
 	case blockType == "redacted_thinking":
@@ -278,16 +279,16 @@ func (p *rbChunkParser) blockStart(chunk map[string]any, c *rbChatChunk, fields 
 }
 
 // completeWebSearchCall is _complete_web_search_call.
-func (p *rbChunkParser) completeWebSearchCall(result map[string]any, toolName string) {
-	id, ok := pyvalue.Text(result["tool_use_id"])
+func (p *chunkParser) completeWebSearchCall(result map[string]any, toolName string) {
+	id, ok := jsonvalue.Text(result["tool_use_id"])
 	if _, known := p.webSearchCalls[id]; !ok || !known {
 		return
 	}
-	p.setWebSearchCall(id, rbWebSearchCall(id, toolName, p.serverToolInput(id), result))
+	p.setWebSearchCall(id, webSearchCall(id, toolName, p.serverToolInput(id), result))
 }
 
 // emptyToolCallArguments is check_empty_tool_call_args.
-func (p *rbChunkParser) emptyToolCallArguments() bool {
+func (p *chunkParser) emptyToolCallArguments() bool {
 	if len(p.contentBlocks) == 0 {
 		return false
 	}
@@ -297,11 +298,11 @@ func (p *rbChunkParser) emptyToolCallArguments() bool {
 	return p.joinedPartialJSON() == ""
 }
 
-func (p *rbChunkParser) joinedPartialJSON() string {
+func (p *chunkParser) joinedPartialJSON() string {
 	var b strings.Builder
 	for _, delta := range p.contentBlocks {
 		if delta["type"] == "input_json_delta" {
-			partial, _ := pyvalue.Text(delta["partial_json"])
+			partial, _ := jsonvalue.Text(delta["partial_json"])
 			b.WriteString(partial)
 		}
 	}
@@ -309,26 +310,26 @@ func (p *rbChunkParser) joinedPartialJSON() string {
 }
 
 // blockStop is the content_block_stop branch of chunk_parser.
-func (p *rbChunkParser) blockStop(fields map[string]any) (string, *rbToolCallDelta) {
-	var tool *rbToolCallDelta
+func (p *chunkParser) blockStop(fields map[string]any) (string, *toolCallDelta) {
+	var tool *toolCallDelta
 	if p.currentBlockType == "tool_use" && p.emptyToolCallArguments() {
-		tool = &rbToolCallDelta{arguments: "{}", index: p.toolIndex}
+		tool = &toolCallDelta{arguments: "{}", index: p.toolIndex}
 	}
 	if p.currentBlockType == "server_tool_use" && p.currentServerToolID != "" {
 		id := p.currentServerToolID
 		arguments := p.joinedPartialJSON()
 		if arguments != "" {
-			if input, err := rbDecodeJSON(arguments); err == nil {
+			if input, err := decodeJSON(arguments); err == nil {
 				p.serverToolInputs[id] = input
 			}
 		}
 		input := p.serverToolInput(id)
 		if _, pending := p.webSearchCalls[id]; pending {
-			p.setWebSearchCall(id, rbPendingWebSearchCall(id, p.currentServerToolName, input))
+			p.setWebSearchCall(id, pendingWebSearchCall(id, p.currentServerToolName, input))
 			fields["web_search_calls"] = p.webSearchCallSnapshot()
 		}
 		if arguments == "" {
-			arguments = pyvalue.PyDumps(input)
+			arguments = pytext.Dumps(input)
 		}
 		p.serverToolCalls = append(p.serverToolCalls, map[string]any{
 			"id": id, "type": "function", "index": int64(len(p.serverToolCalls)),
@@ -347,13 +348,13 @@ func (p *rbChunkParser) blockStop(fields map[string]any) (string, *rbToolCallDel
 }
 
 // messageDelta is the message_delta branch of chunk_parser (_handle_message_delta).
-func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, fields map[string]any) string {
-	delta, _ := pyvalue.Object(chunk["delta"])
-	stopReason, _ := pyvalue.Text(delta["stop_reason"])
+func (p *chunkParser) messageDelta(chunk map[string]any, c *chatChunk, fields map[string]any) string {
+	delta, _ := jsonvalue.Object(chunk["delta"])
+	stopReason, _ := jsonvalue.Text(delta["stop_reason"])
 	if stopReason == "" {
 		stopReason = "stop"
 	}
-	finish, ok := rbFinishReasons[stopReason]
+	finish, ok := finishReasons[stopReason]
 	if !ok {
 		finish = "stop"
 	}
@@ -361,7 +362,7 @@ func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, field
 		finish = "stop"
 	}
 	c.finishReason = finish
-	if usage, ok := pyvalue.Object(chunk["usage"]); ok {
+	if usage, ok := jsonvalue.Object(chunk["usage"]); ok {
 		p.handleUsage(usage)
 	}
 	if details, has := delta["stop_details"]; has && details != nil {
@@ -370,14 +371,14 @@ func (p *rbChunkParser) messageDelta(chunk map[string]any, c *rbChatChunk, field
 	} else if stopReason == "refusal" || stopReason == "pause_turn" {
 		fields["stop_reason"] = stopReason
 	}
-	if container := delta["container"]; pyvalue.Truthy(container) {
+	if container := delta["container"]; jsonvalue.Truthy(container) {
 		fields["container"] = container
 	}
 	return p.releaseAnswerClose() + p.drainSplitAnswerBlocks() + p.releaseHeldProse()
 }
 
 // cut is cut_stream_chunk: the text still held when the stream ends; nil when there is none.
-func (p *rbChunkParser) cut() *rbChatChunk {
+func (p *chunkParser) cut() *chatChunk {
 	unsent := ""
 	if p.responseFormatBuffer.Len() > 0 {
 		unsent = p.flushResponseFormatBuffer()
@@ -386,11 +387,11 @@ func (p *rbChunkParser) cut() *rbChatChunk {
 	if text == "" {
 		return nil
 	}
-	return &rbChatChunk{content: text}
+	return &chatChunk{content: text}
 }
 
-// rbHasThinkingDelta is `"thinking" in delta or "signature" in delta`.
-func rbHasThinkingDelta(delta map[string]any) bool {
+// hasThinkingDelta is `"thinking" in delta or "signature" in delta`.
+func hasThinkingDelta(delta map[string]any) bool {
 	_, thinking := delta["thinking"]
 	_, signature := delta["signature"]
 	return thinking || signature

@@ -3,7 +3,7 @@ package responsesbridge
 import (
 	"testing"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Ported from LiteLLM test_anthropic_chat_transformation.py (test_translate_system_message_* and
@@ -35,18 +35,18 @@ func TestRbTopLevelSystem(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			wrapper := rbTestDecode(t, `{"messages": `+tt.messages+`}`)
-			raw, _ := pyvalue.Array(wrapper["messages"])
+			wrapper := testDecode(t, `{"messages": `+tt.messages+`}`)
+			raw, _ := jsonvalue.Array(wrapper["messages"])
 			var messages []map[string]any
 			for _, m := range raw {
-				msg, _ := pyvalue.Object(m)
+				msg, _ := jsonvalue.Object(m)
 				messages = append(messages, msg)
 			}
-			got := rbTopLevelSystem(messages)
+			got := topLevelSystem(messages)
 			if got == nil {
 				got = []any{}
 			}
-			rbTestEqualJSON(t, got, tt.want)
+			testEqualJSON(t, got, tt.want)
 		})
 	}
 }
@@ -54,11 +54,11 @@ func TestRbTopLevelSystem(t *testing.T) {
 // test_transform_request_drops_whitespace_only_system_message, through the bridge: a blank system
 // message leaves no system parameter.
 func TestRbBlankSystemMessageIsDropped(t *testing.T) {
-	body := rbTestRequest(t, `{"input": [{"role": "system", "content": "   "}, {"role": "user", "content": "Hello"}]}`, "claude-haiku-4-5")
+	body := testRequest(t, `{"input": [{"role": "system", "content": "   "}, {"role": "user", "content": "Hello"}]}`, "claude-haiku-4-5")
 	if _, has := body["system"]; has {
 		t.Errorf("system = %v", body["system"])
 	}
-	rbTestEqualJSON(t, body["messages"], `[{"role": "user", "content": [{"type": "text", "text": "Hello"}]}]`)
+	testEqualJSON(t, body["messages"], `[{"role": "user", "content": [{"type": "text", "text": "Hello"}]}]`)
 }
 
 // Ported from LiteLLM
@@ -92,7 +92,7 @@ func TestRbPlaceMidConversationSystem(t *testing.T) {
 			`["user", "assistant"]`, -1, ""},
 		{"unflagged: the client order is kept when no tool result follows", `[{"role": "user", "content": "q1"},
 			{"role": "assistant", "content": "a1"}, {"role": "system", "content": "reminder"}, {"role": "user", "content": "q2"}]`, false,
-			`["user", "assistant", "user", "user"]`, 2, `["` + rbConvertedSystemNote + `", "reminder"]`},
+			`["user", "assistant", "user", "user"]`, 2, `["` + convertedSystemNote + `", "reminder"]`},
 		{"no-op without later system messages (unflagged)", `[{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}]`, false,
 			`["user", "assistant"]`, -1, ""},
 		{"no-op without later system messages (flagged)", `[{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}]`, true,
@@ -100,7 +100,7 @@ func TestRbPlaceMidConversationSystem(t *testing.T) {
 		{"flagged: a run followed by an assistant turn is converted in place", `[{"role": "user", "content": "q1"},
 			{"role": "assistant", "content": "a1"}, {"role": "system", "content": "reminder"},
 			{"role": "assistant", "content": "a2"}, {"role": "user", "content": "q2"}]`, true,
-			`["user", "assistant", "user", "assistant", "user"]`, 2, `["` + rbConvertedSystemNote + `", "reminder"]`},
+			`["user", "assistant", "user", "assistant", "user"]`, 2, `["` + convertedSystemNote + `", "reminder"]`},
 		{"flagged: anchored on a preceding empty user turn (empty list)", `[{"role": "user", "content": []},
 			{"role": "system", "content": "reminder"}, {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}]`, true,
 			`["user", "system", "assistant", "user"]`, 1, `["reminder"]`},
@@ -115,24 +115,24 @@ func TestRbPlaceMidConversationSystem(t *testing.T) {
 			`["user", "assistant", "user", "system"]`, 3, `["reminder"]`},
 		{"flagged: converted when the preceding user turn sends nothing", `[{"role": "user", "content": ` + audioOnly + `},
 			{"role": "system", "content": "reminder"}, {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}]`, true,
-			`["user", "user", "assistant", "user"]`, 1, `["` + rbConvertedSystemNote + `", "reminder"]`},
+			`["user", "user", "assistant", "user"]`, 1, `["` + convertedSystemNote + `", "reminder"]`},
 		{"flagged: converted when the following user turn sends nothing", `[{"role": "user", "content": "q1"},
 			{"role": "assistant", "content": "a1"}, {"role": "system", "content": "reminder"}, {"role": "user", "content": ` + audioOnly + `}]`, true,
-			`["user", "assistant", "user", "user"]`, 2, `["` + rbConvertedSystemNote + `", "reminder"]`},
+			`["user", "assistant", "user", "user"]`, 2, `["` + convertedSystemNote + `", "reminder"]`},
 		{"flagged: kept behind a user turn merged with an empty one", `[{"role": "user", "content": "q1"},
 			{"role": "user", "content": []}, {"role": "system", "content": "reminder"}, {"role": "assistant", "content": "a1"}]`, true,
 			`["user", "user", "system", "assistant"]`, -1, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			placed := rbPlaceMidConversationSystem(rbTestMessages(t, tt.messages), tt.flagged)
+			placed := placeMidConversationSystem(testMessages(t, tt.messages), tt.flagged)
 			var roles []any
 			for _, m := range placed {
 				roles = append(roles, m["role"])
 			}
-			rbTestEqualJSON(t, roles, tt.wantRoles)
+			testEqualJSON(t, roles, tt.wantRoles)
 			if tt.textsAt >= 0 {
-				rbTestEqualJSON(t, rbTestTexts(t, placed[tt.textsAt]), tt.wantTexts)
+				testEqualJSON(t, testTexts(t, placed[tt.textsAt]), tt.wantTexts)
 			}
 		})
 	}
@@ -141,9 +141,9 @@ func TestRbPlaceMidConversationSystem(t *testing.T) {
 // test_flagged_placement_of_an_earlier_run_does_not_move_when_later_turns_are_appended
 func TestRbMidConversationPlacementIsStable(t *testing.T) {
 	turn := `{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}, {"role": "system", "content": "reminder"}`
-	placedN := rbPlaceMidConversationSystem(rbTestMessages(t, `[`+turn+`]`), true)
-	placedNext := rbPlaceMidConversationSystem(rbTestMessages(t, `[`+turn+`, {"role": "assistant", "content": "a2"}, {"role": "user", "content": "q2"}]`), true)
-	if got, want := rbTestCanonical(t, placedNext[:len(placedN)]), rbTestCanonical(t, placedN); got != want {
+	placedN := placeMidConversationSystem(testMessages(t, `[`+turn+`]`), true)
+	placedNext := placeMidConversationSystem(testMessages(t, `[`+turn+`, {"role": "assistant", "content": "a2"}, {"role": "user", "content": "q2"}]`), true)
+	if got, want := testCanonical(t, placedNext[:len(placedN)]), testCanonical(t, placedN); got != want {
 		t.Errorf("earlier placement moved:\n%s\n%s", got, want)
 	}
 }
@@ -158,30 +158,30 @@ func TestRbConvertedSystemCacheControl(t *testing.T) {
 		`{"type": "persistent"}`:             `{"type": "text", "text": "reminder"}`,
 	}
 	for cacheControl, want := range tests {
-		placed := rbPlaceMidConversationSystem(rbTestMessages(t, `[{"role": "user", "content": "q1"},
+		placed := placeMidConversationSystem(testMessages(t, `[{"role": "user", "content": "q1"},
 			{"role": "system", "content": "reminder", "cache_control": `+cacheControl+`}]`), false)
-		content, _ := pyvalue.Array(placed[1]["content"])
-		rbTestEqualJSON(t, content[1], want)
+		content, _ := jsonvalue.Array(placed[1]["content"])
+		testEqualJSON(t, content[1], want)
 	}
 }
 
-func rbTestMessages(t *testing.T, s string) []map[string]any {
+func testMessages(t *testing.T, s string) []map[string]any {
 	t.Helper()
-	raw, _ := pyvalue.Array(rbTestDecode(t, `{"m": `+s+`}`)["m"])
+	raw, _ := jsonvalue.Array(testDecode(t, `{"m": `+s+`}`)["m"])
 	messages := make([]map[string]any, 0, len(raw))
 	for _, m := range raw {
-		msg, _ := pyvalue.Object(m)
+		msg, _ := jsonvalue.Object(m)
 		messages = append(messages, msg)
 	}
 	return messages
 }
 
-func rbTestTexts(t *testing.T, msg map[string]any) []any {
+func testTexts(t *testing.T, msg map[string]any) []any {
 	t.Helper()
-	content, _ := pyvalue.Array(msg["content"])
+	content, _ := jsonvalue.Array(msg["content"])
 	var texts []any
 	for _, b := range content {
-		block, _ := pyvalue.Object(b)
+		block, _ := jsonvalue.Object(b)
 		texts = append(texts, block["text"])
 	}
 	return texts

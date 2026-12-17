@@ -22,7 +22,7 @@ func TestAnthropicBetas(t *testing.T) {
 			[]string{"web-fetch-2025-09-10", "structured-outputs-2025-11-13"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := AnthropicBetas(rbTestDecode(t, tt.body)); !slices.Equal(got, tt.want) {
+			if got := AnthropicBetas(testDecode(t, tt.body)); !slices.Equal(got, tt.want) {
 				t.Errorf("AnthropicBetas = %q, want %q", got, tt.want)
 			}
 		})
@@ -31,7 +31,7 @@ func TestAnthropicBetas(t *testing.T) {
 
 // A Responses request with a JSON schema on a model with native structured output asks for the beta.
 func TestStructuredOutputNeedsItsBeta(t *testing.T) {
-	body := rbTestRequest(t, `{"input": "Hi", "text": {"format": {"type": "json_schema", "name": "x",
+	body := testRequest(t, `{"input": "Hi", "text": {"format": {"type": "json_schema", "name": "x",
 		"schema": {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"], "additionalProperties": false}}}}`,
 		"claude-sonnet-4-5-20250929")
 	if _, ok := body["output_format"]; !ok {

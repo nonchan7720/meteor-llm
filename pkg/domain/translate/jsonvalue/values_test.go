@@ -1,4 +1,4 @@
-package pyvalue
+package jsonvalue
 
 import (
 	"encoding/json"

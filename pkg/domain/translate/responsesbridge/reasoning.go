@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // Reasoning items (LiteLLM's reasoning_items.py): Claude's signed thinking blocks travel inside a
@@ -13,39 +14,39 @@ import (
 // them back for Anthropic to verify.
 
 const (
-	rbReasoningItemPrefix = "rs_"
-	rbWrappedEncPrefix    = "litellm_enc:"
+	reasoningItemPrefix = "rs_"
+	wrappedEncPrefix    = "litellm_enc:"
 )
 
-// rbVerifiableThinkingBlock: a thinking block with a signature, or a redacted block with data.
-func rbVerifiableThinkingBlock(block map[string]any) bool {
+// verifiableThinkingBlock: a thinking block with a signature, or a redacted block with data.
+func verifiableThinkingBlock(block map[string]any) bool {
 	switch block["type"] {
 	case "thinking":
-		return pyvalue.Truthy(block["signature"])
+		return jsonvalue.Truthy(block["signature"])
 	case "redacted_thinking":
-		return pyvalue.Truthy(block["data"])
+		return jsonvalue.Truthy(block["data"])
 	}
 	return false
 }
 
-// rbEncodeThinkingBlocks keeps the verifiable blocks; ok is false when none is left.
-func rbEncodeThinkingBlocks(blocks []any) (string, bool) {
+// encodeThinkingBlocks keeps the verifiable blocks; ok is false when none is left.
+func encodeThinkingBlocks(blocks []any) (string, bool) {
 	var kept []any
 	for _, b := range blocks {
-		if m, ok := pyvalue.Object(b); ok && rbVerifiableThinkingBlock(m) {
+		if m, ok := jsonvalue.Object(b); ok && verifiableThinkingBlock(m) {
 			kept = append(kept, m)
 		}
 	}
 	if len(kept) == 0 {
 		return "", false
 	}
-	return pyvalue.PyDumpsCompact(kept), true
+	return pytext.DumpsCompact(kept), true
 }
 
-// rbDecodeThinkingBlocks reads the verifiable blocks back from a JSON array; nil when there are
+// decodeThinkingBlocks reads the verifiable blocks back from a JSON array; nil when there are
 // none (an opaque provider blob, a single object, an array of something else).
-func rbDecodeThinkingBlocks(encrypted any) []any {
-	s, ok := pyvalue.Text(encrypted)
+func decodeThinkingBlocks(encrypted any) []any {
+	s, ok := jsonvalue.Text(encrypted)
 	if !ok || strings.TrimSpace(s) == "" {
 		return nil
 	}
@@ -57,24 +58,24 @@ func rbDecodeThinkingBlocks(encrypted any) []any {
 	}
 	var blocks []any
 	for _, m := range members {
-		if block, ok := pyvalue.Object(m); ok && rbVerifiableThinkingBlock(block) {
+		if block, ok := jsonvalue.Object(m); ok && verifiableThinkingBlock(block) {
 			blocks = append(blocks, block)
 		}
 	}
 	return blocks
 }
 
-// rbUnwrapEncryptedContent strips the "litellm_enc:{base64 model id};" prefix LiteLLM's routing adds
+// unwrapEncryptedContent strips the "litellm_enc:{base64 model id};" prefix LiteLLM's routing adds
 // (ResponsesAPIRequestUtils.unwrap_encrypted_content_with_model_id).
-func rbUnwrapEncryptedContent(content string) string {
-	if !strings.HasPrefix(content, rbWrappedEncPrefix) {
+func unwrapEncryptedContent(content string) string {
+	if !strings.HasPrefix(content, wrappedEncPrefix) {
 		return content
 	}
 	meta, original, found := strings.Cut(content, ";")
 	if !found {
 		return content
 	}
-	encoded := strings.TrimPrefix(meta, rbWrappedEncPrefix)
+	encoded := strings.TrimPrefix(meta, wrappedEncPrefix)
 	if missing := len(encoded) % 4; missing != 0 {
 		encoded += strings.Repeat("=", 4-missing)
 	}
@@ -84,9 +85,9 @@ func rbUnwrapEncryptedContent(content string) string {
 	return original
 }
 
-// rbReasoningTextFromContent: the plaintext of a reasoning item's content (a non-blank string, or
+// reasoningTextFromContent: the plaintext of a reasoning item's content (a non-blank string, or
 // its text blocks stripped and joined by newlines).
-func rbReasoningTextFromContent(item map[string]any) string {
+func reasoningTextFromContent(item map[string]any) string {
 	switch c := item["content"].(type) {
 	case string:
 		if strings.TrimSpace(c) != "" {
@@ -95,11 +96,11 @@ func rbReasoningTextFromContent(item map[string]any) string {
 	case []any:
 		var parts []string
 		for _, b := range c {
-			block, ok := pyvalue.Object(b)
+			block, ok := jsonvalue.Object(b)
 			if !ok || block["type"] == "encrypted_content" || block["type"] == "redacted_thinking" {
 				continue
 			}
-			if t, ok := pyvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
+			if t, ok := jsonvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
 				parts = append(parts, strings.TrimSpace(t))
 			}
 		}
@@ -108,31 +109,31 @@ func rbReasoningTextFromContent(item map[string]any) string {
 	return ""
 }
 
-func rbReasoningTextFromSummary(item map[string]any) string {
-	summary, _ := pyvalue.Array(item["summary"])
+func reasoningTextFromSummary(item map[string]any) string {
+	summary, _ := jsonvalue.Array(item["summary"])
 	var parts []string
 	for _, b := range summary {
-		block, ok := pyvalue.Object(b)
+		block, ok := jsonvalue.Object(b)
 		if !ok {
 			continue
 		}
-		if t, ok := pyvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
+		if t, ok := jsonvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
 			parts = append(parts, strings.TrimSpace(t))
 		}
 	}
 	return strings.Join(parts, "\n")
 }
 
-// rbReasoningItemMessage turns a reasoning input item into an assistant message carrying only
+// reasoningItemMessage turns a reasoning input item into an assistant message carrying only
 // reasoning_content and thinking_blocks; ok is false when the item carries neither.
-func rbReasoningItemMessage(item map[string]any) (map[string]any, bool) {
-	text := rbReasoningTextFromContent(item)
+func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
+	text := reasoningTextFromContent(item)
 	if text == "" {
-		text = rbReasoningTextFromSummary(item)
+		text = reasoningTextFromSummary(item)
 	}
 	var blocks []any
-	if enc, ok := pyvalue.Text(item["encrypted_content"]); ok {
-		blocks = rbDecodeThinkingBlocks(rbUnwrapEncryptedContent(enc))
+	if enc, ok := jsonvalue.Text(item["encrypted_content"]); ok {
+		blocks = decodeThinkingBlocks(unwrapEncryptedContent(enc))
 	}
 	if text == "" && len(blocks) == 0 {
 		return nil, false
@@ -147,11 +148,11 @@ func rbReasoningItemMessage(item map[string]any) (map[string]any, bool) {
 	return msg, true
 }
 
-// rbMergeReasoningOnlyMessages moves each reasoning-only assistant message onto the assistant
+// mergeReasoningOnlyMessages moves each reasoning-only assistant message onto the assistant
 // message right after it (LiteLLM's _merge_reasoning_only_assistant_messages). An assistant message
 // keeps only its newest thinking block unless it carries Claude's own server tool steps; reasoning
 // not followed by an assistant message stays a message of its own.
-func rbMergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
+func mergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
 	type pendingReasoning struct {
 		text   string
 		blocks []any
@@ -177,15 +178,15 @@ func rbMergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
 		return msg
 	}
 	for _, msg := range messages {
-		ownBlocks, _ := pyvalue.Array(msg["thinking_blocks"])
-		ownText, _ := pyvalue.Text(msg["reasoning_content"])
-		if msg["role"] == "assistant" && msg["content"] == nil && !pyvalue.Truthy(msg["tool_calls"]) &&
+		ownBlocks, _ := jsonvalue.Array(msg["thinking_blocks"])
+		ownText, _ := jsonvalue.Text(msg["reasoning_content"])
+		if msg["role"] == "assistant" && msg["content"] == nil && !jsonvalue.Truthy(msg["tool_calls"]) &&
 			(ownText != "" || len(ownBlocks) > 0) {
 			pending = append(pending, pendingReasoning{ownText, ownBlocks})
 			continue
 		}
 		if msg["role"] == "assistant" {
-			rbApplyPendingReasoning(msg, func() ([]string, []any) {
+			applyPendingReasoning(msg, func() ([]string, []any) {
 				var texts []string
 				var blocks []any
 				for _, p := range pending {
@@ -209,13 +210,13 @@ func rbMergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
 	return merged
 }
 
-func rbApplyPendingReasoning(msg map[string]any, pending func() ([]string, []any)) {
+func applyPendingReasoning(msg map[string]any, pending func() ([]string, []any)) {
 	texts, pendingBlocks := pending()
-	ownBlocks, _ := pyvalue.Array(msg["thinking_blocks"])
+	ownBlocks, _ := jsonvalue.Array(msg["thinking_blocks"])
 	blocks := append(append([]any{}, pendingBlocks...), ownBlocks...)
-	keepsEvery := len(blocks) <= rbServerToolSteps(msg)+1
+	keepsEvery := len(blocks) <= serverToolSteps(msg)+1
 	if len(texts) > 0 {
-		if existing, _ := pyvalue.Text(msg["reasoning_content"]); existing != "" {
+		if existing, _ := jsonvalue.Text(msg["reasoning_content"]); existing != "" {
 			texts = append(texts, existing)
 		}
 		msg["reasoning_content"] = strings.Join(texts, "\n")
@@ -229,15 +230,15 @@ func rbApplyPendingReasoning(msg map[string]any, pending func() ([]string, []any
 	}
 }
 
-func rbServerToolSteps(msg map[string]any) int {
+func serverToolSteps(msg map[string]any) int {
 	if _, isList := msg["content"].([]any); isList {
 		return 0
 	}
 	n := 0
-	calls, _ := pyvalue.Array(msg["tool_calls"])
+	calls, _ := jsonvalue.Array(msg["tool_calls"])
 	for _, c := range calls {
-		call, _ := pyvalue.Object(c)
-		if id, _ := pyvalue.Text(call["id"]); strings.HasPrefix(id, rbServerToolUsePrefix) {
+		call, _ := jsonvalue.Object(c)
+		if id, _ := jsonvalue.Text(call["id"]); strings.HasPrefix(id, serverToolUsePrefix) {
 			n++
 		}
 	}

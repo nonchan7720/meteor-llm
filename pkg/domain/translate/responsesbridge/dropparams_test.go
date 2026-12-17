@@ -22,7 +22,7 @@ func TestRbDropParams(t *testing.T) {
 			`{"tool_choice": {"type": "auto", "disable_parallel_tool_use": true}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			body := rbTestDecode(t, tt.body)
+			body := testDecode(t, tt.body)
 			if _, err := ToAnthropicRequest(body, model, translate.RequestOptions{}); err == nil {
 				t.Fatal("refused without drop_params: no error")
 			}
@@ -36,7 +36,7 @@ func TestRbDropParams(t *testing.T) {
 					picked[k] = v
 				}
 			}
-			rbTestEqualJSON(t, picked, tt.want)
+			testEqualJSON(t, picked, tt.want)
 		})
 	}
 }

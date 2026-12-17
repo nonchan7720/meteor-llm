@@ -16,17 +16,17 @@ import (
 // official image (the command is in its docstring) and records what LiteLLM does. Each test requires the same
 // result here, generated ids and uuids aside.
 
-// mcMessagesGolden holds the messages of the errors the golden cases fail with, as meteor-llm words them
+// messagesGolden holds the messages of the errors the golden cases fail with, as meteor-llm words them
 // (go test -update rewrites it).
-const mcMessagesGolden = "testdata/messages.golden.json"
+const messagesGolden = "testdata/messages.golden.json"
 
-type mcGoldenError struct {
+type goldenError struct {
 	Class  string `json:"class"`
 	Status int    `json:"status"`
 	Detail string `json:"detail"`
 }
 
-type mcRequestCase struct {
+type requestCase struct {
 	Name  string         `json:"name"`
 	Model string         `json:"model"`
 	Body  map[string]any `json:"body"`
@@ -34,11 +34,11 @@ type mcRequestCase struct {
 		Messages []any          `json:"messages"`
 		Params   map[string]any `json:"params"`
 		Model    string         `json:"model"`
-		Error    *mcGoldenError `json:"error"`
+		Error    *goldenError   `json:"error"`
 	} `json:"want"`
 }
 
-type mcResponseCase struct {
+type responseCase struct {
 	Name  string         `json:"name"`
 	Model string         `json:"model"`
 	Body  map[string]any `json:"body"`
@@ -46,20 +46,20 @@ type mcResponseCase struct {
 	Want  map[string]any `json:"want"`
 }
 
-type mcStreamEvent struct {
+type streamEvent struct {
 	Event string `json:"event"`
 	Data  any    `json:"data"`
 }
 
-type mcStreamCase struct {
+type streamCase struct {
 	Name   string           `json:"name"`
 	Model  string           `json:"model"`
 	Body   map[string]any   `json:"body"`
 	Chunks []map[string]any `json:"chunks"`
-	Want   []mcStreamEvent  `json:"want"`
+	Want   []streamEvent    `json:"want"`
 }
 
-func mcLoad(t *testing.T, name string, into any) {
+func load(t *testing.T, name string, into any) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
@@ -72,33 +72,33 @@ func mcLoad(t *testing.T, name string, into any) {
 	}
 }
 
-var mcGeneratedID = regexp.MustCompile(`^(msg_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var generatedID = regexp.MustCompile(`^(msg_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// mcNormalized replaces the ids LiteLLM generates (msg_<uuid4>, a tool call's uuid4) with placeholders.
-func mcNormalized(v any) any {
+// normalized replaces the ids LiteLLM generates (msg_<uuid4>, a tool call's uuid4) with placeholders.
+func normalized(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, val := range x {
-			out[k] = mcNormalized(val)
+			out[k] = normalized(val)
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = mcNormalized(val)
+			out[i] = normalized(val)
 		}
 		return out
 	case string:
-		if m := mcGeneratedID.FindStringSubmatch(x); m != nil {
+		if m := generatedID.FindStringSubmatch(x); m != nil {
 			return m[1] + "<uuid4>"
 		}
 	}
 	return v
 }
 
-// mcCanon is v as canonical JSON (numbers as decoded, object keys sorted, ids normalized).
-func mcCanon(t *testing.T, v any) string {
+// canon is v as canonical JSON (numbers as decoded, object keys sorted, ids normalized).
+func canon(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -110,25 +110,25 @@ func mcCanon(t *testing.T, v any) string {
 	if err := dec.Decode(&plain); err != nil {
 		t.Fatal(err)
 	}
-	out, err := json.MarshalIndent(mcNormalized(plain), "", " ")
+	out, err := json.MarshalIndent(normalized(plain), "", " ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(out)
 }
 
-// mcPythonExceptions are the classes of the Python exceptions (not LiteLLM's) LiteLLM's proxy answers a malformed
+// pythonExceptions are the classes of the Python exceptions (not LiteLLM's) LiteLLM's proxy answers a malformed
 // request with; the errors here name no class for them.
-var mcPythonExceptions = map[string]bool{
+var pythonExceptions = map[string]bool{
 	"AttributeError": true, "KeyError": true, "TypeError": true, "ValueError": true, "ValidationError": true,
 }
 
-// mcCheckError requires err to answer as LiteLLM's error for the case (status, class, the stable code it is logged
+// checkError requires err to answer as LiteLLM's error for the case (status, class, the stable code it is logged
 // with) and its message to be the golden one in testdata/messages.golden.json.
-func mcCheckError(t *testing.T, messages *translatetest.Messages, name string, err error, want *mcGoldenError) {
+func checkError(t *testing.T, messages *translatetest.Messages, name string, err error, want *goldenError) {
 	t.Helper()
 	class := want.Class
-	if mcPythonExceptions[class] {
+	if pythonExceptions[class] {
 		class = ""
 	}
 	msg := translatetest.CheckError(t, err, translatetest.LiteLLMError{Status: want.Status, Class: class, Message: want.Detail})
@@ -136,27 +136,27 @@ func mcCheckError(t *testing.T, messages *translatetest.Messages, name string, e
 }
 
 func TestGoldenRequests(t *testing.T) {
-	var cases []mcRequestCase
-	mcLoad(t, "requests.json", &cases)
-	golden := translatetest.LoadMessages(t, mcMessagesGolden)
+	var cases []requestCase
+	load(t, "requests.json", &cases)
+	golden := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			before := mcCanon(t, c.Body)
+			before := canon(t, c.Body)
 			messages, params, err := RequestToChat(c.Body, c.Model, translate.RequestOptions{})
-			if mcCanon(t, c.Body) != before {
+			if canon(t, c.Body) != before {
 				t.Fatal("RequestToChat changed the body")
 			}
 			if c.Want.Error != nil {
-				mcCheckError(t, golden, "request/"+c.Name, err, c.Want.Error)
+				checkError(t, golden, "request/"+c.Name, err, c.Want.Error)
 				return
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got, want := mcCanon(t, messages), mcCanon(t, c.Want.Messages); got != want {
+			if got, want := canon(t, messages), canon(t, c.Want.Messages); got != want {
 				t.Errorf("messages\n got: %s\nwant: %s", got, want)
 			}
-			if got, want := mcCanon(t, params), mcCanon(t, c.Want.Params); got != want {
+			if got, want := canon(t, params), canon(t, c.Want.Params); got != want {
 				t.Errorf("params\n got: %s\nwant: %s", got, want)
 			}
 		})
@@ -164,24 +164,24 @@ func TestGoldenRequests(t *testing.T) {
 }
 
 func TestGoldenResponses(t *testing.T) {
-	var cases []mcResponseCase
-	mcLoad(t, "responses.json", &cases)
-	golden := translatetest.LoadMessages(t, mcMessagesGolden)
+	var cases []responseCase
+	load(t, "responses.json", &cases)
+	golden := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			got, err := ResponseFromChat(c.Chat, c.Body, c.Body["model"].(string))
 			if raw, ok := c.Want["error"]; ok {
-				var want mcGoldenError
-				if err := json.Unmarshal([]byte(mcCanon(t, raw)), &want); err != nil {
+				var want goldenError
+				if err := json.Unmarshal([]byte(canon(t, raw)), &want); err != nil {
 					t.Fatal(err)
 				}
-				mcCheckError(t, golden, "response/"+c.Name, err, &want)
+				checkError(t, golden, "response/"+c.Name, err, &want)
 				return
 			}
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if g, w := mcCanon(t, got), mcCanon(t, c.Want); g != w {
+			if g, w := canon(t, got), canon(t, c.Want); g != w {
 				t.Errorf("response\n got: %s\nwant: %s", g, w)
 			}
 		})
@@ -189,11 +189,11 @@ func TestGoldenResponses(t *testing.T) {
 }
 
 func TestGoldenStreams(t *testing.T) {
-	var cases []mcStreamCase
-	mcLoad(t, "streams.json", &cases)
+	var cases []streamCase
+	load(t, "streams.json", &cases)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			var got []mcStreamEvent
+			var got []streamEvent
 			emit := func(event string, data []byte) {
 				dec := json.NewDecoder(bytes.NewReader(data))
 				dec.UseNumber()
@@ -201,7 +201,7 @@ func TestGoldenStreams(t *testing.T) {
 				if err := dec.Decode(&v); err != nil {
 					t.Fatalf("event %s: undecodable data %q: %v", event, data, err)
 				}
-				got = append(got, mcStreamEvent{Event: event, Data: v})
+				got = append(got, streamEvent{Event: event, Data: v})
 			}
 			stream := NewStreamWrapper(c.Body, c.Body["model"].(string))
 			for _, chunk := range c.Chunks {
@@ -212,7 +212,7 @@ func TestGoldenStreams(t *testing.T) {
 			if err := stream.Close(emit); err != nil {
 				t.Fatalf("Close: %v", err)
 			}
-			if g, w := mcCanon(t, got), mcCanon(t, c.Want); g != w {
+			if g, w := canon(t, got), canon(t, c.Want); g != w {
 				t.Errorf("events\n got: %s\nwant: %s", g, w)
 			}
 		})

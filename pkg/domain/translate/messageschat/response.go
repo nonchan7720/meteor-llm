@@ -11,7 +11,8 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // ResponseFromChat translates a Chat Completions response (LiteLLM's ModelResponse as
@@ -19,22 +20,22 @@ import (
 // request body: translate_openai_response_to_anthropic, with the client's requestModel reported as the proxy
 // restamps it.
 func ResponseFromChat(chat map[string]any, body map[string]any, requestModel string) (map[string]any, error) {
-	mapping := mcToolNameMapping(body["tools"])
-	choices := mcList(chat["choices"])
+	mapping := toolNameMapping(body["tools"])
+	choices := list(chat["choices"])
 	content := []any{}
 	refusalText, refusalFound := "", false
 	var claudeStopDetails map[string]any
 	for _, raw := range choices {
-		message := mcMap(mcMap(raw)["message"])
-		blocks, err := mcChoiceContent(message, mapping)
+		message := asMap(asMap(raw)["message"])
+		blocks, err := choiceContent(message, mapping)
 		if err != nil {
 			return nil, err
 		}
 		content = append(content, blocks...)
-		if text, ok := mcRefusalReplyText(message); ok && !refusalFound {
+		if text, ok := refusalReplyText(message); ok && !refusalFound {
 			refusalText, refusalFound = text, true
 		}
-		if details := mcAnthropicRefusalStopDetails(message); details != nil && claudeStopDetails == nil {
+		if details := anthropicRefusalStopDetails(message); details != nil && claudeStopDetails == nil {
 			claudeStopDetails = details
 		}
 	}
@@ -42,16 +43,16 @@ func ResponseFromChat(chat map[string]any, body map[string]any, requestModel str
 	var finishReason any = "stop"
 	stopReason := ""
 	if len(choices) > 0 {
-		first := mcMap(choices[0])
+		first := asMap(choices[0])
 		finishReason = first["finish_reason"]
-		if mcAnthropicStopReason(mcMap(first["message"])) == "pause_turn" {
+		if anthropicStopReason(asMap(first["message"])) == "pause_turn" {
 			stopReason = "pause_turn"
 		}
 	}
 	if stopReason == "" {
-		stopReason = mcFinishReasonToStopReason(finishReason)
+		stopReason = finishReasonToStopReason(finishReason)
 	}
-	if len(content) == 1 && mcMap(content[0])["type"] == "compaction" {
+	if len(content) == 1 && asMap(content[0])["type"] == "compaction" {
 		stopReason = "compaction"
 	} else if refusalFound && stopReason != "max_tokens" {
 		stopReason = "refusal"
@@ -66,7 +67,7 @@ func ResponseFromChat(chat map[string]any, body map[string]any, requestModel str
 		if claudeStopDetails != nil {
 			stopDetails = claudeStopDetails
 		} else {
-			stopDetails = mcRefusalStopDetails(refusalText, refusalFound)
+			stopDetails = refusalStopDetails(refusalText, refusalFound)
 		}
 	}
 	return map[string]any{
@@ -75,15 +76,15 @@ func ResponseFromChat(chat map[string]any, body map[string]any, requestModel str
 		"role":          "assistant",
 		"model":         requestModel,
 		"stop_sequence": nil,
-		"usage":         mcUsage(usage),
+		"usage":         usageDelta(usage),
 		"content":       content,
 		"stop_reason":   stopReason,
 		"stop_details":  stopDetails,
 	}, nil
 }
 
-// mcFinishReasonToStopReason is _translate_openai_finish_reason_to_anthropic.
-func mcFinishReasonToStopReason(finishReason any) string {
+// finishReasonToStopReason is _translate_openai_finish_reason_to_anthropic.
+func finishReasonToStopReason(finishReason any) string {
 	switch finishReason {
 	case "stop":
 		return "end_turn"
@@ -97,36 +98,36 @@ func mcFinishReasonToStopReason(finishReason any) string {
 	return "end_turn"
 }
 
-// mcNonEmptyStr is _mapping_str_field: a non-empty string, else nothing.
-func mcNonEmptyStr(m map[string]any, key string) (string, bool) {
+// nonEmptyStr is _mapping_str_field: a non-empty string, else nothing.
+func nonEmptyStr(m map[string]any, key string) (string, bool) {
 	s, ok := m[key].(string)
 	return s, ok && s != ""
 }
 
-// mcAnthropicStopReason is anthropic_stop_reason: the stop reason a provider parked in provider_specific_fields.
-func mcAnthropicStopReason(message map[string]any) string {
-	s, _ := mcNonEmptyStr(mcMap(message["provider_specific_fields"]), "stop_reason")
+// anthropicStopReason is anthropic_stop_reason: the stop reason a provider parked in provider_specific_fields.
+func anthropicStopReason(message map[string]any) string {
+	s, _ := nonEmptyStr(asMap(message["provider_specific_fields"]), "stop_reason")
 	return s
 }
 
-// mcOpenAIChatRefusalText is openai_chat_refusal_text.
-func mcOpenAIChatRefusalText(message map[string]any) (string, bool) {
-	if s, ok := mcNonEmptyStr(message, "refusal"); ok {
+// openAIChatRefusalText is openai_chat_refusal_text.
+func openAIChatRefusalText(message map[string]any) (string, bool) {
+	if s, ok := nonEmptyStr(message, "refusal"); ok {
 		return s, true
 	}
-	return mcNonEmptyStr(mcMap(message["provider_specific_fields"]), "refusal")
+	return nonEmptyStr(asMap(message["provider_specific_fields"]), "refusal")
 }
 
-// mcRefusalReplyText is refusal_reply_text.
-func mcRefusalReplyText(message map[string]any) (string, bool) {
-	if mcAnthropicStopReason(message) == "refusal" {
+// refusalReplyText is refusal_reply_text.
+func refusalReplyText(message map[string]any) (string, bool) {
+	if anthropicStopReason(message) == "refusal" {
 		return "", false
 	}
-	return mcOpenAIChatRefusalText(message)
+	return openAIChatRefusalText(message)
 }
 
-// mcRefusalStopDetails is refusal_stop_details.
-func mcRefusalStopDetails(explanation string, present bool) map[string]any {
+// refusalStopDetails is refusal_stop_details.
+func refusalStopDetails(explanation string, present bool) map[string]any {
 	var e any
 	if present {
 		e = explanation
@@ -134,21 +135,21 @@ func mcRefusalStopDetails(explanation string, present bool) map[string]any {
 	return map[string]any{"type": "refusal", "category": nil, "explanation": e}
 }
 
-// mcAnthropicRefusalStopDetails is anthropic_refusal_stop_details: the stop_details of a refusal a Claude provider
+// anthropicRefusalStopDetails is anthropic_refusal_stop_details: the stop_details of a refusal a Claude provider
 // parked in provider_specific_fields.
-func mcAnthropicRefusalStopDetails(message map[string]any) map[string]any {
-	if mcAnthropicStopReason(message) != "refusal" {
+func anthropicRefusalStopDetails(message map[string]any) map[string]any {
+	if anthropicStopReason(message) != "refusal" {
 		return nil
 	}
-	if details, ok := mcMap(message["provider_specific_fields"])["stop_details"].(map[string]any); ok && mcValidStopDetails(details) {
-		return pyvalue.Clone(details).(map[string]any)
+	if details, ok := asMap(message["provider_specific_fields"])["stop_details"].(map[string]any); ok && validStopDetails(details) {
+		return jsonvalue.Clone(details).(map[string]any)
 	}
-	text, found := mcOpenAIChatRefusalText(message)
-	return mcRefusalStopDetails(text, found)
+	text, found := openAIChatRefusalText(message)
+	return refusalStopDetails(text, found)
 }
 
-// mcValidStopDetails validates AnthropicStopDetails (extra keys allowed).
-func mcValidStopDetails(details map[string]any) bool {
+// validStopDetails validates AnthropicStopDetails (extra keys allowed).
+func validStopDetails(details map[string]any) bool {
 	if t, present := details["type"]; present && t != "refusal" {
 		return false
 	}
@@ -162,31 +163,31 @@ func mcValidStopDetails(details map[string]any) bool {
 	return true
 }
 
-// mcCompactionBlocks is _compaction_blocks.
-func mcCompactionBlocks(message map[string]any) []any {
+// compactionBlocks is _compaction_blocks.
+func compactionBlocks(message map[string]any) []any {
 	var out []any
-	for _, raw := range mcList(mcMap(message["provider_specific_fields"])["compaction_blocks"]) {
+	for _, raw := range list(asMap(message["provider_specific_fields"])["compaction_blocks"]) {
 		if b, ok := raw.(map[string]any); ok && b["type"] == "compaction" {
-			out = append(out, pyvalue.Clone(b))
+			out = append(out, jsonvalue.Clone(b))
 		}
 	}
 	return out
 }
 
-// mcPyStrOrEmpty is str(value) if value is not None else "".
-func mcPyStrOrEmpty(value any) string {
+// pyStrOrEmpty is str(value) if value is not None else "".
+func pyStrOrEmpty(value any) string {
 	if value == nil {
 		return ""
 	}
-	return pyvalue.PyStr(value)
+	return pytext.Str(value)
 }
 
-// mcChoiceContent is _translate_openai_content_to_anthropic for one choice.
-func mcChoiceContent(message map[string]any, mapping map[string]string) ([]any, error) {
-	compaction := mcCompactionBlocks(message)
+// choiceContent is _translate_openai_content_to_anthropic for one choice.
+func choiceContent(message map[string]any, mapping map[string]string) ([]any, error) {
+	compaction := compactionBlocks(message)
 	out := append([]any{}, compaction...)
 	var thinkingBlocks []map[string]any
-	for _, raw := range mcList(message["thinking_blocks"]) {
+	for _, raw := range list(message["thinking_blocks"]) {
 		if b, ok := raw.(map[string]any); ok {
 			thinkingBlocks = append(thinkingBlocks, b)
 		}
@@ -195,29 +196,29 @@ func mcChoiceContent(message map[string]any, mapping map[string]string) ([]any, 
 		for _, b := range thinkingBlocks {
 			switch b["type"] {
 			case "thinking":
-				if mcIsEmptyUnsignedThinkingBlock(b) {
+				if isEmptyUnsignedThinkingBlock(b) {
 					continue
 				}
 				out = append(out, map[string]any{
 					"type":      "thinking",
-					"thinking":  mcPyStrOrEmpty(mcGet(b, "thinking", "")),
-					"signature": mcPyStrOrEmpty(mcGet(b, "signature", "")),
+					"thinking":  pyStrOrEmpty(get(b, "thinking", "")),
+					"signature": pyStrOrEmpty(get(b, "signature", "")),
 				})
 			case "redacted_thinking":
-				out = append(out, map[string]any{"type": "redacted_thinking", "data": mcPyStrOrEmpty(mcGet(b, "data", ""))})
+				out = append(out, map[string]any{"type": "redacted_thinking", "data": pyStrOrEmpty(get(b, "data", ""))})
 			}
 		}
-	} else if reasoning := message["reasoning_content"]; pyvalue.Truthy(reasoning) {
-		out = append(out, map[string]any{"type": "thinking", "thinking": pyvalue.PyStr(reasoning), "signature": ""})
+	} else if reasoning := message["reasoning_content"]; jsonvalue.Truthy(reasoning) {
+		out = append(out, map[string]any{"type": "thinking", "thinking": pytext.Str(reasoning), "signature": ""})
 	}
 	if text, present := message["content"]; present && text != nil && (text != "" || len(compaction) == 0) {
 		out = append(out, map[string]any{"type": "text", "text": text})
 	}
-	if refusal, ok := mcRefusalReplyText(message); ok {
+	if refusal, ok := refusalReplyText(message); ok {
 		out = append(out, map[string]any{"type": "text", "text": refusal})
 	}
-	for _, raw := range mcList(message["tool_calls"]) {
-		block, err := mcToolUseBlock(mcMap(raw), mapping)
+	for _, raw := range list(message["tool_calls"]) {
+		block, err := toolUseBlock(asMap(raw), mapping)
 		if err != nil {
 			return nil, err
 		}
@@ -226,53 +227,53 @@ func mcChoiceContent(message map[string]any, mapping map[string]string) ([]any, 
 	return out, nil
 }
 
-// mcToolCallSignature is _extract_signature_from_tool_call.
-func mcToolCallSignature(call map[string]any) string {
+// toolCallSignature is _extract_signature_from_tool_call.
+func toolCallSignature(call map[string]any) string {
 	fields := call["provider_specific_fields"]
-	if !pyvalue.Truthy(fields) {
-		fields = mcMap(call["function"])["provider_specific_fields"]
-		if !pyvalue.Truthy(fields) {
+	if !jsonvalue.Truthy(fields) {
+		fields = asMap(call["function"])["provider_specific_fields"]
+		if !jsonvalue.Truthy(fields) {
 			return ""
 		}
 	}
-	s, _ := mcMap(fields)["thought_signature"].(string)
+	s, _ := asMap(fields)["thought_signature"].(string)
 	return s
 }
 
-// mcToolUseID is _tool_use_id: the call id without a thought signature, or a fresh uuid4.
-func mcToolUseID(id any) string {
+// toolUseID is _tool_use_id: the call id without a thought signature, or a fresh uuid4.
+func toolUseID(id any) string {
 	s, _ := id.(string)
-	base, _, _ := strings.Cut(s, mcThoughtSignatureSeparator)
+	base, _, _ := strings.Cut(s, thoughtSignatureSeparator)
 	if base == "" {
 		return ids.UUID()
 	}
 	return base
 }
 
-// mcToolUseBlock is one tool call as a tool_use block (AnthropicResponseContentBlockToolUse).
-func mcToolUseBlock(call map[string]any, mapping map[string]string) (map[string]any, error) {
-	function := mcMap(call["function"])
-	name, _ := mcOr(function["name"], "").(string)
+// toolUseBlock is one tool call as a tool_use block (AnthropicResponseContentBlockToolUse).
+func toolUseBlock(call map[string]any, mapping map[string]string) (map[string]any, error) {
+	function := asMap(call["function"])
+	name, _ := or(function["name"], "").(string)
 	if original, ok := mapping[name]; ok {
 		name = original
 	}
 	arguments, _ := function["arguments"].(string)
-	input, err := mcParseToolCallArguments(arguments, name)
+	input, err := parseToolCallArguments(arguments, name)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := input.(map[string]any); !ok {
-		return nil, translate.ServerError(fmt.Sprintf("the arguments of the call of tool %q must be a JSON object, got %s", name, pyvalue.JSONType(input)))
+		return nil, translate.ServerError(fmt.Sprintf("the arguments of the call of tool %q must be a JSON object, got %s", name, jsonvalue.JSONType(input)))
 	}
-	block := map[string]any{"type": "tool_use", "id": mcToolUseID(call["id"]), "name": name, "input": input}
-	if signature := mcToolCallSignature(call); signature != "" {
+	block := map[string]any{"type": "tool_use", "id": toolUseID(call["id"]), "name": name, "input": input}
+	if signature := toolCallSignature(call); signature != "" {
 		block["provider_specific_fields"] = map[string]any{"signature": signature}
 	}
 	return block, nil
 }
 
-// mcDecodeJSON is Python's json.loads of a whole string (numbers kept as written).
-func mcDecodeJSON(s string) (any, error) {
+// decodeJSON is Python's json.loads of a whole string (numbers kept as written).
+func decodeJSON(s string) (any, error) {
 	dec := json.NewDecoder(strings.NewReader(s))
 	dec.UseNumber()
 	var v any
@@ -285,24 +286,24 @@ func mcDecodeJSON(s string) (any, error) {
 	return v, nil
 }
 
-// mcParseToolCallArguments is parse_tool_call_arguments: JSON, repaired when it was cut short.
-func mcParseToolCallArguments(arguments, toolName string) (any, error) {
-	if pyvalue.PyStrip(arguments) == "" {
+// parseToolCallArguments is parse_tool_call_arguments: JSON, repaired when it was cut short.
+func parseToolCallArguments(arguments, toolName string) (any, error) {
+	if pytext.Strip(arguments) == "" {
 		return map[string]any{}, nil
 	}
-	v, err := mcDecodeJSON(arguments)
+	v, err := decodeJSON(arguments)
 	if err == nil {
 		return v, nil
 	}
-	if repaired, ok := mcRepairJSON(arguments); ok {
+	if repaired, ok := repairJSON(arguments); ok {
 		return repaired, nil
 	}
 	return nil, translate.ServerError(fmt.Sprintf("the arguments of the call of tool %q are not valid JSON (%v): %s", toolName, err, arguments))
 }
 
-// mcRepairJSON is _attempt_json_repair: the brackets and braces left open closed, a trailing comma dropped.
-func mcRepairJSON(s string) (any, bool) {
-	stripped := pyvalue.PyRStrip(s)
+// repairJSON is _attempt_json_repair: the brackets and braces left open closed, a trailing comma dropped.
+func repairJSON(s string) (any, bool) {
+	stripped := pytext.RStrip(s)
 	if stripped == "" {
 		return nil, false
 	}
@@ -335,51 +336,51 @@ func mcRepairJSON(s string) (any, bool) {
 	for _, closer := range slices.Backward(stack) {
 		b.WriteRune(closer)
 	}
-	v, err := mcDecodeJSON(b.String())
+	v, err := decodeJSON(b.String())
 	return v, err == nil
 }
 
-// mcPositiveInt is _positive_int: a positive integer (or integral float), else 0.
-func mcPositiveInt(value any) int64 {
+// positiveInt is _positive_int: a positive integer (or integral float), else 0.
+func positiveInt(value any) int64 {
 	if _, isBool := value.(bool); isBool {
 		return 0
 	}
-	if i, ok := pyvalue.PyInt(value); ok {
+	if i, ok := pytext.Int(value); ok {
 		return max(i, 0)
 	}
-	if f, ok := pyvalue.Float(value); ok && f > 0 && f == math.Trunc(f) && f < math.MaxInt64 {
+	if f, ok := jsonvalue.Float(value); ok && f > 0 && f == math.Trunc(f) && f < math.MaxInt64 {
 		return int64(f)
 	}
 	return 0
 }
 
-func mcFirstPositive(m map[string]any, keys ...string) int64 {
+func firstPositive(m map[string]any, keys ...string) int64 {
 	for _, k := range keys {
-		if v := mcPositiveInt(m[k]); v > 0 {
+		if v := positiveInt(m[k]); v > 0 {
 			return v
 		}
 	}
 	return 0
 }
 
-// mcUsage is translate_openai_usage_to_anthropic_usage_delta.
-func mcUsage(usage map[string]any) map[string]any {
-	details := mcMap(usage["prompt_tokens_details"])
-	cacheRead := mcFirstPositive(usage, "cache_read_input_tokens", "_cache_read_input_tokens")
+// usageDelta is translate_openai_usage_to_anthropic_usage_delta.
+func usageDelta(usage map[string]any) map[string]any {
+	details := asMap(usage["prompt_tokens_details"])
+	cacheRead := firstPositive(usage, "cache_read_input_tokens", "_cache_read_input_tokens")
 	if cacheRead == 0 {
-		cacheRead = mcFirstPositive(details, "cached_tokens")
+		cacheRead = firstPositive(details, "cached_tokens")
 	}
-	cacheCreation := mcFirstPositive(usage, "cache_creation_input_tokens", "_cache_creation_input_tokens")
+	cacheCreation := firstPositive(usage, "cache_creation_input_tokens", "_cache_creation_input_tokens")
 	if cacheCreation == 0 {
-		cacheCreation = mcFirstPositive(details, "cache_creation_tokens", "cache_write_tokens")
+		cacheCreation = firstPositive(details, "cache_creation_tokens", "cache_write_tokens")
 	}
-	webSearch := mcPositiveInt(mcMap(usage["server_tool_use"])["web_search_requests"])
+	webSearch := positiveInt(asMap(usage["server_tool_use"])["web_search_requests"])
 	if webSearch == 0 {
-		webSearch = mcFirstPositive(details, "web_search_requests")
+		webSearch = firstPositive(details, "web_search_requests")
 	}
 	out := map[string]any{
-		"input_tokens":  mcTokensMinus(mcOr(usage["prompt_tokens"], 0), cacheRead+cacheCreation),
-		"output_tokens": mcOr(usage["completion_tokens"], 0),
+		"input_tokens":  tokensMinus(or(usage["prompt_tokens"], 0), cacheRead+cacheCreation),
+		"output_tokens": or(usage["completion_tokens"], 0),
 	}
 	if cacheCreation > 0 {
 		out["cache_creation_input_tokens"] = cacheCreation
@@ -393,12 +394,12 @@ func mcUsage(usage map[string]any) map[string]any {
 	return out
 }
 
-// mcTokensMinus is max(prompt_tokens - cached, 0).
-func mcTokensMinus(prompt any, cached int64) any {
-	if i, ok := pyvalue.PyInt(prompt); ok {
+// tokensMinus is max(prompt_tokens - cached, 0).
+func tokensMinus(prompt any, cached int64) any {
+	if i, ok := pytext.Int(prompt); ok {
 		return max(i-cached, 0)
 	}
-	if f, ok := pyvalue.Float(prompt); ok {
+	if f, ok := jsonvalue.Float(prompt); ok {
 		return math.Max(f-float64(cached), 0)
 	}
 	return 0
