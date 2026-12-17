@@ -292,3 +292,30 @@ func (s *scanner) parseArray(idx int) (int, *JSONDecodeError) {
 	}
 	return idx + 1, nil
 }
+
+// LoadsType is the Python type of the value json.loads makes of a document it decodes (LoadsError is
+// nil): dict, list, str, int, float, bool or NoneType.
+func LoadsType(doc string) string {
+	doc = strings.Trim(doc, " \t\n\r")
+	if doc == "" {
+		return ""
+	}
+	switch doc[0] {
+	case '{':
+		return "dict"
+	case '[':
+		return "list"
+	case '"':
+		return "str"
+	case 'n':
+		return "NoneType"
+	case 't', 'f':
+		return "bool"
+	case 'N', 'I':
+		return "float"
+	}
+	if strings.ContainsAny(doc, ".eEI") {
+		return "float"
+	}
+	return "int"
+}
