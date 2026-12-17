@@ -153,9 +153,49 @@ var known = []knownDiff{
 	},
 	{
 		reason: "Bedrock: a chunk with NaN or Infinity, which Python's json reads and JSON cannot hold, is relayed " +
-			"by LiteLLM (as Python writes it back); meteor-llm ends the stream with an error",
-		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*"},
+			"by LiteLLM (as Python writes it back) and the call logged as a success; meteor-llm ends the stream " +
+			"with an error and logs the failure",
+		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*",
+			"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
+			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
+	},
+	{
+		reason: "Bedrock: a stream event that is not the JSON object it should be fails LiteLLM's decoder with a " +
+			"Python exception (JSONDecodeError, AttributeError, TypeError), which it logs as it is: with no " +
+			"error code or provider; meteor-llm logs the provider's failure",
+		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.error_code",
+			"$.log[0].error_information.llm_provider", "$.log[0].error_information.normalized_error"},
+		tests: []string{
+			"TestBedrockClaude/messages/stream-undecodable-chunk", "TestBedrockClaude/messages/stream-truncated-chunk",
+			"TestBedrockClaude/messages/stream-array-chunk", "TestBedrockClaude/messages/stream-extra-data-chunk",
+			"TestBedrockClaude/messages/stream-string-chunk", "TestBedrockClaude/messages/stream-number-chunk",
+			"TestBedrockClaude/messages/stream-null-chunk", "TestBedrockClaude/messages/stream-undecodable-first",
+			"TestBedrockConverse/responses-nova/stream-undecodable-event", "TestBedrockConverse/messages-nova/stream-undecodable-event",
+			"TestBedrockConverse/responses-nova/stream-array-event", "TestBedrockConverse/messages-nova/stream-array-event",
+			"TestBedrockConverse/messages-nova/stream-string-event", "TestBedrockConverse/messages-nova/stream-null-event",
+			"TestBedrockConverse/messages-nova/stream-number-event", "TestBedrockConverse/messages-nova/stream-bool-event",
+			"TestBedrockConverse/messages-nova/stream-broken-event",
+		},
+	},
+	{
+		reason: "a thread to continue on a provider that keeps none is refused with LiteLLM's NotFoundError; its " +
+			"proxy logs the HTTPException it raises the 404 again as (with no provider)",
+		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
+		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
+	},
+	{
+		reason: "Bedrock InvokeModel: LiteLLM logs the messages with the output schema it inlined into the last user " +
+			"turn (it edits them in place); meteor-llm logs the messages the client sent",
+		paths: []string{"$.log[*].messages[*].content"},
+		tests: []string{"TestBedrockClaude/messages/deep-output-schema"},
+	},
+	{
+		reason: "a parameter dropped for the client (Claude Code) on a call that is not translated stays in the " +
+			"logged model_parameters, which are the client's; LiteLLM logs the parameters it sent",
+		paths: []string{"$.log[*].model_parameters.speed"},
+		tests: []string{"TestDropParams/messages-bedrock-invoke/speed-claude-code"},
 	},
 	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
@@ -215,14 +255,17 @@ var known = []knownDiff{
 		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
 			"translated for the provider",
 		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
-		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
+		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestDropParams/messages-to-openai/",
+			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
+			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
 			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
 	},
 	{
 		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
 		paths:  []string{"$.log[*].api_base"},
-		tests:  []string{"TestBedrockClaude/", "TestBedrockConverse/"},
+		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
+			"TestDropParams/messages-bedrock-invoke/"},
 	},
 	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
