@@ -36,7 +36,7 @@ func TestAPIErrorResponse(t *testing.T) {
 }
 
 // TestBedrockExceptionPayload: an exception of the event stream is answered with every field of its
-// payload, as LiteLLM quotes the raw payload, and LiteLLM's error type of the mapped status.
+// payload, quoted whole, and LiteLLM's error type of the mapped status.
 func TestBedrockExceptionPayload(t *testing.T) {
 	for _, tt := range []struct {
 		err        smithy.APIError
@@ -44,9 +44,9 @@ func TestBedrockExceptionPayload(t *testing.T) {
 		msg, etype string
 	}{
 		{&types.ModelStreamErrorException{Message: aws.String("x"), OriginalStatusCode: aws.Int32(500), OriginalMessage: aws.String("boom")},
-			424, `modelStreamErrorException {"message":"x","originalStatusCode":500,"originalMessage":"boom"}`, "api_error"},
-		{&types.ServiceUnavailableException{Message: aws.String("down")}, 503, `serviceUnavailableException {"message":"down"}`, "api_error"},
-		{&types.ThrottlingException{Message: aws.String("slow")}, 429, `throttlingException {"message":"slow"}`, "rate_limit_error"},
+			424, `Bedrock ended the stream with modelStreamErrorException: {"message":"x","originalStatusCode":500,"originalMessage":"boom"}`, "api_error"},
+		{&types.ServiceUnavailableException{Message: aws.String("down")}, 503, `Bedrock ended the stream with serviceUnavailableException: {"message":"down"}`, "api_error"},
+		{&types.ThrottlingException{Message: aws.String("slow")}, 429, `Bedrock ended the stream with throttlingException: {"message":"slow"}`, "rate_limit_error"},
 	} {
 		e := bedrockStreamException(tt.err)
 		msg, _ := e.MessageAndFields()

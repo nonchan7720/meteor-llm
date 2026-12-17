@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -95,8 +96,7 @@ func mapReasoningEffort(c capabilities, effort any) (map[string]any, error) {
 			return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 		}
 	}
-	return nil, badRequest("Unmapped reasoning effort: " + pyvalue.PyRepr(effort) +
-		". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.")
+	return nil, invalidEffort(effort)
 }
 
 // capThinkingBudget keeps a thinking budget below max_tokens, nil when max_tokens cannot fit the smallest
@@ -121,10 +121,16 @@ func capThinkingBudget(thinking map[string]any, maxTokens any) map[string]any {
 	return map[string]any{"type": typ, "budget_tokens": limit - 1}
 }
 
-// effortError is LiteLLM's refusal of an effort level the model does not take, or "".
+// invalidEffort refuses a reasoning_effort that is none of OpenAI's levels.
+func invalidEffort(effort any) error {
+	return translate.BadRequest("reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got " +
+		jsonText(effort))
+}
+
+// effortError is the refusal of an effort level the model does not take, or "".
 func effortError(model string, c capabilities, effort any) string {
 	if effort == "max" && !c.adaptive && !c.supportsEffort("max") || effort == "xhigh" && !c.supportsEffort("xhigh") {
-		return "effort=" + pyvalue.PyRepr(effort) + " is not supported by this model. Got model: " + model
+		return model + " does not support effort=" + jsonText(effort) + "."
 	}
 	return ""
 }
@@ -157,11 +163,10 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 	}
 	level, ok := outputConfigEfforts[effort]
 	if !ok {
-		return bedrockBadRequest("Invalid reasoning_effort: " + pyvalue.PyRepr(effort) +
-			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'")
+		return invalidEffort(effort)
 	}
 	if msg := effortError(model, c, level); msg != "" {
-		return bedrockBadRequest(msg)
+		return translate.BadRequest(msg)
 	}
 	oc := pyvalue.Map(params["output_config"])
 	if oc == nil {
@@ -199,8 +204,8 @@ func translateLegacyThinking(c capabilities, params map[string]any, drop bool) e
 	}
 	budget, ok := numericBudget(raw)
 	if !ok && !drop {
-		return unsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(raw) +
-			". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
+		return translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(raw) +
+			". " + translate.DropParamsHint)
 	}
 	adaptive := maps.Clone(th)
 	delete(adaptive, "budget_tokens")

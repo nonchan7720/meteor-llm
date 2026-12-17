@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +29,7 @@ var mcExcludedExtraKeys = map[string]bool{"output_config": true, "safeguards": t
 // RequestToChat translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
 // (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions): the messages and the
 // other parameters, without model and stream. model is the LiteLLM model, such as "bedrock/amazon.nova-pro-v1:0".
-// A request LiteLLM refuses answers *hook.HTTPError with the status and message LiteLLM's proxy answers.
+// A request LiteLLM refuses answers *hook.HTTPError with the status LiteLLM's proxy answers.
 // With opts.DropParams, what the model cannot serve is left out instead.
 func RequestToChat(body map[string]any, model string, opts translate.RequestOptions) (messages []any, params map[string]any, err error) {
 	body, _ = pyvalue.Clone(body).(map[string]any)
@@ -43,7 +42,7 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 	// function_setup reads metadata.get before anything else.
 	if md := body["metadata"]; pyvalue.Truthy(md) {
 		if _, ok := md.(map[string]any); !ok {
-			return nil, nil, mcAttributeError(md, "get")
+			return nil, nil, mcNotObject("metadata", md)
 		}
 	}
 	msgs, system, err := mcPrepareNativeMessages(body["messages"], body["system"])
@@ -77,40 +76,40 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 	return messages, chat, nil
 }
 
-// mcRequiredArguments is acreate's signature: max_tokens and messages are required.
+// mcRequiredArguments is acreate's signature: max_tokens and messages are required (500 when missing).
 func mcRequiredArguments(body map[string]any) error {
 	var missing []string
 	for _, k := range []string{"max_tokens", "messages"} {
 		if _, ok := body[k]; !ok {
-			missing = append(missing, "'"+k+"'")
+			missing = append(missing, k)
 		}
 	}
 	switch len(missing) {
 	case 0:
 		return nil
 	case 1:
-		return mcServerError("acreate() missing 1 required positional argument: " + missing[0])
+		return translate.ServerError(missing[0] + " is required")
 	}
-	return mcServerError("acreate() missing 2 required positional arguments: " + missing[0] + " and " + missing[1])
+	return translate.ServerError(strings.Join(missing, " and ") + " are required")
 }
 
 // mcPrepareNativeMessages is prepare_native_messages with drop_params off: LiteLLM's 400s for non-string texts, then
 // empty text and unsigned thinking blocks stripped, tool_use ids renamed for Anthropic's pattern and replayed web
 // search results LiteLLM synthesized flattened into text.
 func mcPrepareNativeMessages(rawMessages, system any) ([]any, any, error) {
-	messages, err := mcIter(rawMessages)
+	messages, err := mcItems("messages", rawMessages)
 	if err != nil {
 		return nil, nil, err
 	}
-	if msg := mcNonStringUserTextError(messages); msg != "" {
-		return nil, nil, mcBadRequest(msg)
+	if msg := mcNonStringUserText(messages); msg != "" {
+		return nil, nil, translate.BadRequest(msg)
 	}
 	cleaned := mcFlattenWebSearchResults(mcSanitizeToolUseIDs(mcStripEmptyContentBlocks(messages)))
-	if len(cleaned) == 0 && mcMalformedTextError(messages) != "" {
-		return nil, nil, mcBadRequest("messages: no message has content left after dropping empty or non-string text blocks")
+	if len(cleaned) == 0 && mcMalformedText(messages) != "" {
+		return nil, nil, translate.BadRequest("messages: no message has content left after dropping empty or non-string text blocks")
 	}
-	if msg := mcNonStringSystemTextError(system); msg != "" {
-		return nil, nil, mcBadRequest(msg)
+	if msg := mcNonStringSystemText(system); msg != "" {
+		return nil, nil, translate.BadRequest(msg)
 	}
 	return cleaned, system, nil
 }
@@ -127,25 +126,25 @@ func mcRefuseUnportedTools(tools any) error {
 	if !pyvalue.Truthy(tools) {
 		return nil
 	}
-	items, err := mcIter(tools)
+	items, err := mcItems("tools", tools)
 	if err != nil {
 		return err
 	}
 	for _, tool := range items {
 		if _, ok := tool.(map[string]any); !ok {
-			return mcAttributeError(tool, "get")
+			return mcNotObjects("tools", tools, tool)
 		}
 	}
 	for _, tool := range items {
 		t := tool.(map[string]any)
 		if t["type"] == mcAdvisorToolType {
-			return mcError(http.StatusBadRequest, "litellm.BadRequestError: the advisor tool ("+mcAdvisorToolType+
-				") is not supported when a /v1/messages request is served through Chat Completions here")
+			return translate.BadRequest("the advisor tool (" + mcAdvisorToolType +
+				") is not supported when a /v1/messages request is served through Chat Completions")
 		}
 		url, isStr := t["server_url"].(string)
 		if t["type"] == "mcp" && isStr && (strings.HasPrefix(url, "litellm_proxy") || mcProxyMCPPath.MatchString(url)) {
-			return mcError(http.StatusBadRequest, "litellm.BadRequestError: MCP tools served by LiteLLM's MCP gateway"+
-				" are not supported when a /v1/messages request is served through Chat Completions here")
+			return translate.BadRequest("MCP tools served by an MCP gateway of the proxy (server_url " + mcJSON(url) +
+				") are not supported when a /v1/messages request is served through Chat Completions")
 		}
 	}
 	return nil
@@ -158,8 +157,7 @@ func mcValidateMetadata(metadata any) (map[string]any, error) {
 	}
 	m, ok := metadata.(map[string]any)
 	if !ok {
-		return nil, mcServerError("litellm.types.llms.anthropic_messages.anthropic_request.AnthropicMetadata() " +
-			"argument after ** must be a mapping, not " + pyvalue.PyTypeName(metadata))
+		return nil, mcInvalid("metadata", "an object", metadata)
 	}
 	out := map[string]any{}
 	switch userID := m["user_id"].(type) {
@@ -167,7 +165,7 @@ func mcValidateMetadata(metadata any) (map[string]any, error) {
 	case string:
 		out["user_id"] = userID
 	default:
-		return nil, mcPydanticError("AnthropicMetadata", "user_id", "Input should be a valid string", "string_type", userID)
+		return nil, mcInvalid("metadata.user_id", "a string", userID)
 	}
 	return out, nil
 }
@@ -179,22 +177,14 @@ func mcRefuseThread(thread any, drop bool) error {
 		return nil
 	}
 	if mcContinuesThread(thread) {
-		return mcError(http.StatusNotFound, "litellm.NotFoundError: BedrockException - "+mcThreadErrorBody("not_found_error",
-			"message threads are not supported for provider bedrock, so this thread cannot be continued. Send the full conversation to start over",
-			"thread_not_found"))
+		return mcNotFound("thread: message threads are not supported on Bedrock, so this thread cannot be continued. " +
+			"Send the full conversation to start over.")
 	}
 	if drop {
 		return nil
 	}
-	return mcError(http.StatusBadRequest, "litellm.BadRequestError: BedrockException - "+mcThreadErrorBody("invalid_request_error",
-		"message threads are not supported for provider bedrock. Send the request without thread, or set drop_params to serve it without a server-side thread",
-		"thread_unsupported_request"))
-}
-
-// mcThreadErrorBody is json.dumps of the Anthropic error body LiteLLM raises for a thread, in its key order.
-func mcThreadErrorBody(errorType, message, code string) string {
-	return `{"type": "error", "error": {"type": ` + pyvalue.PyDumps(errorType) + `, "message": ` + pyvalue.PyDumps(message) +
-		`, "details": {"error_code": ` + pyvalue.PyDumps(code) + `}}}`
+	return translate.BadRequest("thread: message threads are not supported on Bedrock. Send the request without thread. " +
+		translate.DropParamsHint)
 }
 
 // mcContinuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
@@ -241,7 +231,7 @@ func mcRefuseAudioOutput(body map[string]any, model string) error {
 		return nil
 	}
 	named := strings.Join(params, " and ")
-	return mcUnsupportedParams(fmt.Sprintf("The request asks %s for audio through %s, which /v1/messages cannot carry. "+
+	return translate.UnsupportedParams(fmt.Sprintf("The request asks %s for audio through %s, which /v1/messages cannot carry. "+
 		"Leave out %s, or set drop_params: true to send the request without it. "+
 		"If %s can return audio, call /v1/chat/completions to get it.", model, named, named, model))
 }
@@ -261,18 +251,19 @@ func mcDropAudioOutput(body map[string]any) {
 	body["modalities"] = kept
 }
 
-// mcMCPServerNames is _mcp_server_names.
+// mcMCPServerNames is _mcp_server_names: the names of the MCP servers a request asks for, "" for a server without
+// one (or for all of them when mcp_servers is no array).
 func mcMCPServerNames(servers any) []string {
 	if !pyvalue.Truthy(servers) {
 		return nil
 	}
 	list, ok := servers.([]any)
 	if !ok {
-		return []string{"unnamed"}
+		return []string{""}
 	}
 	names := make([]string, len(list))
 	for i, server := range list {
-		names[i] = "unnamed"
+		names[i] = ""
 		if m, isMap := server.(map[string]any); isMap {
 			if name, isStr := m["name"].(string); isStr {
 				names[i] = name
@@ -285,10 +276,10 @@ func mcMCPServerNames(servers any) []string {
 // mcPrepareCompletion is the chat handler (async_anthropic_messages_handler and _prepare_completion_kwargs): the
 // client's compaction history applied, then the request translated and the extra fields forwarded.
 func mcPrepareCompletion(body map[string]any, messages []any, system any, metadata map[string]any, model string, drop bool) (map[string]any, error) {
-	if msg := mcMalformedTextError(messages); msg != "" {
-		return nil, mcBadRequest(msg)
+	if msg := mcMalformedText(messages); msg != "" {
+		return nil, translate.BadRequest(msg)
 	}
-	messages, system, err := mcApplyClientCompaction(messages, system)
+	messages, system, err := mcApplyClientCompaction(messages, body["messages"], system)
 	if err != nil {
 		return nil, err
 	}
@@ -297,12 +288,13 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 	if names := mcMCPServerNames(body["mcp_servers"]); len(names) > 0 && !drop {
 		quoted := make([]string, len(names))
 		for i, n := range names {
-			quoted[i] = "`" + n + "`"
+			quoted[i] = "(unnamed)"
+			if n != "" {
+				quoted[i] = "`" + n + "`"
+			}
 		}
-		return nil, mcUnsupportedParams(fmt.Sprintf("LiteLLM cannot pass `mcp_servers` to %s on bedrock, so the MCP server %s would not run. "+
-			"To have LiteLLM run it for this model, register it on the LiteLLM MCP gateway and send a `type: \"mcp\"` tool with "+
-			"`server_url: \"litellm_proxy/mcp/<server name>\"`. To drop `mcp_servers` instead, set `litellm.drop_params=True` or for proxy:\n\n"+
-			"`litellm_settings:\n drop_params: true`\n", model, strings.Join(quoted, ", ")))
+		return nil, translate.UnsupportedParams(fmt.Sprintf("mcp_servers cannot be passed to %s on Bedrock, so these MCP servers "+
+			"would not run: %s. Leave out mcp_servers. %s", model, strings.Join(quoted, ", "), translate.DropParamsHint))
 	}
 
 	request := map[string]any{
@@ -408,7 +400,7 @@ func mcTranslateRequest(request map[string]any, drop bool) (map[string]any, erro
 	model, _ := request["model"].(string)
 	messages, _ := request["messages"].([]any)
 	if len(messages) == 0 {
-		return nil, mcServerError("Bad Request: messages is required for Anthropic Messages Request")
+		return nil, translate.ServerError("messages: no message has content")
 	}
 	chat := map[string]any{"model": model}
 	if md, ok := request["metadata"].(map[string]any); ok && len(md) > 0 {
@@ -468,8 +460,9 @@ func mcTruncateToolName(name string) string {
 	return string(runes[:mcToolNamePrefixLength]) + "_" + hex.EncodeToString(sum[:])[:mcToolNameHashLength]
 }
 
-// mcTruncateAnyToolName is truncate_tool_name for whatever value the client sent: Python takes len() of it.
-func mcTruncateAnyToolName(name any) (any, error) {
+// mcTruncateAnyToolName is truncate_tool_name for whatever value the client sent as field: LiteLLM passes an
+// array or object of at most 64 items through, answers 400 for a longer one and 500 for a value without a length.
+func mcTruncateAnyToolName(field string, name any) (any, error) {
 	switch n := name.(type) {
 	case string:
 		return mcTruncateToolName(n), nil
@@ -477,25 +470,25 @@ func mcTruncateAnyToolName(name any) (any, error) {
 		if len(n) <= mcMaxToolNameLength {
 			return n, nil
 		}
-		return nil, mcAttributeError(n, "encode")
+		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, pyvalue.JSONType(name)))
 	case map[string]any:
 		if len(n) <= mcMaxToolNameLength {
 			return n, nil
 		}
-		return nil, mcAttributeError(n, "encode")
+		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, pyvalue.JSONType(name)))
 	}
-	return nil, mcNoLen(name)
+	return nil, mcInvalid(field, "a string", name)
 }
 
 // mcTranslateToolChoice is translate_anthropic_tool_choice_to_openai.
 func mcTranslateToolChoice(toolChoice any) (any, error) {
 	m, ok := toolChoice.(map[string]any)
 	if !ok {
-		return nil, mcSubscriptError(toolChoice)
+		return nil, mcInvalid("tool_choice", "an object", toolChoice)
 	}
 	choiceType, present := m["type"]
 	if !present {
-		return nil, mcKeyError("type")
+		return nil, translate.ServerError("tool_choice.type is required")
 	}
 	switch choiceType {
 	case "any":
@@ -503,7 +496,7 @@ func mcTranslateToolChoice(toolChoice any) (any, error) {
 	case "auto":
 		return "auto", nil
 	case "tool":
-		name, err := mcTruncateAnyToolName(mcGet(m, "name", ""))
+		name, err := mcTruncateAnyToolName("tool_choice.name", mcGet(m, "name", ""))
 		if err != nil {
 			return nil, err
 		}
@@ -511,7 +504,7 @@ func mcTranslateToolChoice(toolChoice any) (any, error) {
 	case "none":
 		return "none", nil
 	}
-	return nil, mcServerError("Incompatible tool choice param submitted - " + pyvalue.PyRepr(m))
+	return nil, translate.ServerError("tool_choice.type: expected auto, any, tool or none, got " + mcJSON(choiceType))
 }
 
 // mcHostedToolPrefixes are ANTHROPIC_HOSTED_TOOLS: tool types kept in Anthropic's own shape.
@@ -549,7 +542,7 @@ func mcIsProviderNativeTool(tool map[string]any) bool {
 
 // mcTranslateTools is _translate_tools_to_openai: web search tools become web_search_options, the rest OpenAI tools.
 func mcTranslateTools(tools any, model string, chat map[string]any) error {
-	items, err := mcIter(tools)
+	items, err := mcItems("tools", tools)
 	if err != nil {
 		return err
 	}
@@ -558,7 +551,7 @@ func mcTranslateTools(tools any, model string, chat map[string]any) error {
 	for _, tool := range items {
 		t, ok := tool.(map[string]any)
 		if !ok {
-			return mcAttributeError(tool, "get")
+			return mcNotObjects("tools", tools, tool)
 		}
 		if mcIsWebSearchTool(t) {
 			webSearch = true
@@ -613,7 +606,7 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 		toolType := mcGet(tool, "type", "")
 		typeStr, isStr := toolType.(string)
 		if !isStr {
-			return nil, nil, mcAttributeError(toolType, "startswith")
+			return nil, nil, translate.BadRequest("tools: a tool's type must be a string, got " + pyvalue.JSONType(toolType))
 		}
 		if slices.ContainsFunc(mcHostedToolPrefixes, func(p string) bool { return strings.HasPrefix(typeStr, p) }) {
 			out = append(out, tool)
@@ -655,7 +648,7 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 			}
 			p, isMap := params.(map[string]any)
 			if !isMap {
-				return nil, nil, mcAttributeError(params, "update")
+				return nil, nil, mcNotObject(fmt.Sprintf("the input_schema of tool %q", original), params)
 			}
 			p[k] = tool[k]
 		}
@@ -676,7 +669,7 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 // mcEagerInputStreamingFlag is eager_input_streaming_flag: the tool's (or its function's) eager_input_streaming,
 // which must be a boolean.
 func mcEagerInputStreamingFlag(tool map[string]any) (*bool, error) {
-	refuse := mcUnsupportedParams("eager_input_streaming must be a boolean")
+	refuse := translate.UnsupportedParams("eager_input_streaming must be a boolean")
 	flag := func(m map[string]any) (*bool, error) {
 		v, present := m["eager_input_streaming"]
 		if !present || v == nil {
@@ -763,8 +756,8 @@ func mcThinkingToReasoningEffort(thinking any) (string, error) {
 		budget := mcGet(t, "budget_tokens", 0)
 		f, isNumber := pyvalue.Float(budget)
 		if _, isBool := budget.(bool); !isNumber || isBool {
-			return "", mcUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(budget) +
-				". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
+			return "", translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(budget) +
+				". " + translate.DropParamsHint)
 		}
 		return mcEffortFromBudget(f), nil
 	case "adaptive":

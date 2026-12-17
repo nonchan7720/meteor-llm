@@ -21,8 +21,9 @@
 // provider-native and OpenAI-shaped tools passed through, eager_input_streaming, cache_control for Claude targets),
 // tool_choice, thinking and output_config.effort as reasoning_effort, output_format as a strict json_schema
 // response_format, stop sequences, metadata.user_id as user, stream_options with include_usage when streaming, and
-// the forwarding of request fields LiteLLM does not know. Errors are *hook.HTTPError values with the status and
-// client message LiteLLM's proxy answers (ProxyBaseLLMRequestProcessing.handle_llm_api_exception).
+// the forwarding of request fields LiteLLM does not know. Errors are *hook.HTTPError values with the status LiteLLM's
+// proxy answers (ProxyBaseLLMRequestProcessing.handle_llm_api_exception) and the class of LiteLLM's exception, if it
+// raises one of its own; the message is meteor-llm's.
 //
 // The response side covers compaction blocks, thinking and redacted thinking (reasoning_content as an unsigned
 // thinking block), text, refusals (message.refusal or the provider's refusal, with stop_details), tool_use blocks

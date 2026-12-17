@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
@@ -91,6 +92,9 @@ func rbTestBadRequest(t *testing.T, err error, fragments ...string) {
 		if !strings.Contains(body, f) && !strings.Contains(httpErr.Error(), f) {
 			t.Errorf("error %s does not mention %q", body, f)
 		}
+	}
+	if p := translatetest.Pythonisms(body); len(p) > 0 {
+		t.Errorf("error %s says %q", body, p)
 	}
 }
 

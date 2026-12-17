@@ -27,24 +27,29 @@ func mcUserContentBlocks(message any) []any {
 	return mcList(content)
 }
 
-// mcNonStringUserTextError is non_string_user_text_error.
-func mcNonStringUserTextError(messages []any) string {
+// mcNonStringText is the message of a text that is no string (anthropicmsg.NonStringText) at field.
+func mcNonStringText(field string, block any) string {
+	return fmt.Sprintf("%s.text: expected a string, got %s", field, pyvalue.JSONType(mcMap(block)["text"]))
+}
+
+// mcNonStringUserText is non_string_user_text_error: the first user text block whose text is no string, "" for none.
+func mcNonStringUserText(messages []any) string {
 	for i, message := range messages {
 		for j, block := range mcUserContentBlocks(message) {
 			if anthropicmsg.NonStringText(block) {
-				return fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j)
+				return mcNonStringText(fmt.Sprintf("messages[%d].content[%d]", i, j), block)
 			}
 		}
 	}
 	return ""
 }
 
-// mcMalformedTextError is malformed_text_error: a non-string text in a user block or inside a tool_result.
-func mcMalformedTextError(messages []any) string {
+// mcMalformedText is malformed_text_error: a non-string text in a user block or inside a tool_result, "" for none.
+func mcMalformedText(messages []any) string {
 	for i, message := range messages {
 		for j, block := range mcUserContentBlocks(message) {
 			if anthropicmsg.NonStringText(block) {
-				return fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j)
+				return mcNonStringText(fmt.Sprintf("messages[%d].content[%d]", i, j), block)
 			}
 			m, ok := block.(map[string]any)
 			if !ok || m["type"] != "tool_result" {
@@ -54,13 +59,13 @@ func mcMalformedTextError(messages []any) string {
 			if !present {
 				continue
 			}
-			label := "tool_result"
+			label := "the tool_result"
 			if id, has := m["tool_use_id"]; has {
-				label = "tool_result " + pyvalue.PyStr(id)
+				label = "the tool_result for " + mcJSON(id)
 			}
 			for k, part := range mcList(content) {
 				if anthropicmsg.NonStringText(part) {
-					return fmt.Sprintf("%s content.%d.text: Input should be a valid string", label, k)
+					return mcNonStringText(fmt.Sprintf("%s: content[%d]", label, k), part)
 				}
 			}
 		}
@@ -68,11 +73,12 @@ func mcMalformedTextError(messages []any) string {
 	return ""
 }
 
-// mcNonStringSystemTextError is non_string_system_text_error.
-func mcNonStringSystemTextError(system any) string {
+// mcNonStringSystemText is non_string_system_text_error: the first system text block whose text is no string, ""
+// for none.
+func mcNonStringSystemText(system any) string {
 	for i, block := range mcList(system) {
 		if anthropicmsg.NonStringText(block) {
-			return fmt.Sprintf("system.%d.text: Input should be a valid string", i)
+			return mcNonStringText(fmt.Sprintf("system[%d]", i), block)
 		}
 	}
 	return ""
@@ -481,14 +487,14 @@ func mcStripUnsignableThinkingForClaude(messages []any, model string) []any {
 const mcCompactSummaryPrefix = "Previous conversation summary: "
 
 // mcApplyClientCompaction is apply_client_compaction_block_history: everything before the latest compaction block
-// goes, its summary is prepended to the system prompt and the compaction blocks are stripped. It fails as Python
-// does when a message is not an object.
-func mcApplyClientCompaction(messages []any, system any) ([]any, any, error) {
+// goes, its summary is prepended to the system prompt and the compaction blocks are stripped. It fails, as LiteLLM
+// does, on a message that is not an object; raw is the messages as the client sent them, for the error.
+func mcApplyClientCompaction(messages []any, raw, system any) ([]any, any, error) {
 	msgIdx, blkIdx := -1, -1
 	for i := len(messages) - 1; i >= 0 && msgIdx < 0; i-- {
 		m, ok := messages[i].(map[string]any)
 		if !ok {
-			return nil, nil, mcAttributeError(messages[i], "get")
+			return nil, nil, mcNotObjects("messages", raw, messages[i])
 		}
 		content, isList := m["content"].([]any)
 		if !isList {
@@ -563,7 +569,7 @@ func mcAugmentSystemWithSummary(system any, summary string) (any, error) {
 		return append([]any{map[string]any{"type": "text", "text": pyvalue.PyRStrip(prefix)}}, s...), nil
 	}
 	// Python iterates any other system value as its blocks: a dict's keys, none of them a text block.
-	items, err := mcIter(system)
+	items, err := mcItems("system", system)
 	if err != nil {
 		return nil, err
 	}

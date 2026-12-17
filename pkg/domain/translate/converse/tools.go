@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -101,7 +102,7 @@ func (r *cvRequest) bedrockTools(tools []any) ([]any, error) {
 			params = map[string]any{}
 		}
 		if cvSchemaHasRef(params) {
-			return nil, cvBadRequest("Tool '" + name + "' has a JSON schema with $ref, which this gateway does not inline for Bedrock.")
+			return nil, translate.BadRequest("tool " + strconv.Quote(name) + " has a JSON schema with $ref, which is not inlined for Bedrock.")
 		}
 		// Without a $ref (refused above) every definition is unreferenced, and LiteLLM drops
 		// unreferenced $defs (schema_without_unreferenced_defs) whether or not the model resolves them.

@@ -812,16 +812,17 @@ func TestResponsesBridgeStreamClose(t *testing.T) {
 	})
 }
 
-// An Anthropic error event fails the response the way LiteLLM's proxy reports the exception the
-// chunk parser raises (AnthropicError, status 500), and nothing follows it.
+// An Anthropic error event fails the response with a server_error, as LiteLLM's proxy reports the
+// exception the chunk parser raises (status 500), and nothing follows it. Without a message of its
+// own the error quotes the event.
 func TestResponsesBridgeStreamErrorEvent(t *testing.T) {
 	for _, tc := range []struct {
 		name, event, message string
 	}{
 		{"api_error", `{"type": "error", "error": {"details": null, "type": "api_error", "message": "Internal server error"}}`,
-			"litellm.InternalServerError: AnthropicException - Internal server error. Handle with `litellm.InternalServerError`."},
+			"Anthropic stream error: Internal server error"},
 		{"overloaded", `{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}`,
-			"litellm.InternalServerError: AnthropicError - Overloaded"},
+			"Anthropic stream error: Overloaded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rbTestFixIDs(t)
@@ -843,7 +844,7 @@ func TestResponsesBridgeStreamErrorEvent(t *testing.T) {
 			`{"type": "error", "error": {"type": "api_error"}}`)
 		rbTestEqualStrings(t, rbTestTypes(out), []string{"response.failed"})
 		failed, _ := pyvalue.Object(out[0].data["response"])
-		rbTestEqualJSON(t, failed["error"], `{"code": "server_error", "message": "litellm.InternalServerError: AnthropicException - {'type': 'error', 'error': {'type': 'api_error'}}. Handle with `+"`litellm.InternalServerError`"+`."}`)
+		rbTestEqualJSON(t, failed["error"], `{"code": "server_error", "message": "Anthropic stream error: {\"type\": \"error\", \"error\": {\"type\": \"api_error\"}}"}`)
 	})
 }
 

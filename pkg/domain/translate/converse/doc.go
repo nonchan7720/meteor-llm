@@ -17,10 +17,10 @@
 // "global.", ...) or an ARN. Model capabilities come from capabilities_gen.go, a snapshot of
 // LiteLLM's model cost map and Bedrock capability tables written by testdata/gen/gen.py.
 //
-// Errors the client caused are *hook.HTTPError with status 400 and LiteLLM's message
-// ("litellm.BadRequestError: ...", "litellm.UnsupportedParamsError: ..."). Errors that LiteLLM
-// raises as a plain Python exception (ValueError, KeyError) reach its client as a 500
-// "litellm.APIConnectionError: ..." and do here too, without the Python traceback LiteLLM appends.
+// Errors are *hook.HTTPError with the status and the exception class LiteLLM answers the same
+// failure with (translate.BadRequest, translate.UnsupportedParams; a failure LiteLLM raises as a
+// plain exception, such as a missing field of Bedrock's response, is translate.Internal, a 500) and
+// meteor-llm's own message. Bedrock's error responses are mapped by MapError.
 //
 // # Generated values
 //
@@ -68,8 +68,7 @@
 //     none of these interact.
 //   - JSON serialised into strings (tool arguments, the native output schema, encrypted reasoning)
 //     has sorted keys, because a decoded map[string]any has no order; Python keeps the client's
-//     order. The same applies to Python reprs in error messages, where "role" and "type" come
-//     first.
+//     order.
 //   - Reasoning tokens of a <think> block found in response text are estimated as
 //     ceil(characters/4); LiteLLM counts them with token_counter (tiktoken).
 //   - Tool names Bedrock could not take are restored from the request's tools (the optional
@@ -78,8 +77,7 @@
 //     error; LiteLLM relays it.
 //   - BrokenStream.Received counts the bytes the decoder read, where LiteLLM counts the network
 //     chunks it fed the parser: for a body that stops decoding the two differ when more of the body
-//     came in the same chunk. A connection failure other than an incomplete body carries Go's error
-//     text where LiteLLM has aiohttp's.
+//     came in the same chunk.
 //   - A model absent from the snapshot gets the capabilities of its family (the
 //     "<family>zz-unlisted-v1:0" probe recorded by the generator) or of an unknown model.
 package converse

@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
 func TestUnsupported(t *testing.T) {
@@ -13,14 +15,14 @@ func TestUnsupported(t *testing.T) {
 	tests := []struct {
 		name string
 		chat map[string]any
-		want string // the list LiteLLM names, or "" for none
+		want string // the parameters named, in LiteLLM's order, or "" for none
 	}{
 		{"all supported", map[string]any{"temperature": 0.2, "max_tokens": 10}, ""},
 		{"unvalidated", map[string]any{"user": "u", "stream": true, "stream_options": map[string]any{}}, ""},
 		{"stream false and n 1 are defaults", map[string]any{"stream": false, "n": 1}, ""},
 		{"null is unset", map[string]any{"top_p": nil}, ""},
-		{"signature order", map[string]any{"thinking": map[string]any{}, "top_p": 0.5, "seed": 1}, "['top_p', 'seed', 'thinking']"},
-		{"keyword arguments last", map[string]any{"service_tier": "auto", "stop": []any{"x"}}, "['stop', 'service_tier']"},
+		{"signature order", map[string]any{"thinking": map[string]any{}, "top_p": 0.5, "seed": 1}, "top_p, seed, thinking"},
+		{"keyword arguments last", map[string]any{"service_tier": "auto", "stop": []any{"x"}}, "stop, service_tier"},
 		{"unknown fields are not checked", map[string]any{"top_k": 5}, ""},
 	}
 	for _, tt := range tests {
@@ -32,9 +34,12 @@ func TestUnsupported(t *testing.T) {
 				}
 				return
 			}
-			if !strings.HasPrefix(got, "bedrock does not support parameters: "+tt.want+", for model=m.") ||
-				!strings.HasSuffix(got, "allowed_openai_params="+tt.want+" in your request.") {
+			if !strings.HasPrefix(got, "bedrock does not support the parameters "+tt.want+" on model m. ") ||
+				!strings.HasSuffix(got, translate.DropParamsHint) {
 				t.Fatalf("Unsupported = %q, want the list %s", got, tt.want)
+			}
+			if p := translatetest.Pythonisms(got); len(p) > 0 {
+				t.Errorf("Unsupported says %q", p)
 			}
 		})
 	}

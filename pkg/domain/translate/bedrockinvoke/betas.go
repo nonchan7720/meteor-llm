@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -147,7 +148,7 @@ func eagerInputStreaming(tool any) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	refused := badRequest("eager_input_streaming must be a boolean")
+	refused := translate.BadRequest("eager_input_streaming must be a boolean")
 	eager, set := t["eager_input_streaming"]
 	if _, isBool := eager.(bool); set && eager != nil && !isBool {
 		return false, refused
@@ -155,7 +156,7 @@ func eagerInputStreaming(tool any) (bool, error) {
 	var fn map[string]any
 	if f := t["function"]; f != nil {
 		if fn, ok = f.(map[string]any); !ok {
-			return false, refused
+			return false, translate.BadRequest("a tool's function must be an object, got " + pyvalue.JSONType(f))
 		}
 		if v, isBool := fn["eager_input_streaming"].(bool); fn["eager_input_streaming"] != nil && !isBool {
 			return false, refused

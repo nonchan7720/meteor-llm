@@ -66,30 +66,30 @@ type converseMessagesStream struct {
 	out    *messageschat.StreamWrapper
 	failed bool
 	roles
+	failures
 }
 
 func (s *converseMessagesStream) Event(name string, data []byte, emit translate.Emit) error {
 	if s.failed {
 		return nil
 	}
-	payload, status, message := converseEvent(name, data)
-	if payload == nil {
-		s.fail(emit, status, message)
-		return nil
+	payload, err := converseEvent(name, data)
+	if err == nil {
+		payload, err = s.chunks.Chunk(payload)
 	}
-	chunk, err := s.chunks.Chunk(payload)
 	if err != nil {
-		status, message := converseStreamError(err)
-		s.fail(emit, status, message)
+		s.fail(emit, err)
 		return nil
 	}
+	chunk := payload
 	if !s.relays(chunk) {
 		return nil
 	}
 	return s.out.Chunk(chunk, emit)
 }
 
-func (s *converseMessagesStream) fail(emit translate.Emit, status int, message string) {
+func (s *converseMessagesStream) fail(emit translate.Emit, err error) {
+	status, message := s.record(err)
 	s.failed = true
 	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
 	emit("error", data)

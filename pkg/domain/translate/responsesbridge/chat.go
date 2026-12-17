@@ -3,9 +3,9 @@ package responsesbridge
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -72,12 +72,8 @@ func rbBridgeKwargs(req map[string]any, provider, model string) (map[string]any,
 		return kwargs, nil
 	}
 	slices.Sort(untranslatable)
-	fields := make([]any, len(untranslatable))
-	for i, f := range untranslatable {
-		fields[i] = f
-	}
-	return nil, rbInvalidRequest(chatparams.Refusal(provider, model, fields,
-		"The Responses API to chat completions bridge cannot translate them."), "")
+	return nil, rbInvalidRequest("the Responses API to Chat Completions bridge cannot translate "+
+		strings.Join(untranslatable, ", ")+" for "+provider+" model "+model, "")
 }
 
 // FromChatResponse is the Responses response of a chat response (a ModelResponse dumped, as the

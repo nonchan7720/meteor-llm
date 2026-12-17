@@ -124,7 +124,7 @@ func rbMapAnthropicParams(model string, chat map[string]any, opts translate.Requ
 		}
 		switch param {
 		case "max_tokens":
-			if i, ok := pyvalue.Integer(value); ok && pyvalue.PyTypeName(value) == "int" {
+			if i, ok := pyvalue.Integer(value); ok && pyvalue.IsInt(value) {
 				optional["max_tokens"] = i
 			} else if f, ok := pyvalue.Float(value); ok {
 				optional["max_tokens"] = max(int64(1), int64(math.RoundToEven(f)))
@@ -211,8 +211,7 @@ func rbMapAnthropicParams(model string, chat map[string]any, opts translate.Requ
 			if thinkingType != "disabled" && thinkingType != "between_tools" && rbIsAdaptiveThinkingModel(model) {
 				mapped, ok := rbOutputConfigEffort[effort]
 				if !ok {
-					return nil, rbInvalidRequest("Invalid reasoning_effort: "+pyvalue.PyRepr(effort)+
-						". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'", "reasoning.effort")
+					return nil, rbInvalidRequest(rbUnknownEffort(effort), "reasoning.effort")
 				}
 				optional["output_config"] = map[string]any{"effort": mapped}
 			}
@@ -230,9 +229,9 @@ func rbMapAnthropicParams(model string, chat map[string]any, opts translate.Requ
 				continue
 			}
 			if !known {
-				return nil, rbInvalidRequest(model+" does not support service_tier="+pyvalue.PyRepr(tier)+
-					". Anthropic accepts 'auto', 'standard_only', or OpenAI's 'default' (sent as 'standard_only'). "+
-					rbDropParamsHint, "service_tier")
+				return nil, rbInvalidRequest(model+" does not support service_tier "+rbDescribe(tier)+
+					": Anthropic takes auto, standard_only, or OpenAI's default (sent as standard_only). "+
+					translate.DropParamsHint, "service_tier")
 			}
 			optional["service_tier"] = mapped
 		}
@@ -283,9 +282,9 @@ func rbApplySamplingParam(optional map[string]any, model, param string, value an
 	}
 	hint := ""
 	if param == "temperature" {
-		hint = "Only temperature=1 is supported. "
+		hint = "Only a temperature of 1 is supported. "
 	}
-	return rbInvalidRequest(model+" does not support "+param+"="+pyvalue.PyStr(value)+". "+hint+rbDropParamsHint, param)
+	return rbInvalidRequest(model+" does not support "+param+" "+rbDescribe(value)+". "+hint+translate.DropParamsHint, param)
 }
 
 // rbMapToolChoice is _map_tool_choice.
@@ -339,9 +338,14 @@ func rbForcedToolChoice(model string, choice map[string]any, drop bool) (map[str
 		}
 		return auto, nil
 	}
-	return nil, rbInvalidRequest(model+" does not support forced tool use (tool_choice='required' or a named tool). "+
-		"Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set "+
-		"`litellm.drop_params = True` to downgrade to 'auto' automatically.", "tool_choice")
+	return nil, rbInvalidRequest(model+" does not support forced tool use (tool_choice required or a named tool). "+
+		"Use tool_choice auto and tell the model in the prompt when to call the tool, or set `drop_params: true` "+
+		"to turn the choice into auto.", "tool_choice")
+}
+
+// rbUnknownEffort refuses a reasoning effort Anthropic has no equivalent for.
+func rbUnknownEffort(effort any) string {
+	return "reasoning.effort " + rbDescribe(effort) + " is none of minimal, low, medium, high, xhigh, max and none"
 }
 
 // rbMapReasoningEffort is _map_reasoning_effort: the Anthropic thinking parameter for an effort.
@@ -351,8 +355,8 @@ func rbMapReasoningEffort(effort, model string) (map[string]any, error) {
 			if rbSupports(model, "supports_between_tools_thinking") {
 				return map[string]any{"type": "between_tools"}, nil
 			}
-			return nil, rbInvalidRequest(model+" does not support reasoning_effort=none. This model cannot disable thinking. "+
-				rbDropParamsHint, "reasoning.effort")
+			return nil, rbInvalidRequest(model+" does not support reasoning.effort none: the model cannot turn thinking off",
+				"reasoning.effort")
 		}
 		if rbThinksByDefault(model) {
 			return map[string]any{"type": "disabled"}, nil
@@ -364,8 +368,7 @@ func rbMapReasoningEffort(effort, model string) (map[string]any, error) {
 	}
 	budget, ok := rbThinkingBudgets[effort]
 	if !ok {
-		return nil, rbInvalidRequest("Unmapped reasoning effort: "+pyvalue.PyRepr(effort)+
-			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.", "reasoning.effort")
+		return nil, rbInvalidRequest(rbUnknownEffort(effort), "reasoning.effort")
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": int64(budget)}, nil
 }
@@ -441,7 +444,7 @@ func rbMapChatTool(tool map[string]any) (map[string]any, error) {
 		out["type"] = toolType
 		out["name"] = name
 	default:
-		return nil, rbInvalidRequest("Unsupported tool type: "+pyvalue.PyStr(tool["type"]), "tools")
+		return nil, rbInvalidRequest("unsupported tool type "+rbDescribe(tool["type"]), "tools")
 	}
 	if cc := tool["cache_control"]; cc != nil {
 		out["cache_control"] = pyvalue.Clone(cc)

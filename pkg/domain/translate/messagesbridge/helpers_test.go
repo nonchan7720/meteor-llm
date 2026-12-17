@@ -11,6 +11,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
 // mbModel is the upstream model of the requests LiteLLM's tests build with _make_request.
@@ -121,6 +122,9 @@ func mbRejected(t *testing.T, body map[string]any) string {
 		t.Errorf("status %d, want 400", httpErr.StatusCode)
 	}
 	msg, _ := httpErr.MessageAndFields()
+	if p := translatetest.Pythonisms(msg); len(p) > 0 {
+		t.Errorf("the message says %q: %s", p, msg)
+	}
 	return msg
 }
 

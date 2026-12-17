@@ -3,6 +3,7 @@ package messagesbridge
 import (
 	"slices"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -38,8 +39,8 @@ func mbBudgetEffort(thinking map[string]any) (string, error) {
 			}
 		}
 	}
-	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(budget) +
-		". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
+	return "", translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(budget) +
+		". " + translate.DropParamsHint)
 }
 
 // mbBetweenToolCalls is LiteLLM's is_between_tool_calls: the trailing user messages hold a tool result.

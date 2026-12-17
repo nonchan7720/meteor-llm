@@ -208,7 +208,7 @@ func TestMessagesBridgeSpeedAndServiceTier(t *testing.T) {
 
 // Ported from test_an_unknown_speed_answers_400_unless_drop_params_drops_it (the 400 half).
 func TestMessagesBridgeUnknownSpeedAnswers400(t *testing.T) {
-	mbContains(t, mbRejected(t, mbRequest(t, `{"speed": "turbo"}`)), "speed 'turbo'")
+	mbContains(t, mbRejected(t, mbRequest(t, `{"speed": "turbo"}`)), `speed "turbo"`)
 }
 
 // Ported from test_a_field_without_a_responses_equivalent_answers_400_unless_drop_params_drops_it.
@@ -222,8 +222,7 @@ func TestMessagesBridgeFieldWithoutResponsesEquivalentAnswers400(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := mbRejected(t, mbRequest(t, `{"`+tc.field+`": `+tc.value+`}`))
-			mbContains(t, msg, "no equivalent for "+tc.field+". To drop it, set `litellm.drop_params=True`",
-				"`drop_params: true` in the model's `litellm_params` or under `litellm_settings`")
+			mbContains(t, msg, "no equivalent for "+tc.field+". "+translate.DropParamsHint)
 		})
 	}
 }
@@ -233,12 +232,12 @@ func TestMessagesBridgeOne400NamesEveryUnsupportedField(t *testing.T) {
 	msg := mbRejected(t, mbRequest(t, `{"speed": "turbo", "container": {"id": "container_abc"},
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]},
 	            {"name": "fetch", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["direct"]}]}`))
-	prefix := "litellm.UnsupportedParamsError: openai.gpt-5.1-codex is served through the OpenAI Responses API, which has no " +
-		"equivalent for allowed_callers on tool 'lookup'; speed 'turbo'; container. "
+	prefix := "openai.gpt-5.1-codex is served through the OpenAI Responses API, which has no " +
+		`equivalent for allowed_callers on tool "lookup"; speed "turbo"; container. `
 	if !strings.HasPrefix(msg, prefix) {
 		t.Errorf("message %q\ndoes not start with %q", msg, prefix)
 	}
-	mbContains(t, msg, "To drop them, set `litellm.drop_params=True`")
+	mbContains(t, msg, translate.DropParamsHint)
 }
 
 // Ported from the handler's test_messages_rejects_previous_response_id_before_calling_the_provider.

@@ -1,6 +1,7 @@
 package bedrockinvoke
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -31,19 +32,15 @@ var invokeFields = []string{
 	"context_management", "compaction",
 }
 
-// dropParamsHint is LiteLLM's DROP_UNSUPPORTED_PARAMS_HINT.
-const dropParamsHint = "To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` " +
-	"under `litellm_settings` in the proxy config."
-
 // InvokeRequest is the InvokeModel body of a Messages request (body, as decoded with json.Number numbers) to the
 // Bedrock model id model (an id, a cross-region inference profile id or an ARN), with the client's
 // anthropic-beta in header, as LiteLLM's AmazonAnthropicClaudeMessagesConfig makes it. A request LiteLLM
-// refuses is a *hook.HTTPError with LiteLLM's status and message; with opts.DropParams, what the model
+// refuses is a *hook.HTTPError with LiteLLM's status; with opts.DropParams, what the model
 // cannot serve is left out instead. body is not changed.
 func InvokeRequest(model string, body map[string]any, header http.Header, opts translate.RequestOptions) (map[string]any, error) {
 	if body["max_tokens"] == nil {
 		// the proxy's own check, before it routes the request
-		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "anthropic_messages: Missing required parameter: 'max_tokens'."}
+		return nil, translate.BadRequest("missing required parameter: max_tokens")
 	}
 	if err := refuseUnsupported(body, opts.DropParams); err != nil {
 		return nil, err
@@ -159,28 +156,20 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 func refuseUnsupported(body map[string]any, drop bool) error {
 	if thread := body["thread"]; thread != nil {
 		if pyvalue.Map(thread)["type"] == "continue" {
-			return &hook.HTTPError{StatusCode: http.StatusNotFound, Detail: "litellm.NotFoundError: BedrockException - " +
-				threadError("not_found_error", "thread_not_found", "message threads are not supported for provider bedrock, "+
-					"so this thread cannot be continued. Send the full conversation to start over")}
+			return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError",
+				Detail: "Bedrock does not support message threads, so this thread cannot be continued. " +
+					"Send the full conversation instead."}
 		}
 		if drop {
 			return nil
 		}
-		return bedrockBadRequest(threadError("invalid_request_error", "thread_unsupported_request",
-			"message threads are not supported for provider bedrock. Send the request without thread, or set "+
-				"drop_params to serve it without a server-side thread"))
+		return translate.BadRequest("Bedrock does not support message threads. Send the request without thread, or " +
+			"set `drop_params: true` to serve it without one.")
 	}
 	if body["diagnostics"] != nil && !drop {
-		return unsupportedParams("diagnostics is not supported for provider bedrock. Send the request without " +
-			"diagnostics, or set drop_params to drop it")
+		return translate.UnsupportedParams("diagnostics is not supported for provider bedrock. " + translate.DropParamsHint)
 	}
 	return nil
-}
-
-// threadError is the error body LiteLLM answers a message thread with, as its json.dumps writes it.
-func threadError(typ, code, message string) string {
-	return `{"type": "error", "error": {"type": "` + typ + `", "message": ` + pyvalue.PyDumps(message) +
-		`, "details": {"error_code": "` + code + `"}}}`
 }
 
 // checkParams refuses the parameters the model does not take (speed, and the sampling parameters of a
@@ -188,7 +177,7 @@ func threadError(typ, code, message string) string {
 func checkParams(model string, c capabilities, params map[string]any) error {
 	if v, ok := params["speed"]; ok {
 		// fast mode is the Anthropic API's alone
-		return unsupportedParams(model + " does not support speed=" + pyvalue.PyRepr(v) + ". " + dropParamsHint)
+		return translate.UnsupportedParams(model + " does not support speed=" + jsonText(v) + ". " + translate.DropParamsHint)
 	}
 	for _, p := range []string{"temperature", "top_p", "top_k"} {
 		v, ok := params[p]
@@ -199,7 +188,7 @@ func checkParams(model string, c capabilities, params map[string]any) error {
 		if p == "temperature" {
 			hint = "Only temperature=1 is supported. "
 		}
-		return unsupportedParams(model + " does not support " + p + "=" + pyvalue.PyStr(v) + ". " + hint + dropParamsHint)
+		return translate.UnsupportedParams(model + " does not support " + p + "=" + jsonText(v) + ". " + hint + translate.DropParamsHint)
 	}
 	return nil
 }
@@ -223,17 +212,13 @@ func isOne(v any) bool {
 	return ok && f == 1
 }
 
-func badRequest(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "litellm.BadRequestError: " + message}
-}
-
-// bedrockBadRequest is a 400 LiteLLM's Bedrock transformation raises itself, which it names as Bedrock's.
-func bedrockBadRequest(message string) error {
-	return badRequest("BedrockException - " + message)
-}
-
-func unsupportedParams(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "litellm.UnsupportedParamsError: " + message}
+// jsonText is v as JSON, for a message.
+func jsonText(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return pyvalue.JSONType(v)
+	}
+	return string(b)
 }
 
 // refuseWebSearch refuses Anthropic's server-side web search tool, which Bedrock cannot run.
@@ -241,11 +226,8 @@ func refuseWebSearch(model string, req map[string]any) error {
 	for _, t := range pyvalue.Maps(req["tools"]) {
 		typ, _ := t["type"].(string)
 		if strings.HasPrefix(typ, "web_search_") {
-			return badRequest("Bedrock does not support Anthropic's server-side web search tool (tool type '" + typ +
-				"', model '" + model + "'). To use web search with this model, enable LiteLLM's web search " +
-				"interception so the proxy executes the search instead: " +
-				"https://docs.litellm.ai/docs/integrations/websearch_interception. Alternatively, remove the " +
-				"web_search tool from the request.")
+			return translate.BadRequest("Bedrock cannot run Anthropic's server-side web search tool (" + typ + ", model " +
+				model + "). Remove the web search tool from the request.")
 		}
 	}
 	return nil

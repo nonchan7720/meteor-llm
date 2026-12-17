@@ -1,6 +1,8 @@
 package converse
 
 import (
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -10,32 +12,15 @@ import (
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are
 // json.Number; float64 and Go integers are accepted too).
 
-// cvReprKeys orders a dict's keys for pyvalue.PyRepr. Python prints insertion order, which a decoded
-// map[string]any no longer has: "role" and "type" (which OpenAI messages and content parts put
-// first) come first, the rest sorted.
-func cvReprKeys(m map[string]any) []string {
-	var keys []string
-	for _, first := range []string{"role", "type"} {
-		if _, ok := m[first]; ok {
-			keys = append(keys, first)
-		}
-	}
-	for _, k := range pyvalue.SortedKeys(m) {
-		if k != "role" && k != "type" {
-			keys = append(keys, k)
-		}
-	}
-	return keys
-}
-
-// cvParsePyInt is Python's int(s) for a string.
-func cvParsePyInt(s string) (int64, bool) {
+// cvParseInt reads an integer field sent as a string, as LiteLLM does: surrounding space and
+// underscores between digits are allowed.
+func cvParseInt(s string) (int64, bool) {
 	i, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(s), "_", ""), 10, 64)
 	return i, err == nil
 }
 
-// cvPyEqualsOne is Python's value == 1 for a JSON value (True == 1 included).
-func cvPyEqualsOne(v any) bool {
+// cvEqualsOne is whether a JSON value is 1 as LiteLLM compares it (true counting as 1).
+func cvEqualsOne(v any) bool {
 	if b, ok := v.(bool); ok {
 		return b
 	}
@@ -43,7 +28,7 @@ func cvPyEqualsOne(v any) bool {
 	return ok && f == 1
 }
 
-// cvGetOr is Python's m.get(key, def).
+// cvGetOr is m[key], or def when the key is absent (a null is kept).
 func cvGetOr(m map[string]any, key string, def any) any {
 	if v, ok := m[key]; ok {
 		return v
@@ -51,7 +36,13 @@ func cvGetOr(m map[string]any, key string, def any) any {
 	return def
 }
 
-// cvPyRepr is repr() of a JSON value with "role" and "type" first (cvReprKeys).
-func cvPyRepr(v any) string {
-	return pyvalue.PyReprWith(v, cvReprKeys)
+// cvValue renders a JSON value for a message.
+func cvValue(v any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return fmt.Sprint(v)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
 }

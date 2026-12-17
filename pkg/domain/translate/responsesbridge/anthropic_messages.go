@@ -3,6 +3,7 @@ package responsesbridge
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,12 +16,11 @@ import (
 // assistant messages into one assistant turn.
 
 const (
-	rbServerToolUsePrefix   = "srvtoolu_"
-	rbEmptyTextPlaceholder  = "[System: Empty message content sanitised to satisfy protocol]"
-	rbToolUseIDFallback     = "tool_use_id"
-	rbToolNameMaxLength     = 128
-	rbNoMessagesErrorPrefix = "Anthropic requires at least one non-system message. Either provide one, or set " +
-		"`litellm.modify_params = True` // `litellm_settings::modify_params: True` to add the dummy user message - "
+	rbServerToolUsePrefix  = "srvtoolu_"
+	rbEmptyTextPlaceholder = "[System: Empty message content sanitised to satisfy protocol]"
+	rbToolUseIDFallback    = "tool_use_id"
+	rbToolNameMaxLength    = 128
+	rbNoMessagesError      = "Anthropic requires at least one message that is not a system message"
 )
 
 var (
@@ -59,9 +59,8 @@ func rbImageSource(url string, format string) (mediaType, data string, err error
 			return mediaType, data, nil
 		}
 	}
-	return "", "", rbInvalidRequest(`Image url not in expected format. Example Expected input - "image_url": `+
-		`"data:image/jpeg;base64,{base64_image}". Supported formats - ['image/jpeg', 'image/png', 'image/gif', `+
-		`'image/webp'].`, "input")
+	return "", "", rbInvalidRequest(`image_url must be a data URL such as "data:image/jpeg;base64,<data>", `+
+		"of an image/jpeg, image/png, image/gif or image/webp image", "input")
 }
 
 // rbBase64Block is anthropic_content_element_factory.
@@ -104,7 +103,7 @@ func rbImageBlock(imageURL any) (map[string]any, error) {
 func rbFileBlock(part map[string]any) (map[string]any, error) {
 	file, ok := pyvalue.Object(part["file"])
 	if !ok {
-		return nil, rbInvalidRequest("Content block has type='file' but is missing the required 'file' field", "input")
+		return nil, rbInvalidRequest("a content part of type file has no file field", "input")
 	}
 	format, _ := pyvalue.Text(file["format"])
 	if data, ok := pyvalue.Text(file["file_data"]); ok && data != "" {
@@ -121,7 +120,7 @@ func rbFileBlock(part map[string]any) (map[string]any, error) {
 	}
 	fileID, _ := pyvalue.Text(file["file_id"])
 	if fileID == "" {
-		return nil, rbInvalidRequest("Either file_data or file_id must be present in the file message: "+pyvalue.PyRepr(part), "input")
+		return nil, rbInvalidRequest("a file content part needs file_data or file_id", "input")
 	}
 	switch {
 	case format == "application/pdf" || format == "text/plain":
@@ -349,8 +348,8 @@ func rbParseToolArguments(arguments any, toolName string) (any, error) {
 	if err != nil {
 		repaired, ok := rbRepairJSON(s)
 		if !ok {
-			return nil, rbInvalidRequest("Failed to parse tool call arguments for tool '"+toolName+
-				"' (Anthropic tool invoke). Error: "+err.Error()+". Arguments: "+s, "input")
+			return nil, rbInvalidRequest(fmt.Sprintf("the arguments of the call to tool %q are not valid JSON (%v): %s",
+				toolName, err, s), "input")
 		}
 		parsed = repaired
 	}
@@ -620,7 +619,7 @@ func rbAnthropicMessages(messages []map[string]any) ([]any, error) {
 	}
 	messages = sanitized
 	if len(messages) == 0 {
-		return nil, rbInvalidRequest(rbNoMessagesErrorPrefix+"{'role': 'user', 'content': 'Please continue.'}.", "input")
+		return nil, rbInvalidRequest(rbNoMessagesError, "input")
 	}
 	// inTurnFromHere[j]: message j is in a user turn that holds a tool result at j or later.
 	inTurnFromHere := make([]bool, len(messages)+1)
@@ -677,7 +676,8 @@ func rbAnthropicMessages(messages []map[string]any) ([]any, error) {
 			i++
 		}
 		if i == start {
-			return nil, rbInvalidRequest("Invalid Message passed in "+pyvalue.PyRepr(messages[i]), "input")
+			return nil, rbInvalidRequest(fmt.Sprintf("message %d has the role %s, which Anthropic has no equivalent for",
+				i, rbDescribe(messages[i]["role"])), "input")
 		}
 	}
 	if len(out) == 0 {

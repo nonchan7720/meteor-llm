@@ -45,7 +45,7 @@ func rbCheckMessageRoles(input any) error {
 		}
 		if _, isStr := role.(string); present && !isStr {
 			return rbInvalidRequest(fmt.Sprintf("Invalid type for '%s': expected a string, got %s",
-				param, pyvalue.PyTypeName(role)), param)
+				param, pyvalue.JSONType(role)), param)
 		}
 	}
 	return nil

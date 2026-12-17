@@ -1,23 +1,31 @@
 package messagesbridge
 
 import (
+	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
-// mbBadRequest is LiteLLM's BadRequestError: a 400 whose message carries LiteLLM's prefix.
-func mbBadRequest(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "litellm.BadRequestError: " + message}
+// mbDescribe is a request value as a message quotes it: its JSON text.
+func mbDescribe(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "an unprintable value"
+	}
+	return string(b)
 }
 
-// mbUnsupportedParams is LiteLLM's UnsupportedParamsError, also a 400.
-func mbUnsupportedParams(message string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "litellm.UnsupportedParamsError: " + message}
+// mbName is a name taken from the request (an id, a tool's name) as a message shows it: a string as
+// it is, any other value as JSON.
+func mbName(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return mbDescribe(v)
 }
 
 // mbPreviousResponseIDUnsupported is the handler's answer to a previous_response_id.
@@ -28,25 +36,19 @@ const mbPreviousResponseIDUnsupported = "`previous_response_id` is not supported
 var mbMessageRoles = map[string]bool{"user": true, "assistant": true, "system": true}
 
 // mbMalformedMessage is LiteLLM's messages_with_valid_roles with drop_params off: the first message that is not an
-// object or has no valid role.
+// object or has no valid role. A missing role is worded as a missing parameter, which the logs report it as.
 func mbMalformedMessage(messages []any) error {
 	for i, message := range messages {
 		m, ok := message.(map[string]any)
 		if !ok {
-			return mbBadRequest(fmt.Sprintf("messages.%d: Input does not match the expected shape.", i))
+			return translate.BadRequest(fmt.Sprintf("messages[%d] must be an object, got %s", i, pyvalue.JSONType(message)))
 		}
 		role, present := m["role"]
 		if !present {
-			return mbBadRequest(fmt.Sprintf("messages.%d.role: Field required", i))
+			return translate.BadRequest(fmt.Sprintf("missing required parameter: messages[%d].role", i))
 		}
-		s, isString := role.(string)
-		switch {
-		case isString && mbMessageRoles[s]:
-			continue
-		case isString && s != "":
-			return mbBadRequest(fmt.Sprintf(`messages: Unexpected role "%s". Allowed roles are "user", "assistant" or "system"`, s))
-		default:
-			return mbBadRequest(fmt.Sprintf("messages.%d.role: Input should be 'user', 'assistant', 'system'", i))
+		if s, ok := role.(string); !ok || !mbMessageRoles[s] {
+			return translate.BadRequest(fmt.Sprintf("messages[%d].role %s is none of user, assistant and system", i, mbDescribe(role)))
 		}
 	}
 	return nil
@@ -62,10 +64,11 @@ func mbMalformedText(messages []any) error {
 		}
 		for j, block := range pyvalue.List(m["content"]) {
 			if anthropicmsg.NonStringText(block) {
-				return mbBadRequest(fmt.Sprintf("messages.%d.content.%d.text: Input should be a valid string", i, j))
+				return translate.BadRequest(fmt.Sprintf("messages[%d].content[%d].text must be a string, got %s",
+					i, j, pyvalue.JSONType(pyvalue.Map(block)["text"])))
 			}
 			if msg := mbToolResultTextError(block); msg != "" {
-				return mbBadRequest(msg)
+				return translate.BadRequest(msg)
 			}
 		}
 	}
@@ -83,11 +86,11 @@ func mbToolResultTextError(block any) string {
 	}
 	label := "tool_result"
 	if id, ok := m["tool_use_id"]; ok {
-		label += " " + pyvalue.PyStr(id)
+		label += " " + mbName(id)
 	}
 	for k, item := range pyvalue.List(content) {
 		if anthropicmsg.NonStringText(item) {
-			return fmt.Sprintf("%s content.%d.text: Input should be a valid string", label, k)
+			return fmt.Sprintf("%s: content[%d].text must be a string, got %s", label, k, pyvalue.JSONType(pyvalue.Map(item)["text"]))
 		}
 	}
 	return ""

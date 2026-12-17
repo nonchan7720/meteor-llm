@@ -3,6 +3,7 @@ package converse
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -136,7 +137,7 @@ func (m *cvMapper) apply(param string, value any) error {
 		}
 		switch {
 		case cmIsAnthropic(model):
-			if cmHas(model, capAnthropicSampling) || (param == "temperature" && cvPyEqualsOne(value)) {
+			if cmHas(model, capAnthropicSampling) || (param == "temperature" && cvEqualsOne(value)) {
 				out[key] = value
 				return nil
 			}
@@ -147,12 +148,12 @@ func (m *cvMapper) apply(param string, value any) error {
 			if param == "temperature" {
 				hint = "Only temperature=1 is supported. "
 			}
-			return cvUnsupported(model + " does not support " + param + "=" + pyvalue.PyStr(value) + ". " + hint + cvDropParamsHint)
+			return translate.UnsupportedParams(model + " does not support " + param + "=" + cvValue(value) + ". " + hint + translate.DropParamsHint)
 		case !cmHas(model, capSampling):
 			if m.drop {
 				return nil
 			}
-			return cvUnsupported(model + " does not support " + param + "=" + pyvalue.PyStr(value) + ". " + cvDropParamsHint)
+			return translate.UnsupportedParams(model + " does not support " + param + "=" + cvValue(value) + ". " + translate.DropParamsHint)
 		default:
 			out[key] = value
 		}
@@ -186,7 +187,7 @@ func (m *cvMapper) apply(param string, value any) error {
 			if m.drop {
 				return nil
 			}
-			return cvUnsupported(model + " does not support reasoning_effort=" + effort + ". " + cvDropParamsHint)
+			return translate.UnsupportedParams(model + " does not support reasoning_effort=" + effort + ". " + translate.DropParamsHint)
 		}
 		return m.reasoningEffort(effort)
 	case "output_config":
@@ -245,7 +246,7 @@ func cvMapToolChoice(model string, value any, drop bool) (any, error) {
 			if drop {
 				return nil, nil
 			}
-			return nil, cvUnsupported("Bedrock doesn't support tool_choice=none. To drop it from the call, set `litellm.drop_params = True.")
+			return nil, translate.UnsupportedParams("Bedrock does not support tool_choice=none. " + translate.DropParamsHint)
 		case "required":
 			if downgraded, err := cvForcedToolUse(model, drop); downgraded || err != nil {
 				return auto, err
@@ -262,8 +263,8 @@ func cvMapToolChoice(model string, value any, drop bool) (any, error) {
 		name, _ := fn["name"].(string)
 		return map[string]any{"tool": map[string]any{"name": cvValidToolName(name)}}, nil
 	}
-	return nil, cvUnsupported("Bedrock doesn't support tool_choice=" + pyvalue.PyStr(value) +
-		". Supported tool_choice values=['auto', 'required', json object]. To drop it from the call, set `litellm.drop_params = True.")
+	return nil, translate.UnsupportedParams("Bedrock does not support tool_choice=" + cvValue(value) +
+		": it takes auto, required or a named tool. " + translate.DropParamsHint)
 }
 
 // cvForcedToolUse is whether a forced tool use on the model becomes auto: on a model that cannot
@@ -275,9 +276,9 @@ func cvForcedToolUse(model string, drop bool) (bool, error) {
 	if drop {
 		return true, nil
 	}
-	return false, cvUnsupported(model + " does not support forced tool use (tool_choice='required' or a named tool). " +
-		"Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set " +
-		"`litellm.drop_params = True` to downgrade to 'auto' automatically.")
+	return false, translate.UnsupportedParams(model + " does not support forced tool use (tool_choice=required or a named tool). " +
+		"Use tool_choice=auto and tell the model in the prompt when to call the tool, or set " +
+		"`drop_params: true` to downgrade it to auto.")
 }
 
 func (m *cvMapper) thinking(value any) error {
@@ -368,13 +369,12 @@ func cvLegacyBudget(v any) (int64, error) {
 			return int64(f), nil
 		}
 		if s, ok := v.(string); ok {
-			if n, ok := cvParsePyInt(s); ok {
+			if n, ok := cvParseInt(s); ok {
 				return n, nil
 			}
 		}
 	}
-	return 0, cvUnsupported("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(v) +
-		". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
+	return 0, translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(v) + ". " + translate.DropParamsHint)
 }
 
 func (m *cvMapper) reasoningEffort(effort string) error {
@@ -386,8 +386,7 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 		out["reasoning"] = map[string]any{"effort": effort}
 	case cmIsNova2(model):
 		if effort != "low" && effort != "medium" && effort != "high" {
-			return cvBadRequest("Invalid reasoning_effort value '" + effort +
-				"' for Nova 2 models. Supported values: ['low', 'medium', 'high']")
+			return translate.BadRequest("Nova 2 models do not take reasoning_effort " + strconv.Quote(effort) + ": they take low, medium or high")
 		}
 		out["reasoningConfig"] = map[string]any{"type": "enabled", "maxReasoningEffort": effort}
 	default:
@@ -408,8 +407,7 @@ func (m *cvMapper) reasoningEffort(effort string) error {
 		}
 		mappedEffort, ok := cvOutputConfigEffort[effort]
 		if !ok {
-			return cvBadRequest("Invalid reasoning_effort: " + pyvalue.PyStrRepr(effort) +
-				". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'")
+			return translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
 		}
 		oc, ok := pyvalue.Object(out["output_config"])
 		if !ok {
@@ -441,8 +439,7 @@ func cvMapReasoningEffort(model, effort string) (map[string]any, error) {
 	}
 	budget, ok := cvEffortBudgets[effort]
 	if !ok {
-		return nil, cvBadRequest("Unmapped reasoning effort: " + pyvalue.PyStrRepr(effort) +
-			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.")
+		return nil, translate.BadRequest("invalid reasoning_effort " + strconv.Quote(effort) + ": it must be one of minimal, low, medium, high, xhigh, max or none")
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 }
@@ -453,14 +450,13 @@ func cvValidateAdaptiveEffort(model string, effort any) error {
 	switch e {
 	case "high", "medium", "low", "xhigh", "max":
 	default:
-		return cvBadRequest("Invalid reasoning_effort/output_config.effort value: " + cvPyRepr(effort) +
-			". Must be one of: 'low', 'medium', 'high', 'xhigh', or 'max'.")
+		return translate.BadRequest("invalid reasoning_effort or output_config.effort " + cvValue(effort) + ": it must be one of low, medium, high, xhigh or max")
 	}
 	if e == "max" && !cmHas(model, capAdaptiveThinking) && !cmHas(model, capEffortMax) {
-		return cvBadRequest("effort='max' is not supported by this model. Got model: " + model)
+		return translate.BadRequest(model + " does not support the effort max")
 	}
 	if e == "xhigh" && !cmHas(model, capEffortXhigh) {
-		return cvBadRequest("effort='xhigh' is not supported by this model. Got model: " + model)
+		return translate.BadRequest(model + " does not support the effort xhigh")
 	}
 	return nil
 }
@@ -485,9 +481,9 @@ func (m *cvMapper) serviceTier(value any) error {
 	if m.drop {
 		return nil
 	}
-	return cvUnsupported(m.model + " does not support service_tier=" + cvPyRepr(value) +
+	return translate.UnsupportedParams(m.model + " does not support service_tier=" + cvValue(value) +
 		" on this Bedrock route, which takes auto, standard, or one of " + strings.Join(cvServiceTiers, ", ") +
-		". " + cvDropParamsHint)
+		". " + translate.DropParamsHint)
 }
 
 // cvThinkingEnabled is is_thinking_enabled.
@@ -550,7 +546,7 @@ func cvClampThinkingBudget(out map[string]any) {
 func (m *cvMapper) responseFormat(value map[string]any) error {
 	model, chat, out := m.model, m.chat, m.out
 	if _, ok := value["type"]; !ok {
-		return cvKeyError("type")
+		return translate.Internal("response_format needs a type")
 	}
 	if value["type"] == "text" {
 		return nil
@@ -561,7 +557,7 @@ func (m *cvMapper) responseFormat(value map[string]any) error {
 	} else if js, ok := value["json_schema"]; ok {
 		jsObj, _ := pyvalue.Object(js)
 		if _, ok := jsObj["schema"]; !ok {
-			return cvKeyError("schema")
+			return translate.Internal("response_format.json_schema needs a schema")
 		}
 		rawSchema = jsObj["schema"]
 		name, description = jsObj["name"], jsObj["description"]

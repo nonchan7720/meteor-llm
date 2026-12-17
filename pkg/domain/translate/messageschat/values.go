@@ -89,9 +89,9 @@ func mcEqual(a, b any) bool {
 	return a == b
 }
 
-// mcIter is Python's iteration over a JSON value: a list's items, a str's characters, a dict's keys. Anything else
-// raises TypeError.
-func mcIter(value any) ([]any, error) {
+// mcItems are the items LiteLLM reads from the field it loops over: an array's items, a string's characters, an
+// object's keys. Any other value fails (500).
+func mcItems(field string, value any) ([]any, error) {
 	switch v := value.(type) {
 	case []any:
 		return v, nil
@@ -109,5 +109,5 @@ func mcIter(value any) ([]any, error) {
 		}
 		return out, nil
 	}
-	return nil, mcNotIterable(value)
+	return nil, mcInvalid(field, "an array", value)
 }

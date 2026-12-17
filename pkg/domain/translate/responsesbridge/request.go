@@ -258,14 +258,14 @@ func rbValidateOutputConfig(model string, optional map[string]any) error {
 	switch effort {
 	case nil, "high", "medium", "low", "xhigh", "max":
 	default:
-		return rbInvalidRequest("Invalid effort value: "+pyvalue.PyRepr(effort)+
-			". Must be one of: 'high', 'medium', 'low', 'xhigh', 'max'", "reasoning.effort")
+		return rbInvalidRequest("reasoning.effort "+rbDescribe(effort)+" is none of high, medium, low, xhigh and max",
+			"reasoning.effort")
 	}
 	if effort == "max" && !rbIsAdaptiveThinkingModel(model) && !rbSupports(model, "supports_max_reasoning_effort") {
-		return rbInvalidRequest("effort='max' is not supported by this model. Got model: "+model, "reasoning.effort")
+		return rbInvalidRequest("reasoning.effort max is not supported by model "+model, "reasoning.effort")
 	}
 	if effort == "xhigh" && !rbSupports(model, "supports_xhigh_reasoning_effort") {
-		return rbInvalidRequest("effort='xhigh' is not supported by this model. Got model: "+model, "reasoning.effort")
+		return rbInvalidRequest("reasoning.effort xhigh is not supported by model "+model, "reasoning.effort")
 	}
 	return nil
 }

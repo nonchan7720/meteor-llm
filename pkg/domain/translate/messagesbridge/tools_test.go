@@ -134,28 +134,28 @@ func TestMessagesBridgeUnsupportedToolsAnswer400(t *testing.T) {
 	cases := []struct{ name, fields, want string }{
 		{"mcp_toolset_naming_no_requested_server",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "other", "default_config": {"enabled": false}}]}`,
-			"mcp_toolset 'other' without a matching mcp_servers entry"},
+			"mcp_toolset \"other\" without a matching mcp_servers entry"},
 		{"toolset/denylist",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs", "configs": {"delete": {"enabled": false}, "drop": {"enabled": false}}}]}`,
-			"mcp_toolset 'docs' disabling delete, drop while its other tools stay enabled"},
+			"mcp_toolset \"docs\" disabling delete, drop while its other tools stay enabled"},
 		{"toolset/default-defer-loading",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs", "default_config": {"defer_loading": true}}]}`,
-			"defer_loading on mcp_toolset 'docs'"},
+			"defer_loading on mcp_toolset \"docs\""},
 		{"toolset/tool-defer-loading",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs", "default_config": {"enabled": false},
 			  "configs": {"search": {"enabled": true, "defer_loading": true}}}]}`,
-			"defer_loading on mcp_toolset 'docs'"},
+			"defer_loading on mcp_toolset \"docs\""},
 		{"toolset/malformed",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs", "configs": ["search"]}]}`,
-			"the malformed mcp_toolset for 'docs'"},
+			"the malformed mcp_toolset for \"docs\""},
 		{"web_search_max_uses_next_to_another_built_in_tool",
 			`{"mcp_servers": [` + mbDocsServer + `}], "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}]}`,
-			"max_uses on tool 'web_search' next to another built-in tool"},
+			"max_uses on tool \"web_search\" next to another built-in tool"},
 		{"allowed_callers/code_execution", `{"tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["code_execution_20250825"]}]}`,
-			"allowed_callers on tool 'lookup'"},
+			"allowed_callers on tool \"lookup\""},
 		{"allowed_callers/direct_and_code_execution",
 			`{"tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["direct", "code_execution_20250825"]}]}`,
-			"allowed_callers on tool 'lookup'"},
+			"allowed_callers on tool \"lookup\""},
 		{"malformed_mcp_server/string", `{"mcp_servers": ["docs", ` + mbDocsServer + `}]}`, "a malformed mcp_servers entry"},
 		{"malformed_mcp_server/number", `{"mcp_servers": [7, ` + mbDocsServer + `}]}`, "a malformed mcp_servers entry"},
 		{"malformed_mcp_server/no-url", `{"mcp_servers": [{"type": "url", "name": "docs"}, ` + mbDocsServer + `}]}`, "a malformed mcp_servers entry"},
@@ -165,7 +165,7 @@ func TestMessagesBridgeUnsupportedToolsAnswer400(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := mbRejected(t, mbRequest(t, tc.fields))
-			mbContains(t, msg, "litellm.UnsupportedParamsError: openai.gpt-5.1-codex is served through the OpenAI Responses API", tc.want)
+			mbContains(t, msg, "openai.gpt-5.1-codex is served through the OpenAI Responses API", tc.want)
 		})
 	}
 }

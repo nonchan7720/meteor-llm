@@ -2,7 +2,6 @@ package responsesbridge
 
 import (
 	"bytes"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -131,22 +130,15 @@ func (p *rbChunkParser) parse(chunk map[string]any) (*rbChatChunk, error) {
 	return c, nil
 }
 
-// anthropicError is the AnthropicError (status 500) an error event raises, as LiteLLM's exception
-// mapping words it (_map_anthropic_exception).
+// anthropicError ends the stream on an Anthropic error event: LiteLLM raises it as an
+// InternalServerError (status 500), with the event's message, or the event itself if it has none.
 func (p *rbChunkParser) anthropicError(chunk map[string]any) error {
 	errorObject, _ := pyvalue.Object(chunk["error"])
 	message, _ := pyvalue.Text(errorObject["message"])
 	if message == "" {
-		message = pyvalue.PyStr(chunk)
-		if repr, ok := rbPyReprInOrder(p.event); ok {
-			message = repr
-		}
+		message = string(bytes.TrimSpace(p.event))
 	}
-	if strings.Contains(message, "overloaded_error") || strings.Contains(message, "Overloaded") {
-		return &rbStreamError{"litellm.InternalServerError: AnthropicError - " + message}
-	}
-	return &rbStreamError{"litellm.InternalServerError: AnthropicException - " + message +
-		". Handle with `litellm.InternalServerError`."}
+	return &rbStreamError{"Anthropic stream error: " + message}
 }
 
 // rbRefusalOf is refusal_params: the explanation of a refusal stop.
@@ -395,52 +387,6 @@ func (p *rbChunkParser) cut() *rbChatChunk {
 		return nil
 	}
 	return &rbChatChunk{content: text}
-}
-
-// rbPyReprInOrder is Python's repr of the JSON value data holds, its object keys in the order the
-// text writes them (a decoded Go map has none); ok is false for text that is not one JSON value.
-func rbPyReprInOrder(data []byte) (string, bool) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var b strings.Builder
-	if err := rbWritePyReprInOrder(&b, dec); err != nil {
-		return "", false
-	}
-	return b.String(), true
-}
-
-func rbWritePyReprInOrder(b *strings.Builder, dec *json.Decoder) error {
-	token, err := dec.Token()
-	if err != nil {
-		return err
-	}
-	delim, ok := token.(json.Delim)
-	if !ok {
-		b.WriteString(pyvalue.PyRepr(token))
-		return nil
-	}
-	closing := map[json.Delim]string{'{': "}", '[': "]"}[delim]
-	b.WriteString(delim.String())
-	for i := 0; dec.More(); i++ {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		if delim == '{' {
-			key, err := dec.Token()
-			if err != nil {
-				return err
-			}
-			b.WriteString(pyvalue.PyRepr(key) + ": ")
-		}
-		if err := rbWritePyReprInOrder(b, dec); err != nil {
-			return err
-		}
-	}
-	if _, err := dec.Token(); err != nil {
-		return err
-	}
-	b.WriteString(closing)
-	return nil
 }
 
 // rbHasThinkingDelta is `"thinking" in delta or "signature" in delta`.

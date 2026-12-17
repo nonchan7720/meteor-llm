@@ -174,7 +174,7 @@ func TestBedrockRefused(t *testing.T) {
 		Body: []byte(`{"max_tokens":10,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`),
 	})
 	e, ok := errors.AsType[*hook.HTTPError](err)
-	if !ok || e.StatusCode != http.StatusBadRequest || !strings.HasPrefix(e.Detail.(string), "litellm.UnsupportedParamsError: anthropic.claude-3-haiku-20240307-v1:0 does not support speed='fast'.") {
+	if !ok || e.StatusCode != http.StatusBadRequest || !strings.HasPrefix(e.Detail.(string), "anthropic.claude-3-haiku-20240307-v1:0 does not support speed=\"fast\".") {
 		t.Fatalf("error %v", err)
 	}
 	if len(f.reqs) != 0 {
@@ -252,7 +252,7 @@ func TestBedrockStreamException(t *testing.T) {
 	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	want := "event: message_start\ndata: " + start + "\n\n" +
-		`event: error` + "\n" + `data: {"type":"error","error":{"type":"rate_limit_error","message":"throttlingException {\"message\":\"Too many requests\"}"}}` + "\n\n"
+		`event: error` + "\n" + `data: {"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}` + "\n\n"
 	if !sameEvents(t, out, want) {
 		t.Errorf("stream\n%s\nwant\n%s", out, want)
 	}
@@ -266,7 +266,7 @@ func TestBedrockStreamException(t *testing.T) {
 	// an exception before the first chunk is answered, as LiteLLM does, as a JSON error with its status
 	f.events, f.exception = nil, [2]string{"throttlingException", "Too many requests"}
 	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
-	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"throttlingException {\"message\":\"Too many requests\"}"}}`
+	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}`
 	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("exception first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}
@@ -474,8 +474,8 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestBedrockUndecodableChunk: a chunk LiteLLM's relay cannot read ends the stream with an api_error
-// naming Python's exception, or, as the first chunk, is answered as a 500 JSON error.
+// TestBedrockUndecodableChunk: a chunk that is not a JSON object ends the stream with an api_error, or,
+// as the first chunk, is answered as a 500 JSON error, as LiteLLM's relay does.
 func TestBedrockUndecodableChunk(t *testing.T) {
 	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
 	f := &fakeBedrock{events: []string{start, `not json`, `{"type":"message_stop"}`}}
@@ -485,14 +485,14 @@ func TestBedrockUndecodableChunk(t *testing.T) {
 	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
 	_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	want := "event: message_start\ndata: " + start + "\n\n" +
-		"event: error\ndata: " + `{"type":"error","error":{"type":"api_error","message":"Expecting value: line 1 column 1 (char 0)"}}` + "\n\n"
+		"event: error\ndata: " + `{"type":"error","error":{"type":"api_error","message":"the Bedrock chunk is not valid JSON: invalid character 'o' in literal null (expecting 'u')"}}` + "\n\n"
 	if !sameEvents(t, out, want) {
 		t.Errorf("stream\n%s\nwant\n%s", out, want)
 	}
 
 	f.events = []string{`[1]`, `{"type":"message_stop"}`}
 	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
-	wantErr := `{"type":"error","error":{"type":"api_error","message":"pop expected at most 1 argument, got 2"}}`
+	wantErr := `{"type":"error","error":{"type":"api_error","message":"the Bedrock chunk is a JSON array, not an object"}}`
 	if resp.StatusCode != http.StatusInternalServerError || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("undecodable first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}

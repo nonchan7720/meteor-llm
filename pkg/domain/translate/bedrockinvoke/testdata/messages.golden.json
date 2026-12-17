@@ -1,0 +1,20 @@
+{
+  "requests/error_non_numeric_budget": "thinking.budget_tokens must be a number, got string. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/field_diagnostics": "diagnostics is not supported for provider bedrock. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/field_speed": "us.anthropic.claude-sonnet-4-5-20250929-v1:0 does not support speed=\"fast\". Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/field_thread_continue": "Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead.",
+  "requests/field_thread_new": "Bedrock does not support message threads. Send the request without thread, or set `drop_params: true` to serve it without one.",
+  "requests/output_config_invalid_effort_on_sonnet_4_5": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",
+  "requests/reasoning_effort_invalid": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",
+  "requests/reasoning_effort_invalid_on_opus_4_7": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",
+  "requests/reasoning_effort_xhigh_on_sonnet_4_6": "global.anthropic.claude-sonnet-4-6 does not support effort=\"xhigh\".",
+  "requests/sampling_temperature_on_opus_4_7": "eu.anthropic.claude-opus-4-7 does not support temperature=0.5. Only temperature=1 is supported. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/sampling_top_k_on_fable": "anthropic.claude-fable-5 does not support top_k=5. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/sampling_top_p_on_opus_4_8": "anthropic.claude-opus-4-8 does not support top_p=0.9. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
+  "requests/tools_eager_input_streaming_not_bool": "eager_input_streaming must be a boolean",
+  "requests/tools_function_eager_input_streaming_not_bool": "eager_input_streaming must be a boolean",
+  "requests/tools_function_not_object": "a tool's function must be an object, got string",
+  "requests/tools_web_search_rejected": "Bedrock cannot run Anthropic's server-side web search tool (web_search_20250305, model us.anthropic.claude-sonnet-4-5-20250929-v1:0). Remove the web search tool from the request.",
+  "streams/exception_mid_stream": "Bedrock ended the stream with modelStreamErrorException: {\"message\":\"The model stream failed\"}",
+  "streams/throttling_mid_stream": "Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"
+}
