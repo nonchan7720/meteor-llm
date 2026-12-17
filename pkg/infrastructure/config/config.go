@@ -90,9 +90,9 @@ type ModelParams struct {
 	AWSBedrockRuntimeEndpoint string `yaml:"aws_bedrock_runtime_endpoint"`
 	// Timeout bounds, in seconds, the wait for the provider's answer and each read of it; when 0,
 	// litellm_settings.request_timeout, REQUEST_TIMEOUT or 600.
-	Timeout float64 `yaml:"timeout"`
+	Timeout Number `yaml:"timeout"`
 	// StreamTimeout replaces Timeout for a stream when set.
-	StreamTimeout float64           `yaml:"stream_timeout"`
+	StreamTimeout Number            `yaml:"stream_timeout"`
 	ExtraHeaders  map[string]string `yaml:"extra_headers"`
 	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
 	// refusing them, unless a call says otherwise.
@@ -112,7 +112,7 @@ type LiteLLMSettings struct {
 	// GenericLoggerHeaders are headers every generic_api callback sends.
 	GenericLoggerHeaders map[string]string `yaml:"generic_logger_headers"`
 	// RequestTimeout is the timeout, in seconds, of a deployment without one (REQUEST_TIMEOUT when 0).
-	RequestTimeout float64 `yaml:"request_timeout"`
+	RequestTimeout Number `yaml:"request_timeout"`
 	// DropParams, when true, sends every call without the parameters its provider has no equivalent
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
 	DropParams  any            `yaml:"drop_params"`
@@ -141,9 +141,9 @@ type GuardrailParams struct {
 	// Guardrail is the provider (e.g. bedrock).
 	Guardrail           string         `yaml:"guardrail"`
 	Mode                Mode           `yaml:"mode"`
-	DefaultOn           bool           `yaml:"default_on"`
-	MaskRequestContent  bool           `yaml:"mask_request_content"`
-	MaskResponseContent bool           `yaml:"mask_response_content"`
+	DefaultOn           Flag           `yaml:"default_on"`
+	MaskRequestContent  Flag           `yaml:"mask_request_content"`
+	MaskResponseContent Flag           `yaml:"mask_response_content"`
 	Params              map[string]any `yaml:",inline"`
 }
 
@@ -153,9 +153,9 @@ func (g GuardrailEntry) Base() guardrail.Base {
 		Name:                g.GuardrailName,
 		Provider:            g.LiteLLMParams.Guardrail,
 		Mode:                guardrail.Mode(g.LiteLLMParams.Mode),
-		DefaultOn:           g.LiteLLMParams.DefaultOn,
-		MaskRequestContent:  g.LiteLLMParams.MaskRequestContent,
-		MaskResponseContent: g.LiteLLMParams.MaskResponseContent,
+		DefaultOn:           bool(g.LiteLLMParams.DefaultOn),
+		MaskRequestContent:  bool(g.LiteLLMParams.MaskRequestContent),
+		MaskResponseContent: bool(g.LiteLLMParams.MaskResponseContent),
 	}
 }
 
@@ -184,6 +184,44 @@ func (m *Mode) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// Number is a number, written as one or as a string that holds one (as os.environ/NAME gives it).
+type Number float64
+
+// UnmarshalYAML reads a number, or a string holding one.
+func (n *Number) UnmarshalYAML(node *yaml.Node) error {
+	v, err := decodeScalar(node, "a number", func(s string) (float64, bool) {
+		f, err := strconv.ParseFloat(s, 64)
+		return f, err == nil
+	})
+	*n = Number(v)
+	return err
+}
+
+// Flag is true or false, written as a boolean or as a string that holds one (as os.environ/NAME
+// gives it: "true", "false", "1", "0", "yes", "no", ...).
+type Flag bool
+
+// UnmarshalYAML reads a boolean, or a string holding one.
+func (f *Flag) UnmarshalYAML(node *yaml.Node) error {
+	v, err := decodeScalar(node, "true or false", func(s string) (bool, bool) { return llm.ParseFlag(s) })
+	*f = Flag(v)
+	return err
+}
+
+// decodeScalar decodes node as a T, or reads a string node with parse (what is "a T" in its error).
+func decodeScalar[T any](node *yaml.Node, what string, parse func(string) (T, bool)) (T, error) {
+	var v T
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
+		v, ok := parse(strings.TrimSpace(node.Value))
+		if !ok {
+			return v, fmt.Errorf("line %d: %q is not %s", node.Line, node.Value, what)
+		}
+		return v, nil
+	}
+	err := node.Decode(&v)
+	return v, err
+}
+
 // StringList is a list of strings, written as a YAML list or as one comma-separated string.
 type StringList []string
 
@@ -195,7 +233,8 @@ func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
 		if err := node.Decode(&items); err != nil {
 			return err
 		}
-		*l = nil
+		// written, even if empty: not nil
+		*l = StringList{}
 		for _, it := range items {
 			*l = append(*l, splitList(it)...)
 		}
@@ -205,7 +244,7 @@ func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
 			*l = nil
 			return nil
 		}
-		*l = splitList(node.Value)
+		*l = append(StringList{}, splitList(node.Value)...)
 		return nil
 	default:
 		return fmt.Errorf("line %d: want a string or a list of strings", node.Line)
@@ -265,8 +304,13 @@ func Parse(b []byte) (*Config, error) {
 			return nil, err
 		}
 	}
-	if len(cfg.GeneralSettings.MasterKey) == 0 {
-		cfg.GeneralSettings.MasterKey = splitList(os.Getenv(EnvMasterKey))
+	if cfg.GeneralSettings.MasterKey == nil {
+		if v, ok := os.LookupEnv(EnvMasterKey); ok {
+			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 && v != "" {
+				// set to something, but no key: refused rather than read as no master key
+				return nil, fmt.Errorf("%s is set but holds no key", EnvMasterKey)
+			}
+		}
 	}
 	if cfg.GeneralSettings.DatabaseURL == "" {
 		cfg.GeneralSettings.DatabaseURL = os.Getenv(EnvDatabaseURL)
@@ -288,13 +332,22 @@ func resolveEnv(n *yaml.Node) error {
 		n.Value = v
 		n.Style = yaml.DoubleQuotedStyle
 	}
-	for _, c := range n.Content {
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 {
+			// a mapping's key is a name, never a value to replace
+			continue
+		}
 		if err := resolveEnv(c); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// accessSettings are LiteLLM's general_settings that keep callers out. Ignoring one, as other
+// unsupported settings are, would let in whom it is meant to keep out.
+var accessSettings = []string{"allowed_ips", "custom_auth", "enable_jwt_auth", "litellm_jwtauth", "enable_oauth2_auth",
+	"allowed_routes", "admin_only_routes", "role_permissions"}
 
 func (c *Config) validate() error {
 	var errs []error
@@ -314,6 +367,16 @@ func (c *Config) validate() error {
 	for i, m := range c.ModelList {
 		if m.ModelName == "" || m.LiteLLMParams.Model == "" {
 			errs = append(errs, fmt.Errorf("model_list[%d]: model_name and litellm_params.model are required", i))
+		}
+	}
+	if c.GeneralSettings.MasterKey != nil && len(c.GeneralSettings.MasterKey) == 0 {
+		// written but empty (an empty environment variable, ""): refused rather than read as no master key,
+		// which lets every caller in
+		errs = append(errs, errors.New("general_settings.master_key is set but holds no key"))
+	}
+	for _, name := range accessSettings {
+		if v, ok := c.GeneralSettings.Unsupported[name]; ok && v != nil && v != false {
+			errs = append(errs, fmt.Errorf("general_settings.%s restricts who gets in, and this proxy does not support it: remove it, or run LiteLLM", name))
 		}
 	}
 	if c.GeneralSettings.DatabaseURL != "" && len(c.GeneralSettings.MasterKey) == 0 {
@@ -441,8 +504,8 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	return llm.DropParams{}, nil
 }
 
-func seconds(s float64) time.Duration {
-	return time.Duration(s * float64(time.Second))
+func seconds[N ~float64](s N) time.Duration {
+	return time.Duration(float64(s) * float64(time.Second))
 }
 
 func (p ModelParams) aws() llm.AWS {

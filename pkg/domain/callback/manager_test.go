@@ -2,8 +2,10 @@ package callback_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -88,5 +90,31 @@ func TestAggregateGuardrailStatus(t *testing.T) {
 	}
 	if got := callback.AggregateGuardrailStatus(nil); got != hook.GuardrailNotRun {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// stuck is a callback that never returns from logging until released.
+type stuck struct{ release chan struct{} }
+
+func (s stuck) LogSuccessEvent(context.Context, *callback.LogEvent) error {
+	<-s.release
+	return nil
+}
+
+// TestManagerCloseStopsWaitingAtTheDeadline: a callback that hangs does not hang the shutdown.
+func TestManagerCloseStopsWaitingAtTheDeadline(t *testing.T) {
+	s := stuck{release: make(chan struct{})}
+	defer close(s.release)
+	m := callback.NewManager(nil)
+	m.Add(s, callback.EventSuccess)
+	m.LogSuccess(context.Background(), &callback.LogEvent{Payload: &callback.StandardLoggingPayload{}})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := m.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Errorf("Close took %s", time.Since(start))
 	}
 }

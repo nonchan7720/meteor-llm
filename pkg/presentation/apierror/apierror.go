@@ -5,6 +5,7 @@ package apierror
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strconv"
@@ -17,22 +18,39 @@ func Unauthorized(message string) error {
 	return &hook.HTTPError{StatusCode: http.StatusUnauthorized, Detail: message}
 }
 
-// Parts are the status, message and the structured detail (if any) of err.
+// Parts are the status, message and the structured detail (if any) of err. An error that is none of
+// the proxy's is a bare 500: its text (a database address, ...) is for the log, not the client.
 func Parts(err error) (status int, message string, fields map[string]any) {
+	status, message, fields, ok := described(err)
+	if !ok {
+		return http.StatusInternalServerError, "Internal Server Error", nil
+	}
+	return status, message, fields
+}
+
+// described is Parts of one of the proxy's errors, ok false for any other error.
+func described(err error) (status int, message string, fields map[string]any, ok bool) {
 	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
 		msg, f := e.MessageAndFields()
-		return orDefault(e.StatusCode, http.StatusBadRequest), msg, f
+		return orDefault(e.StatusCode, http.StatusBadRequest), msg, f, true
 	}
 	if e, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
-		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil
+		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil, true
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
-		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
 	}
 	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
-		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
 	}
-	return http.StatusInternalServerError, err.Error(), nil
+	return 0, "", nil, false
+}
+
+// logInternal logs err if it is none of the proxy's errors (the client sees only a bare 500).
+func logInternal(err error) {
+	if _, _, _, ok := described(err); !ok {
+		slog.Error("request failed", "error", err)
+	}
 }
 
 func orDefault(status, def int) int {
@@ -73,6 +91,7 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 	if writeProviderError(w, err) {
 		return
 	}
+	logInternal(err)
 	status, body := OpenAIBody(err)
 	WriteJSON(w, status, body)
 }
@@ -91,6 +110,7 @@ func WriteAnthropic(w http.ResponseWriter, err error) {
 	if writeProviderError(w, err) {
 		return
 	}
+	logInternal(err)
 	status, body := AnthropicBody(err)
 	WriteJSON(w, status, body)
 }

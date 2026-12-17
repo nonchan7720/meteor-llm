@@ -19,7 +19,7 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `meteor-llm proxy` | LLM proxy。ガードレール・コールバック・`/guardrails/apply_guardrail` を含む |
 | `meteor-llm guardrail serve` | 設定したガードレールだけを `/guardrails/apply_guardrail` で提供（モデルの転送はしない） |
 
-共通フラグ: `--config` / `-c`（省略時は `CONFIG_FILE_PATH`）、`--host`（既定 `0.0.0.0`）、`--port`（既定 `4000`）、`--log-level`（`debug` / `info` / `warn` / `error`）。ログは標準エラーに JSON で出力します。SIGINT / SIGTERM でグレースフルに停止し、停止時にコールバックのキューを送り切ります。
+共通フラグ: `--config` / `-c`（省略時は `CONFIG_FILE_PATH`）、`--host`（既定 `0.0.0.0`）、`--port`（既定 `4000`）、`--log-level`（`debug` / `info` / `warn` / `error`）。ログは標準エラーに JSON で出力します。SIGINT / SIGTERM でグレースフルに停止し、処理中のリクエストを最大 30 秒待ってから（終わらないストリームはそこで切ります）、別に最大 30 秒かけてコールバックのキューを送り切ります。2 回目のシグナルですぐに終了します。DB の障害などプロキシ自身が説明しないエラーは、クライアントには `Internal Server Error` だけを返し、詳細はログに出します。
 
 ### エンドポイント
 
@@ -48,7 +48,8 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 
 - キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
-- モデル制限・予算・レート制限・チームは持ちません。LiteLLM は存在しないチームの `team_id` を持つキーを拒否しますが、ここではチームを確かめません。
+- モデル制限・予算・レート制限・チームは持ちません。これらの項目を指定したリクエストは 400 にします（`rpm_limit: 0` や `max_budget: 0` も「上限なし」ではなく上限なので同じく 400。既定が 0 の `spend: 0` だけは受け付けます）。LiteLLM は存在しないチームの `team_id` を持つキーを拒否しますが、ここではチームを確かめません。
+- `key_alias` / `user_id` / `team_id` は 255 文字までです（超えると 400）。master key と同じ値のキーは作れません（400）。
 - 削除したキーの記録は残しません（`GET /key/list?status=deleted` は常に空です）。
 
 キーは master key で LiteLLM と同じエンドポイントから管理します。仮想キーは自分の `/key/info` だけを読めます（ほかは LiteLLM と同じ 401 / 403）。`key` 引数はキーそのもの（`sk-...`）でもそのハッシュでも構いません。応答の形（項目・時刻の書式・`null`）とエラー（FastAPI と同じ 422 の `detail` を含む）は LiteLLM に合わせ、LiteLLM の Docker イメージとの差分テスト（`test/compat`）で確かめています。
@@ -99,10 +100,10 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 [`config.example.yaml`](config.example.yaml) が一通りの例です（テストで読み込みを検証しています）。
 
-- `os.environ/NAME` は環境変数 NAME の値に置き換わります（未設定はエラー）。
+- `os.environ/NAME` は環境変数 NAME の値に置き換わります（未設定はエラー）。数値（`timeout` など）や真偽値（`default_on` など）の項目にも書けます。置き換えるのは値だけで、マッピングのキーは置き換えません。
 - リスト項目（`master_key`、`callbacks`、`success_callback`、`failure_callback`）はカンマ区切りの文字列も受け付けるので、`master_key: os.environ/MASTER_KEYS`（`MASTER_KEYS=sk-a,sk-b`）のように 1 つの環境変数で複数の値を渡せます。
-- `master_key` がなければ `LITELLM_MASTER_KEY`（カンマ区切り可）を使います。
-- 対応していないキーは起動時に警告します。`model_list` は `openai/...`、`anthropic/...`、`bedrock/...`（Claude のみ。下記）です。
+- `master_key` がなければ `LITELLM_MASTER_KEY`（カンマ区切り可）を使います。`master_key` や `LITELLM_MASTER_KEY` を書いたのに中身が空（空の環境変数など）のときは、全員を通す「master key なし」として扱わず起動時にエラーにします。
+- 対応していない設定は起動時に警告します。ただし、アクセスを制限する `general_settings`（`allowed_ips`、`custom_auth`、`enable_jwt_auth`、`litellm_jwtauth`、`enable_oauth2_auth`、`allowed_routes`、`admin_only_routes`、`role_permissions`）は、無視すると締め出すはずの呼び出しを通してしまうため起動時にエラーにします。`model_list` と `guardrails` の各項目の知らないキー（`model_nme` のような綴り間違い）もエラーです。`model_list` は `openai/...`、`anthropic/...`、`bedrock/...`（Claude のみ。下記）です。
 - `timeout`（秒）は LiteLLM と同じく、応答ヘッダが届くまでと、本文の読み取り 1 回ごとの上限です。呼び出し全体の上限ではないため、少しずつ届く長いストリームは途中で切れません。`stream_timeout` を書くと、ストリームではそちらを使います。`timeout` のないデプロイメントは `litellm_settings.request_timeout`、なければ環境変数 `REQUEST_TIMEOUT`、なければ 600 秒です。
 - ストリームの途中で上流の接続が切れたり、`timeout` を超えて何も届かなくなったりしたときは、LiteLLM と同じく、クライアントの API のエラーイベントでストリームを終えます（Messages API は `error` イベント、Responses API は `response.failed`。タイムアウトは `request_timeout`、それ以外は `server_error` / `api_error`）。
 - 上流がストリームの中でエラーを返したとき（Messages API の `error` イベント、Responses API の `response.failed` / `error`）は、クライアントの形式で流したうえで、コールバックには失敗として記録します。LiteLLM は Anthropic のストリームをそのまま流すときだけ成功として記録しますが、meteor-llm はどの経路でも失敗にそろえます。

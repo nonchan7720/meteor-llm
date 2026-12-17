@@ -12,6 +12,11 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		// once the first signal starts the shutdown, a second one ends the process at once
+		<-ctx.Done()
+		stop()
+	}()
 	code := cli.Execute(ctx)
 	stop()
 	os.Exit(code)

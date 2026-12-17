@@ -216,7 +216,7 @@ func laxBool(v any) (b bool, msg, typ string) {
 func (b keyBody) refuseUnsupported(fields []keyField) error {
 	var unsupported []string
 	for k, v := range b.m {
-		if !slices.ContainsFunc(fields, func(f keyField) bool { return f.name == k }) && !unset(v) {
+		if !slices.ContainsFunc(fields, func(f keyField) bool { return f.name == k }) && !unset(k, v) {
 			unsupported = append(unsupported, k)
 		}
 	}
@@ -227,8 +227,12 @@ func (b keyBody) refuseUnsupported(fields []keyField) error {
 	return nil
 }
 
+// zeroByDefault are the number fields LiteLLM fills with 0 when left out. Of any other, 0 is a limit
+// (no requests, no budget), which a key here cannot enforce.
+var zeroByDefault = []string{"spend"}
+
 // unset reports whether a field LiteLLM accepts has the value it means by leaving it out.
-func unset(v any) bool {
+func unset(name string, v any) bool {
 	switch v := v.(type) {
 	case nil:
 		return true
@@ -238,7 +242,7 @@ func unset(v any) bool {
 		return !v
 	case json.Number:
 		f, err := v.Float64()
-		return err == nil && f == 0
+		return err == nil && f == 0 && slices.Contains(zeroByDefault, name)
 	case []any:
 		return len(v) == 0
 	case map[string]any:

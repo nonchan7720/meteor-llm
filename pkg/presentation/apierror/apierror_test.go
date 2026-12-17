@@ -1,16 +1,39 @@
 package apierror_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/apierror"
 )
+
+// TestInternalErrorIsLoggedNotShown: an error that is none of the proxy's (a database failure, ...)
+// reaches the client as a bare 500, whoever the client is, and its text goes to the log.
+func TestInternalErrorIsLoggedNotShown(t *testing.T) {
+	var log bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	err := fmt.Errorf("look up the api key: %w", errors.New("dial tcp 10.0.0.5:5432: connect: connection refused"))
+	for _, write := range []func(http.ResponseWriter, error){apierror.WriteOpenAI, apierror.WriteAnthropic} {
+		log.Reset()
+		w := httptest.NewRecorder()
+		write(w, err)
+		if w.Code != 500 || strings.Contains(w.Body.String(), "10.0.0.5") || !strings.Contains(w.Body.String(), "Internal Server Error") {
+			t.Errorf("got %d %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(log.String(), "10.0.0.5") {
+			t.Errorf("log %q", log.String())
+		}
+	}
+}
 
 func TestOpenAIEnvelope(t *testing.T) {
 	tests := []struct {
@@ -30,7 +53,7 @@ func TestOpenAIEnvelope(t *testing.T) {
 		{"service", &hook.ServiceError{Service: "bedrock", StatusCode: 503, Message: "down"}, 503,
 			`{"error":{"code":"503","message":"down","param":null,"type":"api_error"}}`},
 		{"other", errors.New("boom"), 500,
-			`{"error":{"code":"500","message":"boom","param":null,"type":"api_error"}}`},
+			`{"error":{"code":"500","message":"Internal Server Error","param":null,"type":"api_error"}}`},
 		{"auth", apierror.Unauthorized("bad key"), 401,
 			`{"error":{"code":"401","message":"bad key","param":null,"type":"auth_error"}}`},
 	}

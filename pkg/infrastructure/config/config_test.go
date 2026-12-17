@@ -96,7 +96,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("master keys: %v", cfg.MasterKeys())
 	}
 	g := cfg.Guardrails[0]
-	if g.GuardrailName != "bedrock-pre" || g.LiteLLMParams.Guardrail != "bedrock" || !g.LiteLLMParams.DefaultOn ||
+	if g.GuardrailName != "bedrock-pre" || g.LiteLLMParams.Guardrail != "bedrock" || !bool(g.LiteLLMParams.DefaultOn) ||
 		!reflect.DeepEqual(g.Base().Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
 		t.Errorf("guardrail: %+v", g)
 	}
@@ -381,5 +381,87 @@ func TestProviderKeyFromEnv(t *testing.T) {
 		if d.APIKey != want[i] {
 			t.Errorf("%s: api key %q, want %q", d.ModelName, d.APIKey, want[i])
 		}
+	}
+}
+
+// TestEmptyMasterKeyIsAnError: a master key that is written but holds no key would let every caller
+// in; it is refused instead of read as "no master key".
+func TestEmptyMasterKeyIsAnError(t *testing.T) {
+	t.Setenv("METEOR_TEST_EMPTY", "")
+	for _, src := range []string{
+		"general_settings:\n  master_key: os.environ/METEOR_TEST_EMPTY\n",
+		"general_settings:\n  master_key: \" , \"\n",
+		"general_settings:\n  master_key: []\n",
+	} {
+		if _, err := config.Parse([]byte(src)); err == nil || !strings.Contains(err.Error(), "master_key") {
+			t.Errorf("%q: err = %v", src, err)
+		}
+	}
+	t.Setenv("LITELLM_MASTER_KEY", " ")
+	if _, err := config.Parse([]byte("model_list: []\n")); err == nil || !strings.Contains(err.Error(), "LITELLM_MASTER_KEY") {
+		t.Errorf("blank LITELLM_MASTER_KEY: err = %v", err)
+	}
+	// null is no master key, as leaving it out
+	t.Setenv("LITELLM_MASTER_KEY", "")
+	_ = os.Unsetenv("LITELLM_MASTER_KEY")
+	if cfg, err := config.Parse([]byte("general_settings:\n  master_key: null\n")); err != nil || len(cfg.MasterKeys()) != 0 {
+		t.Errorf("null: %v %v", cfg, err)
+	}
+}
+
+// TestAccessSettingsAreAnError: a LiteLLM setting that restricts who gets in cannot be left to a
+// warning: ignoring it would let in callers it is meant to keep out.
+func TestAccessSettingsAreAnError(t *testing.T) {
+	for _, setting := range []string{"allowed_ips: [10.0.0.1]", "custom_auth: my.auth", "enable_jwt_auth: true",
+		"litellm_jwtauth: {admin_jwt_scope: x}", "enable_oauth2_auth: true", "allowed_routes: [/v1/messages]",
+		"admin_only_routes: [/key/generate]", "role_permissions: [{role: x}]"} {
+		_, err := config.Parse([]byte("general_settings:\n  master_key: sk-1\n  " + setting + "\n"))
+		name, _, _ := strings.Cut(setting, ":")
+		if err == nil || !strings.Contains(err.Error(), "general_settings."+name) {
+			t.Errorf("%s: err = %v", setting, err)
+		}
+	}
+	// off is the same as left out
+	if _, err := config.Parse([]byte("general_settings:\n  enable_jwt_auth: false\n  allowed_ips: null\n")); err != nil {
+		t.Errorf("off: %v", err)
+	}
+}
+
+// TestEnvInTypedFields: os.environ/NAME works where a number or a flag is expected, and only values
+// are replaced (a mapping key that looks like one is a key).
+func TestEnvInTypedFields(t *testing.T) {
+	t.Setenv("METEOR_TEST_TIMEOUT", "30")
+	t.Setenv("METEOR_TEST_ON", "true")
+	t.Setenv("METEOR_TEST_HEADER", "replaced")
+	cfg, err := config.Parse([]byte(`model_list:
+  - model_name: a
+    litellm_params:
+      model: openai/x
+      timeout: os.environ/METEOR_TEST_TIMEOUT
+      stream_timeout: os.environ/METEOR_TEST_TIMEOUT
+      extra_headers: {"os.environ/METEOR_TEST_HEADER": os.environ/METEOR_TEST_HEADER}
+litellm_settings:
+  request_timeout: os.environ/METEOR_TEST_TIMEOUT
+guardrails:
+  - guardrail_name: g
+    litellm_params: {guardrail: bedrock, mode: pre_call, default_on: os.environ/METEOR_TEST_ON, mask_request_content: os.environ/METEOR_TEST_ON, mask_response_content: "false"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.ModelList[0].LiteLLMParams
+	if p.Timeout != 30 || p.StreamTimeout != 30 || cfg.LiteLLMSettings.RequestTimeout != 30 {
+		t.Errorf("timeouts %v %v %v", p.Timeout, p.StreamTimeout, cfg.LiteLLMSettings.RequestTimeout)
+	}
+	if p.ExtraHeaders["os.environ/METEOR_TEST_HEADER"] != "replaced" || len(p.ExtraHeaders) != 1 {
+		t.Errorf("extra headers %v", p.ExtraHeaders)
+	}
+	g := cfg.Guardrails[0].LiteLLMParams
+	if !g.DefaultOn || !g.MaskRequestContent || g.MaskResponseContent {
+		t.Errorf("flags %+v", g)
+	}
+	t.Setenv("METEOR_TEST_TIMEOUT", "soon")
+	if _, err := config.Parse([]byte("litellm_settings:\n  request_timeout: os.environ/METEOR_TEST_TIMEOUT\n")); err == nil {
+		t.Error("a timeout that is not a number was accepted")
 	}
 }
