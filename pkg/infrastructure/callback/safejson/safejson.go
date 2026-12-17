@@ -13,13 +13,13 @@ const MaxDepth = 100
 // exceeded replaces a value nested deeper than the limit.
 const exceeded = `"MaxDepthExceeded"`
 
-// Marshal encodes v as JSON, capped at MaxDepth.
-func Marshal(v any) ([]byte, error) {
-	return MarshalDepth(v, MaxDepth)
+// Dump encodes v as JSON, capped at MaxDepth.
+func Dump(v any) ([]byte, error) {
+	return DumpDepth(v, MaxDepth)
 }
 
-// MarshalDepth encodes v as JSON, replacing each value deeper than limit by "MaxDepthExceeded".
-func MarshalDepth(v any, limit int) ([]byte, error) {
+// DumpDepth encodes v as JSON, replacing each value deeper than limit by "MaxDepthExceeded".
+func DumpDepth(v any, limit int) ([]byte, error) {
 	b, err := json.Marshal(v)
 	if err != nil || nesting(b) <= limit {
 		return b, err

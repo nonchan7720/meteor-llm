@@ -163,7 +163,7 @@ func service() string { return cmp.Or(os.Getenv("DD_SERVICE"), "litellm-server")
 // by every callback, is not modified. A field is measured as its JSON text (LiteLLM measures its
 // Python str()). Values nested more than 100 levels deep are cut as safe_dumps cuts them.
 func truncatedJSON(p *callback.StandardLoggingPayload) (string, error) {
-	b, err := safejson.Marshal(p)
+	b, err := safejson.Dump(p)
 	if err != nil {
 		return "", err
 	}
