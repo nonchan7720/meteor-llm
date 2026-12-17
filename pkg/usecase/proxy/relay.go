@@ -1,0 +1,557 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
+)
+
+// clientStream is the stream the client gets: the stream of the deployment that served the call,
+// passed event by event (translated through a bridge if the deployment serves the other API), and
+// assembled for logging. A stream that fails once it started is handled as LiteLLM's router does
+// (see midstream): before output, its events are held back, and its failure is the attempt's, for
+// the router to retry or send to a fallback; a Responses stream cut after text goes on with a
+// fallback that continues it.
+//
+// With post_call guardrails to run, the events are held until the stream ends and the guardrails
+// have checked the whole response: a clean verdict releases them as they came, a block replaces them
+// (nothing of a blocked response reaches the client). Masks are not applied to a stream, as in
+// LiteLLM's default streaming mode (block_only).
+type clientStream struct {
+	c *call
+	w Sink
+	// started is set once the response's header went out
+	started bool
+	stitch  *midstream.Stitch
+	// ending follows the events sent, for the response.failed (or error) that ends the stream on a
+	// failure
+	ending *nativeStream
+	// postCall are the guardrails that check the whole response; guarded holds its events for them
+	postCall []guardrail.Guardrail
+	guarded  [][]byte
+	// opened is the stream of the attempt that served the call
+	opened *hop
+	// res is how the router served the call (the last fallback that continued it)
+	res router.Result
+	// last is the stream opened last; fallbacks the most fallbacks an attempt was made on, and cut
+	// whether a stream was cut before output
+	last      *hop
+	fallbacks int
+	cut       bool
+	// tried is the last attempt at the call
+	tried router.Result
+}
+
+// streamStartFailure is a provider's stream that failed before its first event, answered with its
+// error.
+type streamStartFailure struct{ err error }
+
+func (e *streamStartFailure) Error() string { return e.err.Error() }
+func (e *streamStartFailure) Unwrap() error { return e.err }
+
+func (c *call) newClientStream(w Sink) *clientStream {
+	return &clientStream{
+		c: c, w: w, stitch: midstream.NewStitch(),
+		ending:   &nativeStream{ct: c.in.CallType, model: c.req.Model},
+		postCall: c.s.guardrailsFor(c.req, guardrail.PostCall),
+	}
+}
+
+// streamed is whether the call is answered by the event stream of resp.
+func (c *call) streamed(resp *llm.UpstreamResponse) bool {
+	return c.req.Stream && hasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+}
+
+func hasPrefix(s, prefix string) bool { return len(s) >= len(prefix) && s[:len(prefix)] == prefix }
+
+// errCut stops reading a stream whose failure is handled by the client's stream.
+var errCut = errors.New("stream cut")
+
+// cutError is a stream that failed before it sent output, while a retry or a fallback could take
+// over: the attempt's failure, for the router.
+type cutError struct {
+	hop *hop
+	err error
+}
+
+func (e *cutError) Error() string { return e.err.Error() }
+func (e *cutError) Unwrap() error { return e.err }
+
+// hop is the stream of one deployment.
+type hop struct {
+	cs         *clientStream
+	resp       *llm.UpstreamResponse
+	deployment llm.Deployment
+	reader     *sse.Reader
+	tr         *streamTranslation
+	ids        *streamIDs
+	assembler  *apiformat.StreamAssembler
+	progress   midstream.Progress
+	// result is how the router answers if the attempt serves the call
+	result router.Result
+	// holding holds back the events until output (held), as a retry or a fallback could take over
+	holding bool
+	held    []sse.Event
+	// ended is set once the provider's stream ended (cleanly or not)
+	ended bool
+	// failure is the first failure an event passed to the client reported
+	failure error
+	// cut is the failure the stream was stopped for: retried or sent to a fallback before output,
+	// continued after text, else ended with the proxy's own failure event (synthesized)
+	cut       error
+	synthesis bool
+	// cutEvent is the event that reported the cut, if one did
+	cutEvent *sse.Event
+	// readErr is the failure reading the stream
+	readErr error
+	// ending is set while the stream's own failure event goes out: it is not a failure to handle
+	ending bool
+	// events counts the events the stream sent
+	events int
+	// partial is the usage of a stream cut short, when known
+	partial *midstream.Usage
+}
+
+// open starts the stream of resp, the attempt at.
+func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
+	c := cs.c
+	h := &hop{
+		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
+		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
+		result: at.Result, holding: at.Recoverable,
+	}
+	h.tr = c.streamTranslator(h.pass, cs.ending)
+	cs.last = h
+	return h
+}
+
+// try notes an attempt at the call.
+func (cs *clientStream) try(at router.Attempting) {
+	cs.tried = at.Result
+	cs.fallbacks = max(cs.fallbacks, at.Result.Fallbacks)
+}
+
+func (h *hop) ct() hook.CallType { return h.cs.c.in.CallType }
+
+// bridged is a stream translated from the other API's.
+func (h *hop) bridged() bool { return h.tr.stream != nil }
+
+// pass handles one event of the client's stream.
+func (h *hop) pass(ev sse.Event) error {
+	raw, data := h.ids.rewrite(ev)
+	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
+	defer func() { h.events++ }()
+	if f := inBandFailure(h.ct(), string(h.deployment.Provider), data); f != nil && !h.ending && h.stops(f, data) {
+		h.cut, h.cutEvent = f, &ev
+		return errCut
+	}
+	h.assembler.Add(data)
+	if h.failure == nil {
+		h.failure = inBandFailure(h.ct(), string(h.deployment.Provider), data)
+	}
+	h.progress.See(h.ct(), data)
+	if h.holding && !h.progress.Output() {
+		if h.ct() == hook.CallTypeAnthropicMessages && isPing(data) && (len(h.held) == 0 || h.result.Fallbacks > 0) {
+			// a keepalive goes out at once, unless it would overtake the frames held: LiteLLM reads a
+			// fallback's stream frame by frame, the first stream as the transport delivers it, where a
+			// ping comes alone only ahead of the other frames
+			return h.cs.send(h, ev)
+		}
+		h.held = append(h.held, ev)
+		return nil
+	}
+	return h.flush(ev)
+}
+
+// flush sends the events held, then ev if any.
+func (h *hop) flush(ev ...sse.Event) error {
+	held := h.held
+	h.held = nil
+	for _, e := range append(held, ev...) {
+		if err := h.cs.send(h, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isPing(data []byte) bool {
+	var ev struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(data, &ev) == nil && ev.Type == "ping"
+}
+
+// stops is whether the failure an event reports stops the stream for the client's stream to handle:
+// before output, one a retry or a fallback may serve; after output, a Responses stream's failure
+// that it may continue on a fallback, or a provider's own failure event of a Responses stream, which
+// the client never gets (the proxy's response.failed replaces it, as LiteLLM's does).
+func (h *hop) stops(f error, data []byte) bool {
+	status := statusOf(f)
+	if !h.progress.Output() && h.holding && midstream.Continuable(status) {
+		return !h.raisedAfterFirst()
+	}
+	if h.ct() != hook.CallTypeResponses {
+		return false
+	}
+	h.partial = failedUsage(data)
+	if h.continuable(status) {
+		return true
+	}
+	h.synthesis = !h.bridged()
+	return h.synthesis
+}
+
+// raisedAfterFirst is whether a failure of the stream is an exception raised once it sent its first
+// event, which LiteLLM does not take over: a Bedrock stream's exceptions (and failures reading it),
+// which the proxy relays as error events of the Messages API.
+func (h *hop) raisedAfterFirst() bool {
+	return h.ct() == hook.CallTypeAnthropicMessages && h.deployment.Provider == llm.ProviderBedrock && h.events > 0
+}
+
+// continuable is whether the stream, cut after it sent text, may go on with a fallback.
+func (h *hop) continuable(status int) bool {
+	return h.ct() == hook.CallTypeResponses && h.progress.Output() && h.progress.Text() != "" &&
+		!h.progress.ToolCall() && midstream.Continuable(status)
+}
+
+func statusOf(err error) int {
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+		return svc.StatusCode
+	}
+	return 0
+}
+
+// failedUsage is the usage a Responses failure event reports, nil when it reports none.
+func failedUsage(data []byte) *midstream.Usage {
+	var ev struct {
+		Response *struct {
+			Usage *struct {
+				Input  int64 `json:"input_tokens"`
+				Output int64 `json:"output_tokens"`
+				Total  int64 `json:"total_tokens"`
+			} `json:"usage"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &ev) != nil || ev.Response == nil || ev.Response.Usage == nil {
+		return nil
+	}
+	u := ev.Response.Usage
+	return &midstream.Usage{Input: u.Input, Output: u.Output, Total: u.Total}
+}
+
+// read reads the stream until it ends or is cut; with untilOutput, only until the events held
+// back are released (at once when none are).
+func (h *hop) read(ctx context.Context, untilOutput bool) {
+	c := h.cs.c
+	for !h.ended && h.cut == nil {
+		if untilOutput && (!h.holding || h.progress.Output()) {
+			return
+		}
+		ev, err := h.reader.Next()
+		if errors.Is(err, io.EOF) {
+			h.ended = true
+			if err := h.tr.close(); err != nil && !errors.Is(err, errCut) {
+				h.readErr = err
+			}
+			return
+		}
+		if err != nil {
+			h.ended, h.readErr = true, err
+			return
+		}
+		if c.completionStart.IsZero() {
+			c.completionStart = time.Now()
+		}
+		if err := h.tr.event(ev); err != nil && !errors.Is(err, errCut) {
+			h.ended, h.readErr = true, err
+			return
+		}
+	}
+	_ = ctx
+}
+
+// cutFailure is the failure the stream was cut for, or failed reading with.
+func (h *hop) cutFailure() error {
+	if h.cut != nil {
+		return h.cut
+	}
+	if h.readErr != nil {
+		return h.readFailure(context.Background())
+	}
+	return errCut
+}
+
+// readFailure is the failure reading the stream, as the client's error.
+func (h *hop) readFailure(ctx context.Context) error {
+	err := unreachable(ctx, h.deployment.Provider, h.readErr)
+	if te, ok := errors.AsType[*translationError](h.readErr); ok {
+		err = &hook.ServiceError{Service: te.service, StatusCode: http.StatusInternalServerError, Message: te.Error()}
+	}
+	return err
+}
+
+// beforeOutput reads the stream of an attempt until it sends output. A failure before then, while
+// a retry or a fallback could take over, is the attempt's (a *cutError).
+func (h *hop) beforeOutput(ctx context.Context) error {
+	h.read(ctx, true)
+	if h.progress.Output() || !h.holding {
+		return nil
+	}
+	var err error
+	switch {
+	case h.cut != nil && !h.synthesis:
+		err = h.cut
+	case h.readErr != nil && !h.raisedAfterFirst():
+		err = h.readFailure(ctx)
+	default:
+		return nil
+	}
+	_ = h.resp.Body.Close()
+	h.cs.cut = true
+	return &cutError{hop: h, err: err}
+}
+
+// send sends one event to the client.
+func (cs *clientStream) send(h *hop, ev sse.Event) error {
+	c := cs.c
+	raw := ev.Raw
+	if c.in.CallType == hook.CallTypeResponses {
+		if data := cs.stitch.Event([]byte(ev.Data)); string(data) != ev.Data {
+			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
+		}
+		cs.ending.see(ev.Data)
+	}
+	if len(cs.postCall) > 0 {
+		cs.guarded = append(cs.guarded, raw)
+		return nil
+	}
+	cs.start(h)
+	if _, err := cs.w.Write(raw); err != nil {
+		return err
+	}
+	cs.w.Flush()
+	return nil
+}
+
+// start sends the response's header, once, with what the router says of the attempt h.
+func (cs *clientStream) start(h *hop) {
+	if cs.started {
+		return
+	}
+	cs.started = true
+	if h.result.Deployment.ID != "" {
+		cs.routed(h.result)
+	}
+	cs.c.writeHeader(context.Background(), cs.w, h.resp.Header, nil, http.StatusOK)
+}
+
+// routed sets the headers that say how the router served the call (see call.routed): the fallbacks
+// attempted count those a stream failed on before output, and a stream retried after it failed so
+// has no fallback count, as LiteLLM's.
+func (cs *clientStream) routed(res router.Result) {
+	cs.c.routed(cs.w, res)
+	h := cs.w.Header()
+	switch {
+	case cs.fallbacks > 0:
+		h.Set("x-litellm-attempted-fallbacks", strconv.Itoa(cs.fallbacks))
+	case cs.cut:
+		h.Del("x-litellm-attempted-fallbacks")
+	}
+}
+
+// end ends the client's stream after h, its last stream, with the failure err, and logs the call.
+func (cs *clientStream) end(ctx context.Context, h *hop, err error) {
+	c := cs.c
+	c.response = h.assembler.Response()
+	_ = h.flush()
+	h.ending = true
+	re, read := errors.AsType[*llm.ReadError](h.readErr)
+	switch {
+	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
+		// the bridge's own failure event, or a Messages stream's error frame
+		_ = cs.send(h, *h.cutEvent)
+	case h.cutEvent == nil && read:
+		// a failure reading the rest ends the stream with an error event (response.failed on the
+		// Responses API), as LiteLLM's does
+		h.tr.fail(re.Status(), re.Error())
+		err = &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: re.Status(), Message: re.Error()}
+	case h.cutEvent != nil || c.in.CallType == hook.CallTypeResponses:
+		status, message := http.StatusInternalServerError, err.Error()
+		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+			status, message = svc.StatusCode, svc.Message
+		}
+		code := ""
+		if h.cutEvent != nil {
+			code = inBandCode([]byte(h.cutEvent.Data))
+		}
+		_ = cs.send(h, cs.ending.failure(status, message, code))
+	}
+	cs.writeGuarded()
+	err = h.tr.classify(err)
+	cs.res.Done(router.Outcome{Err: err})
+	c.log(ctx, err)
+}
+
+// run relays the stream of the attempt that served the call to its end.
+func (cs *clientStream) run(ctx context.Context, res router.Result) error {
+	h := cs.opened
+	cs.res = res
+	defer func() { cs.res.Done(router.Outcome{}) }()
+	h.result = res
+	for {
+		if err := h.flush(); err != nil {
+			return cs.finish(ctx, h)
+		}
+		h.read(ctx, false)
+		_ = h.resp.Body.Close()
+		cut := h.cut
+		if _, read := errors.AsType[*llm.ReadError](h.readErr); cut == nil && read && h.bridged() {
+			cut = h.readFailure(ctx)
+		}
+		if cut == nil || h.synthesis || !h.continuable(statusOf(cut)) {
+			return cs.finish(ctx, h)
+		}
+		next, err := cs.continueOn(ctx, h, cut)
+		if err != nil {
+			if last := cs.last; last != h && last != nil && last.result.Deployment.ID != "" {
+				// a fallback failed before output: its events so far, then the failure
+				h, cut = last, last.cutFailure()
+			}
+			cs.end(ctx, h, cut)
+			return nil
+		}
+		h = next
+	}
+}
+
+// continueOn goes on with a fallback after h was cut by cut once it sent text.
+func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop, error) {
+	c := cs.c
+	if c.continuation == nil {
+		c.continuation, c.continued = midstream.NewContinuation(c.req.Body), c.req.Body
+	}
+	text := h.progress.Text()
+	sent := c.continued
+	body, ok := c.continuation.Next(sent, text, c.countTokens)
+	if !ok {
+		return nil, cut
+	}
+	partial := h.partial
+	if h.bridged() {
+		n := int64(c.countTokens(text))
+		partial = &midstream.Usage{Output: n, Total: n}
+	}
+	c.continued = body
+	cs.stitch.Adopt(c.continuation.Text(), partial)
+	cs.opened = nil
+	logCut := c.cutLog(cut, sent, text)
+	res, err := cs.res.FallBack(ctx, cut, c.attemptStream)
+	if err != nil {
+		return nil, err
+	}
+	logCut(ctx)
+	cs.res = res
+	c.continuedGroup = res.Group
+	c.done = res.Done
+	next := cs.opened
+	next.result = res
+	return next, nil
+}
+
+func (c *call) countTokens(text string) int {
+	if c.s.tokens == nil {
+		return 0
+	}
+	return c.s.tokens.Count(text)
+}
+
+// finish ends the client's stream after h, its last stream, ended.
+func (cs *clientStream) finish(ctx context.Context, h *hop) error {
+	c := cs.c
+	c.response = h.assembler.Response()
+	if h.cut != nil {
+		// a failure that is neither retried nor continued
+		cs.end(ctx, h, h.cut)
+		return nil
+	}
+	if h.readErr != nil {
+		err := h.readFailure(ctx)
+		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
+			cs.attempted()
+			return err
+		}
+		cs.end(ctx, h, err)
+		return nil
+	}
+	if err := h.flush(); err != nil {
+		c.log(ctx, err)
+		return nil
+	}
+	if len(cs.postCall) > 0 && c.response != nil {
+		// check a copy: a mask is not applied, and the log keeps what the provider sent
+		checked := deepCopy(c.response)
+		for _, g := range cs.postCall {
+			if err := apiformat.GuardResponse(ctx, g, c.req, checked, guardrail.PostCall); err != nil {
+				return c.blockOr(ctx, cs.w, err)
+			}
+		}
+	}
+	cs.start(h)
+	cs.writeGuarded()
+	failed := h.tr.classify(h.failure)
+	if failed == nil {
+		c.done(c.answered(c.response))
+	} else {
+		cs.res.Done(router.Outcome{Err: failed})
+	}
+	c.log(ctx, failed)
+	return nil
+}
+
+// writeGuarded sends the events held for the post_call guardrails.
+func (cs *clientStream) writeGuarded() {
+	if len(cs.guarded) == 0 {
+		return
+	}
+	if !cs.started {
+		cs.started = true
+		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
+	}
+	for _, raw := range cs.guarded {
+		_, _ = cs.w.Write(raw)
+	}
+	cs.guarded = nil
+	cs.w.Flush()
+}
+
+// attempted sets the headers of an error answer that say what the router tried, as LiteLLM's.
+func (cs *clientStream) attempted() {
+	cs.w.Header().Set("x-litellm-attempted-retries", strconv.Itoa(cs.tried.Retries))
+	cs.w.Header().Set("x-litellm-attempted-fallbacks", strconv.Itoa(cs.fallbacks))
+}
+
+// failedBeforeOutput answers a call whose stream failed before output and that no retry or fallback
+// served: a Responses stream gets its events so far and response.failed, as LiteLLM's does; a
+// Messages stream that sent nothing is answered with the error (ok false), else ends with it.
+func (cs *clientStream) failedBeforeOutput(ctx context.Context, ce *cutError) (handled bool) {
+	c, h := cs.c, ce.hop
+	if c.in.CallType != hook.CallTypeResponses && !cs.started {
+		cs.attempted()
+		return false
+	}
+	cs.end(ctx, h, ce.err)
+	return true
+}

@@ -152,7 +152,11 @@ router_settings:
     - クラスタと Sentinel（`cache_kwargs.startup_nodes`、`REDIS_CLUSTER_NODES` など）。設定に Redis を書いている場合は、起動時にエラーになります。
     - `general_settings.coordination_redis` と `litellm_settings.cache` の Redis。起動時に警告して読みません。
     - ヘルスチェックの状態。
-- まだ対応していないもの: `cost-based-routing`・`usage-based-routing`・`provider-budget-routing` などほかの `routing_strategy`（起動時にエラー）、ストリームが途中で失敗したときの別デプロイメントでの継続。
+- ストリームの途中の失敗: LiteLLM と同じく、ストリームが始まってから失敗した呼び出しもリトライ・フォールバックします。
+  - 出力の前: リトライかフォールバックの余地がある間は、最初の出力（Responses API はライフサイクル以外のイベント、Messages API は `content_block_delta`）までイベントを保留します。その前の失敗（上流のエラーイベントのうち 429・5xx・ステータス不明のもの、接続の切断）は、送る前に断られたのと同じくリトライ・フォールバックし、クライアントには引き継いだ先のストリームだけが届きます。Messages API の `ping` は、保留しているフレームがないとき（フォールバック先では常に）すぐ送ります。Bedrock のストリームの例外は、LiteLLM と同じく最初のイベントより後なら引き継ぎません。すべて失敗したときは、Responses API は保留していたイベントと `response.failed`、Messages API は JSON のエラー（529 など）を返します。
+  - Responses API でテキストを出した後: 上流のエラーイベント（429・5xx・ステータス不明。相互変換の経路では接続の切断とタイムアウトも）で切れたら、まだ試していないフォールバック先に「途中で切れた応答の続きを書く」よう頼みます。入力に、それまでのテキストを assistant のメッセージとして、続きを頼む文を user のメッセージとして足し（文面は LiteLLM と同じ。assistant の先頭を書かせられる Claude では頼む文を付けません）、`max_output_tokens` などの上限は出したトークン数だけ減らします。クライアントには 1 本のストリームとして続け（`sequence_number` は続きの番号、継ぎ目の空白の重なりは除き、最後の usage は切れた分を足します）、上流のエラーイベントは流しません。ツール呼び出しの後、`json_schema` などで出力の形を決めている、`tool_choice` で呼び出しを強いている、テキストを出していない、のどれかなら続けず、`response.failed`（上流のエラーに `code` があれば `provider_specific_fields` に入れます）で終えます。ネイティブの経路での接続の切断も同じです。続けた呼び出しのログは LiteLLM と同じく 2 件で、切れた分を `MidStreamFallbackError` の失敗（入力と出したテキストのトークン数を見積もった usage）、続きをフォールバック先のグループの成功として記録します。
+  - Messages API で出力の後: 続けず、上流の `error` イベントをそのまま流します。
+- まだ対応していないもの: `cost-based-routing`・`usage-based-routing`・`provider-budget-routing` などほかの `routing_strategy`（起動時にエラー）。
 
 ### AWS Bedrock
 

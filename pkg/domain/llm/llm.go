@@ -316,6 +316,9 @@ type UpstreamResponse struct {
 	Body       io.ReadCloser
 	// URL is where the request was sent, without its query; empty when the gateway does not say.
 	URL string
+	// StreamFailed is an error response that stands for a stream the provider failed before its
+	// first event (as LiteLLM answers one).
+	StreamFailed bool
 }
 
 // Gateway sends requests to providers.

@@ -254,6 +254,34 @@ func TestNewPayloadProxyError(t *testing.T) {
 	}
 }
 
+// TestNewPayloadMidStreamCut: a stream cut after text, which a fallback continues, is logged as
+// LiteLLM's router logs it: a failure with the usage of what was streamed, and no response.
+func TestNewPayloadMidStreamCut(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "group", Body: map[string]any{"input": "x"}}
+	err := &hook.ServiceError{Service: "openai", StatusCode: 500, Class: "MidStreamFallbackError", Message: "cut"}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{
+		Request: req, Err: err, Provider: "openai",
+		Usage: &callback.Usage{Prompt: 9, Completion: 1},
+	}))
+	for path, want := range map[string]string{
+		"error_information.error_class":               `"MidStreamFallbackError"`,
+		"error_information.error_code":                `"500"`,
+		"error_information.normalized_error":          `"500_ROUTER_FALLBACK_FAILURE"`,
+		"prompt_tokens":                               `9`,
+		"completion_tokens":                           `1`,
+		"total_tokens":                                `10`,
+		"metadata.usage_object.prompt_tokens":         `9`,
+		"metadata.usage_object.completion_tokens":     `1`,
+		"metadata.usage_object.total_tokens":          `10`,
+		"metadata.usage_object.prompt_tokens_details": `null`,
+		"response": `{}`,
+	} {
+		if g := lookup(got, path); g != want {
+			t.Errorf("%s: %s, want %s", path, g, want)
+		}
+	}
+}
+
 // A block outranks a guardrail that failed to respond, as in LiteLLM's severity order.
 func TestAggregateGuardrailStatus(t *testing.T) {
 	for _, tc := range []struct {

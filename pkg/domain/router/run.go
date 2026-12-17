@@ -58,6 +58,10 @@ type Result struct {
 	Fallbacks int
 	// done ends the call on its deployment.
 	done func(Outcome)
+	// where the call was served, for a response that fails under way to fall back from
+	router *Router
+	walk   *walk
+	level  level
 }
 
 // Outcome is how the deployment's response to a call ended.
@@ -69,6 +73,9 @@ type Outcome struct {
 	FirstByte time.Time
 	// OutputTokens and TotalTokens are the tokens the response reported; 0 when it reported none.
 	OutputTokens, TotalTokens int
+	// Err is the failure that cut the response short once under way (a stream that failed): it
+	// counts as the deployment's failure, as a failed attempt does.
+	Err error
 }
 
 // Done tells the router the deployment is done with the call, and how: its response was read to
@@ -78,6 +85,40 @@ func (r Result) Done(o Outcome) {
 	if r.done != nil {
 		r.done(o)
 	}
+}
+
+// FallBack serves the call again after its response failed under way with cause (a stream cut
+// after it started): the deployment that served it counts the failure, and the call goes on along
+// the fallbacks of the level that served it, the targets already tried left out, as LiteLLM falls
+// back from a stream cut after output. Its group's retries do not run again. attempt sends the call
+// from now on (a request that continues the response). It returns cause when no fallback served the
+// call.
+func (r Result) FallBack(ctx context.Context, cause error, attempt Attempt) (Result, error) {
+	r.Done(Outcome{Err: cause})
+	if r.router == nil {
+		return Result{}, cause
+	}
+	r.walk.attempt = attempt
+	res, err := r.router.fallBack(ctx, r.walk, r.level, cause)
+	return res, unmarked(err)
+}
+
+// Attempting is what an attempt is told of itself (see AttemptingOf).
+type Attempting struct {
+	// Result is how the router answers if the attempt serves the call (Done does nothing).
+	Result Result
+	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
+	// LiteLLM holds back a stream's events until its output only then.
+	Recoverable bool
+}
+
+type attemptingKey struct{}
+
+// AttemptingOf is what the attempt running with ctx is told of itself; ok is false outside an
+// attempt.
+func AttemptingOf(ctx context.Context) (Attempting, bool) {
+	at, ok := ctx.Value(attemptingKey{}).(Attempting)
+	return at, ok
 }
 
 // Run serves the call as LiteLLM's Router does: within its group with retries, then along its
@@ -330,8 +371,8 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 // withRetries serves one level within its group (or order tier), retrying its failures.
 func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
 	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
-	res := Result{Group: lv.group}
-	d, done, err := r.try(ctx, w, in, lv.params)
+	res := Result{Group: lv.group, Fallbacks: lv.depth, router: r, walk: w, level: lv}
+	d, done, err := r.try(ctx, w, lv, in, res)
 	if err == nil {
 		res.Deployment, res.done = d, done
 		return res, nil
@@ -359,9 +400,10 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		if r.sleep(ctx, r.backoff(f, retry, size, len(healthy))) != nil || retry == budget {
 			return res, err
 		}
-		d, done, err = r.try(ctx, w, in, lv.params)
+		res.Retries, res.MaxRetries = retry+1, budget
+		d, done, err = r.try(ctx, w, lv, in, res)
 		if err == nil {
-			res.Deployment, res.Retries, res.MaxRetries, res.done = d, retry+1, budget, done
+			res.Deployment, res.done = d, done
 			return res, nil
 		}
 		if f = FailureOf(err); f.final || f.hopeless {
@@ -373,7 +415,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 
 // try picks a deployment and sends the call to it, recording how it went. A call it served is in
 // flight until done; a pick that failed for want of a deployment returns a zero one.
-func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(Outcome), error) {
+func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res Result) (llm.Deployment, func(Outcome), error) {
 	in.refused, in.stream, in.inputTokens = w.refused, w.call.Stream, w.inputTokens
 	strategy := cmp.Or(w.call.Strategy, r.settings.Strategy)
 	r.use(strategy)
@@ -401,7 +443,9 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 		}
 	}
 	start := r.now()
-	if err := w.attempt(ctx, d, params); err != nil {
+	res.Deployment = d
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
 		if !f.unsent && !f.final && !w.failed {
@@ -418,6 +462,10 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 	return d, func(o Outcome) {
 		once.Do(func() {
 			done()
+			if o.Err != nil {
+				r.failed(ctx, d, FailureOf(o.Err), o.Err.Error(), w.call.CooldownTime)
+				return
+			}
 			if o.Answered {
 				r.learn(ctx, in.group, d, w.call.Stream, start, o)
 			}

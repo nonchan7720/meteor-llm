@@ -311,6 +311,23 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  # streams that fail midway
+  - model_name: router-cut
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-cut-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  # a model the cost map says takes an assistant prefill
+  - model_name: router-cut-prefill
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
   - model_name: router-cool
     litellm_params:
       model: openai/gpt-upstream

@@ -35,6 +35,13 @@ type PayloadInput struct {
 	// ModelID identifies the deployment.
 	ModelID     string
 	RequesterIP string
+	// Usage is the usage of a call that has no response to read it from: a stream cut short.
+	Usage *Usage
+}
+
+// Usage is the tokens a call used, in the chat completions' terms.
+type Usage struct {
+	Prompt, Completion int
 }
 
 // contentKeys are the request fields that are the conversation or the proxy's own, not model
@@ -136,6 +143,14 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.CompletionTokens = intOf(u["completion_tokens"])
 			p.TotalTokens = intOf(u["total_tokens"])
 			p.Metadata.UsageObject = u
+		}
+	}
+	if in.Usage != nil && p.Metadata.UsageObject == nil {
+		total := in.Usage.Prompt + in.Usage.Completion
+		p.PromptTokens, p.CompletionTokens, p.TotalTokens = in.Usage.Prompt, in.Usage.Completion, total
+		p.Metadata.UsageObject = map[string]any{
+			"prompt_tokens": in.Usage.Prompt, "completion_tokens": in.Usage.Completion, "total_tokens": total,
+			"prompt_tokens_details": nil, "completion_tokens_details": nil,
 		}
 	}
 	if in.Err != nil {
@@ -351,6 +366,7 @@ var (
 // normalizedByClass are the stable codes of the LiteLLM exception classes that have their own.
 var normalizedByClass = map[string]string{
 	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
+	"MidStreamFallbackError":     "500_ROUTER_FALLBACK_FAILURE",
 	"ContextWindowExceededError": "400_CONTEXT_WINDOW_EXCEEDED",
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",
 }

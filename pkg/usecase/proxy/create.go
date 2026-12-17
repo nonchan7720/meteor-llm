@@ -19,16 +19,19 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
-var proxyOnlyFields = []string{
-	"guardrails", "litellm_metadata", "drop_params",
-	// the router's
+var proxyOnlyFields = append([]string{"guardrails", "litellm_metadata", "drop_params"}, routerFields...)
+
+// routerFields are the request fields for the router.
+var routerFields = []string{
 	"num_retries", "fallbacks", "max_fallbacks", "disable_fallbacks", "context_window_fallbacks",
 	"content_policy_fallbacks", "mock_testing_fallbacks", "cooldown_time", "routing_strategy",
 }
@@ -58,6 +61,16 @@ type call struct {
 	pinned string
 	// done ends the call on the deployment the router picked (see router.Result.Done).
 	done func(router.Outcome)
+	// plain is the response of an attempt that served the call without a stream.
+	plain *llm.UpstreamResponse
+	// stream is the client's stream of a streamed call.
+	stream *clientStream
+	// continuation is a Responses call being continued on fallbacks once its stream was cut after
+	// text, and continued the request (in the client's API) last sent for it.
+	continuation *midstream.Continuation
+	continued    map[string]any
+	// continuedGroup is the group of the fallback that continued the stream last.
+	continuedGroup string
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -107,13 +120,16 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err != nil {
 		return err
 	}
-	var resp *llm.UpstreamResponse
-	res, err := c.s.router.Run(ctx, call, func(ctx context.Context, d llm.Deployment, params map[string]any) error {
-		r, err := c.attempt(ctx, d, params)
-		resp = r
-		return err
-	})
+	cs := c.newClientStream(w)
+	c.stream = cs
+	res, err := c.s.router.Run(ctx, call, c.attemptStream)
 	if err != nil {
+		if ce, ok := errors.AsType[*cutError](err); ok && cs.failedBeforeOutput(ctx, ce) {
+			return nil
+		}
+		if _, ok := errors.AsType[*streamStartFailure](err); ok {
+			cs.attempted()
+		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
 		}
@@ -128,13 +144,37 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	// the call is in flight on the deployment until its response is read: a stream to its end
 	c.done = res.Done
 	defer res.Done(router.Outcome{})
-	defer func() { _ = resp.Body.Close() }()
-	c.routed(w, res)
-	c.endpoint = resp.URL
-	if c.req.Stream && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		return c.stream(ctx, w, resp)
+	if cs.opened != nil {
+		return cs.run(ctx, res)
 	}
+	c.routed(w, res)
+	resp := c.plain
+	defer func() { _ = resp.Body.Close() }()
+	c.endpoint = resp.URL
 	return c.complete(ctx, w, resp)
+}
+
+// attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
+// until it sends output while a retry or a fallback could take over; its failure before then is
+// the attempt's.
+func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[string]any) error {
+	at, _ := router.AttemptingOf(ctx)
+	c.stream.try(at)
+	resp, err := c.attempt(ctx, d, params)
+	if err != nil {
+		return err
+	}
+	c.endpoint = resp.URL
+	if !c.streamed(resp) {
+		c.plain = resp
+		return nil
+	}
+	h := c.stream.open(resp, at)
+	if err := h.beforeOutput(ctx); err != nil {
+		return err
+	}
+	c.stream.opened = h
+	return nil
 }
 
 // attempt sends the call to the deployment the router picked; params are what a fallback hop
@@ -156,6 +196,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if resp.StatusCode >= http.StatusBadRequest {
 		defer func() { _ = resp.Body.Close() }()
 		c.endpoint = resp.URL
+		if resp.StreamFailed {
+			return nil, &streamStartFailure{c.providerError(resp)}
+		}
 		return nil, c.providerError(resp)
 	}
 	return resp, nil
@@ -358,6 +401,13 @@ func (c *call) dropsParams() bool {
 // hop's).
 func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	body := maps.Clone(c.req.Body)
+	if c.continued != nil {
+		body = maps.Clone(c.continued)
+		if c.in.CallType == hook.CallTypeResponses && c.deployment.Provider == llm.ProviderAnthropic &&
+			responsesbridge.TakesPrefill(c.deployment.UpstreamModel) {
+			body = c.continuation.Prefilled(body)
+		}
+	}
 	maps.Copy(body, params)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
@@ -688,22 +738,61 @@ func (c *call) logSuccess(ctx context.Context) {
 }
 
 func (c *call) log(ctx context.Context, err error) {
-	end := time.Now()
-	ev := &callback.LogEvent{Request: c.req, Response: c.response, Err: err, StartTime: c.req.StartTime, EndTime: end}
-	ev.Payload = callback.NewPayload(callback.PayloadInput{
+	in := c.payloadInput(err)
+	in.Response = c.response
+	p := callback.NewPayload(in)
+	if c.continuedGroup != "" {
+		// the fallback that continued a stream cut short logs a call of its own, as LiteLLM's: of the
+		// group that served it, the router's parameters spent
+		p.ModelGroup = c.continuedGroup
+		for _, k := range routerFields {
+			delete(p.ModelParameters, k)
+		}
+	}
+	c.emit(ctx, in, p)
+}
+
+// cutLog is the log of the failure of a stream cut after text, for when a fallback goes on with it
+// (see relay): as LiteLLM's router logs it, with the usage of the request sent and the text streamed.
+func (c *call) cutLog(cut error, sent map[string]any, text string) func(context.Context) {
+	err := &hook.ServiceError{
+		Service: string(c.deployment.Provider), StatusCode: http.StatusInternalServerError,
+		Class: "MidStreamFallbackError", Message: cut.Error(),
+	}
+	in := c.payloadInput(err)
+	req := *c.req
+	// logged by the router, not by the stream
+	req.Stream = false
+	in.Request = &req
+	in.Usage = &callback.Usage{Completion: c.countTokens(text)}
+	if c.s.tokens != nil {
+		in.Usage.Prompt = c.s.tokens.ResponsesPrompt(sent)
+	}
+	p := callback.NewPayload(in)
+	for _, k := range routerFields {
+		delete(p.ModelParameters, k)
+	}
+	return func(ctx context.Context) { c.emit(ctx, in, p) }
+}
+
+func (c *call) payloadInput(err error) callback.PayloadInput {
+	return callback.PayloadInput{
 		Request:             c.req,
-		Response:            c.response,
 		Err:                 err,
 		StartTime:           c.req.StartTime,
-		EndTime:             end,
+		EndTime:             time.Now(),
 		CompletionStartTime: c.completionStart,
 		Provider:            string(c.deployment.Provider),
 		APIBase:             c.apiBase(),
 		UpstreamModel:       c.deployment.UpstreamModel,
 		ModelID:             c.deployment.ID,
 		RequesterIP:         c.in.RequesterIP,
-	})
-	if err != nil {
+	}
+}
+
+func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.StandardLoggingPayload) {
+	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
+	if in.Err != nil {
 		c.s.callbacks.LogFailure(ctx, ev)
 		return
 	}
