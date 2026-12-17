@@ -111,6 +111,8 @@ type ProxyError struct {
 	Type string
 	// Param names the request field the error is about, if any.
 	Param string
+	// Class is the LiteLLM exception class the logs report it as; empty, ProxyException.
+	Class string
 }
 
 func (e *ProxyError) Error() string {

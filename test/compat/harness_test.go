@@ -1022,6 +1022,24 @@ func (l *logReceiver) wait(n int, timeout time.Duration) []map[string]any {
 	}
 }
 
+// settle returns the payloads logged once none came for quiet, or by the timeout.
+func (l *logReceiver) settle(timeout, quiet time.Duration) []map[string]any {
+	deadline := time.Now().Add(timeout)
+	count, since := -1, time.Now()
+	for {
+		l.mu.Lock()
+		got := append([]map[string]any(nil), l.payloads...)
+		l.mu.Unlock()
+		if len(got) != count {
+			count, since = len(got), time.Now()
+		}
+		if (count > 0 && time.Since(since) >= quiet) || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // clientRequest is what a test sends to both proxies.
 type clientRequest struct {
 	Method string

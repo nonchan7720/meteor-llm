@@ -351,9 +351,10 @@ func TestUpstreamErrorPassesThrough(t *testing.T) {
 	if !ok || svc.StatusCode != 429 || svc.Message != "slow down" || string(svc.Body) != `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}` {
 		t.Fatalf("err = %#v", err)
 	}
+	// the attempts of a Messages call log their first failure before a stream
 	e.flush(t)
-	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.ErrorInformation.ErrorCode != "429" {
-		t.Errorf("failures %+v", e.rec.failures)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.ErrorInformation.ErrorCode != "429" || len(e.gw.reqs) != 3 {
+		t.Errorf("%d failures of %d attempts: %+v", len(e.rec.failures), len(e.gw.reqs), e.rec.failures)
 	}
 }
 

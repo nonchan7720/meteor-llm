@@ -19,15 +19,16 @@ const (
 //
 // Cost tracking is not ported yet: response_cost is always 0.
 type StandardLoggingPayload struct {
-	ID                  string                      `json:"id"`
-	TraceID             string                      `json:"trace_id"`
-	LiteLLMCallID       string                      `json:"litellm_call_id"`
-	CallType            string                      `json:"call_type"`
-	Stream              OptionalBool                `json:"stream"`
-	ResponseCost        float64                     `json:"response_cost"`
-	Status              Status                      `json:"status"`
-	StatusFields        StatusFields                `json:"status_fields"`
-	CustomLLMProvider   string                      `json:"custom_llm_provider"`
+	ID            string       `json:"id"`
+	TraceID       string       `json:"trace_id"`
+	LiteLLMCallID string       `json:"litellm_call_id"`
+	CallType      string       `json:"call_type"`
+	Stream        OptionalBool `json:"stream"`
+	ResponseCost  float64      `json:"response_cost"`
+	Status        Status       `json:"status"`
+	StatusFields  StatusFields `json:"status_fields"`
+	// CustomLLMProvider is null for a call no deployment was picked for.
+	CustomLLMProvider   OptionalString              `json:"custom_llm_provider"`
 	TotalTokens         int                         `json:"total_tokens"`
 	PromptTokens        int                         `json:"prompt_tokens"`
 	CompletionTokens    int                         `json:"completion_tokens"`
@@ -129,7 +130,8 @@ type HiddenParams struct {
 	ResponseCost float64        `json:"response_cost"`
 	// LiteLLMOverheadTimeMs is null on a failure.
 	LiteLLMOverheadTimeMs *float64 `json:"litellm_overhead_time_ms"`
-	LiteLLMModelName      string   `json:"litellm_model_name"`
+	// LiteLLMModelName is null for a call no deployment was picked for.
+	LiteLLMModelName OptionalString `json:"litellm_model_name"`
 	// UsageObject is null: the usage is in the metadata.
 	UsageObject map[string]any `json:"usage_object"`
 }

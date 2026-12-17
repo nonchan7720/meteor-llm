@@ -98,7 +98,14 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		"body":     body(resp.Header.Get("Content-Type"), resp.Body),
 		"upstream": upstream,
 	}
-	if c.logs > 0 {
+	if os.Getenv("COMPAT_SURVEY") != "" {
+		// every payload logged until none comes for a while, whatever the case expects
+		var logs []any
+		for _, l := range p.logs.settle(15*time.Second, 3*time.Second) {
+			logs = append(logs, l)
+		}
+		out["log"] = logs
+	} else if c.logs > 0 {
 		var logs []any
 		for _, l := range p.logs.wait(c.logs, 15*time.Second) {
 			logs = append(logs, l)
@@ -129,6 +136,9 @@ func runCases(t *testing.T, cases []compatCase) {
 				w, _ = json.Marshal(want["upstream"])
 				g, _ = json.Marshal(got["upstream"])
 				t.Logf("litellm upstream %s\nmeteor  upstream %s", w, g)
+				w, _ = json.Marshal(want["log"])
+				g, _ = json.Marshal(got["log"])
+				t.Logf("litellm log %s\nmeteor  log %s", w, g)
 			}
 			diffs := allowed(diffJSON("$", want, got), c.allow)
 			if os.Getenv("COMPAT_LOG_DIFF") != "" {
@@ -223,21 +233,25 @@ func TestNative(t *testing.T) {
 			name:    "responses/stream-dropped",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+			logs:    1,
 		},
 		{
 			name:    "messages/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:drop"))},
+			logs:    1,
 		},
 		{
 			name:    "responses/stream-stalled",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:stall 2500ms"))},
+			logs:    1,
 		},
 		{
 			name:    "messages/stream-stalled",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:stall 2500ms"))},
+			logs:    1,
 		},
 		{
 			name:    "responses/stream-slow",
@@ -325,26 +339,32 @@ func TestCrossFormat(t *testing.T) {
 			name:    "responses-to-anthropic/upstream-429",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi"}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+			// the attempts log their first failure alone
+			logs: 1,
 		},
 		{
 			name:    "messages-to-openai/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+			logs:    1,
 		},
 		{
 			name:    "responses-to-anthropic/stream-dropped",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:drop"))},
+			logs:    1,
 		},
 		{
 			name:    "messages-to-openai/stream-stalled",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:stall 2500ms"))},
+			logs:    1,
 		},
 		{
 			name:    "responses-to-anthropic/stream-stalled",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:stall 2500ms"))},
+			logs:    1,
 		},
 	})
 }
@@ -370,6 +390,8 @@ func TestProxyEdges(t *testing.T) {
 			name:    "messages/upstream-429",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+			// the attempts log their first failure alone
+			logs: 1,
 		},
 	})
 }
@@ -464,6 +486,7 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamStalled}},
 			allow:   []string{"$.body[1].*", "$.body[2].*"},
+			logs:    1,
 		},
 		{
 			name: "messages/stream-dropped",
@@ -471,6 +494,7 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamDropped}},
 			allow:   []string{"$.body[1].*", "$.body[2].*"},
+			logs:    1,
 		},
 		{
 			name: "messages/stream-slow",
@@ -740,11 +764,13 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "responses-nova/stream-stalled",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+			logs:    1,
 		},
 		{
 			name:    "responses-nova/stream-dropped",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
+			logs:    1,
 		},
 		{
 			name: "responses-nova/provider-specific",
@@ -816,11 +842,13 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "messages-nova/stream-stalled",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+			logs:    1,
 		},
 		{
 			name:    "messages-nova/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
+			logs:    1,
 		},
 		{
 			name:    "messages-nova/upstream-400",

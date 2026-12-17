@@ -41,14 +41,15 @@ type Progress struct {
 	output   bool
 	held     int
 	text     strings.Builder
+	all      strings.Builder
 	toolCall bool
 }
 
 // See reads one event of the stream.
 func (p *Progress) See(ct hook.CallType, data []byte) {
 	var ev struct {
-		Type  string `json:"type"`
-		Delta any    `json:"delta"`
+		Type  string          `json:"type"`
+		Delta json.RawMessage `json:"delta"`
 		Item  *struct {
 			Type string `json:"type"`
 		} `json:"item"`
@@ -63,11 +64,17 @@ func (p *Progress) See(ct hook.CallType, data []byte) {
 		}
 		switch ev.Type {
 		case "response.output_text.delta":
-			if s, ok := ev.Delta.(string); ok {
+			var s string
+			if json.Unmarshal(ev.Delta, &s) == nil {
 				p.text.WriteString(s)
+				p.all.WriteString(s)
 			}
 		case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 			p.toolCall = true
+			var s string
+			if json.Unmarshal(ev.Delta, &s) == nil {
+				p.all.WriteString(s)
+			}
 		case "response.output_item.added", "response.output_item.done":
 			if ev.Item != nil && slices.Contains(toolCalls, ev.Item.Type) {
 				p.toolCall = true
@@ -76,6 +83,13 @@ func (p *Progress) See(ct hook.CallType, data []byte) {
 	case hook.CallTypeAnthropicMessages:
 		if ev.Type == "content_block_delta" {
 			p.output = true
+			var d struct {
+				Text        string `json:"text"`
+				PartialJSON string `json:"partial_json"`
+			}
+			if json.Unmarshal(ev.Delta, &d) == nil {
+				p.all.WriteString(d.Text + d.PartialJSON)
+			}
 		}
 	}
 	if !p.output {
@@ -89,6 +103,10 @@ func (p *Progress) Output() bool { return p.output }
 
 // Text is the text the stream sent (its output_text deltas).
 func (p *Progress) Text() string { return p.text.String() }
+
+// Generated is all the stream generated: its text and the input of its tool calls. A cut stream's
+// output tokens are estimated from it.
+func (p *Progress) Generated() string { return p.all.String() }
 
 // ToolCall is whether the stream began a call of the client's tools.
 func (p *Progress) ToolCall() bool { return p.toolCall }

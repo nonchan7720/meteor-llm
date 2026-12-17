@@ -344,3 +344,59 @@ func TestRouterLearnsFromTheTranslatedAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A call another attempt served after a failure is logged as LiteLLM's router logs it: the first
+// failed attempt, then the success, of the group that served it. Neither has the router's parameters,
+// and a failure has no stream flag.
+func TestRouterLogsTheFirstFailureThenTheSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, group, model string
+	}{
+		{"retry", `{"model":"gpt","input":"x","stream":true,"num_retries":1}`, "gpt", ""},
+		{"fallback", `{"model":"gpt","input":"x","stream":true,"num_retries":0,"fallbacks":["gpt-b"]}`, "gpt-b", "gpt-b-dep"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := routedEnv(t, router.DefaultSettings())
+			e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`),
+				reply(200, "text/event-stream", sseBody(`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`)))
+			if _, err := e.create(t, hook.CallTypeResponses, tc.body); err != nil {
+				t.Fatal(err)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 || len(e.rec.successes) != 1 {
+				t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+			}
+			failed, served := e.rec.failures[0].Payload, e.rec.successes[0].Payload
+			if failed.ModelID != "gpt-dep" || failed.ModelGroup != "gpt" || bool(failed.Stream) {
+				t.Errorf("failure logged on %s of %s, stream %v", failed.ModelID, failed.ModelGroup, failed.Stream)
+			}
+			if (tc.model != "" && served.ModelID != tc.model) || served.ModelGroup != tc.group {
+				t.Errorf("success logged on %s of %s", served.ModelID, served.ModelGroup)
+			}
+			for _, p := range []*callback.StandardLoggingPayload{failed, served} {
+				for _, k := range []string{"num_retries", "fallbacks"} {
+					if _, ok := p.ModelParameters[k]; ok {
+						t.Errorf("%s logged with %s", p.Status, k)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A call no attempt served is logged with its first attempt's failure.
+func TestRouterLogsTheFirstFailureWhenAllFail(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"first"}}`),
+		reply(503, "application/json", `{"error":{"message":"last"}}`))
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0,"fallbacks":["gpt-b"]}`); err == nil {
+		t.Fatal("want the failure")
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+		t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+	}
+	if p := e.rec.failures[0].Payload; p.ModelID != "gpt-dep" || p.ErrorInformation.ErrorCode != "500" {
+		t.Errorf("logged %s on %s", p.ErrorInformation.ErrorCode, p.ModelID)
+	}
+}

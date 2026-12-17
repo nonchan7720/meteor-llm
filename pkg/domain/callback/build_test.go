@@ -261,7 +261,7 @@ func TestNewPayloadMidStreamCut(t *testing.T) {
 	err := &hook.ServiceError{Service: "openai", StatusCode: 500, Class: "MidStreamFallbackError", Message: "cut"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
 		Request: req, Err: err, Provider: "openai",
-		Estimated: true, PromptTokens: 9, CompletionTokens: 1,
+		Counted: &callback.CountedUsage{Prompt: 9, Completion: 1},
 	}))
 	for path, want := range map[string]string{
 		"error_information.error_class":               `"MidStreamFallbackError"`,
@@ -275,6 +275,34 @@ func TestNewPayloadMidStreamCut(t *testing.T) {
 		"metadata.usage_object.total_tokens":          `10`,
 		"metadata.usage_object.prompt_tokens_details": `null`,
 		"response": `{}`,
+	} {
+		if g := lookup(got, path); g != want {
+			t.Errorf("%s: %s, want %s", path, g, want)
+		}
+	}
+}
+
+// TestNewPayloadDroppedStream: a stream whose connection dropped is logged with httpx's ReadError,
+// which LiteLLM does not attribute to the provider, and the usage read from the stream so far, with
+// the details LiteLLM reads from a stream's chunks.
+func TestNewPayloadDroppedStream(t *testing.T) {
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group", Body: map[string]any{"messages": []any{}}}
+	err := &hook.ServiceError{Service: "anthropic", StatusCode: 500, Class: "ReadError", Message: "dropped"}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{
+		Request: req, Err: err, Provider: "anthropic",
+		Counted: &callback.CountedUsage{Prompt: 14, CacheRead: 2, Completion: 1, Read: true},
+	}))
+	for path, want := range map[string]string{
+		"error_information.error_class":                   `"ReadError"`,
+		"error_information.error_code":                    `""`,
+		"error_information.llm_provider":                  `""`,
+		"error_information.normalized_error":              `"500_PROVIDER_CONNECTION_ERROR"`,
+		"custom_llm_provider":                             `"anthropic"`,
+		"prompt_tokens":                                   `14`,
+		"completion_tokens":                               `1`,
+		"total_tokens":                                    `15`,
+		"metadata.usage_object.prompt_tokens_details":     `{"audio_tokens":null,"cache_creation_tokens":0,"cache_write_tokens":0,"cached_tokens":2,"image_tokens":null,"initial_prompt_tokens":null,"text_tokens":12,"video_tokens":null}`,
+		"metadata.usage_object.completion_tokens_details": `{"accepted_prediction_tokens":null,"audio_tokens":null,"image_tokens":null,"reasoning_tokens":0,"rejected_prediction_tokens":null,"text_tokens":1,"video_tokens":null}`,
 	} {
 		if g := lookup(got, path); g != want {
 			t.Errorf("%s: %s, want %s", path, g, want)

@@ -26,6 +26,24 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
+		reason: "to fix: a Bedrock stream whose connection broke or timed out is logged with the exception the " +
+			"client's stream ends with (APIConnectionError, Timeout, InternalServerError) and no usage; LiteLLM " +
+			"logs httpx's ReadError / ReadTimeout with the usage so far",
+		paths: []string{"$.log[0].error_information.*", "$.log[0].prompt_tokens", "$.log[0].completion_tokens",
+			"$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+		tests: []string{"TestBedrockClaude/messages/stream-stalled", "TestBedrockClaude/messages/stream-dropped",
+			"TestBedrockConverse/responses-nova/stream-stalled", "TestBedrockConverse/responses-nova/stream-dropped",
+			"TestBedrockConverse/messages-nova/stream-stalled", "TestBedrockConverse/messages-nova/stream-dropped"},
+	},
+	{
+		reason: "a Messages stream the provider ends with an error event, relayed as it came, is logged as the " +
+			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
+		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
+			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+		tests: []string{"TestRouterMidStream/messages/before-content-no-fallback", "TestRouterMidStream/messages/after-content"},
+	},
+	{
 		reason: "usage-based-routing-v2: a deployment with rpm N takes N calls a minute; LiteLLM's selection " +
 			"leaves it out once N-1 are counted (rpm + 1 >= N), one call short of what its own pre-call check admits",
 		paths: []string{"$.responses[1].*", "$.upstream[1]"},
@@ -205,7 +223,9 @@ var known = []knownDiff{
 		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
 			"translated for the provider",
 		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
-		tests: []string{"TestCrossFormat/", "TestBedrockConverse/"},
+		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
+			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
 	},
 	{
 		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
