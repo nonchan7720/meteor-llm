@@ -145,8 +145,10 @@ var known = []knownDiff{
 	},
 	{
 		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +
-			"(Claude 4.5 and later); meteor-llm sends the ttl the client asked for and lets Bedrock answer",
-		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl"},
+			"(Claude 4.5 and later), and drops it from the messages it logs too (it edits them in place); " +
+			"meteor-llm sends the ttl the client asked for, lets Bedrock answer, and logs it",
+		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl",
+			"$.log[*].messages[*].content[*].cache_control.ttl"},
 		tests: []string{"TestBedrockClaude/"},
 	},
 	{
