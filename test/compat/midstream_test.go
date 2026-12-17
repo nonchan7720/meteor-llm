@@ -3,6 +3,7 @@
 package compat_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,9 @@ data: {"type":"error","sequence_number":5,"code":"rate_limit_exceeded","message"
 // anthropicStreamOverloaded is the error event of a Messages stream the provider could not finish.
 const anthropicStreamOverloaded = `event: error
 data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+
+// anthropicPing is a Messages stream's keepalive, sent on its own.
+const anthropicPing = "event: ping\ndata: {\"type\": \"ping\"}\n\n"
 
 // openAIStreamBackup is the stream of the group a cut stream falls back to.
 var openAIStreamBackup = strings.NewReplacer(
@@ -72,6 +76,24 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)),
 				streamReply(cutStream(openAIStreamBackup, 2, openAIStreamError))},
+			logs: 1,
+		},
+		{
+			// the fallback refuses the continuation: the stream ends with the cut
+			name: "responses/after-text-fallback-refuses",
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
+			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
+		},
+		{
+			// the fallback answers the continuation without a stream
+			name: "responses/after-text-fallback-not-streamed",
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
+			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// the fallback's stream is cut after text too: it continues one fallback further
@@ -180,6 +202,30 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded)),
 				streamReply(cutStream(anthropicStreamBackup, 2, anthropicStreamOverloaded))},
+		},
+		{
+			// a keepalive went out before the failure: the answer has started, and the fallback's
+			// refusal ends it
+			name: "messages/ping-then-fallback-refuses",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
+			replies: []reply{streamReply(anthropicPing + "compat:stall 300ms\n\n" + cutStream(anthropicStream, 1, anthropicStreamOverloaded)),
+				errorReply(http.StatusInternalServerError, anthropicError500, nil)},
+		},
+		{
+			// the fallback refuses: the client gets the error the stream was cut for
+			name: "messages/before-content-fallback-refuses",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
+			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded)),
+				errorReply(http.StatusInternalServerError, anthropicError500, nil)},
+		},
+		{
+			name: "responses/before-output-fallback-refuses",
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
+			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
 		},
 		{
 			name: "messages/dropped-before-content",

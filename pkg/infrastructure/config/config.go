@@ -95,6 +95,8 @@ type ModelParams struct {
 	// StreamTimeout replaces Timeout for a stream when set.
 	StreamTimeout Number            `yaml:"stream_timeout"`
 	ExtraHeaders  map[string]string `yaml:"extra_headers"`
+	// BaseModel is the model the deployment serves, when its name does not say.
+	BaseModel string `yaml:"base_model"`
 	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
 	// refusing them, unless a call says otherwise.
 	DropParams any `yaml:"drop_params"`
@@ -464,6 +466,11 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			DropParams:    drop,
 			AWS:           m.LiteLLMParams.aws(),
 		})
+		infoBase, _ := m.ModelInfo["base_model"].(string)
+		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
+		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
+			out[len(out)-1].AssistantPrefill = &v
+		}
 		routing, err := m.routing()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))

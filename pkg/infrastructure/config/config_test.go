@@ -222,6 +222,30 @@ func TestDeployment(t *testing.T) {
 	}
 }
 
+// A deployment's base_model (model_info's, else litellm_params') and model_info's
+// supports_assistant_prefill say what model it serves, as LiteLLM reads them.
+func TestDeploymentModelInfo(t *testing.T) {
+	cfg, err := config.Parse([]byte(`model_list:
+  - {model_name: a, litellm_params: {model: openai/x, api_key: k, base_model: claude-p}, model_info: {base_model: claude-i, supports_assistant_prefill: false}}
+  - {model_name: b, litellm_params: {model: openai/y, api_key: k, base_model: claude-p}}
+  - {model_name: c, litellm_params: {model: openai/z, api_key: k}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds[0].BaseModel != "claude-i" || ds[0].AssistantPrefill == nil || *ds[0].AssistantPrefill ||
+		ds[1].BaseModel != "claude-p" || ds[1].AssistantPrefill != nil || ds[2].BaseModel != "" {
+		t.Errorf("deployments %+v", ds)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+}
+
 // The example in the repository root stays a valid config.
 func TestExampleConfig(t *testing.T) {
 	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {

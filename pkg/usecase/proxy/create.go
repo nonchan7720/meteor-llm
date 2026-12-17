@@ -124,11 +124,18 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	c.stream = cs
 	res, err := c.s.router.Run(ctx, call, c.attemptStream)
 	if err != nil {
-		if ce, ok := errors.AsType[*cutError](err); ok && cs.failedBeforeOutput(ctx, ce) {
+		if ce, ok := errors.AsType[*cutError](err); ok {
+			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
+				return err
+			}
+		}
+		if cs.started {
+			// a keepalive started the response: it ends with the failure
+			cs.failStarted(ctx, err)
 			return nil
 		}
 		if _, ok := errors.AsType[*streamStartFailure](err); ok {
-			cs.attempted()
+			cs.attempted(cs.fallbacks)
 		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
@@ -166,6 +173,11 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	c.endpoint = resp.URL
 	if !c.streamed(resp) {
+		if c.continuation != nil {
+			// a response that is not a stream cannot continue one
+			_ = resp.Body.Close()
+			return &notStreamed{d.Provider}
+		}
 		c.plain = resp
 		return nil
 	}
@@ -403,8 +415,8 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	body := maps.Clone(c.req.Body)
 	if c.continued != nil {
 		body = maps.Clone(c.continued)
-		if c.in.CallType == hook.CallTypeResponses && c.deployment.Provider == llm.ProviderAnthropic &&
-			responsesbridge.TakesPrefill(c.deployment.UpstreamModel) {
+		if c.in.CallType == hook.CallTypeResponses &&
+			responsesbridge.TakesPrefill(cmp.Or(c.deployment.BaseModel, c.deployment.Model()), c.deployment.AssistantPrefill) {
 			body = c.continuation.Prefilled(body)
 		}
 	}

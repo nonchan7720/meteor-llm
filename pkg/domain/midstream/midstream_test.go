@@ -131,7 +131,7 @@ func TestContinue(t *testing.T) {
 		t.Fatal("the request was changed")
 	}
 	// cut again: the text so far goes on, and the limits shrink by the new text only
-	again, ok := c.Next(got, " friend ", words)
+	again, ok := c.Next(got, "Hello there friend ", words)
 	if !ok {
 		t.Fatal("not continued again")
 	}
@@ -272,6 +272,18 @@ func TestStitchSeam(t *testing.T) {
 	}
 	if got := delta(" "); got != " " {
 		t.Fatalf("third %q", got)
+	}
+}
+
+// The text the client got: every text delta as it was sent, the seam left out.
+func TestStitchText(t *testing.T) {
+	s := midstream.NewStitch()
+	ev := func(d string) { s.Event([]byte(`{"type":"response.output_text.delta","delta":` + quote(d) + `}`)) }
+	ev("Hello ")
+	s.Adopt(s.Text(), nil)
+	ev(" there")
+	if got := s.Text(); got != "Hello there" {
+		t.Fatalf("%q", got)
 	}
 }
 

@@ -30,20 +30,7 @@ func Parts(err error) (status int, message string, fields map[string]any) {
 
 // described is Parts of one of the proxy's errors, ok false for any other error.
 func described(err error) (status int, message string, fields map[string]any, ok bool) {
-	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
-		msg, f := e.MessageAndFields()
-		return orDefault(e.StatusCode, http.StatusBadRequest), msg, f, true
-	}
-	if e, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
-		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil, true
-	}
-	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
-		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
-	}
-	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
-		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
-	}
-	return 0, "", nil, false
+	return hook.Describe(err)
 }
 
 // logInternal logs err if it is none of the proxy's errors (the client sees only a bare 500).

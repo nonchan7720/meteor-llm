@@ -116,16 +116,16 @@ func NewContinuation(body map[string]any) *Continuation {
 }
 
 // Next is the request asking a fallback to continue, after body (the request last sent) was cut
-// once it streamed text; tokens counts the tokens of a text. The input becomes the original one,
-// then the text so far as the assistant's, then a request to continue it; the output limits shrink
-// by the text's tokens. ok is false when the request may not be continued: it constrains the output
+// once it streamed text; text is all the text the client got so far, and tokens counts the tokens
+// of a text. The input becomes the original one, then the text as the assistant's, then a request
+// to continue it; the output limits shrink by the tokens of the text body's stream added. ok is false when the request may not be continued: it constrains the output
 // (a format, a forced tool call, several choices) or its limits are spent.
 func (c *Continuation) Next(body map[string]any, text string, tokens func(string) int) (map[string]any, bool) {
 	if constrained(body) {
 		return nil, false
 	}
 	next := maps.Clone(body)
-	used := tokens(text)
+	used := tokens(strings.TrimPrefix(text, c.text))
 	if !reduce(next, used) {
 		return nil, false
 	}
@@ -136,7 +136,7 @@ func (c *Continuation) Next(body map[string]any, text string, tokens func(string
 		}
 		next["extra_body"] = extra
 	}
-	c.text += text
+	c.text = text
 	next["input"] = append(inputItems(c.input),
 		map[string]any{"type": "message", "role": "assistant", "content": []any{
 			map[string]any{"type": "output_text", "text": c.text},

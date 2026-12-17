@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -114,4 +115,30 @@ type ProxyError struct {
 
 func (e *ProxyError) Error() string {
 	return fmt.Sprintf("%d: %s", e.StatusCode, e.Message)
+}
+
+// Describe is the status, message and structured detail (if any) the client gets of one of the
+// proxy's errors; ok is false for any other error.
+func Describe(err error) (status int, message string, fields map[string]any, ok bool) {
+	if e, ok := errors.AsType[*HTTPError](err); ok {
+		msg, f := e.MessageAndFields()
+		return orDefault(e.StatusCode, http.StatusBadRequest), msg, f, true
+	}
+	if e, ok := errors.AsType[*GuardrailRaisedError](err); ok {
+		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil, true
+	}
+	if e, ok := errors.AsType[*ServiceError](err); ok {
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
+	}
+	if e, ok := errors.AsType[*ProxyError](err); ok {
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
+	}
+	return 0, "", nil, false
+}
+
+func orDefault(status, def int) int {
+	if status == 0 {
+		return def
+	}
+	return status
 }

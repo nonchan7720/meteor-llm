@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 )
@@ -21,10 +22,15 @@ type Stitch struct {
 	adopted bool
 	seam    string
 	partial *Usage
+	// text is the text the client got
+	text strings.Builder
 }
 
 // NewStitch starts a stream's stitching.
 func NewStitch() *Stitch { return &Stitch{last: -1} }
+
+// Text is the text the client got, of every stream.
+func (s *Stitch) Text() string { return s.text.String() }
 
 // Last is the last sequence number sent, -1 before any.
 func (s *Stitch) Last() int64 { return s.last }
@@ -67,6 +73,9 @@ func (s *Stitch) Event(data []byte) []byte {
 	switch ev["type"] {
 	case "response.output_text.delta":
 		changed = s.trimSeam(ev) || changed
+		if delta, ok := ev["delta"].(string); ok {
+			s.text.WriteString(delta)
+		}
 	case "response.completed", "response.incomplete", "response.failed":
 		changed = s.addUsage(ev) || changed
 	}
