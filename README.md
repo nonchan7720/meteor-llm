@@ -6,6 +6,22 @@
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と、AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 
+## インストール
+
+[GitHub Releases](https://github.com/nonchan7720/meteor-llm/releases) に Linux / macOS / Windows（amd64・arm64）のバイナリがあります。コンテナイメージは `ghcr.io/nonchan7720/meteor-llm`（linux/amd64・linux/arm64）です。
+
+```bash
+docker run --rm -p 4000:4000 -v "$PWD/config.yaml:/config.yaml:ro" \
+  ghcr.io/nonchan7720/meteor-llm:latest proxy -c /config.yaml
+```
+
+- **イメージ:** [distroless](https://github.com/GoogleContainerTools/distroless) の static をベースにしています。シェルはなく、nonroot ユーザーで動きます。既定のコマンドは `proxy` です。
+- **タグ:**
+  - リリースごとに `X.Y.Z`・`X.Y`・`latest` を付けます。
+  - `main` への push ごとに開発版 `X.Y.Z-dev.<commit>` も出します（`latest` は付けません）。
+- **ライセンス表記:** アーカイブとイメージ（`/usr/share/doc/meteor-llm/`）には、`LICENSE` と、同梱する Go モジュールのライセンスをまとめた `THIRD_PARTY_NOTICES.md` を入れています。
+- **バージョン:** `meteor-llm version`（または `--version`）で表示します。
+
 ## 使い方
 
 ```bash
@@ -124,8 +140,21 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ```bash
 mise install          # ツールチェーン
-mise run ci           # tidy / vet / lint / test / build（GitHub Actions でも同じものを実行）
+mise run ci           # tidy / vet / lint / test / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
 ```
+
+### リリース
+
+リリースは [release-please](https://github.com/googleapis/release-please) と [GoReleaser](https://goreleaser.com/) で作ります（`.github/workflows/release.yml`）。
+
+- **リリース PR:** release-please が Conventional Commits の PR タイトル（squash したコミット）からリリース PR を作り、更新し続けます。
+- **リリースされるもの:** リリース PR をマージすると、release-please がタグ `vX.Y.Z` と GitHub Release を作ります。GoReleaser がそこにバイナリを付け、イメージを GHCR に push します。
+- **開発版:** それ以外の `main` への push ごとに、開発版 `v<最新の版>-dev.<commit>` をプレリリースとして出します。
+- **必要な設定:** ワークフローは GitHub App のトークンを使います。リポジトリの secrets `RELEASE_PLEASE_CLIENT_ID` と `RELEASE_PLEASE_APP_PRIVATE_PEM` に設定してください。
+- **ローカルでの確認:**
+  - `mise run release:snapshot`: 公開せずに `dist/` にアーカイブとイメージを作ります（Docker と buildx が必要）。
+  - `mise run release:check`: 設定を検査します。
+- **ライセンス表記:** `THIRD_PARTY_NOTICES.md` は `mise run licenses` で作り直します。依存を変えたら更新してください（`mise run ci` が古いままなら失敗させます）。
 
 ### Coding agent 向けツール
 
