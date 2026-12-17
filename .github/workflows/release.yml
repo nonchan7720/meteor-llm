@@ -1,0 +1,97 @@
+name: release
+
+# release-please keeps a release PR open from Conventional Commits; merging it tags vX.Y.Z and
+# creates the GitHub release, and goreleaser then attaches the binaries and pushes the image to
+# ghcr.io/nonchan7720/meteor-llm. Every other push builds a prerelease v<manifest>-dev.<short sha>
+# (and its image, without the latest tag).
+on:
+  push:
+    branches: [main, "release/v[0-9]*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false # never interrupt a half-published release
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {} # everything goes through the GitHub App token
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # an App token (not GITHUB_TOKEN) so the release PR triggers ci
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_PEM }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write # release branch, tag, GitHub release
+          permission-pull-requests: write # release PR
+          permission-issues: write # release PR labels
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please/config.json
+          manifest-file: release-please/manifest.json
+          target-branch: ${{ github.ref_name }}
+
+  goreleaser:
+    needs: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout; the release is written with the App token
+      packages: write # push the image to ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # goreleaser reads tags
+          ref: ${{ needs.release-please.outputs.releases_created == 'true' && needs.release-please.outputs.tag_name || github.sha }}
+          persist-credentials: false
+      # Go and goreleaser pinned in mise.toml
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          install_args: go aqua:goreleaser/goreleaser
+          cache: false # build release binaries from a clean toolchain
+      - name: Tag dev build
+        if: needs.release-please.outputs.releases_created != 'true'
+        run: |
+          BASE=$(jq -r '."."' release-please/manifest.json)
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          git tag "v${BASE}-dev.${SHORT_SHA}"
+      # a multi-platform image needs a BuildKit builder (the docker driver builds one platform);
+      # the Dockerfile only copies the binaries, so no emulation is needed. BuildKit pinned by digest.
+      - name: Set up the image builder
+        run: |
+          docker buildx create --use --name meteor-llm --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          docker buildx inspect --bootstrap
+      - name: Log in to ghcr.io
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ secrets.RELEASE_PLEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_PEM }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write # GitHub release and its assets
+      - name: goreleaser
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          CONFIG: ${{ needs.release-please.outputs.releases_created == 'true' && '.goreleaser.yaml' || '.goreleaser.prerelease.yaml' }}
+        run: goreleaser release --clean --config "$CONFIG"
+      - name: Log out of ghcr.io
+        if: always()
+        run: docker logout ghcr.io
