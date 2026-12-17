@@ -222,7 +222,7 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 }
 
 // parallelLimit is LiteLLM's calculate_max_parallel_requests of litellm_params: the
-// max_parallel_requests, else the rpm, else the tpm as tpm/1000*6 and at least 1; nil when none is
+// max_parallel_requests, else the rpm, else the tpm as tpm/1000*6 (1 instead of 0); nil when none is
 // set. A limit of n.5 lets n+1 calls in, and a negative one none, as LiteLLM's comparison does.
 func parallelLimit(maxParallel float64, set bool, rpm, tpm any) *int {
 	limit := func(f float64) *int {
@@ -239,7 +239,10 @@ func parallelLimit(maxParallel float64, set bool, rpm, tpm any) *int {
 		return limit(n)
 	}
 	if n, ok := number(tpm); ok && tpm != nil {
-		return new(max(1, int(n/1000*6)))
+		if limit := int(n / 1000 * 6); limit != 0 {
+			return new(limit)
+		}
+		return new(1)
 	}
 	return nil
 }

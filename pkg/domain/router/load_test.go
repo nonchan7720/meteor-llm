@@ -180,3 +180,36 @@ func TestMaxParallelRequestsLimit(t *testing.T) {
 		}
 	}
 }
+
+// Least-busy counts a pick a full deployment refused as busy for the rest of the call, so the retry
+// goes to the deployment with room; the refusal does not cool the full deployment down.
+func TestLeastBusyRetriesAFullDeploymentElsewhere(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{limited("g", "a", 1), dep("g", "b")}, leastBusy())
+	first, second := served(t, r, router.Call{Group: "g"}), served(t, r, router.Call{Group: "g"})
+	sc := &script{}
+	res, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(3)}, sc.attempt)
+	if err != nil || !slices.Equal(sc.got, []string{"b"}) || res.Retries != 1 {
+		t.Fatalf("%+v %v %v, want b on the first retry", res, err, sc.got)
+	}
+	if len(c.slept) != 1 || c.slept[0] != 0 {
+		t.Errorf("slept %v, want one retry at once", c.slept)
+	}
+	res.Done()
+	first.Done()
+	second.Done()
+	if res := served(t, r, router.Call{Group: "g"}); res.Deployment.ID != "a" {
+		t.Errorf("picked %s once idle, want a: it is not cooling down", res.Deployment.ID)
+	}
+}
+
+// An attempt that panics ends the call on its deployment all the same.
+func TestPanicEndsTheCall(t *testing.T) {
+	r, _ := newRouter(t, []llm.Deployment{limited("g", "a", 1)}, router.DefaultSettings())
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = r.Run(context.Background(), router.Call{Group: "g"}, func(context.Context, llm.Deployment, map[string]any) error {
+			panic("boom")
+		})
+	}()
+	served(t, r, router.Call{Group: "g", NumRetries: new(0)})
+}

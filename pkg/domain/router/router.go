@@ -93,6 +93,9 @@ type pickInput struct {
 	skip map[string]bool
 	// pinned is a deployment the call must stay on (the one holding a previous response).
 	pinned string
+	// refused are the call's picks full deployments refused, by deployment id: least-busy counts
+	// them in flight.
+	refused map[string]int
 }
 
 // candidates are the deployments of the group a call may go to, and the group's cooldowns.
@@ -141,6 +144,9 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	}
 	choose := func(inFlight []int) int {
 		if strategy == LeastBusy {
+			for i, d := range healthy {
+				inFlight[i] += in.refused[d.ID]
+			}
 			return leastBusy(inFlight)
 		}
 		return r.shuffle(healthy)

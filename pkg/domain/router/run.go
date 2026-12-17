@@ -66,7 +66,7 @@ func (r Result) Done() {
 // the failure of the group asked for, except along the group's own order tiers, which return the
 // last one.
 func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, error) {
-	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}}
+	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}, refused: map[string]int{}}
 	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
 	return res, unmarked(err)
 }
@@ -91,6 +91,8 @@ type walk struct {
 	attempt Attempt
 	// tried are the fallback targets already attempted, by id
 	tried map[string]bool
+	// refused are the picks of the call a full deployment refused, by deployment id
+	refused map[string]int
 }
 
 // level is one level of the walk: the group it serves (or an order tier of it), the request
@@ -345,16 +347,29 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 // try picks a deployment and sends the call to it, recording how it went. A call it served is in
 // flight until done; a pick that failed for want of a deployment returns a zero one.
 func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(), error) {
+	in.refused = w.refused
 	d, done, err := r.pick(ctx, in, cmp.Or(w.call.Strategy, r.settings.Strategy))
 	if err != nil {
+		if d.ID != "" {
+			// a full deployment: least-busy counts it busy for the rest of the call, as LiteLLM's
+			// reservation of a pick that never started does
+			w.refused[d.ID]++
+		}
 		return d, nil, err
 	}
+	served := false
+	// the call ends on the deployment however the attempt does, a panic included, unless it served
+	defer func() {
+		if !served {
+			done()
+		}
+	}()
 	if err := w.attempt(ctx, d, params); err != nil {
-		done()
 		r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
 		return d, nil, err
 	}
 	r.succeeded(ctx, d)
+	served = true
 	return d, done, nil
 }
 

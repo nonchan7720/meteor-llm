@@ -55,6 +55,8 @@ type call struct {
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
+	// done ends the call on the deployment the router picked (see router.Result.Done).
+	done func()
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -117,7 +119,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		// a during_call passthrough guardrail is answered as a pre_call one is
 		return c.blockOr(ctx, w, err)
 	}
-	// the call is in flight on the deployment until its response is written
+	// the call is in flight on the deployment until its response is read: a stream to its end
+	c.done = res.Done
 	defer res.Done()
 	defer func() { _ = resp.Body.Close() }()
 	c.routed(w, res)
@@ -509,6 +512,9 @@ func errorMessage(body []byte) string {
 func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse) error {
 	raw, err := io.ReadAll(resp.Body)
 	c.completionStart = time.Now()
+	// the body is in hand: the deployment is done with the call, as LiteLLM's slot and least-busy
+	// count are, before the guardrails and hooks run
+	c.done()
 	if err != nil {
 		return unreachable(ctx, c.deployment.Provider, err)
 	}
