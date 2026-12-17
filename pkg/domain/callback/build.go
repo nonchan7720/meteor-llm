@@ -266,7 +266,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", new("")
 		}
 		switch {
-		case errClass == "BedrockError" || errClass == "HTTPException" || strings.HasPrefix(errClass, "Proxy"):
+		case errClass == "BedrockError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
 			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
 			p.ErrorInformation.LLMProvider = new("")
 		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):

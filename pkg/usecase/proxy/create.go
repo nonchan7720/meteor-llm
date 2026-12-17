@@ -561,7 +561,11 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	if err == nil {
 		return resp, nil
 	}
-	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if hook.ProxyClass(he.Class) {
+			// the proxy's own check, which LiteLLM makes before it routes: no deployment takes it
+			return nil, router.Final(err)
+		}
 		// refused before it was sent: no failure of the deployment
 		return nil, router.Unsent(err)
 	}

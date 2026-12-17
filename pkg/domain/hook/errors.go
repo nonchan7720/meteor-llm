@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // HTTPError is an error with the HTTP status and detail the client receives (FastAPI's HTTPException,
@@ -39,6 +40,10 @@ const (
 	// UnsupportedParamsError is refused so.
 	RefusedBeforeProvider
 )
+
+// ProxyClass is whether class is one of LiteLLM's ProxyException family: a refusal of the proxy's
+// own checks (a missing required parameter, ...), which LiteLLM raises before it routes the call.
+func ProxyClass(class string) bool { return strings.HasPrefix(class, "Proxy") }
 
 // RefusalOf is how far LiteLLM gets with a call it refuses with err.
 func RefusalOf(err error) Refusal {
