@@ -70,23 +70,25 @@ func (s *SharedState) Cooldowns(ctx context.Context, ids []string, now time.Time
 		if err != nil || c.remaining(now) <= 0 {
 			continue
 		}
-		s.memory.SetCooldown(ctx, id, c)
-		out[id] = c
+		out[id] = s.memory.backfill(id, c, now)
 	}
 	return out
 }
 
+// SetCooldown shares the cooldown even when the call that caused it has ended (its client went
+// away), as LiteLLM writes it from its own task.
 func (s *SharedState) SetCooldown(ctx context.Context, id string, c Cooldown) {
 	s.memory.SetCooldown(ctx, id, c)
 	// LiteLLM's SET EX takes whole seconds: a cooldown under one fails there and stays in the process
 	if ttl := time.Duration(c.CooldownTime) * time.Second; ttl >= time.Second {
-		_ = s.store.SetEX(ctx, cooldownKey(id), c.Encode(), ttl)
+		_ = s.store.SetEX(context.WithoutCancel(ctx), cooldownKey(id), c.Encode(), ttl)
 	}
 }
 
+// AddFailure counts the failure in the store even when its call has ended, like SetCooldown.
 func (s *SharedState) AddFailure(ctx context.Context, key string, window time.Duration, now time.Time) int {
 	own := s.memory.AddFailure(ctx, key, window, now)
-	n, err := s.store.IncrBy(ctx, key, 1, window)
+	n, err := s.store.IncrBy(context.WithoutCancel(ctx), key, 1, window)
 	if err != nil {
 		return own
 	}

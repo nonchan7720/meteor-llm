@@ -95,3 +95,48 @@ func TestBreaker(t *testing.T) {
 		t.Fatalf("after a probe that worked: %v", err)
 	}
 }
+
+// A call its caller gave up on says nothing of Redis: it neither resets the failures counted nor
+// closes the breaker as a half-open probe.
+func TestBreakerIgnoresCancelledCalls(t *testing.T) {
+	s, m, now := newStore(t, "")
+	ctx := context.Background()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	m.Close()
+	for range 4 {
+		_, _ = s.MGet(ctx, []string{"k"})
+	}
+	_, _ = s.MGet(cancelled, []string{"k"})
+	if _, err := s.MGet(ctx, []string{"k"}); errors.Is(err, redisstore.ErrOpen) {
+		t.Fatal("open before the fifth failure")
+	}
+	if _, err := s.MGet(ctx, []string{"k"}); !errors.Is(err, redisstore.ErrOpen) {
+		t.Fatalf("a cancelled call reset the failures: %v", err)
+	}
+	*now = now.Add(time.Minute)
+	if _, err := s.MGet(cancelled, []string{"k"}); errors.Is(err, redisstore.ErrOpen) {
+		t.Fatal("no probe after the minute")
+	}
+	if _, err := s.MGet(ctx, []string{"k"}); err == nil || errors.Is(err, redisstore.ErrOpen) {
+		t.Fatalf("after a cancelled probe: %v, want another probe (Redis is still down)", err)
+	}
+	if _, err := s.MGet(ctx, []string{"k"}); !errors.Is(err, redisstore.ErrOpen) {
+		t.Fatalf("after the failed probe: %v, want the breaker open again", err)
+	}
+}
+
+// A URL names the password; a username the URL leaves out comes from the options, as redis-py's
+// from_url takes it.
+func TestURLUsername(t *testing.T) {
+	m := miniredis.RunT(t)
+	m.RequireUserAuth("u", "p")
+	s, err := redisstore.New(redisstore.Options{URL: "redis://:p@" + m.Addr() + "/0", Username: "u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.Ping(context.Background()); err != nil {
+		t.Errorf("ping: %v", err)
+	}
+}

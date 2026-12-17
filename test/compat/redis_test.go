@@ -14,9 +14,9 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// cooldownValue is the text of a cooldown in Redis: Python's json.dumps of LiteLLM's
-// CooldownCacheValue, its keys in this order.
-var cooldownValue = regexp.MustCompile(`^\{"exception_received": "(?:[^"\\]|\\.)*", "status_code": "\d{3}", "timestamp": \d+\.\d+, "cooldown_time": [\d.]+\}$`)
+// cooldownValue is the text of the 30 s cooldowns of a rate limit in Redis: Python's json.dumps of
+// LiteLLM's CooldownCacheValue, its keys in this order, and a whole cooldown_time written as an int.
+var cooldownValue = regexp.MustCompile(`^\{"exception_received": "(?:[^"\\]|\\.)*", "status_code": "429", "timestamp": \d+\.\d+, "cooldown_time": 30\}$`)
 
 // TestRouterSharesRedis runs LiteLLM and meteor-llm on one Redis: a deployment one of them cools
 // down is not called by the other, and the failures both count add up to one allowed_fails.
@@ -24,6 +24,10 @@ func TestRouterSharesRedis(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
 	t.Cleanup(func() { _ = rdb.Close() })
 	ctx := context.Background()
+	// what an earlier run (within the cooldowns) or another user of the Redis left
+	if err := rdb.FlushDB(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
 	trip := []reply{
 		errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"}),
 		errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"}),
@@ -81,10 +85,10 @@ func TestRouterSharesRedis(t *testing.T) {
 		failed := []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)}
 		counter := "deployment:router-shared-fails:allowed_fails:generic"
 		call(t, litellmRedis, body, failed...)
-		litellmRead := time.Now()
 		if v := waitKey(t, rdb, counter); v != "1" {
 			t.Fatalf("after litellm's failure %s = %s", counter, v)
 		}
+		litellmRead := time.Now() // LiteLLM may read the cooldown until it has counted the failure
 		if err := rdb.Get(ctx, "deployment:router-shared-fails:cooldown").Err(); !errors.Is(err, redis.Nil) {
 			t.Fatalf("one failure cooled the deployment down (%v)", err)
 		}

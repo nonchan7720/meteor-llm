@@ -22,17 +22,23 @@ type store struct {
 	ttls   map[string]time.Duration
 	reads  [][]string
 	down   bool
+	// duringRead runs while MGet reads, as another call of the instance would.
+	duringRead func()
 }
 
 func newStore() *store { return &store{values: map[string]string{}, ttls: map[string]time.Duration{}} }
 
 var errDown = errors.New("store down")
 
-func (s *store) MGet(_ context.Context, keys []string) (map[string]string, error) {
+func (s *store) MGet(ctx context.Context, keys []string) (map[string]string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.down {
+		s.mu.Unlock()
 		return nil, errDown
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
 	}
 	s.reads = append(s.reads, keys)
 	out := map[string]string{}
@@ -41,24 +47,36 @@ func (s *store) MGet(_ context.Context, keys []string) (map[string]string, error
 			out[k] = v
 		}
 	}
+	during := s.duringRead
+	s.duringRead = nil
+	s.mu.Unlock()
+	if during != nil {
+		during() // after the values were read, before they arrive
+	}
 	return out, nil
 }
 
-func (s *store) SetEX(_ context.Context, key, value string, ttl time.Duration) error {
+func (s *store) SetEX(ctx context.Context, key, value string, ttl time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.down {
 		return errDown
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.values[key], s.ttls[key] = value, ttl
 	return nil
 }
 
-func (s *store) IncrBy(_ context.Context, key string, by float64, ttl time.Duration) (float64, error) {
+func (s *store) IncrBy(ctx context.Context, key string, by float64, ttl time.Duration) (float64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.down {
 		return 0, errDown
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
 	var n float64
 	if v, ok := s.values[key]; ok {
@@ -137,6 +155,40 @@ func TestSharedCooldownReads(t *testing.T) {
 	want := []string{"deployment:a:cooldown,deployment:b:cooldown", "deployment:b:cooldown"}
 	if got := st.readKeys(); !slices.Equal(got, want) {
 		t.Errorf("reads %q, want %q", got, want)
+	}
+}
+
+// A cooldown the instance sets while it reads the store wins over what the read brings back (an
+// older one of another instance), as LiteLLM keeps memory written since the read began.
+func TestSharedCooldownSetDuringARead(t *testing.T) {
+	st := newStore()
+	s := router.NewSharedState(st)
+	ctx := context.Background()
+	other := router.Cooldown{StatusCode: "500", Timestamp: float64(t0.Unix()) - 3, CooldownTime: 5}
+	st.values["deployment:d1:cooldown"] = other.Encode()
+	own := router.Cooldown{StatusCode: "429", Timestamp: float64(t0.Unix()), CooldownTime: 60}
+	st.duringRead = func() { s.SetCooldown(ctx, "d1", own) }
+	if got := s.Cooldowns(ctx, []string{"d1"}, t0); got["d1"] != own {
+		t.Errorf("read %v, want the instance's own %v", got["d1"], own)
+	}
+	if got := s.Cooldowns(ctx, []string{"d1"}, t0.Add(10*time.Second)); got["d1"] != own {
+		t.Errorf("after the other's ended: %v, want the instance's own", got)
+	}
+}
+
+// A call that ends (its client went away) still shares the cooldown and the failure it caused.
+func TestSharedWritesOutliveTheCall(t *testing.T) {
+	st := newStore()
+	s := router.NewSharedState(st)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.SetCooldown(ctx, "d1", router.Cooldown{Timestamp: float64(t0.Unix()), CooldownTime: 5})
+	if _, ok := st.values["deployment:d1:cooldown"]; !ok {
+		t.Error("the cooldown of a cancelled call was not shared")
+	}
+	s.AddFailure(ctx, "deployment:d1:allowed_fails", 5*time.Second, t0)
+	if st.values["deployment:d1:allowed_fails"] != "1" {
+		t.Error("the failure of a cancelled call was not shared")
 	}
 }
 

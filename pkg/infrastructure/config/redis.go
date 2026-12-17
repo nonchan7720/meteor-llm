@@ -3,11 +3,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
 )
 
@@ -17,6 +19,12 @@ type Redis struct {
 	// Inferred is a Redis only the REDIS_* variables name: like LiteLLM, the proxy uses it only if
 	// it answers at start, and keeps its state in the process otherwise.
 	Inferred bool
+	// Unusable is why an inferred Redis is not used (a cluster, a variable that does not parse, a
+	// coordination Redis LiteLLM would take instead): the proxy warns and keeps its state in the
+	// process, as LiteLLM never fails to start for an inferred Redis.
+	Unusable error
+	// Warnings are the settings left out (cache_kwargs meteor-llm has no equivalent of).
+	Warnings []string
 }
 
 // defaultRedisPort is redis-py's.
@@ -24,42 +32,81 @@ const defaultRedisPort = "6379"
 
 // Redis is the Redis the router shares its state through, as LiteLLM's router finds it:
 // router_settings' redis_url, or redis_host and redis_port, with redis_password, redis_db and
-// cache_kwargs; the REDIS_* variables fill in what those leave out. Without one, the Redis REDIS_HOST
-// or REDIS_URL names (LiteLLM's last resort for its coordination Redis). nil when there is none.
+// cache_kwargs; the REDIS_* variables fill in what those leave out. Without one, the Redis REDIS_URL
+// or REDIS_HOST names (LiteLLM's last resort for its coordination Redis). nil when there is none.
 // env looks a variable up.
 func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 	rs := c.RouterSettings
 	if rs.RedisURL != "" || rs.RedisHost != "" && rs.RedisPort != nil {
 		return explicitRedis(rs, env)
 	}
-	for _, name := range []string{"REDIS_CLUSTER_NODES", "REDIS_SENTINEL_NODES"} {
-		if _, ok := env(name); ok {
-			return nil, fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
-		}
+	if err := c.coordinationRedis(); err != nil {
+		return &Redis{Inferred: true, Unusable: err}, nil
 	}
-	host, hasHost := env("REDIS_HOST")
+	if err := clusterEnv(env); err != nil {
+		return &Redis{Inferred: true, Unusable: err}, nil
+	}
 	url, hasURL := env("REDIS_URL")
+	host, hasHost := env("REDIS_HOST")
 	if !hasHost && !hasURL {
 		return nil, nil
 	}
-	var o redisstore.Options
-	if hasHost {
-		port, ok := env("REDIS_PORT")
-		if !ok {
-			port = defaultRedisPort
+	r := &Redis{Inferred: true}
+	o := &r.Options
+	if err := redisEnv(o, env); err != nil {
+		r.Unusable = err
+		return r, nil
+	}
+	if hasURL {
+		// redis-py takes a URL over a host, and the URL's password and db over the others
+		o.URL, o.Password, o.DB, o.TLS = url, "", 0, false
+		return r, nil
+	}
+	port, ok := env("REDIS_PORT")
+	if !ok {
+		port = defaultRedisPort
+	}
+	o.Addr = net.JoinHostPort(host, port)
+	return r, nil
+}
+
+// coordinationRedis is why the REDIS_* variables are not LiteLLM's coordination Redis: a
+// general_settings.coordination_redis or a litellm_settings.cache in Redis, which LiteLLM takes
+// first and meteor-llm does not read.
+func (c *Config) coordinationRedis() error {
+	if v := c.GeneralSettings.Unsupported["coordination_redis"]; v != nil {
+		return errors.New("general_settings.coordination_redis is not supported")
+	}
+	ls := c.LiteLLMSettings.Unsupported
+	if cache, _ := ls["cache"].(bool); cache {
+		params, _ := ls["cache_params"].(map[string]any)
+		if typ, _ := params["type"].(string); typ == "" || typ == "redis" || typ == "redis-semantic" {
+			return errors.New("the Redis of litellm_settings.cache is not supported")
 		}
-		o.Addr = net.JoinHostPort(host, port)
-	} else {
-		o.URL = url
 	}
-	if err := redisEnv(&o, env); err != nil {
-		return nil, err
+	return nil
+}
+
+// clusterEnv is the error of a Redis cluster or Sentinel the variables name, which LiteLLM connects
+// to in place of a single Redis.
+func clusterEnv(env func(string) (string, bool)) error {
+	for _, name := range []string{"REDIS_CLUSTER_NODES", "REDIS_SENTINEL_NODES"} {
+		if _, ok := env(name); ok {
+			return fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
+		}
 	}
-	return &Redis{Options: o, Inferred: true}, nil
+	return nil
 }
 
 func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, error) {
-	var o redisstore.Options
+	if err := clusterEnv(env); err != nil {
+		return nil, err
+	}
+	r := &Redis{}
+	o := &r.Options
+	if err := redisEnv(o, env); err != nil {
+		return nil, err
+	}
 	if rs.RedisURL != "" {
 		o.URL = rs.RedisURL
 	} else {
@@ -68,9 +115,6 @@ func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, 
 			return nil, err
 		}
 		o.Addr = net.JoinHostPort(rs.RedisHost, strconv.Itoa(port))
-		if err := redisEnv(&o, env); err != nil {
-			return nil, err
-		}
 		if rs.RedisPassword != "" {
 			o.Password = rs.RedisPassword
 		}
@@ -80,21 +124,18 @@ func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, 
 			}
 		}
 	}
-	if o.URL != "" {
-		// a URL names everything but these (LiteLLM drops host, port, db and password next to it)
-		var envOnly redisstore.Options
-		if err := redisEnv(&envOnly, env); err != nil {
-			return nil, err
-		}
-		o.TLS, o.Timeout = envOnly.TLS, envOnly.Timeout
-	}
-	if err := cacheKwargs(&o, rs.CacheKwargs); err != nil {
+	if err := cacheKwargs(r, rs.CacheKwargs); err != nil {
 		return nil, err
 	}
-	return &Redis{Options: o}, nil
+	if o.URL != "" {
+		// a URL names its password and db (LiteLLM drops the others next to it), and TLS by its scheme
+		o.Password, o.DB, o.TLS = "", 0, false
+	}
+	return r, nil
 }
 
-// redisEnv sets what the REDIS_* variables name, as LiteLLM layers them under its settings.
+// redisEnv sets what the REDIS_* variables name, as LiteLLM layers them under its settings
+// (REDIS_SOCKET_TIMEOUT never reaches RedisCache, which passes its own 5 s).
 func redisEnv(o *redisstore.Options, env func(string) (string, bool)) error {
 	if v, ok := env("REDIS_USERNAME"); ok {
 		o.Username = v
@@ -110,27 +151,39 @@ func redisEnv(o *redisstore.Options, env func(string) (string, bool)) error {
 		o.DB = n
 	}
 	if v, ok := env("REDIS_SSL"); ok {
-		flag, ok := llm.ParseFlag(v)
-		if !ok {
-			return fmt.Errorf("REDIS_SSL %q is not true or false", v)
-		}
-		o.TLS = flag
-	}
-	if v, ok := env("REDIS_SOCKET_TIMEOUT"); ok {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return fmt.Errorf("REDIS_SOCKET_TIMEOUT %q is not a number", v)
-		}
-		o.Timeout = time.Duration(f * float64(time.Second))
+		o.TLS = redisBool(v)
 	}
 	return nil
 }
 
+// redisBool is LiteLLM's reading of ssl: a string is true for true, 1 and yes, any other value by
+// its truth.
+func redisBool(v any) bool {
+	switch v := v.(type) {
+	case string:
+		switch strings.ToLower(v) {
+		case "true", "1", "yes":
+			return true
+		}
+		return false
+	case bool:
+		return v
+	case int:
+		return v != 0
+	case float64:
+		return v != 0
+	}
+	return v != nil
+}
+
 // cacheKwargs sets the RedisCache arguments of router_settings.cache_kwargs meteor-llm connects
-// with; any other is an error, not a setting left out silently.
-func cacheKwargs(o *redisstore.Options, kw map[string]any) error {
+// with. A cluster or Sentinel is an error; any other argument (connection tuning such as
+// max_connections) is left out with a warning.
+func cacheKwargs(r *Redis, kw map[string]any) error {
+	o := &r.Options
 	var errs []error
-	for k, v := range kw {
+	for _, k := range slices.Sorted(maps.Keys(kw)) {
+		v := kw[k]
 		name := "router_settings.cache_kwargs." + k
 		var err error
 		switch k {
@@ -143,11 +196,7 @@ func cacheKwargs(o *redisstore.Options, kw map[string]any) error {
 		case "db":
 			o.DB, err = redisInt(name, v)
 		case "ssl":
-			flag, ok := llm.ParseFlag(fmt.Sprint(v))
-			if !ok {
-				err = fmt.Errorf("%s %v is not true or false", name, v)
-			}
-			o.TLS = flag
+			o.TLS = redisBool(v)
 		case "socket_timeout":
 			f, ok := redisNumber(v)
 			if !ok {
@@ -157,7 +206,7 @@ func cacheKwargs(o *redisstore.Options, kw map[string]any) error {
 		case "startup_nodes", "sentinel_nodes", "service_name", "sentinel_password":
 			err = fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
 		default:
-			err = fmt.Errorf("%s is not supported", name)
+			r.Warnings = append(r.Warnings, name+" is not supported: left out")
 		}
 		errs = append(errs, err)
 	}

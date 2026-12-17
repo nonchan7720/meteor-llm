@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func env(vars map[string]string) func(string) (string, bool) {
 
 // The router shares its state through the Redis router_settings names (a URL, or a host and a
 // port), with cache_kwargs over it and the REDIS_* variables under it; without one, through the
-// Redis REDIS_HOST or REDIS_URL names, if it answers.
+// Redis REDIS_URL or REDIS_HOST names, if it answers.
 func TestRedis(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -32,12 +33,30 @@ func TestRedis(t *testing.T) {
 			map[string]string{"REDIS_PASSWORD": "env", "REDIS_USERNAME": "u", "REDIS_URL": "redis://ignored"},
 			&config.Redis{Options: redisstore.Options{Addr: "r:6380", Username: "u", Password: "p", DB: 2}}},
 		{"url", `{redis_url: "rediss://h:1/0"}`, nil, &config.Redis{Options: redisstore.Options{URL: "rediss://h:1/0"}}},
+		// a URL names TLS by its scheme alone; its password and db are its own, a username it may leave out
+		{"url and the rest", `{redis_url: "redis://h:1/0", redis_password: p, cache_kwargs: {ssl: true}}`,
+			map[string]string{"REDIS_SSL": "true", "REDIS_USERNAME": "u", "REDIS_PASSWORD": "e", "REDIS_DB": "3"},
+			&config.Redis{Options: redisstore.Options{URL: "redis://h:1/0", Username: "u"}}},
 		{"cache_kwargs", `{redis_host: r, redis_port: "6379", cache_kwargs: {namespace: litellm, ssl: true, password: kw, socket_timeout: 2.5}}`,
 			map[string]string{"REDIS_SSL": "false"},
 			&config.Redis{Options: redisstore.Options{Addr: "r:6379", Password: "kw", TLS: true, Namespace: "litellm", Timeout: 2500 * time.Millisecond}}},
+		// RedisCache passes its own socket_timeout (5 s): REDIS_SOCKET_TIMEOUT does not reach it
+		{"socket timeout from env", `{redis_host: r, redis_port: 1}`, map[string]string{"REDIS_SOCKET_TIMEOUT": "1"},
+			&config.Redis{Options: redisstore.Options{Addr: "r:1"}}},
+		// LiteLLM reads REDIS_SSL as true for true, 1 and yes alone, and anything else as false
+		{"ssl words", `{redis_host: r, redis_port: 1}`, map[string]string{"REDIS_SSL": "on"},
+			&config.Redis{Options: redisstore.Options{Addr: "r:1"}}},
+		{"ssl yes", `{redis_host: r, redis_port: 1, cache_kwargs: {ssl: "Yes"}}`, nil,
+			&config.Redis{Options: redisstore.Options{Addr: "r:1", TLS: true}}},
+		// connection tuning meteor-llm has no equivalent of is left out, with a warning
+		{"other cache_kwargs", `{redis_host: r, redis_port: 1, cache_kwargs: {max_connections: 3}}`, nil,
+			&config.Redis{Options: redisstore.Options{Addr: "r:1"}, Warnings: []string{"router_settings.cache_kwargs.max_connections is not supported: left out"}}},
 		{"env host", ``, map[string]string{"REDIS_HOST": "e", "REDIS_PASSWORD": "p", "REDIS_SSL": "True"},
 			&config.Redis{Options: redisstore.Options{Addr: "e:6379", Password: "p", TLS: true}, Inferred: true}},
 		{"env url", ``, map[string]string{"REDIS_URL": "redis://e:7/1"},
+			&config.Redis{Options: redisstore.Options{URL: "redis://e:7/1"}, Inferred: true}},
+		// redis-py takes the URL over the host
+		{"env url and host", ``, map[string]string{"REDIS_URL": "redis://e:7/1", "REDIS_HOST": "h"},
 			&config.Redis{Options: redisstore.Options{URL: "redis://e:7/1"}, Inferred: true}},
 	} {
 		cfg := load(t, "model_list: []\nrouter_settings: "+orEmpty(tc.settings)+"\n")
@@ -46,7 +65,7 @@ func TestRedis(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
-		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
 		}
 		if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
@@ -55,23 +74,51 @@ func TestRedis(t *testing.T) {
 	}
 }
 
-// What meteor-llm cannot connect to (a cluster, Sentinel, a cache_kwargs it does not know) is an
-// error, not a Redis left unshared.
+// What meteor-llm cannot connect to (a cluster, Sentinel), when the config names it, is an error,
+// not a Redis left unshared.
 func TestRedisUnsupported(t *testing.T) {
-	for _, settings := range []string{
-		`{redis_host: r, redis_port: 1, cache_kwargs: {startup_nodes: [{host: a, port: 1}]}}`,
-		`{redis_host: r, redis_port: 1, cache_kwargs: {sentinel_nodes: [[a, 1]]}}`,
-		`{redis_host: r, redis_port: 1, cache_kwargs: {max_connections: 3}}`,
-		`{redis_host: r, redis_port: nope}`,
+	for _, tc := range []struct {
+		settings string
+		env      map[string]string
+	}{
+		{`{redis_host: r, redis_port: 1, cache_kwargs: {startup_nodes: [{host: a, port: 1}]}}`, nil},
+		{`{redis_host: r, redis_port: 1, cache_kwargs: {sentinel_nodes: [[a, 1]]}}`, nil},
+		{`{redis_host: r, redis_port: nope}`, nil},
+		// LiteLLM's router builds a cluster from REDIS_CLUSTER_NODES even next to a host
+		{`{redis_host: r, redis_port: 1}`, map[string]string{"REDIS_CLUSTER_NODES": `[{"host": "a", "port": 1}]`}},
+		{`{redis_url: "redis://r:1"}`, map[string]string{"REDIS_SENTINEL_NODES": `[["a", 1]]`}},
 	} {
-		cfg := load(t, "model_list: []\nrouter_settings: "+settings+"\n")
-		if got, err := cfg.Redis(env(nil)); err == nil {
-			t.Errorf("%s: %+v, want an error", settings, got)
+		cfg := load(t, "model_list: []\nrouter_settings: "+tc.settings+"\n")
+		if got, err := cfg.Redis(env(tc.env)); err == nil {
+			t.Errorf("%s: %+v, want an error", tc.settings, got)
 		}
 	}
-	cfg := load(t, "model_list: []\n")
-	if got, err := cfg.Redis(env(map[string]string{"REDIS_CLUSTER_NODES": "[]"})); err == nil {
-		t.Errorf("REDIS_CLUSTER_NODES: %+v, want an error", got)
+}
+
+// A Redis only the environment names, which meteor-llm cannot use, leaves the state in the process
+// (with a warning) instead of stopping the proxy, as LiteLLM's inferred coordination Redis does.
+// So does a coordination Redis LiteLLM would take over the variables, which meteor-llm does not read.
+func TestRedisInferredUnusable(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		env    map[string]string
+	}{
+		{"", map[string]string{"REDIS_CLUSTER_NODES": "[]"}},
+		{"", map[string]string{"REDIS_HOST": "h", "REDIS_DB": "x"}},
+		{"general_settings: {coordination_redis: {host: c}}\n", map[string]string{"REDIS_HOST": "h"}},
+		{"general_settings: {coordination_redis: {host: c}}\n", nil},
+		{"litellm_settings: {cache: true}\n", map[string]string{"REDIS_HOST": "h"}},
+	} {
+		cfg := load(t, "model_list: []\n"+tc.config)
+		got, err := cfg.Redis(env(tc.env))
+		if err != nil || got == nil || !got.Inferred || got.Unusable == nil {
+			t.Errorf("%q %v: %+v, %v; want an inferred Redis that is not usable", tc.config, tc.env, got, err)
+		}
+	}
+	// a cache in S3 is not LiteLLM's coordination Redis: the variables name it
+	cfg := load(t, "model_list: []\nlitellm_settings: {cache: true, cache_params: {type: s3}}\n")
+	if got, err := cfg.Redis(env(map[string]string{"REDIS_HOST": "h"})); err != nil || got == nil || got.Unusable != nil {
+		t.Errorf("s3 cache: %+v, %v", got, err)
 	}
 }
 

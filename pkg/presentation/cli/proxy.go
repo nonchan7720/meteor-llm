@@ -100,16 +100,32 @@ func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (
 	if err != nil || rc == nil {
 		return nil, err
 	}
+	for _, w := range rc.Warnings {
+		logger.Warn(w)
+	}
+	// LiteLLM never fails to start for a Redis only the environment names: it stays in memory
+	inMemory := func(err error) (*redisstore.Store, error) {
+		logger.Warn("the REDIS_* variables name a Redis this proxy cannot use: the router keeps its state in this process", "err", err)
+		return nil, nil
+	}
+	if rc.Unusable != nil {
+		return inMemory(rc.Unusable)
+	}
 	store, err := redisstore.New(rc.Options, redisstore.WithLogger(logger))
 	if err != nil {
+		if rc.Inferred {
+			return inMemory(err)
+		}
 		return nil, err
 	}
 	if rc.Inferred {
 		ping, cancel := context.WithTimeout(ctx, inferredRedisPing)
 		defer cancel()
 		if err := store.Ping(ping); err != nil {
-			logger.Warn("the REDIS_* variables name a Redis that does not answer: the router keeps its state in this process", "err", err)
-			return nil, store.Close()
+			if cerr := store.Close(); cerr != nil {
+				logger.Warn("closing the Redis connections", "err", cerr)
+			}
+			return inMemory(err)
 		}
 	}
 	logger.Info("the router shares its state through Redis")

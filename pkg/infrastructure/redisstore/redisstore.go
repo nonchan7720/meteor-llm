@@ -74,6 +74,9 @@ func New(o Options, opts ...Option) (*Store, error) {
 		if ro, err = redis.ParseURL(o.URL); err != nil {
 			return nil, fmt.Errorf("redis url: %w", err)
 		}
+		if ro.Username == "" {
+			ro.Username = o.Username
+		}
 	} else {
 		ro = &redis.Options{Addr: o.Addr, Username: o.Username, Password: o.Password, DB: o.DB}
 	}
@@ -87,6 +90,8 @@ func New(o Options, opts ...Option) (*Store, error) {
 	ro.DialTimeout, ro.ReadTimeout, ro.WriteTimeout = timeout, timeout, timeout
 	// like redis-py, a failed call or dial is not retried: the breaker counts it
 	ro.MaxRetries, ro.DialerRetries = -1, 1
+	// a caller's deadline (the 2 s ping at start) bounds the call, not only the timeouts above
+	ro.ContextTimeoutEnabled = true
 	s := &Store{client: redis.NewClient(ro), namespace: o.Namespace, log: slog.New(slog.DiscardHandler), now: time.Now}
 	for _, opt := range opts {
 		opt(s)
@@ -186,11 +191,13 @@ func (s *Store) allow() bool {
 }
 
 func (s *Store) done(err error) {
-	if errors.Is(err, context.Canceled) {
-		err = nil // the caller gave up: says nothing of Redis
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if errors.Is(err, context.Canceled) {
+		// the caller gave up: says nothing of Redis, and a probe it was lets the next call probe
+		s.probing = false
+		return
+	}
 	if err == nil {
 		if !s.openUntil.IsZero() {
 			s.log.Info("redis answers again: the router shares its state again")
