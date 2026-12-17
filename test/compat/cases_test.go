@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // compatCase is one request sent to both proxies.
@@ -139,6 +141,22 @@ func TestNative(t *testing.T) {
 		{
 			name:    "responses/text",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			// the response's deployment is in the group asked for: the call stays on it
+			name: "responses/previous-response-same-group",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-pair","input":"Say hello","previous_response_id":"` +
+				llm.EncodeResponseID("openai", "gpt-pair-b", "resp_prev") + `"}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			// the response's deployment is in another group: the call goes to the group asked for
+			name: "responses/previous-response-other-group",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Say hello","previous_response_id":"` +
+				llm.EncodeResponseID("openai", "gpt-pair-b", "resp_prev") + `"}`},
 			replies: []reply{jsonReply(openAIText)},
 			logs:    1,
 		},

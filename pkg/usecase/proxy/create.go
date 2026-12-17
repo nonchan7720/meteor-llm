@@ -114,9 +114,10 @@ func (c *call) parse() error {
 		return badRequest(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model))
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
-		// the response id names the deployment that holds the conversation
+		// the response id names the deployment that holds the conversation: the call stays on it
+		// when it is in the model group asked for, as LiteLLM's router pins it
 		if d, ok := llm.DecodeResponseID(prev); ok {
-			if pinned, ok := c.s.deployments.FindByID(d.ModelID); ok {
+			if pinned, ok := c.s.deployments.FindByID(d.ModelID); ok && pinned.ModelName == model {
 				dep = pinned
 			}
 			body["previous_response_id"] = d.ResponseID
