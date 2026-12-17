@@ -145,7 +145,11 @@ func (l *latencies) choose(group string, candidates []llm.Deployment, stream boo
 		return 0, false
 	}
 	lowest := slices.MinFunc(room, func(a, b ranked) int { return cmpFloat(a.latency, b.latency) }).latency
-	band := slices.DeleteFunc(room, func(x ranked) bool { return x.latency > lowest+lowest*args.LowestLatencyBuffer })
+	// a negative buffer leaves no deployment in the band: then any deployment with room will do
+	band := slices.DeleteFunc(slices.Clone(room), func(x ranked) bool { return x.latency > lowest+lowest*args.LowestLatencyBuffer })
+	if len(band) == 0 {
+		band = room
+	}
 	return band[int(random()*float64(len(band)))].index, true
 }
 

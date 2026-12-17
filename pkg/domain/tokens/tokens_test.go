@@ -20,6 +20,18 @@ func TestInputOfAnUnknownBlock(t *testing.T) {
 	}
 }
 
+// A tool added by its definition is not counted (LiteLLM renders it as OpenAI's function namespace):
+// the request is estimated at 0.
+func TestInputOfAToolDefinition(t *testing.T) {
+	body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "text", "text": "hi"},
+		map[string]any{"type": "tool_addition", "tool": map[string]any{"type": "tool_definition", "definition": map[string]any{"name": "f"}}},
+	}}}}
+	if got := tokens.NewCounter(runes).Input(hook.CallTypeAnthropicMessages, body); got != 0 {
+		t.Errorf("%d, want 0", got)
+	}
+}
+
 // runes counts a character a token.
 func runes(text string) int { return utf8.RuneCountInString(text) }
 

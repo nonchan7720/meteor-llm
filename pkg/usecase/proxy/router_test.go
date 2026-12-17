@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -301,6 +302,45 @@ func TestRouterTokenCounter(t *testing.T) {
 		}
 		if req, _ := e.gw.last(t); req.Deployment.ID != tc.want {
 			t.Errorf("%s: went to %s, want %s", tc.name, req.Deployment.ID, tc.want)
+		}
+	}
+}
+
+// The tokens counted are the answer's in the client's format: a Converse answer's camelCase usage
+// counts. A body that is not JSON is passed on but teaches the router nothing.
+func TestRouterLearnsFromTheTranslatedAnswer(t *testing.T) {
+	nova := []llm.Deployment{
+		{ModelName: "nova", ID: "nova-1", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
+		{ModelName: "nova", ID: "nova-2", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
+	}
+	for _, tc := range []struct {
+		strategy, body, second string
+	}{
+		{router.UsageBasedV2, `{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn",` +
+			`"usage":{"inputTokens":10,"outputTokens":90,"totalTokens":100}}`, "nova-2"},
+		// unmeasured, nova-1 is still tried first
+		{router.LatencyBased, `not json`, "nova-1"},
+	} {
+		e := newEnv(t)
+		s := router.DefaultSettings()
+		s.Strategy = tc.strategy
+		r, err := router.New(nova, s, router.WithRandom(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.svc = proxy.New(llm.NewDeployments(nova), e.gw, nil, e.cbs, proxy.WithRouter(r))
+		for range 2 {
+			e.gw.reply = reply(200, "application/json", tc.body)
+			if _, err := e.create(t, hook.CallTypeResponses, `{"model":"nova","input":"x"}`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got []string
+		for _, req := range e.gw.reqs {
+			got = append(got, req.Deployment.ID)
+		}
+		if !slices.Equal(got, []string{"nova-1", tc.second}) {
+			t.Errorf("%s: calls went to %v, want nova-1 then %s", tc.strategy, got, tc.second)
 		}
 	}
 }

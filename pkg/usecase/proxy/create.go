@@ -554,12 +554,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var body map[string]any
-	decodeErr := dec.Decode(&body)
-	// the body is in hand: the deployment is done with the call, as LiteLLM's slot and least-busy
-	// count are, before the guardrails and hooks run
-	c.done(c.answered(body))
-	if decodeErr != nil || body == nil {
-		// not a JSON object: nothing to check or rewrite
+	if err := dec.Decode(&body); err != nil || body == nil {
+		// not a JSON object: nothing to check or rewrite, and no answer the router learns from
+		c.done(router.Outcome{})
 		c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
 		_, _ = w.Write(raw)
 		c.logSuccess(ctx)
@@ -572,6 +569,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		}
 		changed = true
 	}
+	// the answer is in hand, in the client's format: the deployment is done with the call, as
+	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
+	c.done(c.answered(body))
 	c.response = body
 	changed = c.encodeResponseID(body) || changed
 

@@ -1,7 +1,9 @@
 package tokenizer_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -54,6 +56,33 @@ func TestInputMatchesLiteLLM(t *testing.T) {
 		}
 		if got := counter.Input(tc.ct, body); got != tc.want {
 			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// LiteLLM's estimates of Messages requests with images of each format it reads, documents, server
+// tool blocks and tool changes (testdata/gen says how they were made). Only a PDF LiteLLM cannot
+// read is among them: one it can is priced by its pages there, as one image here.
+func TestMessagesMatchLiteLLM(t *testing.T) {
+	golden, err := os.ReadFile("testdata/litellm_messages.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name     string
+		Messages []any
+		Tokens   int
+	}
+	d := json.NewDecoder(bytes.NewReader(golden))
+	d.UseNumber()
+	if err := d.Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	counter := tokens.NewCounter(tokenizer.Cl100k)
+	for _, tc := range cases {
+		got := counter.Input(hook.CallTypeAnthropicMessages, map[string]any{"messages": tc.Messages})
+		if got != tc.Tokens {
+			t.Errorf("%s: %d, want %d", tc.Name, got, tc.Tokens)
 		}
 	}
 }

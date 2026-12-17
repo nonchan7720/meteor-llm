@@ -49,7 +49,7 @@ func TestLatencyBuffer(t *testing.T) {
 	for _, tc := range []struct {
 		buffer float64
 		want   string
-	}{{0, "a"}, {0.5, "b"}} {
+	}{{0, "a"}, {0.5, "b"}, {-0.5, "b"}} { // a negative buffer leaves the band empty: any deployment
 		s := strategy(router.LatencyBased)
 		s.StrategyArgs.LowestLatencyBuffer = tc.buffer
 		r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
@@ -80,8 +80,8 @@ func TestLatencyStreamByTimeToFirstToken(t *testing.T) {
 	}
 }
 
-// A timeout sets the deployment back as if it took 1000 seconds; a call given up teaches nothing.
-func TestLatencyTimeoutAndGivenUp(t *testing.T) {
+// A timeout sets the deployment back as if it took 1000 seconds.
+func TestLatencyTimeout(t *testing.T) {
 	s := strategy(router.LatencyBased)
 	s.DisableCooldowns = true
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
@@ -92,10 +92,8 @@ func TestLatencyTimeoutAndGivenUp(t *testing.T) {
 	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil || !equal(sc.got, []string{"a", "b"}) {
 		t.Fatalf("%v, went to %v", err, sc.got)
 	}
-	res := served(t, r, call)
-	res.Done(router.Outcome{}) // given up: b keeps its 2 s
-	if res.Deployment.ID != "b" {
-		t.Errorf("after a's timeout picked %s, want b", res.Deployment.ID)
+	if got := answer(t, r, c, call, 0, router.Outcome{}); got != "b" {
+		t.Errorf("after a's timeout picked %s, want b", got)
 	}
 }
 
@@ -165,20 +163,39 @@ func TestUsagePicksTheFewestTokens(t *testing.T) {
 // the call is refused with a 429 that asks for a minute, retried as a provider's would be and not
 // cooled down.
 func TestUsageNoRoom(t *testing.T) {
-	a := dep("g", "a")
-	a.Routing.RPM = new(2.0)
-	r, c := newRouter(t, []llm.Deployment{a}, strategy(router.UsageBasedV2))
+	a, b := dep("g", "a"), dep("g", "b")
+	a.Routing.RPM, b.Routing.RPM = new(2.0), new(2.0)
+	s := strategy(router.UsageBasedV2)
+	s.CooldownTime = time.Hour
+	r, c := newRouter(t, []llm.Deployment{a, b}, s)
 	call := router.Call{Group: "g"}
-	answer(t, r, c, call, 0, router.Outcome{})
-	answer(t, r, c, call, 0, router.Outcome{})
+	for range 4 {
+		answer(t, r, c, call, 0, router.Outcome{})
+	}
 	sc := &script{}
 	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, sc.attempt)
 	le, ok := errors.AsType[*router.LimitError](err)
 	if !ok || le.StatusCode != 429 || le.Type != "throttling_error" || le.RetryAfterHeader() != "60" || len(sc.got) != 0 {
 		t.Fatalf("%v (sent to %v), want a 429 throttling_error asking for 60 seconds", err, sc.got)
 	}
-	// a retry waits the minute out, and the deployment was not cooled down
-	res, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(1)}, sc.attempt)
+	// the next minute has room for 2 calls on each: neither deployment was cooled down for the hour
+	c.at = c.at.Add(time.Minute)
+	served := map[string]int{}
+	for range 4 {
+		served[answer(t, r, c, router.Call{Group: "g", NumRetries: new(0)}, 0, router.Outcome{})]++
+	}
+	if served["a"] != 2 || served["b"] != 2 {
+		t.Errorf("the next minute served %v, want 2 calls on each", served)
+	}
+}
+
+// With one deployment, a retry waits the minute out.
+func TestUsageNoRoomRetry(t *testing.T) {
+	a := dep("g", "a")
+	a.Routing.RPM = new(1.0)
+	r, c := newRouter(t, []llm.Deployment{a}, strategy(router.UsageBasedV2))
+	answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{})
+	res, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(1)}, (&script{}).attempt)
 	if err != nil || res.Retries != 1 || len(c.slept) != 1 || c.slept[0] < time.Minute {
 		t.Errorf("%v: retries %d, slept %v, want one retry after a minute", err, res.Retries, c.slept)
 	}
@@ -236,5 +253,36 @@ func TestLatencyGivenUpTeachesNothing(t *testing.T) {
 	res.Done(router.Outcome{})
 	if got := answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{}); got != "a" {
 		t.Errorf("picked %s, want a (still unmeasured)", got)
+	}
+}
+
+// The input estimate is made outside the router's locks: an estimate that itself routes a call
+// does not deadlock.
+func TestEstimateOutsideTheLock(t *testing.T) {
+	for _, name := range []string{router.LatencyBased, router.UsageBasedV2} {
+		r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("h", "b")}, strategy(name))
+		done := make(chan error, 1)
+		go func() {
+			call := router.Call{Group: "g", InputTokens: func() int {
+				res, err := r.Run(context.Background(), router.Call{Group: "h"}, (&script{}).attempt)
+				if err == nil {
+					res.Done(router.Outcome{})
+				}
+				return 1
+			}}
+			res, err := r.Run(context.Background(), call, (&script{}).attempt)
+			if err == nil {
+				res.Done(router.Outcome{})
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the estimate waited for the router's lock", name)
+		}
 	}
 }

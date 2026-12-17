@@ -150,6 +150,11 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if len(healthy) == 0 {
 		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)
 	}
+	// the estimate is made before the load's lock is taken: it encodes the whole request
+	var tokens int
+	if strategy == LatencyBased || strategy == UsageBasedV2 {
+		tokens = in.tokens()
+	}
 	choose := func(inFlight []int) (int, error) {
 		switch strategy {
 		case LeastBusy:
@@ -158,13 +163,13 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 			}
 			return leastBusy(inFlight), nil
 		case LatencyBased:
-			i, ok := r.latencies.choose(in.group, healthy, in.stream, in.tokens(), r.now(), r.settings.StrategyArgs, r.random)
+			i, ok := r.latencies.choose(in.group, healthy, in.stream, tokens, r.now(), r.settings.StrategyArgs, r.random)
 			if !ok {
 				return 0, r.noDeployments(in.group, nil)
 			}
 			return i, nil
 		case UsageBasedV2:
-			return r.usage.choose(in.group, healthy, r.groups[in.group], in.tokens(), r.now(), r.random)
+			return r.usage.choose(in.group, healthy, r.groups[in.group], tokens, r.now(), r.random)
 		}
 		return r.shuffle(healthy), nil
 	}
