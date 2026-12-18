@@ -267,7 +267,7 @@ func TestBedrockStreamException(t *testing.T) {
 	f.events, f.exception = nil, [2]string{"throttlingException", "Too many requests"}
 	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}`
-	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+	if resp.StatusCode != http.StatusTooManyRequests || !resp.StreamFailed || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("exception first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}
 }
@@ -493,7 +493,7 @@ func TestBedrockUndecodableChunk(t *testing.T) {
 	f.events = []string{`[1]`, `{"type":"message_stop"}`}
 	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	wantErr := `{"type":"error","error":{"type":"api_error","message":"the Bedrock chunk is a JSON array, not an object"}}`
-	if resp.StatusCode != http.StatusInternalServerError || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+	if resp.StatusCode != http.StatusInternalServerError || !resp.StreamFailed || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("undecodable first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}
 }

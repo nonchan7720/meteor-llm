@@ -38,7 +38,8 @@ func (n *nativeStream) see(data string) {
 	if ev.Sequence != nil {
 		n.sequence = ev.Sequence
 	}
-	if ev.Response != nil && n.id == "" {
+	// the latest response's: a fallback that continued the stream sent its own
+	if ev.Response != nil && ev.Response.ID != "" {
 		n.id, n.createdAt = ev.Response.ID, ev.Response.CreatedAt
 	}
 }
@@ -46,7 +47,9 @@ func (n *nativeStream) see(data string) {
 // failure is the event ending the client's stream with the exception of status and message: the
 // Messages API's error event, the Responses API's response.failed (as LiteLLM's proxy formats an
 // exception raised while it relays a Responses stream).
-func (n *nativeStream) failure(status int, message string) sse.Event {
+// failure is the event that ends the client's stream with the failure of status and message;
+// providerCode is the code of the provider's own failure event, if one came with one.
+func (n *nativeStream) failure(status int, message, providerCode string) sse.Event {
 	name := "error"
 	var event any = messagesbridge.AnthropicError(status, message)
 	if n.ct == hook.CallTypeResponses {
@@ -59,6 +62,10 @@ func (n *nativeStream) failure(status int, message string) sse.Event {
 				"error": map[string]any{"code": responsesbridge.FailureCode(status), "message": message},
 				"model": n.model,
 			},
+		}
+		if providerCode != "" {
+			errObj := event.(map[string]any)["response"].(map[string]any)["error"].(map[string]any)
+			errObj["provider_specific_fields"] = map[string]any{"code": providerCode}
 		}
 	}
 	data, _ := translate.Marshal(event)
@@ -139,6 +146,27 @@ func inBandFailure(ct hook.CallType, service string, data []byte) error {
 		status = http.StatusInternalServerError
 	}
 	return &hook.ServiceError{Service: service, StatusCode: status, Message: message}
+}
+
+// inBandCode is the code of a Responses stream's failure event, "" when it has none.
+func inBandCode(data []byte) string {
+	var ev struct {
+		Code     any          `json:"code"`
+		Error    *streamError `json:"error"`
+		Response *struct {
+			Error *streamError `json:"error"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &ev) != nil {
+		return ""
+	}
+	switch {
+	case ev.Response != nil && ev.Response.Error != nil:
+		return codeOf(ev.Response.Error.Code)
+	case ev.Error != nil:
+		return codeOf(ev.Error.Code)
+	}
+	return codeOf(ev.Code)
 }
 
 func codeOf(v any) string {

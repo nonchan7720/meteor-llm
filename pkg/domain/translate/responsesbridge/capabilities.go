@@ -237,3 +237,17 @@ func supportsReasoningParams(model string) bool {
 	return strings.Contains(model, "claude-3-7-sonnet") || isAdaptiveThinkingModel(model) ||
 		supports(model, "supports_reasoning")
 }
+
+// TakesPrefill is whether a Claude model takes a trailing assistant turn as the start of its answer
+// (LiteLLM's deployment_takes_responses_prefill): a model named claude (with its provider, or the
+// deployment's base model) whose deployment declares it supports an assistant prefill, else whose
+// model map says so. declared is nil when the deployment does not say.
+func TakesPrefill(model string, declared *bool) bool {
+	if !strings.Contains(strings.ToLower(model), "claude") {
+		return false
+	}
+	if declared != nil {
+		return *declared
+	}
+	return supports(model, "supports_assistant_prefill")
+}

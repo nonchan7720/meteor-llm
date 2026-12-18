@@ -243,9 +243,10 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 			_ = events.Close()
 			cancel()
 			return &llm.UpstreamResponse{
-				StatusCode: http.StatusInternalServerError,
-				Header:     withContentType(header, "application/json"),
-				Body:       io.NopCloser(bytes.NewReader(anthropicError(http.StatusInternalServerError, err.Error()))),
+				StatusCode:   http.StatusInternalServerError,
+				Header:       withContentType(header, "application/json"),
+				Body:         io.NopCloser(bytes.NewReader(anthropicError(http.StatusInternalServerError, err.Error()))),
+				StreamFailed: true,
 			}, nil
 		}
 	}
@@ -256,9 +257,10 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 			e := bedrockStreamException(ae)
 			msg, _ := e.MessageAndFields()
 			return &llm.UpstreamResponse{
-				StatusCode: e.StatusCode,
-				Header:     withContentType(header, "application/json"),
-				Body:       io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
+				StatusCode:   e.StatusCode,
+				Header:       withContentType(header, "application/json"),
+				Body:         io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
+				StreamFailed: true,
 			}, nil
 		}
 	}

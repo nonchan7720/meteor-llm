@@ -126,6 +126,9 @@ func runCases(t *testing.T, cases []compatCase) {
 				w, _ := json.Marshal(want["body"])
 				g, _ := json.Marshal(got["body"])
 				t.Logf("litellm %s\nmeteor  %s", w, g)
+				w, _ = json.Marshal(want["upstream"])
+				g, _ = json.Marshal(got["upstream"])
+				t.Logf("litellm upstream %s\nmeteor  upstream %s", w, g)
 			}
 			diffs := allowed(diffJSON("$", want, got), c.allow)
 			if os.Getenv("COMPAT_LOG_DIFF") != "" {

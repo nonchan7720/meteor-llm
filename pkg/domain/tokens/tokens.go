@@ -392,3 +392,63 @@ func ImageTokens(width, height int) int {
 	tiles := ((w + tileSide - 1) / tileSide) * ((h + tileSide - 1) / tileSide)
 	return imageBase + imageTile*tiles
 }
+
+// ResponsesPrompt is the prompt of a Responses request as LiteLLM estimates the usage of a stream
+// cut short: its instructions and input as chat messages (a system message, a message per input
+// message, a tool message per tool output), counted as messages are, with the reply's overhead.
+// A request it cannot count is 0.
+func (c *Counter) ResponsesPrompt(body map[string]any) int {
+	var messages []any
+	if s, ok := body["instructions"].(string); ok && s != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": s})
+	}
+	switch input := body["input"].(type) {
+	case string:
+		messages = append(messages, map[string]any{"role": "user", "content": input})
+	case []any:
+		for _, raw := range input {
+			if m := chatMessage(raw); m != nil {
+				messages = append(messages, m)
+			}
+		}
+	}
+	n, err := c.countMessages(messages)
+	if err != nil {
+		return 0
+	}
+	return n + replyPrimer
+}
+
+// chatMessage is a Responses input item as a chat message, nil for an item with no text to count.
+func chatMessage(raw any) map[string]any {
+	item, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if item["type"] == "function_call_output" {
+		m := map[string]any{"role": "tool", "tool_call_id": item["call_id"]}
+		if s, ok := item["output"].(string); ok {
+			m["content"] = s
+		}
+		return m
+	}
+	role, ok := item["role"].(string)
+	if !ok {
+		return nil
+	}
+	m := map[string]any{"role": role}
+	switch content := item["content"].(type) {
+	case string:
+		m["content"] = content
+	case []any:
+		var blocks []any
+		for _, p := range content {
+			part, _ := p.(map[string]any)
+			if text, ok := part["text"].(string); ok {
+				blocks = append(blocks, map[string]any{"type": "text", "text": text})
+			}
+		}
+		m["content"] = blocks
+	}
+	return m
+}

@@ -148,13 +148,6 @@ var known = []knownDiff{
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
 	},
 	{
-		reason: "a stream that fails before its first chunk: LiteLLM's router has already counted the call as " +
-			"served (attempted counts 0) when its proxy reads that chunk; meteor-llm's router counts it as the " +
-			"deployment's failure. Settled with the router's handling of stream failures (R4)",
-		paths: []string{"$.header.x-litellm-attempted-fallbacks", "$.header.x-litellm-attempted-retries"},
-		tests: []string{"TestBedrockClaude/messages/stream-exception-first", "TestBedrockClaude/messages/stream-undecodable-first"},
-	},
-	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
 			"prompt-management or model-map tracking: LiteLLM's fields for those are not logged",
 		within: "$.log[",

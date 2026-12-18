@@ -74,3 +74,30 @@ func TestImageTokens(t *testing.T) {
 		}
 	}
 }
+
+// The prompt of a Responses request, counted as LiteLLM estimates a cut stream's usage: its
+// instructions and input as chat messages, each with its overhead, and the reply's.
+func TestResponsesPrompt(t *testing.T) {
+	c := tokens.NewCounter(runes)
+	for _, tt := range []struct {
+		name string
+		body map[string]any
+		want int
+	}{
+		// 3 + "user" + "hi" + 3
+		{"string", map[string]any{"input": "hi"}, 3 + 4 + 2 + 3},
+		{"instructions", map[string]any{"instructions": "be", "input": "hi"}, 3 + 6 + 2 + 3 + 4 + 2 + 3},
+		{"items", map[string]any{"input": []any{
+			map[string]any{"role": "user", "content": "hi"},
+			map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "yo"}}},
+			map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": "go"}}},
+		}}, 3 + 4 + 2 + 3 + 9 + 2 + 3 + 4 + 2 + 3},
+		{"tool output", map[string]any{"input": []any{
+			map[string]any{"type": "function_call_output", "call_id": "c", "output": "42"},
+		}}, 3 + 4 + 2 + 1 + 3},
+	} {
+		if got := c.ResponsesPrompt(tt.body); got != tt.want {
+			t.Errorf("%s: %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}

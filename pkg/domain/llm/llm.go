@@ -71,6 +71,12 @@ type Deployment struct {
 	AWS AWS
 	// Routing is how the router weighs and treats the deployment within its group.
 	Routing Routing
+	// BaseModel is the model the deployment serves, when its name does not say (model_info's
+	// base_model, else litellm_params'); empty for none.
+	BaseModel string
+	// AssistantPrefill is model_info.supports_assistant_prefill: whether the model takes a trailing
+	// assistant turn as the start of its answer. Nil for unset (the model's capabilities say).
+	AssistantPrefill *bool
 }
 
 // Routing are a deployment's router settings (LiteLLM's litellm_params and model_info).
@@ -316,6 +322,9 @@ type UpstreamResponse struct {
 	Body       io.ReadCloser
 	// URL is where the request was sent, without its query; empty when the gateway does not say.
 	URL string
+	// StreamFailed is an error response that stands for a stream the provider failed before its
+	// first event (as LiteLLM answers one).
+	StreamFailed bool
 }
 
 // Gateway sends requests to providers.
