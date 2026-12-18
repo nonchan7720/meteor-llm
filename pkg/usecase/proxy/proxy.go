@@ -57,6 +57,7 @@ type Proxy struct {
 	// costs prices the calls; spend counts their cost against the scopes their headers name (nil
 	// for none)
 	costs        *cost.Map
+	adjustments  cost.Adjustments
 	spend        *spend.Tracker
 	spendHeaders spend.Headers
 }

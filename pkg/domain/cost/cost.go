@@ -1,14 +1,19 @@
 // Package cost prices a call as LiteLLM's completion_cost does: the response's usage, billed at the
 // prices of the model's row in LiteLLM's model cost map (or of the deployment's own prices), for the
 // service tier the call was served at, the prompt band it reaches and the uplifts of a fast or
-// regional answer. Web searches add their price per search.
+// regional answer. Web searches add their price per search; a cost the provider states on the usage
+// (usage.cost) is billed instead. The cost is then discounted and marked up as litellm_settings'
+// cost_discount_config and cost_margin_config say, and itemized as LiteLLM's cost_breakdown and
+// x-litellm-response-cost* headers itemize it.
 //
-// Ported: token prices (text input, cache reads and writes by lifetime, output, reasoning) by
-// service tier and prompt band with LiteLLM's fallbacks between them, Anthropic's speed and geo and
-// Bedrock's geo uplifts, OpenAI's data residency uplifts, and web searches (Anthropic's
-// web_search_requests, the Responses API's web_search_call items) at the medium context size unless
-// the request asks for another. Not ported: audio, image and video tokens (billed as text), tiered
-// (dashscope) pricing, off-peak prices, discounts and margins, a cost the provider states itself.
+// Ported: token prices by modality (text, audio, image and video input and output, cache reads by
+// modality, explicit cache reads, cache writes by lifetime, reasoning) by service tier and prompt
+// band with LiteLLM's fallbacks between them, Anthropic's speed and geo and Bedrock's geo uplifts,
+// OpenAI's data residency uplifts, and web searches (Anthropic's web_search_requests, the Responses
+// API's web_search_call items) at the medium context size unless the request asks for another. Not
+// ported: prices by unit other than the token and the search (characters, images, seconds of audio
+// or video, which none of the APIs the proxy serves report), tiered (dashscope) pricing and off-peak
+// prices.
 package cost
 
 import (
@@ -31,24 +36,53 @@ type Input struct {
 	// response in the API's format.
 	Request  map[string]any
 	Response map[string]any
-	// APIBase is where the call went (OpenAI's regional endpoints cost more).
+	// APIBase is where the call went (OpenAI's regional endpoints cost more), Region the AWS region
+	// of a Bedrock deployment (its regional row prices the call, and its discount may be keyed on it).
 	APIBase string
+	Region  string
+	// Adjustments are the discounts and margins the cost takes.
+	Adjustments Adjustments
 }
+
+// Priced is a call's cost and how LiteLLM itemizes it (its cost_breakdown).
+type Priced struct {
+	// Cost is what the call cost, discounted and marked up; Original before.
+	Cost     float64
+	Original float64
+	// Input is what the prompt cost (its cache reads and writes included), Output the completion
+	// (its reasoning included), ToolUsage the web searches.
+	Input, Output, ToolUsage float64
+	// CacheRead, CacheCreation and Reasoning are what the cache reads, the cache writes and the
+	// reasoning tokens cost, within Input and Output; none for a cost the provider states.
+	CacheRead, CacheCreation, Reasoning float64
+	Adjusted                            Adjusted
+	// ServiceTier is the tier the call was priced at, DataResidency the residency (empty: none).
+	ServiceTier, DataResidency string
+}
+
+// providersBilledFromUsage are those whose usage.cost LiteLLM does not bill, pricing their usage
+// instead (PROVIDERS_BILLED_FROM_THEIR_OWN_USAGE_FIELDS).
+var providersBilledFromUsage = map[string]bool{"xai": true, "perplexity": true, "opencode_go": true}
 
 // ResponseCost is the call's cost in USD: 0, false when the response reports no usage or no row
 // prices the model.
 func (m *Map) ResponseCost(in Input) (float64, bool) {
+	p, ok := m.Price(in)
+	return p.Cost, ok
+}
+
+// Price prices the call as LiteLLM's completion_cost does: false when the response reports no
+// usage, or neither states its cost nor names a model a row prices.
+func (m *Map) Price(in Input) (Priced, bool) {
 	b, ok := Bill(in.API, in.Response)
 	if !ok {
-		return 0, false
+		return Priced{}, false
 	}
-	row := in.Row
+	row, model := in.Row, firstName(in.Models)
 	if row == nil {
-		models := append([]string{}, in.Models...)
-		row = m.Lookup(in.Provider, models...)
-	}
-	if row == nil {
-		return 0, false
+		if r, name := m.lookup(in.Provider, in.Region, in.Models); r != nil {
+			row, model = r, name
+		}
 	}
 	requestedTier, _ := in.Request["service_tier"].(string)
 	call := Call{Tier: BillableTier(requestedTier, b.ServedTier)}
@@ -61,7 +95,42 @@ func (m *Map) ResponseCost(in Input) (float64, bool) {
 		call.Residency = residency(in.APIBase)
 	}
 	b.Usage.SearchContext = searchContextSize(in.Request)
-	return row.Price(b.Usage, call).Total(), true
+	key := AdjustmentKey{Provider: in.Provider, Model: model, Region: in.Region}
+	p := Priced{ServiceTier: billableTierName(requestedTier, b.ServedTier), DataResidency: call.Residency}
+
+	if reported, ok := b.ReportedCost(); ok && in.Row == nil && !providersBilledFromUsage[in.Provider] {
+		// the provider's own figure, split between input and output as the row would price them
+		p.Adjusted = in.Adjustments.Adjust(reported, key)
+		p.Cost, p.Original = p.Adjusted.Cost, reported
+		p.Output = p.Cost
+		if row != nil {
+			c := row.Price(b.Usage, call)
+			if total := c.Prompt + c.Completion; total > 0 {
+				p.Input = p.Cost * (c.Prompt / total)
+				p.Output = p.Cost - p.Input
+			}
+		}
+		return p, true
+	}
+	if row == nil {
+		return Priced{}, false
+	}
+	c := row.Price(b.Usage, call)
+	p.Original = c.Total()
+	p.Input, p.Output, p.ToolUsage = c.Prompt, c.Completion, c.WebSearch
+	p.CacheRead, p.CacheCreation, p.Reasoning = c.CacheRead, c.CacheCreation, c.Reasoning
+	p.Adjusted = in.Adjustments.Adjust(p.Original, key)
+	p.Cost = p.Adjusted.Cost
+	return p, true
+}
+
+func firstName(names []string) string {
+	for _, n := range names {
+		if n != "" {
+			return n
+		}
+	}
+	return ""
 }
 
 // residency is the data residency of an OpenAI endpoint (LiteLLM's infer_openai_data_residency).
