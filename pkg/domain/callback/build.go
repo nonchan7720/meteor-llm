@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // PayloadInput is what a StandardLoggingPayload is built from.
@@ -318,30 +319,7 @@ func errorClass(status int, message string) string {
 	if strings.HasPrefix(message, "Connection error") {
 		return "APIConnectionError"
 	}
-	switch status {
-	case http.StatusBadRequest:
-		return "BadRequestError"
-	case http.StatusUnauthorized:
-		return "AuthenticationError"
-	case http.StatusForbidden:
-		return "PermissionDeniedError"
-	case http.StatusNotFound:
-		return "NotFoundError"
-	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		return "Timeout"
-	case http.StatusUnprocessableEntity:
-		return "UnprocessableEntityError"
-	case http.StatusTooManyRequests:
-		return "RateLimitError"
-	case http.StatusBadGateway:
-		return "BadGatewayError"
-	case http.StatusServiceUnavailable:
-		return "ServiceUnavailableError"
-	}
-	if status >= http.StatusInternalServerError {
-		return "InternalServerError"
-	}
-	return "APIError"
+	return llm.StatusClass(status)
 }
 
 // The stable failure codes of LiteLLM's error_normalization, by what the message says, then by status.

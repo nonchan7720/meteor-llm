@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
 // Sink is where the response goes (an http.ResponseWriter that can flush).
@@ -39,15 +40,31 @@ type CallInput struct {
 // Proxy proxies calls.
 type Proxy struct {
 	deployments *llm.Deployments
+	router      *router.Router
 	gateway     llm.Gateway
 	guardrails  []guardrail.Guardrail
 	callbacks   *callback.Manager
 }
 
+// Option sets up a Proxy.
+type Option func(*Proxy)
+
+// WithRouter serves the calls with r (the router of the same deployments) instead of a router with
+// LiteLLM's default settings.
+func WithRouter(r *router.Router) Option { return func(s *Proxy) { s.router = r } }
+
 // New returns the proxy of the deployments. Guardrails run in their order; callbacks log every call
 // and their hooks run on it.
-func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager) *Proxy {
-	return &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks}
+func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
+	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks}
+	for _, o := range opts {
+		o(s)
+	}
+	if s.router == nil {
+		// the default strategy is always valid
+		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
+	}
+	return s
 }
 
 // Models lists the model groups clients can ask for.

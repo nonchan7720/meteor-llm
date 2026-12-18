@@ -252,12 +252,102 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       timeout: 1
       extra_headers:
         x-team: compat
+  # the router's groups: each case has its own, as a cooldown outlives the case
+  - model_name: router-retry
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-retry-a
+  - model_name: router-retry
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-retry-b
+  - model_name: router-solo
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-backup
+    litellm_params:
+      model: openai/gpt-backup
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-ctx
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-client-fallback
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  - model_name: router-cool
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-cool-a
+  - model_name: router-cool
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-cool-b
+  - model_name: router-weight
+    litellm_params:
+      model: openai/gpt-light
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 0
+  - model_name: router-weight
+    litellm_params:
+      model: openai/gpt-heavy
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 3
+  - model_name: router-order
+    litellm_params:
+      model: openai/gpt-primary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 1
+  - model_name: router-order
+    litellm_params:
+      model: openai/gpt-secondary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 2
+  - model_name: router-nest-a
+    litellm_params:
+      model: openai/gpt-nest-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-nest-b
+    litellm_params:
+      model: openai/gpt-nest-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: router-nest-c
+    litellm_params:
+      model: openai/gpt-nest-c
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
 litellm_settings:
   callbacks: ["generic_api"]
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}]
+  context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 general_settings:
   master_key: {{.MasterKey}}
 `))

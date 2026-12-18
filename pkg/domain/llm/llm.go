@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,29 @@ type Deployment struct {
 	DropParams DropParams
 	// AWS are the AWS settings of a Bedrock deployment.
 	AWS AWS
+	// Routing is how the router weighs and treats the deployment within its group.
+	Routing Routing
+}
+
+// Routing are a deployment's router settings (LiteLLM's litellm_params and model_info).
+type Routing struct {
+	// Weight, RPM and TPM weigh the deployment in simple-shuffle, in that order of precedence.
+	Weight, RPM, TPM float64
+	// Order is the deployment's priority tier: the lowest order present is picked first, the next
+	// ones serve as fallbacks. Nil for none.
+	Order *int
+	// CooldownTime (model_info.cooldown_time) replaces the router's cooldown for this deployment,
+	// and a request's; ParamsCooldownTime (litellm_params.cooldown_time) yields to a request's. 0
+	// turns cooldowns of the deployment off; nil is unset.
+	CooldownTime, ParamsCooldownTime *time.Duration
+	// NumRetries replaces the router's num_retries for the calls this deployment fails. Nil for unset.
+	NumRetries *int
+	// AllowedFails is how many failures, within the cooldown window, the deployment takes before it
+	// is cooled down (model_info.allowed_fails). Nil for the router's rule.
+	AllowedFails *int
+	// AllowedFailsPolicy is the allowed fails by failure class (model_info.allowed_fails_policy,
+	// keyed by LiteLLM's field names: RateLimitErrorAllowedFails, ...).
+	AllowedFailsPolicy map[string]int
 }
 
 // ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.
@@ -145,6 +169,11 @@ type Deployments struct {
 // NewDeployments returns the deployments.
 func NewDeployments(list []Deployment) *Deployments {
 	return &Deployments{list: list}
+}
+
+// All are the deployments, in config order.
+func (d *Deployments) All() []Deployment {
+	return slices.Clone(d.list)
 }
 
 // Find is the first deployment of the model group.

@@ -1,0 +1,410 @@
+package router
+
+import (
+	"context"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// Call is a call for the router to serve.
+type Call struct {
+	// Group is the model group the client asked for.
+	Group string
+	// NumRetries, when set, replaces the router's retries (the request's num_retries).
+	NumRetries *int
+	// MaxFallbacks, when set, replaces the router's bound on how deep the fallbacks go.
+	MaxFallbacks *int
+	// Fallbacks, ContextWindowFallbacks and ContentPolicyFallbacks, when set, replace the router's
+	// lists (the request's own).
+	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks *FallbackList
+	// DisableFallbacks keeps the call within its group.
+	DisableFallbacks bool
+	// CooldownTime, when set, is how long a deployment the call fails sits out, unless the
+	// deployment's model_info sets its own.
+	CooldownTime *time.Duration
+	// Pinned is a deployment of the group the call must stay on, if any.
+	Pinned string
+}
+
+// Attempt sends the call to a deployment; params are the request parameters the fallback targets
+// override. A nil error is a call the deployment took.
+type Attempt func(ctx context.Context, d llm.Deployment, params map[string]any) error
+
+// Result is how the router served a call.
+type Result struct {
+	// Deployment served the call.
+	Deployment llm.Deployment
+	// Group is the model group that served it.
+	Group string
+	// Retries are the retries of the group that served it; MaxRetries the retries it was allowed.
+	Retries, MaxRetries int
+	// Fallbacks is how many fallbacks the call went through.
+	Fallbacks int
+}
+
+// Run serves the call as LiteLLM's Router does: within its group with retries, then along its
+// fallbacks, each target with its own retries and fallbacks. When every target fails, it returns
+// the failure of the group asked for, except along the group's own order tiers, which return the
+// last one.
+func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, error) {
+	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}}
+	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
+	return res, unmarked(err)
+}
+
+// unmarked is err without the marks Final and Unsent put on it.
+func unmarked(err error) error {
+	for {
+		switch e := err.(type) {
+		case finalError:
+			err = e.error
+		case unsentError:
+			err = e.error
+		default:
+			return err
+		}
+	}
+}
+
+// walk is a call on its way through its fallbacks: what every level of it shares.
+type walk struct {
+	call    Call
+	attempt Attempt
+	// tried are the fallback targets already attempted, by id
+	tried map[string]bool
+}
+
+// level is one level of the walk: the group it serves (or an order tier of it), the request
+// parameters the targets merged so far, and how many fallbacks deep it is.
+type level struct {
+	group  string
+	order  *int
+	params map[string]any
+	depth  int
+	pinned string
+}
+
+// lists are the fallback lists the call reads: the request's own where it gave them.
+func (w *walk) lists(s Settings) (fallbacks, contextWindow, contentPolicy FallbackList) {
+	pick := func(own *FallbackList, router FallbackList) FallbackList {
+		if own != nil {
+			return *own
+		}
+		return router
+	}
+	return pick(w.call.Fallbacks, s.Fallbacks), pick(w.call.ContextWindowFallbacks, s.ContextWindowFallbacks),
+		pick(w.call.ContentPolicyFallbacks, s.ContentPolicyFallbacks)
+}
+
+// lookup are the groups a level's fallbacks are looked up by: its own, then the one asked for.
+func (w *walk) lookup(lv level) []string {
+	if lv.group == w.call.Group {
+		return []string{lv.group}
+	}
+	return []string{lv.group, w.call.Group}
+}
+
+func (r *Router) maxFallbacks(w *walk) int {
+	if w.call.MaxFallbacks != nil {
+		return *w.call.MaxFallbacks
+	}
+	return r.settings.MaxFallbacks
+}
+
+// withFallbacks serves one level: its retries, then its fallbacks if every attempt failed.
+func (r *Router) withFallbacks(ctx context.Context, w *walk, lv level) (Result, error) {
+	res, err := r.withRetries(ctx, w, lv)
+	if err == nil {
+		return res, nil
+	}
+	return r.fallBack(ctx, w, lv, err)
+}
+
+// fallBack walks the level's fallbacks after its failure err.
+func (r *Router) fallBack(ctx context.Context, w *walk, lv level, err error) (Result, error) {
+	f := FailureOf(err)
+	if w.call.DisableFallbacks || f.final || r.badRequestWithoutFallback(f) {
+		return Result{}, err
+	}
+	steps, orderPath := r.fallbackSteps(w, lv, f)
+	res, last, ok := r.runFallbacks(ctx, w, lv, steps)
+	switch {
+	case ok:
+		return res, nil
+	case last != nil && FailureOf(last).final:
+		return Result{}, last
+	case orderPath && last != nil && !f.is("ContextWindowExceededError") && !f.is("ContentPolicyViolationError"):
+		// the group's own order tiers answer with their last failure
+		return Result{}, last
+	}
+	return Result{}, err
+}
+
+// badRequestWithoutFallback is a bad request that stays one without fallback_on_unsupported_params:
+// a parameter the provider does not take, or the provider's own 400, 413 or 422.
+func (r *Router) badRequestWithoutFallback(f Failure) bool {
+	if r.settings.FallbackOnUnsupportedParams || !f.is("BadRequestError") {
+		return false
+	}
+	if f.is("UnsupportedParamsError") {
+		return true
+	}
+	if f.is("ContextWindowExceededError") || f.is("ContentPolicyViolationError") {
+		return false
+	}
+	switch f.Status {
+	case 400, 413, 422:
+		return true
+	}
+	return false
+}
+
+// step is one step of a level's fallbacks: a target, or an order tier of the level's group.
+type step struct {
+	Target
+	order *int
+}
+
+func (s step) id() string {
+	if s.order != nil {
+		return "order:" + s.Group + ":" + strconv.Itoa(*s.order)
+	}
+	return s.Target.id()
+}
+
+// fallbackSteps are where the level goes after failure f, and whether they start with the group's
+// own order tiers: the context window or content policy chain the group has for such a failure,
+// else the group's further order tiers and its fallbacks, else its fallbacks.
+func (r *Router) fallbackSteps(w *walk, lv level, f Failure) ([]step, bool) {
+	fallbacks, contextWindow, contentPolicy := w.lists(r.settings)
+	lookup := w.lookup(lv)
+	var special []Target
+	hasSpecial := false
+	switch {
+	case f.is("ContextWindowExceededError"):
+		special, hasSpecial = contextWindow.Lookup(lookup...)
+	case f.is("ContentPolicyViolationError"):
+		special, hasSpecial = contentPolicy.Lookup(lookup...)
+	}
+	if hasSpecial {
+		return steps(special), false
+	}
+	chain, _ := fallbacks.Lookup(lookup...)
+	if orders := r.orders(lv.group); len(orders) > 1 {
+		current := orders[0]
+		if lv.order != nil {
+			current = *lv.order
+		}
+		var out []step
+		for _, o := range orders {
+			if o > current {
+				out = append(out, step{Group: lv.group, order: &o})
+			}
+		}
+		out = append(out, steps(chain)...)
+		if len(out) > 0 {
+			return out, true
+		}
+	}
+	return steps(chain), false
+}
+
+func steps(chain []Target) []step {
+	out := make([]step, 0, len(chain))
+	for _, t := range chain {
+		out = append(out, step{Target: t})
+	}
+	return out
+}
+
+// orders are the order tiers of the group's deployments, lowest first.
+func (r *Router) orders(group string) []int {
+	var out []int
+	for _, d := range r.groups[group] {
+		if o := d.Routing.Order; o != nil && !slices.Contains(out, *o) {
+			out = append(out, *o)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// runFallbacks tries the steps in turn, each with its own retries and fallbacks, skipping a target
+// the walk already tried. The depth is checked once, on entry: every step is a fallback deeper.
+// ok is a step that served the call; else last is the failure of the last step tried, if any.
+func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []step) (res Result, last error, ok bool) {
+	if lv.depth >= r.maxFallbacks(w) {
+		return Result{}, nil, false
+	}
+	w.tried[Target{Group: lv.group}.id()] = true
+	params := lv.params
+	hop := lv.depth
+	for _, s := range steps {
+		group := s.Group
+		if s.order == nil {
+			if group == lv.group && len(s.Params) == 0 {
+				continue
+			}
+			if group == "" {
+				group = lv.group
+			}
+			if !r.Has(group) {
+				continue
+			}
+		}
+		id := s.id()
+		if w.tried[id] {
+			continue
+		}
+		w.tried[id] = true
+		if len(s.Params) > 0 {
+			merged := maps.Clone(params)
+			if merged == nil {
+				merged = map[string]any{}
+			}
+			maps.Copy(merged, s.Params)
+			params = merged
+		}
+		hop++
+		res, err := r.withFallbacks(ctx, w, level{group: group, order: s.order, params: params, depth: hop})
+		if err == nil {
+			res.Fallbacks = hop
+			return res, nil, true
+		}
+		if FailureOf(err).final {
+			return Result{}, err, false
+		}
+		last = err
+	}
+	return Result{}, last, false
+}
+
+// withRetries serves one level within its group (or order tier), retrying its failures.
+func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
+	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
+	res := Result{Group: lv.group}
+	d, err := r.try(ctx, w, in, lv.params)
+	if err == nil {
+		res.Deployment = d
+		return res, nil
+	}
+	f := FailureOf(err)
+	if f.final {
+		return res, err
+	}
+	// the budget is the first failure's
+	budget, policy := r.budget(w.call, d, f, lv.group)
+	size := len(r.groups[lv.group])
+	for retry := 0; retry <= budget; retry++ {
+		healthy, _ := r.candidates(ctx, pickInput{group: lv.group, order: lv.order})
+		// a deployment whose failure no retry clears is not picked again, while others remain
+		if d.ID != "" && !f.retryStatus() {
+			in.skip[d.ID] = true
+		}
+		if !policy && !r.shouldRetry(w, f, len(healthy), size) {
+			return res, err
+		}
+		if budget == 0 {
+			return res, err
+		}
+		// LiteLLM waits once more after its last retry failed
+		if r.sleep(ctx, r.backoff(f, retry, size, len(healthy))) != nil || retry == budget {
+			return res, err
+		}
+		d, err = r.try(ctx, w, in, lv.params)
+		if err == nil {
+			res.Deployment, res.Retries, res.MaxRetries = d, retry+1, budget
+			return res, nil
+		}
+		if f = FailureOf(err); f.final {
+			return res, err
+		}
+	}
+	return res, err
+}
+
+// try picks a deployment and sends the call to it, recording how it went. A failed pick returns a
+// zero deployment.
+func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, error) {
+	d, err := r.pick(ctx, in)
+	if err != nil {
+		return llm.Deployment{}, err
+	}
+	if err := w.attempt(ctx, d, params); err != nil {
+		r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
+		return d, err
+	}
+	r.succeeded(ctx, d)
+	return d, nil
+}
+
+// budget is how many retries the level's first failure allows, and whether a retry policy set it:
+// the group's retry policy (else the router's) for the failure, unless the request turned retries
+// off; else the request's num_retries, the deployment's, the router's.
+func (r *Router) budget(call Call, d llm.Deployment, f Failure, group string) (int, bool) {
+	if call.NumRetries == nil || *call.NumRetries != 0 {
+		policy, ok := r.settings.GroupRetryPolicy[group]
+		if !ok {
+			policy = r.settings.RetryPolicy
+		}
+		if n, ok := policy.retries(f); ok {
+			return max(n, 0), true
+		}
+	}
+	switch {
+	case call.NumRetries != nil:
+		return max(*call.NumRetries, 0), false
+	case d.Routing.NumRetries != nil:
+		return max(*d.Routing.NumRetries, 0), false
+	}
+	return max(r.settings.NumRetries, 0), false
+}
+
+// shouldRetry is LiteLLM's should_retry_this_error, for a budget no retry policy set.
+func (r *Router) shouldRetry(w *walk, f Failure, healthy, size int) bool {
+	fallbacks, _, contentPolicy := w.lists(r.settings)
+	switch {
+	case f.is("ContextWindowExceededError"):
+		// only a deployment of the group not yet tried could take it, which LiteLLM knows from its
+		// pre-call checks; meteor-llm runs none
+		return false
+	case f.is("ContentPolicyViolationError") && !contentPolicy.Empty():
+		return false
+	case !f.retryable():
+		return false
+	case f.is("NotFoundError"):
+		return false
+	case f.is("RateLimitError") && healthy == 0 && !fallbacks.Empty():
+		return false
+	case (f.is("AuthenticationError") || f.is("PermissionDeniedError")) && size <= 1:
+		return false
+	}
+	return healthy > 0
+}
+
+// The bounds of the backoff.
+const (
+	maxProviderRetryAfter = 60 * time.Second
+	backoffBase           = 500 * time.Millisecond
+	maxBackoff            = 8 * time.Second
+	jitter                = 750 * time.Millisecond
+)
+
+// backoff is how long to wait before the next try: none when another deployment can take it, else
+// what the provider asked for (up to a minute), else an exponential backoff, with some jitter.
+func (r *Router) backoff(f Failure, retries, size, healthy int) time.Duration {
+	if size != 1 && healthy > 0 {
+		return 0
+	}
+	j := time.Duration(r.random() * float64(jitter))
+	if f.RetryAfter > 0 && f.RetryAfter <= maxProviderRetryAfter {
+		return f.RetryAfter + j
+	}
+	d := time.Duration(float64(backoffBase) * math.Pow(2, float64(retries)))
+	return min(max(d, r.settings.RetryAfter), maxBackoff) + j
+}

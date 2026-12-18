@@ -1,0 +1,223 @@
+package router_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+)
+
+// A fallback target walks its own fallbacks, and every target the walk tried is skipped after.
+func TestFallbackChainsNest(t *testing.T) {
+	s := router.DefaultSettings()
+	s.Fallbacks = list(t, `[{"a": ["b"]}, {"b": ["c", "a"]}]`)
+	r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c")}, s)
+	sc := &script{errs: []error{fail(500), fail(500)}}
+	res, err := r.Run(context.Background(), router.Call{Group: "a", NumRetries: new(0)}, sc.attempt)
+	if err != nil || !slices.Equal(sc.got, []string{"a", "b", "c"}) {
+		t.Fatalf("%v %v, want a, then b, then b's fallback c", sc.got, err)
+	}
+	// each level reports its own hop: a's walk went one deep
+	if res.Group != "c" || res.Fallbacks != 1 {
+		t.Errorf("%+v", res)
+	}
+}
+
+// The request's num_retries of 0 returns the failure at once, without the last wait.
+func TestNoRetriesNoWait(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a")}, router.DefaultSettings())
+	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"30"}}}
+	sc := &script{errs: []error{err429}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, sc.attempt); err == nil {
+		t.Fatal("no error")
+	}
+	if len(c.slept) != 0 {
+		t.Errorf("slept %v, want none", c.slept)
+	}
+}
+
+// The retry budget is the first failure's, whatever the later ones are.
+func TestBudgetOfTheFirstFailure(t *testing.T) {
+	s := router.DefaultSettings()
+	s.DisableCooldowns = true
+	s.RetryPolicy = router.RetryPolicy{"RateLimitErrorRetries": 3, "InternalServerErrorRetries": 0}
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+	sc := &script{errs: []error{fail(429), fail(500), fail(500), fail(500)}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, sc.attempt); err == nil || len(sc.got) != 4 {
+		t.Errorf("%v %v, want 1 call and 3 retries", sc.got, err)
+	}
+}
+
+// A retry policy's lookup: the group's replaces the router's; a 404 reads NotFoundErrorRetries, then
+// DefaultRetries; a class reads the field of its most specific class the policy sets.
+func TestRetryPolicyLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		router router.RetryPolicy
+		group  router.RetryPolicy
+		err    error
+		calls  int
+	}{
+		{"the group's policy replaces the router's", router.RetryPolicy{"RateLimitErrorRetries": 5},
+			router.RetryPolicy{"InternalServerErrorRetries": 1}, fail(429), 3},
+		{"a 404 falls to DefaultRetries", router.RetryPolicy{"DefaultRetries": 1}, nil, fail(404), 2},
+		{"a 404 reads NotFoundErrorRetries first", router.RetryPolicy{"DefaultRetries": 1, "NotFoundErrorRetries": 3}, nil, fail(404), 4},
+		{"a content policy violation is a bad request", router.RetryPolicy{"BadRequestErrorRetries": 1}, nil,
+			failClass(400, "ContentPolicyViolationError"), 2},
+		{"a bad gateway is not an internal server error", router.RetryPolicy{"InternalServerErrorRetries": 0, "DefaultRetries": 1}, nil,
+			failClass(502, "BadGatewayError"), 2},
+	} {
+		s := router.DefaultSettings()
+		s.DisableCooldowns = true
+		s.RetryPolicy = tc.router
+		if tc.group != nil {
+			s.GroupRetryPolicy = map[string]router.RetryPolicy{"g": tc.group}
+		}
+		r, _ := newRouter(t, []llm.Deployment{dep("g", "a")}, s)
+		sc := &script{errs: []error{tc.err, tc.err, tc.err, tc.err, tc.err, tc.err}}
+		_, _ = r.Run(context.Background(), router.Call{Group: "g"}, sc.attempt)
+		if len(sc.got) != tc.calls {
+			t.Errorf("%s: %d calls, want %d", tc.name, len(sc.got), tc.calls)
+		}
+	}
+}
+
+// Along a group's order tiers, the call answers with the last failure, its fallbacks' included.
+func TestOrderTiersAnswerTheLastFailure(t *testing.T) {
+	s := router.DefaultSettings()
+	s.Fallbacks = list(t, `[{"g": ["x"]}]`)
+	primary, secondary := dep("g", "primary"), dep("g", "secondary")
+	primary.Routing.Order, secondary.Routing.Order = new(1), new(2)
+	r, _ := newRouter(t, []llm.Deployment{primary, secondary, dep("x", "x")}, s)
+	last := fail(429)
+	sc := &script{errs: []error{fail(500), fail(503), last}}
+	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, sc.attempt)
+	if !errors.Is(err, last) || !slices.Equal(sc.got, []string{"primary", "secondary", "x"}) {
+		t.Errorf("%v %v, want the fallback's 429", sc.got, err)
+	}
+}
+
+// A request's keyed list is looked up by group; a target's parameters carry over to the later ones.
+func TestRequestFallbackLists(t *testing.T) {
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x"), dep("y", "y")}, router.DefaultSettings())
+	sc := &script{errs: []error{fail(500)}}
+	call := router.Call{Group: "g", NumRetries: new(0), Fallbacks: new(list(t, `[{"other": ["x"]}, {"g": ["y"]}]`))}
+	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil || !slices.Equal(sc.got, []string{"a", "y"}) {
+		t.Errorf("%v %v, want g's own chain", sc.got, err)
+	}
+	var params []map[string]any
+	attempt := func(_ context.Context, d llm.Deployment, p map[string]any) error {
+		params = append(params, p)
+		if d.ID == "y" {
+			return nil
+		}
+		return fail(500)
+	}
+	call.Fallbacks = new(list(t, `[{"model": "x", "temperature": 0}, {"model": "y", "top_p": 1}]`))
+	if _, err := r.Run(context.Background(), call, attempt); err != nil || len(params) != 3 {
+		t.Fatalf("%v %v", params, err)
+	}
+	if params[2]["temperature"] != float64(0) || params[2]["top_p"] != float64(1) {
+		t.Errorf("params of the last target %v, want both targets'", params[2])
+	}
+}
+
+// disable_fallbacks keeps the call within its group.
+func TestDisableFallbacks(t *testing.T) {
+	s := router.DefaultSettings()
+	s.Fallbacks = list(t, `["x"]`)
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x")}, s)
+	sc := &script{errs: []error{fail(500)}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), DisableFallbacks: true}, sc.attempt); err == nil || len(sc.got) != 1 {
+		t.Errorf("%v %v", sc.got, err)
+	}
+}
+
+func TestFallbackOnUnsupportedParams(t *testing.T) {
+	s := router.DefaultSettings()
+	s.Fallbacks = list(t, `["x"]`)
+	s.FallbackOnUnsupportedParams = false
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x")}, s)
+	sc := &script{errs: []error{fail(400)}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, sc.attempt); err == nil || len(sc.got) != 1 {
+		t.Errorf("%v %v, want the provider's bad request as is", sc.got, err)
+	}
+	// a context window error still falls back
+	sc = &script{errs: []error{failClass(400, "ContextWindowExceededError")}}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, sc.attempt); err != nil || len(sc.got) != 2 {
+		t.Errorf("%v %v, want the fallback", sc.got, err)
+	}
+}
+
+func TestAllowedFails(t *testing.T) {
+	cooled := func(r *router.Router) bool { return cooling(r, "a") }
+	// a group's only deployment without fallbacks never cools down by its own allowed_fails
+	a := dep("g", "a")
+	a.Routing.AllowedFails = new(0)
+	r, _ := newRouter(t, []llm.Deployment{a}, router.DefaultSettings())
+	s := &script{errs: []error{fail(500)}}
+	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
+	if cooled(r) {
+		t.Error("a lone deployment cooled down by its allowed_fails")
+	}
+	// failures of any class count together towards the deployment's allowed_fails
+	a.Routing.AllowedFails = new(1)
+	r, _ = newRouter(t, []llm.Deployment{a, dep("g", "b")}, router.DefaultSettings())
+	for _, err := range []error{fail(500), fail(503)} {
+		s := &script{errs: []error{err}}
+		_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a"}, s.attempt)
+	}
+	if !cooled(r) {
+		t.Error("a 500 and a 503 did not pass allowed_fails 1")
+	}
+	// the router's allowed_fails_policy counts the failure's class
+	set := router.DefaultSettings()
+	set.AllowedFailsPolicy = map[string]int{"RateLimitErrorAllowedFails": 1}
+	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, set)
+	for range 2 {
+		s := &script{errs: []error{fail(429)}}
+		_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a"}, s.attempt)
+	}
+	if !cooled(r) {
+		t.Error("two 429s did not pass RateLimitErrorAllowedFails 1")
+	}
+}
+
+// A provider's retry-after under a second still cools the deployment down for that long.
+func TestFractionalRetryAfter(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"0.5"}}}
+	s := &script{errs: []error{err429}}
+	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a"}, s.attempt)
+	if !cooling(r, "a") {
+		t.Error("a 429 with retry-after 0.5 did not cool the deployment down")
+	}
+	c.at = c.at.Add(time.Second)
+	if cooling(r, "a") {
+		t.Error("still cooling down after a second")
+	}
+}
+
+// The request's cooldown_time replaces the router's, but not the deployment's model_info.
+func TestRequestCooldownTime(t *testing.T) {
+	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	s := &script{errs: []error{fail(429)}}
+	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a", CooldownTime: new(60 * time.Second)}, s.attempt)
+	c.at = c.at.Add(30 * time.Second)
+	if !cooling(r, "a") {
+		t.Error("the request's cooldown_time of 60s ended within 30s")
+	}
+}
+
+// cooling is whether the deployment id of group g, the one random 0 picks first, is cooling down.
+func cooling(r *router.Router, id string) bool {
+	s := &script{}
+	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
+	return err != nil || s.got[0] != id
+}

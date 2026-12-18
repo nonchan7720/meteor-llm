@@ -54,11 +54,7 @@ var known = []knownDiff{
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
 		paths: []string{"$.body.error.*"},
-		tests: proxyTests,
-	},
-	{
-		reason: "retries: LiteLLM retries a rate limit (num_retries 2); the router is not ported yet",
-		paths:  []string{"$.upstream[*]"},
+		tests: append(slices.Clone(proxyTests), "TestRouter/"),
 	},
 	{
 		reason: "LiteLLM sends stream=false upstream for a Messages call that does not stream",
@@ -75,11 +71,9 @@ var known = []knownDiff{
 			"provider headers are passed",
 		paths: []string{
 			"$.header.x-litellm-model-id", "$.header.x-litellm-model-group", "$.header.x-litellm-model-name",
-			"$.header.x-litellm-model-api-base", "$.header.x-litellm-attempted-fallbacks",
-			"$.header.x-litellm-attempted-retries", "$.header.x-litellm-timeout",
+			"$.header.x-litellm-model-api-base", "$.header.x-litellm-timeout",
 			"$.header.content-security-policy", "$.header.x-content-type-options", "$.header.x-frame-options",
 			"$.header.cache-control", "$.header.x-accel-buffering", "$.header.llm_provider-*",
-			"$.header.retry-after",
 		},
 	},
 	{
@@ -139,6 +133,13 @@ var known = []knownDiff{
 			"by LiteLLM (as Python writes it back); meteor-llm ends the stream with an error",
 		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*"},
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
+	},
+	{
+		reason: "a stream that fails before its first chunk: LiteLLM's router has already counted the call as " +
+			"served (attempted counts 0) when its proxy reads that chunk; meteor-llm's router counts it as the " +
+			"deployment's failure. Settled with the router's handling of stream failures (R4)",
+		paths: []string{"$.header.x-litellm-attempted-fallbacks", "$.header.x-litellm-attempted-retries"},
+		tests: []string{"TestBedrockClaude/messages/stream-exception-first", "TestBedrockClaude/messages/stream-undecodable-first"},
 	},
 	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +

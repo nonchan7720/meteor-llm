@@ -1,0 +1,176 @@
+package proxy_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// replies answers each upstream call with the next reply.
+func replies(rs ...func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	var mu sync.Mutex
+	return func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		mu.Lock()
+		r := rs[0]
+		if len(rs) > 1 {
+			rs = rs[1:]
+		}
+		mu.Unlock()
+		return r(ctx, req)
+	}
+}
+
+// routedEnv is an env whose router has these settings and never waits.
+func routedEnv(t *testing.T, s router.Settings) *env {
+	t.Helper()
+	e := newEnv(t)
+	r, err := router.New(deployments.All(), s, router.WithRandom(func() float64 { return 0 }),
+		router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = proxy.New(deployments, e.gw, nil, e.cbs, proxy.WithRouter(r))
+	return e
+}
+
+// A 500 is retried at once within the group (on a deployment picked at random again).
+func TestRouterRetries(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":1,"fallbacks":["gpt-b"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.gw.reqs) != 2 || e.gw.reqs[1].Deployment.ModelName != "gpt" {
+		t.Fatalf("upstream calls %d, want a retry within gpt", len(e.gw.reqs))
+	}
+	h := w.Header()
+	if h.Get("x-litellm-attempted-retries") != "1" || h.Get("x-litellm-max-retries") != "1" ||
+		h.Get("x-litellm-attempted-fallbacks") != "0" || h.Get("x-litellm-model-id") != e.gw.reqs[1].Deployment.ID {
+		t.Errorf("headers %v", h)
+	}
+	// the router's parameters are the proxy's, not the provider's
+	_, body := e.gw.last(t)
+	if _, ok := body["num_retries"]; ok {
+		t.Errorf("num_retries sent upstream: %v", body)
+	}
+	if _, ok := body["fallbacks"]; ok {
+		t.Errorf("fallbacks sent upstream: %v", body)
+	}
+}
+
+func TestRouterFallsBack(t *testing.T) {
+	s := router.DefaultSettings()
+	var err error
+	if s.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"claude": []any{map[string]any{"model": "gpt-b", "temperature": 0}}}}); err != nil {
+		t.Fatal(err)
+	}
+	e := routedEnv(t, s)
+	e.gw.reply = replies(reply(503, "application/json", `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`),
+		reply(200, "application/json", `{"id":"resp_1","output":[]}`))
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Deployment.ID != "gpt-b-dep" || body["temperature"] != float64(0) {
+		t.Errorf("fallback call %s %v, want gpt-b with the hop's temperature", req.Deployment.ID, body)
+	}
+	if w.Header().Get("x-litellm-attempted-fallbacks") != "1" || w.Header().Get("x-litellm-max-retries") != "" {
+		t.Errorf("headers %v", w.Header())
+	}
+}
+
+func TestRouterNoDeployments(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	limited := func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		r, _ := reply(429, "application/json", `{"error":{"message":"Rate limit reached"}}`)(nil, llm.UpstreamRequest{})
+		r.Header.Set("Retry-After", "20")
+		return r, nil
+	}
+	e.gw.reply = limited
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	var svc *hook.ServiceError
+	if !errors.As(err, &svc) || svc.StatusCode != 429 || svc.Header.Get("Retry-After") != "" {
+		t.Fatalf("%#v, want the provider's 429 without its retry-after", err)
+	}
+	if len(e.gw.reqs) != 2 {
+		t.Fatalf("upstream calls %d, want both deployments tried once", len(e.gw.reqs))
+	}
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
+	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
+	if !ok || nd.StatusCode != http.StatusTooManyRequests || nd.Type != "all_deployments_in_cooldown" || w.Header().Get("retry-after") != "20" {
+		t.Fatalf("%#v %v, want 429 all_deployments_in_cooldown with retry-after 20", err, w.Header())
+	}
+	if len(e.gw.reqs) != 2 {
+		t.Errorf("upstream calls %d, want none more", len(e.gw.reqs))
+	}
+}
+
+func TestRouterFallsBackFromABadRequest(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = reply(400, "application/json", `{"error":{"message":"bad"}}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","fallbacks":["gpt-b"]}`); err == nil {
+		t.Fatal("no error")
+	}
+	// a 400 is not retried, but falls back
+	if len(e.gw.reqs) != 2 || e.gw.reqs[1].Deployment.ID != "gpt-b-dep" {
+		t.Errorf("upstream calls %d", len(e.gw.reqs))
+	}
+}
+
+func TestRouterRefusalBeforeTheCallDoesNotCoolDown(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	// the gateway refuses to send what the provider's API cannot express
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return nil, &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Detail: "cannot be continued"}
+	}
+	for i := range 2 {
+		_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-b","input":"x"}`)
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusNotFound {
+			t.Fatalf("call %d: %#v, want the refusal", i, err)
+		}
+	}
+	if len(e.gw.reqs) != 2 {
+		t.Errorf("upstream calls %d, want the lone deployment asked both times", len(e.gw.reqs))
+	}
+}
+
+func TestRouterConnectionErrorClass(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return nil, errors.New("dial tcp: connection refused")
+	}
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-b","input":"x"}`)
+	if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.Class != "APIConnectionError" {
+		t.Fatalf("%#v, want an APIConnectionError", err)
+	}
+}
+
+// The request's own lists: a keyed one is looked up by group; cooldown_time is a number of seconds.
+func TestRouterRequestLists(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0,"fallbacks":[{"other":["claude"]},{"gpt":["gpt-b"]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if req, body := e.gw.last(t); req.Deployment.ID != "gpt-b-dep" || body["fallbacks"] != nil {
+		t.Errorf("fallback call %s %v", req.Deployment.ID, body)
+	}
+	for _, body := range []string{
+		`{"model":"gpt","input":"x","fallbacks":"gpt-b"}`,
+		`{"model":"gpt","input":"x","cooldown_time":"soon"}`,
+	} {
+		if _, err := e.create(t, hook.CallTypeResponses, body); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+	}
+}

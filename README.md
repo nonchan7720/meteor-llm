@@ -125,6 +125,32 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 - 上流がストリームの中でエラーを返したとき（Messages API の `error` イベント、Responses API の `response.failed` / `error`）は、クライアントの形式で流したうえで、コールバックには失敗として記録します。LiteLLM は Anthropic のストリームをそのまま流すときだけ成功として記録しますが、meteor-llm はどの経路でも失敗にそろえます。
 - `api_key` のないデプロイメントは、LiteLLM と同じく環境変数 `OPENAI_API_KEY`（`openai/...`）/ `ANTHROPIC_API_KEY`（`anthropic/...`）のキーを使います。空白だけのキーは未設定として扱います。
 
+### ルーター
+
+同じ `model_name` のデプロイメントは 1 つのモデルグループになり、LiteLLM の Router と同じ規則で振り分け・リトライ・フォールバック・クールダウンをします。設定は `router_settings`（LiteLLM と同じく `litellm_settings` の `num_retries` などより優先）と、デプロイメントの `litellm_params` / `model_info` に書きます。
+
+```yaml
+model_list:
+  - model_name: gpt
+    litellm_params: {model: openai/gpt-5-mini, weight: 3}
+  - model_name: gpt
+    litellm_params: {model: openai/gpt-5-mini, api_base: https://other.example.com/v1, weight: 1}
+router_settings:
+  num_retries: 2
+  allowed_fails: 3
+  cooldown_time: 30
+  fallbacks: [{"gpt": ["claude"]}]
+  context_window_fallbacks: [{"gpt": ["gpt-long"]}]
+```
+
+- 選択: `routing_strategy` は `simple-shuffle`（既定）です。`weight`、なければ `rpm`、なければ `tpm` の比で、どれもなければ等確率で選びます。`order` を持つデプロイメントがあるグループでは最も小さい `order` だけから選び、それ以上の `order` は順にフォールバックとして使います。クールダウン中のデプロイメントは選びません。
+- リトライ: 回数は最初の失敗で決まります。`retry_policy`（`model_group_retry_policy` にグループの分があればそちら。`RateLimitErrorRetries` など例外クラスごと、404 は `NotFoundErrorRetries`、どれにも当たらなければ `DefaultRetries`）が失敗に当てはまればその回数、なければリクエスト・デプロイメント・`router_settings` の `num_retries`（既定 2）です。リクエストの `num_retries: 0` はポリシーより優先します。リトライするのは 408・409・429・5xx・接続エラー、ほかのデプロイメントがある場合の 401・403 で、コンテキスト長超過や 404 などはリトライしません（ポリシーで回数を決めた場合はこの判定をしません）。リトライ先はグループから選び直し、リトライで解消しないステータスで失敗したデプロイメントだけを外します。待ち時間は LiteLLM と同じく、ほかに使えるデプロイメントがあればすぐ、なければプロバイダの `retry-after`（60 秒以内）か指数バックオフ（0.5 秒から最大 8 秒、`retry_after` 以上）で、最後のリトライが失敗した後にも 1 回待ちます（リトライ 0 回なら待ちません）。
+- フォールバック: リトライしても失敗したら、`fallbacks` の先に順に送ります。リストは LiteLLM と同じ書き方で、`{"グループ": ["先", {"model": "先", "temperature": 0}]}` がそのグループの先、`"先"`（グループ名だけ）が全グループの先、`{"*": [...]}` がほかに当てはまらないときの先です（`default_fallbacks` は `"*"` を置き換えます）。先ごとにリトライし、先のグループ自身の `fallbacks` もたどります。一度試した先はもう試しません。`max_fallbacks`（既定 5）はたどる深さの上限で、同じ段の先はすべて試します。先に書いたパラメータ（`temperature` など）はその後の先にも引き継ぎます。コンテキスト長超過は `context_window_fallbacks`、コンテンツポリシー違反は `content_policy_fallbacks` を先に使います（`litellm_settings` に書いても読みます）。リクエストの `fallbacks`・`context_window_fallbacks`・`content_policy_fallbacks`・`num_retries`・`max_fallbacks`・`disable_fallbacks`・`cooldown_time` も LiteLLM と同じく受け付け、上流には送りません（`fallbacks` はグループ名か `{"model": ...}` の並び、またはグループごとのリスト）。すべて失敗したときは最初のグループのエラーを、`order` の段をたどった場合は最後のエラーを返します。`fallback_on_unsupported_params: false` なら、プロバイダの 400・413・422 と対応しないパラメータのエラーはフォールバックしません。ガードレールのブロックはリトライもフォールバックもしません。
+- クールダウン: 失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
+- 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
+- 複数のデプロイメントがあるグループで `model_info.id` のないものには、モデル名とパラメータから ID を作ります（同じパラメータのデプロイメントにも別の ID）。
+- まだ対応していないもの: `simple-shuffle` 以外の `routing_strategy`（起動時にエラー）、Redis でのクールダウンの共有（状態はプロセスごと）、ストリームが途中で失敗したときの別デプロイメントでの継続。
+
 ### AWS Bedrock
 
 `bedrock/<モデル ID>` へは、LiteLLM と同じ経路で送ります。AWS SDK v2 で SigV4 署名し、Bedrock のイベントストリームはクライアントの API の SSE にして返します。

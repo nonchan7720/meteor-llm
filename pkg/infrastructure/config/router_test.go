@@ -1,0 +1,137 @@
+package config_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+)
+
+func TestRouterSettings(t *testing.T) {
+	cfg := load(t, `
+model_list:
+  - model_name: g
+    litellm_params: {model: openai/a, weight: 2, order: "1", num_retries: 4, cooldown_time: 0}
+    model_info: {id: g-a, allowed_fails: 1}
+  - model_name: g
+    litellm_params: {model: openai/b, rpm: 60}
+    model_info: {order: 2, tpm: 1000}
+  - model_name: g
+    litellm_params: {model: openai/b, rpm: 60}
+litellm_settings:
+  num_retries: 1
+  default_fallbacks: ["backup"]
+router_settings:
+  num_retries: 3
+  allowed_fails: 2
+  cooldown_time: 30
+  retry_after: 1.5
+  fallbacks: [{"g": ["x", {"model": "y", "temperature": 0}]}, "any"]
+  context_window_fallbacks: [{"g": ["big"]}]
+  retry_policy: {RateLimitErrorRetries: 5}
+  model_group_retry_policy: {g: {DefaultRetries: 0}}
+`)
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.NumRetries != 3 || s.AllowedFails != 2 || !s.AllowedFailsSet || s.CooldownTime != 30*time.Second || s.RetryAfter != 1500*time.Millisecond {
+		t.Errorf("%+v", s)
+	}
+	if g, _ := s.Fallbacks.Lookup("g"); len(g) != 2 || g[0].Group != "x" || g[1].Group != "y" || g[1].Params["temperature"] != 0 {
+		t.Errorf("fallbacks of g: %+v", g)
+	}
+	// a bare name is the chain of every group, before "*" (where default_fallbacks go)
+	if other, _ := s.Fallbacks.Lookup("other"); len(other) != 1 || other[0].Group != "any" {
+		t.Errorf("fallbacks of other: %+v", other)
+	}
+	if cw, _ := s.ContextWindowFallbacks.Lookup("g"); cw[0].Group != "big" || s.RetryPolicy["RateLimitErrorRetries"] != 5 || s.GroupRetryPolicy["g"]["DefaultRetries"] != 0 {
+		t.Errorf("%+v", s)
+	}
+	deps, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := deps[0].Routing, deps[1].Routing, deps[2].Routing
+	if a.Weight != 2 || *a.Order != 1 || *a.NumRetries != 4 || *a.ParamsCooldownTime != 0 || a.CooldownTime != nil || *a.AllowedFails != 1 {
+		t.Errorf("a: %+v", a)
+	}
+	if b.RPM != 60 || b.TPM != 1000 || *b.Order != 2 || b.CooldownTime != nil {
+		t.Errorf("b: %+v", b)
+	}
+	if c.RPM != 60 || c.TPM != 0 || c.Order != nil || c.NumRetries != nil {
+		t.Errorf("c: %+v", c)
+	}
+	// deployments without an id get one each, even with the same parameters
+	if deps[0].ID != "g-a" || deps[1].ID == deps[2].ID || deps[1].ID == "g" {
+		t.Errorf("ids %q %q %q", deps[0].ID, deps[1].ID, deps[2].ID)
+	}
+}
+
+func TestRouterSettingsDefaults(t *testing.T) {
+	cfg := load(t, "model_list: []\nrouter_settings: {cooldown_time: 0}\n")
+	s, err := cfg.Router()
+	if err != nil || s.NumRetries != 2 || s.MaxFallbacks != 5 || s.AllowedFails != 3 || s.AllowedFailsSet || s.CooldownTime != 5*time.Second {
+		t.Errorf("%+v %v", s, err)
+	}
+}
+
+// default_fallbacks replace a "*" entry, as LiteLLM folds them into fallbacks; litellm_settings
+// lend allowed_fails and the error fallbacks, but only the router's allowed_fails counts failures.
+func TestRouterSettingsFromLiteLLMSettings(t *testing.T) {
+	cfg := load(t, `
+model_list: []
+litellm_settings:
+  allowed_fails: 5
+  context_window_fallbacks: [{g: [big]}]
+  content_policy_fallbacks: [{g: [safe]}]
+router_settings:
+  fallbacks: [{"*": [x]}]
+  default_fallbacks: [y]
+  allowed_fails_policy: {RateLimitErrorAllowedFails: 2}
+  fallback_on_unsupported_params: false
+`)
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if any, _ := s.Fallbacks.Lookup("g"); len(any) != 1 || any[0].Group != "y" {
+		t.Errorf("generic fallbacks %+v, want default_fallbacks only", any)
+	}
+	if s.AllowedFails != 5 || s.AllowedFailsSet {
+		t.Errorf("allowed_fails %d set %v, want 5 not set", s.AllowedFails, s.AllowedFailsSet)
+	}
+	cw, _ := s.ContextWindowFallbacks.Lookup("g")
+	cp, _ := s.ContentPolicyFallbacks.Lookup("g")
+	if len(cw) != 1 || len(cp) != 1 || s.AllowedFailsPolicy["RateLimitErrorAllowedFails"] != 2 || s.FallbackOnUnsupportedParams {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestRouterSettingsErrors(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"router_settings: {retry_policy: {Bogus: 1}}", "not a retry policy field"},
+		{"router_settings: {fallbacks: [{g: x}]}", "expected a list"},
+		{"router_settings: {fallbacks: [{g: [x], h: [y]}]}", "must map one model group"},
+		{"router_settings: {allowed_fails_policy: {Bogus: 1}}", "not a field"},
+	} {
+		_, err := load(t, "model_list: []\n"+tc.yaml+"\n").Router()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.yaml, err, tc.want)
+		}
+	}
+	cfg := load(t, "model_list: [{model_name: g, litellm_params: {model: openai/a, weight: heavy}}]\n")
+	if _, err := cfg.Deployments(); err == nil || !strings.Contains(err.Error(), "weight") {
+		t.Errorf("weight heavy: %v", err)
+	}
+}
+
+func load(t *testing.T, body string) *config.Config {
+	t.Helper()
+	cfg, err := config.Parse([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
