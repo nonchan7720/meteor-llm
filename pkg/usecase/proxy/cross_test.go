@@ -173,12 +173,13 @@ func TestResponsesStreamOnAnthropicDeployment(t *testing.T) {
 	}
 	e.flush(t)
 	p := e.rec.successes[0].Payload
-	d, ok := llm.DecodeResponseID(p.HiddenParams.ProviderResponseID)
-	if !p.Stream || p.PromptTokens != 4 || p.CompletionTokens != 6 || !ok || d.ModelID != "claude-dep" {
+	logged, _ := p.Response.(map[string]any)["id"].(string)
+	d, ok := llm.DecodeResponseID(logged)
+	if !bool(p.Stream) || p.PromptTokens != 4 || p.CompletionTokens != 6 || !ok || d.ModelID != "claude-dep" {
 		t.Errorf("payload %+v", p)
 	}
-	if !strings.Contains(out, p.HiddenParams.ProviderResponseID) {
-		t.Errorf("the stream does not carry the encoded id %s", p.HiddenParams.ProviderResponseID)
+	if !strings.Contains(out, logged) {
+		t.Errorf("the stream does not carry the encoded id %s", logged)
 	}
 }
 

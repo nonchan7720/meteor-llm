@@ -61,6 +61,27 @@ func TestShouldRun(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "requested in the request's metadata",
+			base:  guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}},
+			req:   newReq(map[string]any{"metadata": map[string]any{"guardrails": []any{"g"}}}, nil),
+			event: guardrail.PreCall,
+			want:  true,
+		},
+		{
+			name:  "the request's metadata and litellm_metadata together",
+			base:  guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}},
+			req:   newReq(map[string]any{"metadata": map[string]any{"guardrails": []any{"other"}}}, map[string]any{"guardrails": []any{"g"}}),
+			event: guardrail.PreCall,
+			want:  true,
+		},
+		{
+			name:  "the body root wins over the metadata",
+			base:  guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}},
+			req:   newReq(map[string]any{"guardrails": []any{"other"}, "metadata": map[string]any{"guardrails": []any{"g"}}}, nil),
+			event: guardrail.PreCall,
+			want:  false,
+		},
+		{
 			name:  "requested with dynamic params",
 			base:  guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall, guardrail.PostCall}},
 			req:   newReq(map[string]any{}, map[string]any{"guardrails": []any{map[string]any{"g": map[string]any{"extra_body": map[string]any{"a": 1}}}}}),

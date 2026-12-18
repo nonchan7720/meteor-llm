@@ -3,6 +3,7 @@ package otel_test
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
 )
 
@@ -177,5 +179,167 @@ func TestNewFromEnv(t *testing.T) {
 			t.Fatalf("%s: %v", e, err)
 		}
 		_ = l.Close(t.Context())
+	}
+}
+
+// The Messages API's system prompt is the span's system instructions, as LiteLLM reads it from the
+// request's `system`.
+func TestAnthropicSystemInstructions(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	l, err := otel.NewWithExporter(nil, exp, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := payload()
+	p.CallType = "anthropic_messages"
+	p.ModelParameters = map[string]any{"max_tokens": json.Number("100")}
+	blocks := []any{map[string]any{"type": "text", "text": "be brief"}}
+	req := &hook.Request{Body: map[string]any{"system": blocks}}
+	if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: p, Request: req}); err != nil {
+		t.Fatal(err)
+	}
+	a := attrs(exp.GetSpans()[0].Attributes)
+	_ = l.Close(t.Context())
+	if got := a["gen_ai.system_instructions"].AsString(); got != `[{"parts":[{"content":"be brief","type":"text"}],"role":"system"}]` {
+		t.Errorf("gen_ai.system_instructions = %q", got)
+	}
+}
+
+// A traceparent header makes the span a child of the caller's trace.
+func TestTraceparentParentsTheSpan(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	l, err := otel.NewWithExporter(nil, exp, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{}
+	h.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload(), Request: &hook.Request{Headers: h}}); err != nil {
+		t.Fatal(err)
+	}
+	s := exp.GetSpans()[0]
+	if got := s.SpanContext.TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
+		t.Errorf("trace id %s", got)
+	}
+	if got := s.Parent.SpanID().String(); got != "00f067aa0ba902b7" {
+		t.Errorf("parent span id %s", got)
+	}
+}
+
+// Each guardrail run is a `guardrail` span under the call's span.
+func TestGuardrailSpan(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	l, err := otel.NewWithExporter(nil, exp, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := payload()
+	gStart := float64(start.Unix())
+	p.GuardrailInfo = []hook.GuardrailInformation{{
+		GuardrailName: "pii", GuardrailMode: "pre_call", GuardrailStatus: hook.GuardrailIntervened,
+		GuardrailResponse: map[string]any{"action": "GUARDRAIL_INTERVENED"},
+		StartTime:         gStart, EndTime: gStart + 1, MaskedEntityCount: map[string]int{"EMAIL": 2},
+	}}
+	if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: p}); err != nil {
+		t.Fatal(err)
+	}
+	spans := exp.GetSpans()
+	if len(spans) != 2 {
+		t.Fatalf("%d spans, want 2", len(spans))
+	}
+	var call, g tracetest.SpanStub
+	for _, s := range spans {
+		switch s.Name {
+		case otel.SpanName:
+			call = s
+		case "guardrail":
+			g = s
+		}
+	}
+	if g.Parent.SpanID() != call.SpanContext.SpanID() {
+		t.Error("the guardrail span is not under the call's span")
+	}
+	if !g.StartTime.Equal(start) || !g.EndTime.Equal(start.Add(time.Second)) {
+		t.Errorf("guardrail span %v-%v", g.StartTime, g.EndTime)
+	}
+	a := attrs(g.Attributes)
+	for k, want := range map[string]string{
+		"openinference.span.kind": "GUARDRAIL",
+		"guardrail_name":          "pii",
+		"guardrail_mode":          "pre_call",
+		"guardrail_status":        "guardrail_intervened",
+		"guardrail_response":      `{"action":"GUARDRAIL_INTERVENED"}`,
+		"masked_entity_count":     `{"EMAIL":2}`,
+	} {
+		if got := a[k].AsString(); got != want {
+			t.Errorf("%s: %q, want %q", k, got, want)
+		}
+	}
+}
+
+// The finish reason, the requested tools and the tool calls of the response are on the span.
+func TestFinishReasonsAndTools(t *testing.T) {
+	for name, c := range map[string]struct {
+		callType string
+		tools    []any
+		response map[string]any
+		finish   string
+		args     string
+	}{
+		"responses": {
+			callType: "responses",
+			tools:    []any{map[string]any{"type": "function", "name": "get_weather", "description": "weather", "parameters": map[string]any{"type": "object"}}},
+			response: map[string]any{"id": "resp_1", "status": "completed", "output": []any{
+				map[string]any{"type": "function_call", "name": "get_weather", "arguments": `{"city":"Tokyo"}`},
+			}},
+			finish: `["completed"]`,
+			args:   `{"city":"Tokyo"}`,
+		},
+		"messages": {
+			callType: "anthropic_messages",
+			tools:    []any{map[string]any{"name": "get_weather", "description": "weather", "input_schema": map[string]any{"type": "object"}}},
+			response: map[string]any{"id": "msg_1", "role": "assistant", "stop_reason": "tool_use", "content": []any{
+				map[string]any{"type": "tool_use", "id": "tu_1", "name": "get_weather", "input": map[string]any{"city": "Tokyo"}},
+			}},
+			finish: `["tool_use"]`,
+			args:   `{"city":"Tokyo"}`,
+		},
+		"chat tools": {
+			callType: "responses",
+			tools:    []any{map[string]any{"type": "function", "function": map[string]any{"name": "get_weather", "description": "weather", "parameters": map[string]any{"type": "object"}}}},
+			response: map[string]any{"id": "resp_1", "status": "completed", "output": []any{
+				map[string]any{"type": "function_call", "name": "get_weather", "arguments": `{"city":"Tokyo"}`},
+			}},
+			finish: `["completed"]`,
+			args:   `{"city":"Tokyo"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exp := tracetest.NewInMemoryExporter()
+			l, err := otel.NewWithExporter(nil, exp, slog.Default())
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := payload()
+			p.CallType = c.callType
+			p.ModelParameters = map[string]any{"tools": c.tools}
+			p.Response = c.response
+			if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: p}); err != nil {
+				t.Fatal(err)
+			}
+			a := attrs(exp.GetSpans()[0].Attributes)
+			for k, want := range map[string]string{
+				"gen_ai.response.finish_reasons":              c.finish,
+				"gen_ai.completion.0.function_call.name":      "get_weather",
+				"gen_ai.completion.0.function_call.arguments": c.args,
+				"llm.request.functions.0.name":                "get_weather",
+				"llm.request.functions.0.description":         "weather",
+				"llm.request.functions.0.parameters":          `{"type":"object"}`,
+			} {
+				if got := a[k].AsString(); got != want {
+					t.Errorf("%s: %q, want %q", k, got, want)
+				}
+			}
+		})
 	}
 }

@@ -197,3 +197,67 @@ func TestHealth(t *testing.T) {
 		}
 	}
 }
+
+// scanningGuard is a guardrail that checks images itself.
+type scanningGuard struct {
+	fakeGuard
+	scanned []string
+	scan    func([]string) error
+}
+
+func (s *scanningGuard) ScanImages(_ context.Context, images []string, _ *hook.Request, _ guardrail.InputType) error {
+	s.scanned = images
+	if s.scan != nil {
+		return s.scan(images)
+	}
+	return nil
+}
+
+// An image a guardrail cannot check is refused, never let through unchecked.
+func TestImagesNeedAGuardrailThatScansThem(t *testing.T) {
+	g := &fakeGuard{base: guardrail.Base{Name: "b"}}
+	h, _, _ := newServer(t, g)
+	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"b","text":"x","images":["data:image/png;base64,AAAA"]}`)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "Guardrail 'b' does not support image scanning.") {
+		t.Errorf("%d %s", w.Code, w.Body.String())
+	}
+	if g.gotTexts != nil {
+		t.Error("the text was checked although the image could not be")
+	}
+}
+
+func TestImagesAreScanned(t *testing.T) {
+	g := &scanningGuard{base: guardrail.Base{Name: "s"}}
+	h, ev, m := newServer(t, g)
+
+	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","images":["data:image/png;base64,AAAA"]}`)
+	if w.Code != 200 || w.Body.String() != `{"response_text":null}`+"\n" {
+		t.Errorf("image only: %d %s", w.Code, w.Body.String())
+	}
+	if len(g.scanned) != 1 || g.gotTexts != nil {
+		t.Errorf("scanned %v, texts %v", g.scanned, g.gotTexts)
+	}
+
+	w = post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","text":"hi","images":["data:image/png;base64,AAAA"]}`)
+	if w.Code != 200 || w.Body.String() != `{"response_text":"hi"}`+"\n" || len(g.gotTexts) != 1 {
+		t.Errorf("image and text: %d %s, texts %v", w.Code, w.Body.String(), g.gotTexts)
+	}
+
+	w = post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","messages":[{"role":"user","content":"hi"}],"images":["data:image/png;base64,AAAA"]}`)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "Guardrail 's' scans 'text' and ignores 'messages', so put the text to scan in 'text'.") {
+		t.Errorf("messages: %d %s", w.Code, w.Body.String())
+	}
+
+	g.scan = func([]string) error {
+		return &guardrail.ImageNotScannedError{Detail: "Guardrail 's' did not report evaluating the image."}
+	}
+	w = post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","images":["data:image/png;base64,AAAA"]}`)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "did not report evaluating the image") {
+		t.Errorf("not scanned: %d %s", w.Code, w.Body.String())
+	}
+	_ = m.Close(context.Background())
+	last := ev.failures[len(ev.failures)-1].Payload.StatusFields.GuardrailStatus
+	if last != hook.GuardrailNotRun {
+		t.Errorf("status of an image not scanned = %v", last)
+	}
+}

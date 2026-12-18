@@ -8,23 +8,24 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
-// GuardRequest runs g over the texts and images of req.Body and writes the texts it returns back
+// GuardRequest runs g over the texts, images and attachments of req.Body and writes the texts it returns back
 // (LiteLLM's UnifiedLLMGuardrails on the request). A request with nothing to check is not sent to g.
 func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook) error {
 	slots, images := RequestSlots(req.CallType, req.Body)
-	return guard(ctx, g, req, slots, images, guardrail.InputRequest, event)
+	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body))
 }
 
 // GuardResponse runs g over the texts of resp and writes the texts it returns back.
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
-	return guard(ctx, g, req, ResponseSlots(req.CallType, resp), nil, guardrail.InputResponse, event)
+	return guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil)
 }
 
-func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, images []string, inputType guardrail.InputType, event guardrail.EventHook) error {
-	if len(slots) == 0 && len(images) == 0 {
+func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
+	slots []Slot, images, attachments []string) error {
+	if len(slots) == 0 && len(images) == 0 && len(attachments) == 0 {
 		return nil
 	}
-	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Model: req.Model}
+	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Attachments: attachments, Model: req.Model}
 	out, err := guardrail.Apply(ctx, g, inputs, req, inputType, event)
 	if err != nil {
 		return err

@@ -77,6 +77,7 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		StatusCode: resp.StatusCode,
 		Header:     resp.Header,
 		Body:       newReadErrorBody(resp.Body, idle),
+		URL:        URL(req.Deployment, req.Path, ""),
 	}, nil
 }
 

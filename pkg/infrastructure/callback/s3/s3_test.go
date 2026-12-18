@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -162,4 +163,18 @@ func TestConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = l.Close(t.Context())
+}
+
+// s3_use_team_prefix cannot be honoured (no team alias is known): the proxy says so when it starts.
+func TestTeamPrefixIsReported(t *testing.T) {
+	var out strings.Builder
+	logger := slog.New(slog.NewTextHandler(&out, nil))
+	l, err := s3.NewWithS3(callback.Settings{"s3_bucket_name": "b", "s3_use_team_prefix": true}, &fakeS3{}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close(t.Context())
+	if !strings.Contains(out.String(), "s3_use_team_prefix") {
+		t.Errorf("no warning: %q", out.String())
+	}
 }

@@ -1,6 +1,10 @@
 package callback
 
-import "github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+import (
+	"encoding/json"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+)
 
 // Status is whether the call succeeded.
 type Status string
@@ -19,7 +23,7 @@ type StandardLoggingPayload struct {
 	TraceID             string                      `json:"trace_id"`
 	LiteLLMCallID       string                      `json:"litellm_call_id"`
 	CallType            string                      `json:"call_type"`
-	Stream              bool                        `json:"stream"`
+	Stream              OptionalBool                `json:"stream"`
 	ResponseCost        float64                     `json:"response_cost"`
 	Status              Status                      `json:"status"`
 	StatusFields        StatusFields                `json:"status_fields"`
@@ -36,11 +40,11 @@ type StandardLoggingPayload struct {
 	ModelGroup          string                      `json:"model_group"`
 	APIBase             string                      `json:"api_base"`
 	Metadata            Metadata                    `json:"metadata"`
-	CacheHit            bool                        `json:"cache_hit"`
+	CacheHit            *bool                       `json:"cache_hit"`
 	CacheKey            *string                     `json:"cache_key"`
 	SavedCacheCost      float64                     `json:"saved_cache_cost"`
 	RequestTags         []string                    `json:"request_tags"`
-	EndUser             string                      `json:"end_user"`
+	EndUser             OptionalString              `json:"end_user"`
 	RequesterIPAddress  string                      `json:"requester_ip_address"`
 	UserAgent           string                      `json:"user_agent"`
 	Messages            any                         `json:"messages"`
@@ -50,6 +54,37 @@ type StandardLoggingPayload struct {
 	ModelParameters     map[string]any              `json:"model_parameters"`
 	HiddenParams        HiddenParams                `json:"hidden_params"`
 	GuardrailInfo       []hook.GuardrailInformation `json:"guardrail_information"`
+	SessionID           string                      `json:"session_id"`
+	BuiltInToolsParams  BuiltInToolsParams          `json:"standard_built_in_tools_params"`
+}
+
+// BuiltInToolsParams are the provider's built-in tools of the call (StandardBuiltInToolsParams):
+// none are tracked, so both are always null.
+type BuiltInToolsParams struct {
+	WebSearchOptions any `json:"web_search_options"`
+	FileSearch       any `json:"file_search"`
+}
+
+// OptionalString is a string that is null in JSON when empty, as LiteLLM's Optional[str] fields are.
+type OptionalString string
+
+// MarshalJSON implements json.Marshaler.
+func (s OptionalString) MarshalJSON() ([]byte, error) {
+	if s == "" {
+		return []byte("null"), nil
+	}
+	return json.Marshal(string(s))
+}
+
+// OptionalBool is a flag that is null in JSON unless set, as LiteLLM's Optional[bool] fields are.
+type OptionalBool bool
+
+// MarshalJSON implements json.Marshaler.
+func (b OptionalBool) MarshalJSON() ([]byte, error) {
+	if !b {
+		return []byte("null"), nil
+	}
+	return []byte("true"), nil
 }
 
 // StatusFields splits the status by source (LiteLLM's StandardLoggingPayloadStatusFields).
@@ -60,11 +95,11 @@ type StatusFields struct {
 
 // Metadata is StandardLoggingMetadata: who called and what was applied.
 type Metadata struct {
-	UserAPIKeyHash         string            `json:"user_api_key_hash"`
-	UserAPIKeyAlias        string            `json:"user_api_key_alias"`
-	UserAPIKeyUserID       string            `json:"user_api_key_user_id"`
-	UserAPIKeyTeamID       string            `json:"user_api_key_team_id"`
-	UserAPIKeyEndUserID    string            `json:"user_api_key_end_user_id"`
+	UserAPIKeyHash         OptionalString    `json:"user_api_key_hash"`
+	UserAPIKeyAlias        OptionalString    `json:"user_api_key_alias"`
+	UserAPIKeyUserID       OptionalString    `json:"user_api_key_user_id"`
+	UserAPIKeyTeamID       OptionalString    `json:"user_api_key_team_id"`
+	UserAPIKeyEndUserID    OptionalString    `json:"user_api_key_end_user_id"`
 	UserAPIKeyRequestRoute string            `json:"user_api_key_request_route"`
 	RequesterIPAddress     string            `json:"requester_ip_address"`
 	UserAgent              string            `json:"user_agent"`
@@ -74,36 +109,40 @@ type Metadata struct {
 	UsageObject            map[string]any    `json:"usage_object"`
 }
 
-// ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation).
+// ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation); it is there,
+// empty, on a success too.
 type ErrorInformation struct {
 	ErrorCode    string `json:"error_code"`
 	ErrorClass   string `json:"error_class"`
 	LLMProvider  string `json:"llm_provider"`
 	Traceback    string `json:"traceback"`
 	ErrorMessage string `json:"error_message"`
+	// NormalizedError is the status and kind of the failure, e.g. 400_INVALID_REQUEST.
+	NormalizedError OptionalString `json:"normalized_error"`
 }
 
 // HiddenParams are StandardLoggingHiddenParams.
 type HiddenParams struct {
-	ModelID               string         `json:"model_id"`
-	CacheKey              *string        `json:"cache_key"`
-	APIBase               string         `json:"api_base"`
-	ResponseCost          float64        `json:"response_cost"`
-	LiteLLMOverheadTimeMs float64        `json:"litellm_overhead_time_ms"`
-	LiteLLMModelName      string         `json:"litellm_model_name"`
-	ProviderResponseID    string         `json:"provider_response_id,omitempty"`
-	UsageObject           map[string]any `json:"usage_object"`
+	ModelID      string         `json:"model_id"`
+	CacheKey     *string        `json:"cache_key"`
+	APIBase      OptionalString `json:"api_base"`
+	ResponseCost float64        `json:"response_cost"`
+	// LiteLLMOverheadTimeMs is null on a failure.
+	LiteLLMOverheadTimeMs *float64 `json:"litellm_overhead_time_ms"`
+	LiteLLMModelName      string   `json:"litellm_model_name"`
+	// UsageObject is null: the usage is in the metadata.
+	UsageObject map[string]any `json:"usage_object"`
 }
 
 // AggregateGuardrailStatus is the most severe status of the guardrail runs (LiteLLM's
-// _get_status_fields): failed_to_respond, then intervened, then flagged, then success; not_run when
+// _get_status_fields): intervened, then failed_to_respond, then flagged, then success; not_run when
 // no guardrail ran.
 func AggregateGuardrailStatus(infos []hook.GuardrailInformation) hook.GuardrailStatus {
 	rank := map[hook.GuardrailStatus]int{
 		hook.GuardrailSuccess:         1,
 		hook.GuardrailFlagged:         2,
-		hook.GuardrailIntervened:      3,
-		hook.GuardrailFailedToRespond: 4,
+		hook.GuardrailFailedToRespond: 3,
+		hook.GuardrailIntervened:      4,
 	}
 	out := hook.GuardrailNotRun
 	best := 0

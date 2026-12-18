@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/apierror"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
@@ -43,19 +44,30 @@ func (h *LLMProxy) Register(mux *http.ServeMux) {
 }
 
 func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallType, writeErr errorWriter) (proxy.CallInput, bool) {
-	who, err := h.auth.Authenticate(r.Context(), KeyCredential(r))
-	if err != nil {
-		writeErr(w, err)
-		return proxy.CallInput{}, false
-	}
+	cred := KeyCredential(r)
+	who, authErr := h.auth.Authenticate(r.Context(), cred)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
-	if err != nil {
+	if err != nil && authErr == nil {
 		writeErr(w, &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()})
 		return proxy.CallInput{}, false
 	}
-	return proxy.CallInput{
+	in := proxy.CallInput{
 		CallType: ct, Route: r.URL.Path, Body: body, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
-	}, true
+	}
+	if authErr != nil {
+		h.refuse(w, r, in, cred, authErr, writeErr)
+		return proxy.CallInput{}, false
+	}
+	return in, true
+}
+
+// refuse answers a call whose key did not authenticate, logging it as a failure of that key.
+func (h *LLMProxy) refuse(w http.ResponseWriter, r *http.Request, in proxy.CallInput, cred auth.Credential, authErr error, writeErr errorWriter) {
+	in.Auth = hook.UserAPIKeyAuth{}
+	if cred.Key != "" {
+		in.Auth.APIKeyHash = apikey.Hash(cred.Key)
+	}
+	writeError(r.Context(), w, writeErr, h.service.Refuse(r.Context(), in, newSink(w), authErr))
 }
 
 func (h *LLMProxy) create(ct hook.CallType, writeErr errorWriter) http.HandlerFunc {
@@ -82,9 +94,10 @@ func (h *LLMProxy) countTokens(w http.ResponseWriter, r *http.Request) {
 
 func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		who, err := h.auth.Authenticate(r.Context(), KeyCredential(r))
+		cred := KeyCredential(r)
+		who, err := h.auth.Authenticate(r.Context(), cred)
 		if err != nil {
-			apierror.WriteOpenAI(w, err)
+			h.refuse(w, r, proxy.CallInput{CallType: ct, Route: r.URL.Path, Header: r.Header, RequesterIP: ClientIP(r)}, cred, err, apierror.WriteOpenAI)
 			return
 		}
 		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{

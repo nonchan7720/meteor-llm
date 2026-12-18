@@ -96,6 +96,16 @@ func responseJSON(out *bedrockruntime.ApplyGuardrailOutput) map[string]any {
 	if out.ActionReason != nil {
 		m["actionReason"] = *out.ActionReason
 	}
+	if c := out.GuardrailCoverage; c != nil {
+		coverage := map[string]any{}
+		if t := c.TextCharacters; t != nil {
+			coverage["textCharacters"] = map[string]any{"guarded": derefInt(t.Guarded), "total": derefInt(t.Total)}
+		}
+		if i := c.Images; i != nil {
+			coverage["images"] = map[string]any{"guarded": derefInt(i.Guarded), "total": derefInt(i.Total)}
+		}
+		m["guardrailCoverage"] = coverage
+	}
 	if u := out.Usage; u != nil {
 		m["usage"] = map[string]any{
 			"topicPolicyUnits":                    derefInt(u.TopicPolicyUnits),
@@ -153,32 +163,6 @@ func assessmentJSON(a types.GuardrailAssessment) map[string]any {
 		m["contextualGroundingPolicy"] = map[string]any{"filters": filters}
 	}
 	return m
-}
-
-// redactMatches replaces every "match" and "regex" value with "[REDACTED]", so what the user wrote
-// is never echoed in an error or a log (LiteLLM's redact_nested_match_and_regex_keys). It changes v
-// in place and returns it.
-func redactMatches[T any](v T) T {
-	var walk func(any)
-	walk = func(node any) {
-		switch n := node.(type) {
-		case map[string]any:
-			for _, k := range []string{"match", "regex"} {
-				if _, ok := n[k]; ok {
-					n[k] = "[REDACTED]"
-				}
-			}
-			for _, child := range n {
-				walk(child)
-			}
-		case []any:
-			for _, child := range n {
-				walk(child)
-			}
-		}
-	}
-	walk(any(v))
-	return v
 }
 
 func deref(s *string) string {

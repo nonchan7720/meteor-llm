@@ -35,6 +35,8 @@ type Batcher[T any] struct {
 	closed bool
 
 	flushMu   sync.Mutex
+	ctx       context.Context // of the periodic flush; cancelled when Close runs out of time
+	cancel    context.CancelFunc
 	stop      chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
@@ -52,6 +54,7 @@ func New[T any](send SendFunc[T], opts Options) *Batcher[T] {
 		opts.MaxQueue = DefaultMaxQueue
 	}
 	b := &Batcher[T]{send: send, opts: opts, stop: make(chan struct{}), done: make(chan struct{})}
+	b.ctx, b.cancel = context.WithCancel(context.Background())
 	go b.run()
 	return b
 }
@@ -65,7 +68,7 @@ func (b *Batcher[T]) run() {
 		case <-b.stop:
 			return
 		case <-t.C:
-			b.Flush(context.Background())
+			b.Flush(b.ctx)
 		}
 	}
 }
@@ -117,7 +120,10 @@ func (b *Batcher[T]) Flush(ctx context.Context) {
 }
 
 // Close stops the periodic flush and sends what is queued. Events added later are sent at once.
+// When ctx ends first, a periodic flush still sending is cancelled with it.
 func (b *Batcher[T]) Close(ctx context.Context) error {
+	stop := context.AfterFunc(ctx, b.cancel)
+	defer stop()
 	b.closeOnce.Do(func() {
 		close(b.stop)
 		<-b.done

@@ -25,6 +25,20 @@ func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string
 	}
 }
 
+// RequestAttachments names the content of a request that is neither text nor an image given inline
+// or by URL (files, audio, documents that are not text, images given by file id), in order: no
+// guardrail reads it, so a guardrail that must see everything can refuse it.
+func RequestAttachments(callType hook.CallType, body map[string]any) []string {
+	switch callType {
+	case hook.CallTypeResponses:
+		return responsesAttachments(body)
+	case hook.CallTypeAnthropicMessages:
+		return anthropicAttachments(body)
+	default:
+		return nil
+	}
+}
+
 // ResponseSlots returns the texts of a response in a fixed order.
 func ResponseSlots(callType hook.CallType, resp map[string]any) []Slot {
 	switch callType {

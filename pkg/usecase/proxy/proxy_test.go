@@ -90,6 +90,8 @@ type recorder struct {
 	failures  []*callback.LogEvent
 	failWith  *hook.HTTPError
 	headers   map[string]string
+	// failed are the errors the failure hook saw.
+	failed []error
 }
 
 func (r *recorder) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
@@ -106,7 +108,10 @@ func (r *recorder) LogFailureEvent(_ context.Context, ev *callback.LogEvent) err
 	return nil
 }
 
-func (r *recorder) PostCallFailure(context.Context, *hook.Request, error) *hook.HTTPError {
+func (r *recorder) PostCallFailure(_ context.Context, _ *hook.Request, err error) *hook.HTTPError {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed = append(r.failed, err)
 	return r.failWith
 }
 
@@ -199,7 +204,7 @@ func TestResponsesForward(t *testing.T) {
 		t.Fatalf("successes %d", len(e.rec.successes))
 	}
 	p := e.rec.successes[0].Payload
-	if p.TotalTokens != 5 || p.Model != "gpt-4o" || p.ModelGroup != "gpt" || p.CustomLLMProvider != "openai" || len(p.RequestTags) != 1 || p.ModelID != "gpt-dep" {
+	if p.TotalTokens != 5 || p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.CustomLLMProvider != "openai" || len(p.RequestTags) != 1 || p.ModelID != "gpt-dep" {
 		t.Errorf("payload %+v", p)
 	}
 }
@@ -295,6 +300,23 @@ func TestModifyResponseBlock(t *testing.T) {
 	}
 	if len(e.gw.reqs) != 0 {
 		t.Error("blocked request went upstream")
+	}
+	// the failure hooks see the block, as LiteLLM's post_call_failure_hook does; the reply stays a
+	// 200 whatever they return, and is logged with the guardrail that intervened
+	e.flush(t)
+	if len(e.rec.failed) != 2 {
+		t.Errorf("failure hooks ran %d times", len(e.rec.failed))
+	} else if _, ok := errors.AsType[*hook.ModifyResponseError](e.rec.failed[0]); !ok {
+		t.Errorf("failure hook saw %v", e.rec.failed[0])
+	}
+	if len(e.rec.successes) != 2 || len(e.rec.failures) != 0 {
+		t.Errorf("logged %d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+	}
+
+	e = newEnv(t, g)
+	e.rec.failWith = &hook.HTTPError{StatusCode: http.StatusForbidden, Detail: "no"}
+	if w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]}`); err != nil || w.Code != 200 {
+		t.Errorf("a failure hook changed the block's reply: %v %d", err, w.Code)
 	}
 }
 
@@ -420,7 +442,7 @@ func TestResponsesStreamRewritesID(t *testing.T) {
 		t.Errorf("stream %s", w.Body.String())
 	}
 	e.flush(t)
-	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.HiddenParams.ProviderResponseID != encoded {
+	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.Response.(map[string]any)["id"] != encoded {
 		t.Errorf("payload %+v", p)
 	}
 }
@@ -493,6 +515,56 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 	}
 	if _, body := e.gw.last(t); body["input"] != "x" {
 		t.Errorf("a during_call guardrail changed what was sent: %v", body["input"])
+	}
+}
+
+// A Responses stream cut off before response.completed is still checked by the post_call
+// guardrails: what it streamed is never released unchecked.
+func TestStreamPostCallChecksAStreamWithoutTheFinalEvent(t *testing.T) {
+	var seen []string
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+		seen = append(seen, in.Texts...)
+		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "text/event-stream", "event: response.created\n"+
+		`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`+"\n\n"+
+		"event: response.output_text.delta\n"+
+		`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"secret"}`+"\n\n")
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`)
+	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
+		t.Fatalf("err = %v, body %q", err, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "secret") || len(seen) != 1 || seen[0] != "secret" {
+		t.Errorf("body %q seen %v", w.Body.String(), seen)
+	}
+}
+
+// A during_call passthrough guardrail is answered with the block reply, as a pre_call one is.
+func TestDuringCallPassthroughBlockReplies(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that"}
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = func(ctx context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	for _, tc := range []struct {
+		ct   hook.CallType
+		body string
+	}{
+		{hook.CallTypeResponses, `{"model":"gpt","input":"bad"}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[{"role":"user","content":"bad"}]}`},
+	} {
+		w, err := e.create(t, tc.ct, tc.body)
+		if err != nil {
+			t.Fatalf("%s: err = %v", tc.body, err)
+		}
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "I can't help with that") {
+			t.Errorf("%s: %d %s", tc.body, w.Code, w.Body.String())
+		}
 	}
 }
 
@@ -654,5 +726,60 @@ func TestBedrock(t *testing.T) {
 	}
 	if len(e.gw.reqs) != n {
 		t.Errorf("a refused call reached the provider: %+v", e.gw.reqs[n:])
+	}
+}
+
+// A call refused before it ran (its key did not authenticate) goes through the failure hooks and
+// is logged as a failure, as LiteLLM's post_call_failure_hook logs it.
+func TestRefusedCallsAreLogged(t *testing.T) {
+	e := newEnv(t)
+	refusal := &hook.ProxyError{StatusCode: http.StatusUnauthorized, Message: "Authentication Error, No api key passed in."}
+	w := httptest.NewRecorder()
+	err := e.svc.Refuse(t.Context(), proxy.CallInput{
+		CallType: hook.CallTypeResponses, Route: "/v1/responses", Body: []byte(`{"model":"gpt","input":"hi"}`),
+		Auth: hook.UserAPIKeyAuth{APIKeyHash: "wrong-key-hash"},
+	}, w, refusal)
+	if err != refusal {
+		t.Errorf("error %v", err)
+	}
+	if len(e.gw.reqs) != 0 {
+		t.Error("a refused call went upstream")
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Fatalf("%d failures logged", len(e.rec.failures))
+	}
+	p := e.rec.failures[0].Payload
+	if p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.Metadata.UserAPIKeyHash != "wrong-key-hash" || p.ErrorInformation.ErrorCode != "401" {
+		t.Errorf("payload %+v", p)
+	}
+
+	// a failure hook can still replace the error; a body that is not JSON is logged too
+	e = newEnv(t)
+	e.rec.failWith = &hook.HTTPError{StatusCode: http.StatusForbidden, Detail: "no"}
+	err = e.svc.Refuse(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicMessages, Body: []byte(`{`)}, httptest.NewRecorder(), refusal)
+	if err != e.rec.failWith {
+		t.Errorf("error %v", err)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Fatalf("%d failures logged", len(e.rec.failures))
+	}
+}
+
+// A guardrail sees the request's attachments it cannot read, so that it can refuse them.
+func TestGuardrailSeesAttachments(t *testing.T) {
+	var seen guardrail.Inputs
+	g := &guard{base: guardrail.Base{Name: "a", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+		seen = in
+		return in, nil
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","output":[]}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"read"},{"type":"input_file","file_id":"file_1"}]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(seen.Attachments, ",") != "input_file" || strings.Join(seen.Texts, ",") != "read" {
+		t.Errorf("inputs %+v", seen)
 	}
 }

@@ -15,6 +15,8 @@ type knownDiff struct {
 	paths  []string
 	// absent are fields, at any depth, that only LiteLLM has.
 	absent []string
+	// within limits absent to the fields under this path (e.g. "$.log["); empty for anywhere.
+	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
 }
@@ -139,8 +141,82 @@ var known = []knownDiff{
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
 	},
 	{
-		reason: "the StandardLoggingPayload differs from LiteLLM's (fields, usage shape, messages, ids, tags)",
-		paths:  []string{"$.log*"},
+		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
+			"prompt-management or model-map tracking: LiteLLM's fields for those are not logged",
+		within: "$.log[",
+		absent: []string{
+			"autorouter_baseline_observation", "autorouter_savings", "autorouter_savings_estimate", "cost_breakdown",
+			"cost_finalized", "error_budget_entity_id", "error_budget_entity_type", "error_budget_limit",
+			"error_budget_spend", "error_cooldown_deployments", "error_provider_request_id",
+			"error_rate_limit_category", "error_rate_limit_type", "additional_headers", "batch_failed_requests",
+			"batch_models", "batch_successful_requests", "claude_subscription_usage", "cold_storage_object_key",
+			"kubernetes_pod_routing", "mcp_tool_call_metadata", "prompt_management_metadata", "routing_decision",
+			"spend_logs_metadata", "team_alias", "team_id", "cost", "used_client_oauth_token",
+			"user_api_key_auth_metadata", "user_api_key_budget_reset_at", "user_api_key_customer_budget_scopes",
+			"user_api_key_customer_hierarchy", "user_api_key_customer_member_alias",
+			"user_api_key_customer_member_id", "user_api_key_customer_org_alias", "user_api_key_customer_org_id",
+			"user_api_key_customer_team_alias", "user_api_key_customer_team_id", "user_api_key_max_budget",
+			"user_api_key_org_alias", "user_api_key_org_id", "user_api_key_project_alias",
+			"user_api_key_project_id", "user_api_key_spend", "user_api_key_team_alias",
+			"user_api_key_team_max_budget", "user_api_key_team_spend", "user_api_key_user_email",
+			"user_api_key_user_max_budget", "user_api_key_user_spend", "vector_store_request_metadata",
+			"model_map_information", "request_model_access_groups", "response_cost_failure_debug_info",
+			"zero_cost_diagnostic",
+		},
+	},
+	{
+		reason: "cost tracking is not ported: response_cost is 0",
+		paths:  []string{"$.log[*].response_cost", "$.log[*].hidden_params.response_cost"},
+	},
+	{
+		reason: "a deployment without model_info.id is named by its model name, LiteLLM's by a hash of its " +
+			"params; LiteLLM leaves the hidden params' copy of it and of the api_base unset on most routes",
+		paths: []string{"$.log[*].model_id", "$.log[*].hidden_params.model_id", "$.log[*].hidden_params.api_base"},
+	},
+	{
+		reason: "the response is logged as the client got it; LiteLLM logs it in its own types (a chat " +
+			"completion for the Messages API)",
+		paths: []string{"$.log[*].response.*"},
+	},
+	{
+		reason: "the usage is logged with the counts every provider has; LiteLLM's further fields depend on " +
+			"which of its translations read the provider's usage",
+		paths: []string{
+			"$.log[*].metadata.usage_object.prompt_tokens_details.text_tokens",
+			"$.log[*].metadata.usage_object.completion_tokens_details.text_tokens",
+			"$.log[*].metadata.usage_object.completion_tokens_details.accepted_prediction_tokens",
+			"$.log[*].metadata.usage_object.completion_tokens_details.rejected_prediction_tokens",
+			"$.log[*].metadata.usage_object.prompt_tokens_details.cache_creation_tokens",
+			"$.log[*].metadata.usage_object.prompt_tokens_details.cache_write_tokens",
+			"$.log[*].metadata.usage_object.cache_creation_input_tokens",
+			"$.log[*].metadata.usage_object.cache_read_input_tokens",
+			"$.log[*].metadata.usage_object.service_tier", "$.log[*].metadata.usage_object.inference_geo",
+			"$.log[*].metadata.usage_object.iterations", "$.log[*].metadata.usage_object.speed",
+		},
+	},
+	{
+		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
+			"translated for the provider",
+		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
+		tests: []string{"TestCrossFormat/", "TestBedrockConverse/"},
+	},
+	{
+		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
+		paths:  []string{"$.log[*].api_base"},
+		tests:  []string{"TestBedrockClaude/", "TestBedrockConverse/"},
+	},
+	{
+		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
+		paths:  []string{"$.log[*].cache_hit"},
+	},
+	{
+		reason: "the error's traceback is Python's; meteor-llm has none to log",
+		paths:  []string{"$.log[*].error_information.traceback"},
+	},
+	{
+		reason: "Bedrock: LiteLLM drops cache_control's scope from the logged messages; meteor-llm logs the request as sent",
+		paths:  []string{"$.log[*].messages[*].content[*].cache_control.scope"},
+		tests:  []string{"TestBedrockClaude/"},
 	},
 }
 
@@ -185,6 +261,9 @@ func allowedKnown(test string, diffs []string) []string {
 func (k knownDiff) absentField(d string) string {
 	at, rest, _ := strings.Cut(d, ": ")
 	if !strings.HasPrefix(rest, "only litellm=") {
+		return ""
+	}
+	if !strings.HasPrefix(at, k.within) {
 		return ""
 	}
 	field := at[strings.LastIndex(at, ".")+1:]

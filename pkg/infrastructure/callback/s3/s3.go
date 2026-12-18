@@ -2,11 +2,11 @@
 // is uploaded to an S3 bucket as one JSON object, in batches. It is configured by
 // litellm_settings.s3_callback_params.
 //
-// The object key is "{s3_path}/{team alias}/{key alias}/{YYYY-MM-DD}/time-{HH-MM-SS-micros}_{id}.json"
-// (the aliases only with s3_use_team_prefix / s3_use_key_prefix, the hour after the date with
-// s3_partition_granularity: hour), from the call's start time.
+// The object key is "{s3_path}/{key alias}/{YYYY-MM-DD}/time-{HH-MM-SS-micros}_{id}.json" (the key
+// alias only with s3_use_key_prefix, the hour after the date with s3_partition_granularity: hour),
+// from the call's start time.
 //
-// Not ported: s3_strip_base64_files, s3_log_prompts_only, cold storage, adaptive concurrency, web
+// Not ported: s3_use_team_prefix (teams are not stored; a warning says so), s3_strip_base64_files, s3_log_prompts_only, cold storage, adaptive concurrency, web
 // identity tokens and the batch file upload.
 package s3
 
@@ -144,6 +144,9 @@ func newLogger(cfg settings, client API, logger *slog.Logger) *S3Logger {
 		logger = slog.Default()
 	}
 	l := &S3Logger{cfg: cfg, client: client, logger: logger.With("callback", "s3")}
+	if cfg.UseTeamPrefix.Bool() {
+		l.logger.Warn("s3_use_team_prefix is not supported: the object keys have no team alias, as teams are not stored (keys carry a team id only)")
+	}
 	l.concurrency = maxConcurrentUploads
 	if cfg.MaxConcurrentUploads.Int() > 0 {
 		l.concurrency = cfg.MaxConcurrentUploads.Int()
@@ -191,11 +194,9 @@ func (l *S3Logger) add(ctx context.Context, ev *callback.LogEvent) error {
 		return fmt.Errorf("s3: %w", err)
 	}
 	start := startTime(p.StartTime)
-	// s3_use_team_prefix is not supported: it prefixes the team alias, and teams are not stored (keys
-	// carry a team id only).
 	var prefixes []string
 	if l.cfg.UseKeyPrefix.Bool() && p.Metadata.UserAPIKeyAlias != "" {
-		prefixes = append(prefixes, p.Metadata.UserAPIKeyAlias)
+		prefixes = append(prefixes, string(p.Metadata.UserAPIKeyAlias))
 	}
 	l.batch.Add(ctx, element{
 		key:      ObjectKey(l.cfg.Path, prefixes, start, p.ID, l.cfg.PartitionGranularity == "hour"),
@@ -241,7 +242,6 @@ func downloadName(start time.Time, id string) string {
 // upload puts each object of a batch, a few at a time, and returns those that failed with an error
 // a retry can clear (no response, 408, 429 or 5xx); the others are dropped.
 func (l *S3Logger) upload(ctx context.Context, items []element) []element {
-	ctx = context.WithoutCancel(ctx)
 	var (
 		mu    sync.Mutex
 		retry []element

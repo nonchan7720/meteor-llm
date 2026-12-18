@@ -7,7 +7,8 @@
 //     or, with disable_exception_on_block, a successful response whose text is Bedrock's message;
 //   - otherwise (ANONYMIZED) the texts are replaced by the masked texts Bedrock returns.
 //
-// Not ported yet: InvokeGuardrailChecks (`checks`), contextual grounding qualifiers, image scans,
+// Not ported yet: InvokeGuardrailChecks (`checks`), contextual grounding qualifiers, images
+// in a proxied request (the apply_guardrail endpoint scans them: see ScanImages),
 // splitting inputs that are too large, experimental_use_latest_role_message_only and per-request
 // extra_body.
 package bedrock
@@ -42,6 +43,9 @@ type Params struct {
 	GuardrailIdentifier     string `json:"guardrailIdentifier"`
 	GuardrailVersion        string `json:"guardrailVersion"`
 	DisableExceptionOnBlock bool   `json:"disable_exception_on_block"`
+	// SkipUnscannableAttachments lets a request through with content Bedrock cannot check (a file,
+	// audio, an image by URL or file id), unchecked, instead of blocking it.
+	SkipUnscannableAttachments bool `json:"skip_unscannable_attachments"`
 	// OutputScope is INTERVENTIONS (default) or FULL.
 	OutputScope string `json:"outputScope"`
 
@@ -135,6 +139,11 @@ func newClient(ctx context.Context, p Params) (*bedrockruntime.Client, error) {
 
 // ApplyGuardrail implements guardrail.Guardrail (BedrockGuardrail.apply_guardrail).
 func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs, req *hook.Request, inputType guardrail.InputType) (guardrail.Inputs, error) {
+	if inputType == guardrail.InputRequest {
+		if err := g.scanAttachments(ctx, inputs, req); err != nil {
+			return inputs, err
+		}
+	}
 	// Bedrock rejects empty content, so empty texts are not sent and keep their position.
 	var positions []int
 	var content []types.GuardrailContentBlock
@@ -149,24 +158,11 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 		return inputs, nil
 	}
 
-	source := types.GuardrailContentSourceInput
-	if inputType == guardrail.InputResponse {
-		source = types.GuardrailContentSourceOutput
-	}
-	in := &bedrockruntime.ApplyGuardrailInput{
-		GuardrailIdentifier: aws.String(g.params.GuardrailIdentifier),
-		GuardrailVersion:    aws.String(g.params.GuardrailVersion),
-		Source:              source,
-		Content:             content,
-	}
-	if g.params.OutputScope != "" {
-		in.OutputScope = types.GuardrailOutputScope(g.params.OutputScope)
-	}
-	out, err := g.client.ApplyGuardrail(ctx, in)
+	out, err := g.call(ctx, inputType, content)
 	if err != nil {
-		return inputs, serviceError(err)
+		return inputs, err
 	}
-	guardrail.RecordNativeResponse(ctx, redactMatches(responseJSON(out)))
+	guardrail.RecordNativeResponse(ctx, responseJSON(out))
 
 	if shouldBlock(out) {
 		return inputs, g.blockError(out, req)
@@ -191,6 +187,28 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 	}
 	inputs.Texts = texts
 	return inputs, nil
+}
+
+// call sends content to ApplyGuardrail, as the request (source INPUT) or the response (OUTPUT).
+func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock) (*bedrockruntime.ApplyGuardrailOutput, error) {
+	source := types.GuardrailContentSourceInput
+	if inputType == guardrail.InputResponse {
+		source = types.GuardrailContentSourceOutput
+	}
+	in := &bedrockruntime.ApplyGuardrailInput{
+		GuardrailIdentifier: aws.String(g.params.GuardrailIdentifier),
+		GuardrailVersion:    aws.String(g.params.GuardrailVersion),
+		Source:              source,
+		Content:             content,
+	}
+	if g.params.OutputScope != "" {
+		in.OutputScope = types.GuardrailOutputScope(g.params.OutputScope)
+	}
+	out, err := g.client.ApplyGuardrail(ctx, in)
+	if err != nil {
+		return nil, serviceError(err)
+	}
+	return out, nil
 }
 
 // outputTexts are the non-empty texts of the outputs (BedrockGuardrail._extract_masked_texts_from_response).
@@ -229,7 +247,7 @@ func (g *Guardrail) blockError(out *bedrockruntime.ApplyGuardrailOutput, req *ho
 		"guardrailVersion":           g.params.GuardrailVersion,
 	}
 	if assessments := blockedAssessments(out); len(assessments) > 0 {
-		detail["assessments"] = redactMatches(assessments)
+		detail["assessments"] = guardrail.Redact(assessments)
 	}
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: detail}
 }

@@ -203,3 +203,26 @@ func TestConfigErrors(t *testing.T) {
 	}
 	_ = l.Close(t.Context())
 }
+
+// Close gives up at its deadline when the endpoint does not answer.
+func TestCloseGivesUpOnAnEndpointThatDoesNotAnswer(t *testing.T) {
+	release := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer ts.Close()
+	defer close(release)
+	l := newLogger(t, callback.Settings{"endpoint": ts.URL})
+	_ = l.LogSuccessEvent(t.Context(), event("a", callback.StatusSuccess))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	begin := time.Now()
+	_ = l.Close(ctx)
+	if d := time.Since(begin); d > time.Second {
+		t.Errorf("Close took %v", d)
+	}
+}
