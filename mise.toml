@@ -8,6 +8,8 @@ node = "26.15.0"
 # coding-agent tooling: dependency-graph debt (Neo4j) and the quality-gate hooks
 "github:nonchan7720/depgraph" = "0.1.17"
 "github:nonchan7720/claude-hook-gate" = { version = "0.23.1", bin = "feedback-gate" }
+# release builds (.goreleaser.yaml); the release workflow uses this same pin
+"aqua:goreleaser/goreleaser" = "2.20.5"
 
 # golangci-lint の配布バイナリは古い Go でビルドされていて go.mod の Go (1.27) を対象にできないため、
 # go backend で上の go を使ってソースからビルドする。
@@ -70,6 +72,29 @@ run = "golangci-lint fmt ./..."
 description = "go mod tidy"
 run = "go mod tidy"
 
+# ---------------------------------------------------------------------------
+# release (release-please + goreleaser: .github/workflows/release.yml)
+# ---------------------------------------------------------------------------
+
+[tasks.licenses]
+description = "Regenerate THIRD_PARTY_NOTICES.md from the Go modules linked into the binary"
+run = "scripts/third-party-notices.sh"
+
+[tasks."licenses:check"]
+description = "Fail if THIRD_PARTY_NOTICES.md is out of date"
+run = "scripts/third-party-notices.sh --check"
+
+[tasks."release:check"]
+description = "Validate .goreleaser.yaml and .goreleaser.prerelease.yaml"
+run = [
+  "goreleaser check --config .goreleaser.yaml",
+  "goreleaser check --config .goreleaser.prerelease.yaml",
+]
+
+[tasks."release:snapshot"]
+description = "Build the release archives and the image locally into dist/ without publishing (needs Docker with buildx)"
+run = "goreleaser release --snapshot --clean --skip=publish"
+
 [tasks.ci]
 description = "Everything CI runs"
 run = [
@@ -79,6 +104,8 @@ run = [
   "mise run test",
   "mise run test:bedrock",
   "mise run build",
+  "mise run licenses:check",
+  "mise run release:check",
 ]
 
 # ---------------------------------------------------------------------------
