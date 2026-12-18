@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
@@ -34,7 +35,7 @@ type costEnv struct {
 	tracker *spend.Tracker
 }
 
-func newCostEnv(t *testing.T) *costEnv {
+func newCostEnv(t *testing.T, opts ...proxy.Option) *costEnv {
 	t.Helper()
 	e := newEnv(t)
 	repo := spend.NewMemory()
@@ -44,7 +45,8 @@ func newCostEnv(t *testing.T) *costEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.svc = proxy.New(pricedDeployments, e.gw, nil, e.cbs, proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders()))
+	opts = append([]proxy.Option{proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders())}, opts...)
+	e.svc = proxy.New(pricedDeployments, e.gw, nil, e.cbs, opts...)
 	return &costEnv{env: e, repo: repo, tracker: tracker}
 }
 
@@ -117,6 +119,55 @@ func TestCallCostIsLoggedAndCounted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCostIsAdjustedAndItemized discounts and marks up the cost as litellm_settings say, answers
+// with LiteLLM's cost headers and logs its breakdown; the scopes count the adjusted cost.
+func TestCostIsAdjustedAndItemized(t *testing.T) {
+	margin := 0.1
+	e := newCostEnv(t, proxy.WithCostAdjustments(cost.Adjustments{
+		Discounts: []cost.Discount{{Key: "openai", Fraction: 0.5}},
+		Margins:   []cost.Margin{{Key: "global", Percentage: &margin}},
+	}))
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"gpt-4o","output":[],`+
+		`"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":400},"output_tokens":100,`+
+		`"output_tokens_details":{"reasoning_tokens":40},"total_tokens":1100}}`)
+	w := httptest.NewRecorder()
+	if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi"}`, costHeader(), w); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	// 600 fresh input tokens at 2.5e-6, 400 cached at 1.25e-6, 100 output at 1e-5: 0.003, halved, plus 10%
+	const original, want = 0.0015 + 0.0005 + 0.001, 0.00165
+	h := w.Header()
+	for name, value := range map[string]string{
+		"x-litellm-response-cost":                 "0.00165",
+		"x-litellm-response-cost-original":        "0.003",
+		"x-litellm-response-cost-discount-amount": "0.0015",
+		"x-litellm-response-cost-margin-amount":   "0.00015000000000000001",
+		"x-litellm-response-cost-margin-percent":  "0.1",
+		"x-litellm-response-cost-input":           "0.0015",
+		"x-litellm-response-cost-output":          "0.001",
+		"x-litellm-response-cost-cache-read":      "0.0005",
+		"x-litellm-response-cost-reasoning":       "0.0004",
+		"x-litellm-response-cost-tool-usage":      "0.0",
+	} {
+		if got := h.Get(name); got != value {
+			t.Errorf("%s: %q, want %q", name, got, value)
+		}
+	}
+	if got := h.Get("x-litellm-response-cost-cache-creation"); got != "" {
+		t.Errorf("cache creation header %q", got)
+	}
+	p := e.rec.successes[0].Payload
+	b := p.CostBreakdown
+	if !near(p.ResponseCost, want) || b == nil || b.TotalCost != p.ResponseCost || !near(b.OriginalCost, original) ||
+		b.DiscountPercent != 0.5 || b.MarginPercent != 0.1 || b.CacheReadCost == nil || b.ReasoningCost == nil {
+		t.Errorf("logged cost %v, breakdown %+v", p.ResponseCost, b)
+	}
+	if got := e.spent(t, projectA); !near(got, want) {
+		t.Errorf("spent %v, want %v", got, want)
 	}
 }
 
@@ -241,5 +292,75 @@ func TestClientGoneBeforeTheAnswerIsCounted(t *testing.T) {
 	}
 	if got := e.spent(t, projectA); !near(got, 0.0035) {
 		t.Errorf("spent %v", got)
+	}
+}
+
+// TestResponsesStreamEndsWithItsCost writes the bill into the usage of the stream's last event, as
+// LiteLLM does; a stream sends no cost header (its cost is not known when its header goes out), and
+// the log prices the response as the provider sent it.
+func TestResponsesStreamEndsWithItsCost(t *testing.T) {
+	e := newCostEnv(t)
+	stream := "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"status\":\"in_progress\",\"output\":[]}}\n\n" +
+		"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"item_id\":\"m\",\"output_index\":0,\"content_index\":0,\"delta\":\"hi\"}\n\n" +
+		"event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"status\":\"completed\",\"output\":[]," +
+		"\"usage\":{\"input_tokens\":1000,\"output_tokens\":100,\"total_tokens\":1100}}}\n\n"
+	e.gw.reply = reply(200, "text/event-stream", stream)
+	w := httptest.NewRecorder()
+	if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true}`, costHeader(), w); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if !strings.Contains(w.Body.String(), `"cost":0.0035`) {
+		t.Errorf("no cost in the last event:\n%s", w.Body.String())
+	}
+	// the stream's header goes before its cost is known: the breakdown of a call priced at zero
+	if got := w.Header().Get("x-litellm-response-cost"); got != "" {
+		t.Errorf("cost header %q on a stream", got)
+	}
+	for _, name := range []string{"original", "discount-amount", "margin-amount", "margin-percent", "input", "output", "tool-usage"} {
+		if got := w.Header().Get("x-litellm-response-cost-" + name); got != "0.0" {
+			t.Errorf("%s header %q on a stream", name, got)
+		}
+	}
+	p := e.rec.successes[0].Payload
+	if !near(p.ResponseCost, 0.0035) || p.CostBreakdown == nil {
+		t.Errorf("logged cost %v, breakdown %+v", p.ResponseCost, p.CostBreakdown)
+	}
+	if got := e.spent(t, projectA); !near(got, 0.0035) {
+		t.Errorf("spent %v", got)
+	}
+}
+
+func TestUnpricedCallLogsAZeroBreakdown(t *testing.T) {
+	e := newCostEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"no-such-model","output":[],`+
+		`"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`)
+	w := httptest.NewRecorder()
+	if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"unknown","input":"hi"}`, costHeader(), w); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if got := w.Header().Get("x-litellm-response-cost"); got != "" {
+		t.Errorf("cost header %q for a call no price is known for", got)
+	}
+	p := e.rec.successes[0].Payload
+	if p.ResponseCost != 0 || p.CostBreakdown == nil || *p.CostBreakdown != (cost.Breakdown{}) {
+		t.Errorf("logged cost %v, breakdown %+v", p.ResponseCost, p.CostBreakdown)
+	}
+}
+
+func TestFailedCallAnswersACostOfZero(t *testing.T) {
+	e := newCostEnv(t)
+	e.gw.reply = reply(500, "application/json", `{"error":{"message":"boom","type":"server_error"}}`)
+	w := httptest.NewRecorder()
+	if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi"}`, costHeader(), w); err == nil {
+		t.Fatal("no error")
+	}
+	if got := w.Header().Get("x-litellm-response-cost"); got != "0" {
+		t.Errorf("cost header %q", got)
+	}
+	e.flush(t)
+	if len(e.rec.failures) == 0 || e.rec.failures[0].Payload.CostBreakdown != nil {
+		t.Errorf("failure logged with a breakdown")
 	}
 }

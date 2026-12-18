@@ -14,6 +14,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -537,7 +538,7 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	c := cs.c
 	raw := ev.Raw
 	if c.in.CallType == hook.CallTypeResponses {
-		if data := cs.stitch.Event([]byte(ev.Data)); string(data) != ev.Data {
+		if data := c.stampCost(cs.stitch.Event([]byte(ev.Data))); string(data) != ev.Data {
 			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
 		}
 		cs.ending.see(ev.Data)
@@ -566,6 +567,7 @@ func (cs *clientStream) start(h *hop) {
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}
+	setHeaders(cs.w.Header(), cost.StreamHeaders())
 	cs.c.writeHeader(context.Background(), cs.w, h.resp.Header, nil, http.StatusOK)
 }
 
@@ -832,6 +834,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	if !cs.started {
 		cs.started = true
+		setHeaders(cs.w.Header(), cost.StreamHeaders())
 		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
 	}
 	for _, raw := range cs.guarded {
