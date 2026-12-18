@@ -35,10 +35,41 @@ type PayloadInput struct {
 	// ModelID identifies the deployment.
 	ModelID     string
 	RequesterIP string
-	// Estimated says the call has no response to read its usage from (a stream cut short):
-	// PromptTokens and CompletionTokens are its estimate.
-	Estimated                      bool
-	PromptTokens, CompletionTokens int
+	// Counted is the usage of a stream cut short, which has no response to read it from: what the
+	// proxy counted of it. It is logged in place of the response's.
+	Counted *CountedUsage
+}
+
+// CountedUsage is the usage the proxy counted of a stream cut short.
+type CountedUsage struct {
+	// Prompt is the prompt's tokens, of which CacheRead were read from the cache and CacheWrite
+	// written to it; Completion the tokens the stream generated.
+	Prompt, CacheRead, CacheWrite, Completion int
+	// Read says the prompt's tokens are the provider's (from the start of its stream), and the
+	// usage has the token details LiteLLM reads from a stream's chunks; else the usage is LiteLLM's
+	// estimate of a Responses stream, without details.
+	Read bool
+}
+
+// usageObject is the usage_object of u.
+func (u *CountedUsage) usageObject() map[string]any {
+	total := u.Prompt + u.Completion
+	out := map[string]any{
+		"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": total,
+		"prompt_tokens_details": nil, "completion_tokens_details": nil,
+	}
+	if u.Read {
+		out["prompt_tokens_details"] = map[string]any{
+			"audio_tokens": nil, "cache_creation_tokens": u.CacheWrite, "cache_write_tokens": u.CacheWrite,
+			"cached_tokens": u.CacheRead, "image_tokens": nil, "initial_prompt_tokens": nil,
+			"text_tokens": u.Prompt - u.CacheRead - u.CacheWrite, "video_tokens": nil,
+		}
+		out["completion_tokens_details"] = map[string]any{
+			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
+		}
+	}
+	return out
 }
 
 // contentKeys are the request fields that are the conversation or the proxy's own, not model
@@ -81,7 +112,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		CallType:           string(req.CallType),
 		Stream:             OptionalBool(req.Stream),
 		Status:             StatusSuccess,
-		CustomLLMProvider:  in.Provider,
+		CustomLLMProvider:  OptionalString(in.Provider),
 		StartTime:          seconds(in.StartTime),
 		EndTime:            seconds(in.EndTime),
 		Model:              model,
@@ -109,7 +140,11 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			RequesterCustomHeaders: map[string]string{},
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
 		},
-		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMModelName: model, LiteLLMOverheadTimeMs: new(float64)},
+		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
+	}
+	if in.Provider != "" {
+		// a call no deployment was picked for has no model of LiteLLM's
+		p.HiddenParams.LiteLLMModelName = OptionalString(model)
 	}
 	if !in.StartTime.IsZero() && !in.EndTime.IsZero() {
 		p.ResponseTime = in.EndTime.Sub(in.StartTime).Seconds()
@@ -142,14 +177,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.Metadata.UsageObject = u
 		}
 	}
-	if in.Estimated && p.Metadata.UsageObject == nil {
-		prompt, completion := in.PromptTokens, in.CompletionTokens
-		total := prompt + completion
-		p.PromptTokens, p.CompletionTokens, p.TotalTokens = prompt, completion, total
-		p.Metadata.UsageObject = map[string]any{
-			"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": total,
-			"prompt_tokens_details": nil, "completion_tokens_details": nil,
-		}
+	if in.Counted != nil {
+		u := in.Counted
+		p.PromptTokens, p.CompletionTokens, p.TotalTokens = u.Prompt, u.Completion, u.Prompt+u.Completion
+		p.Metadata.UsageObject = u.usageObject()
 	}
 	if in.Err != nil {
 		p.Status = StatusFailure
@@ -164,16 +195,25 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		status, class, message := errorCode(in.Err)
 		errStr := in.Err.Error()
 		p.ErrorStr = &errStr
+		errClass := cmp.Or(class, errorClass(status, message))
+		code := providerErrorCode(in.Err)
+		if codeless[errClass] {
+			code = ""
+		}
 		p.ErrorInformation = &ErrorInformation{
-			ErrorCode:       cmp.Or(providerErrorCode(in.Err), strconv.Itoa(status)),
-			ErrorClass:      cmp.Or(class, errorClass(status, message)),
+			ErrorCode:       cmp.Or(code, strconv.Itoa(status)),
+			ErrorClass:      errClass,
 			LLMProvider:     in.Provider,
 			ErrorMessage:    message,
 			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
-		if _, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
+		if errClass == "ReadError" || errClass == "ReadTimeout" {
+			// httpx's, reading a provider's stream: LiteLLM does not map it to a provider's failure
+			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", ""
+		}
+		if pe, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
 			// the proxy refused the call itself: no provider was involved
-			p.ErrorInformation.ErrorClass = "ProxyException"
+			p.ErrorInformation.ErrorClass = cmp.Or(pe.Class, "ProxyException")
 			p.ErrorInformation.LLMProvider = ""
 		}
 	}
@@ -319,13 +359,17 @@ func errorCode(err error) (status int, class, message string) {
 		return e.StatusCode, e.Class, e.Message
 	}
 	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
-		return e.StatusCode, "", e.Message
+		return e.StatusCode, e.Class, e.Message
 	}
 	if e, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
 		return cmp.Or(e.StatusCode, http.StatusBadRequest), "", e.Message
 	}
 	return http.StatusInternalServerError, "", err.Error()
 }
+
+// codeless are the exceptions LiteLLM raises anew for a provider's failure, without the provider's
+// error code: their error_code is the status.
+var codeless = map[string]bool{"RateLimitError": true, "ContextWindowExceededError": true}
 
 // errorClass is the name of the exception LiteLLM raises for a failure with this status.
 func errorClass(status int, message string) string {
@@ -364,6 +408,7 @@ var (
 // normalizedByClass are the stable codes of the LiteLLM exception classes that have their own.
 var normalizedByClass = map[string]string{
 	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
+	"ReadError":                  "500_PROVIDER_CONNECTION_ERROR",
 	"MidStreamFallbackError":     "500_ROUTER_FALLBACK_FAILURE",
 	"ContextWindowExceededError": "400_CONTEXT_WINDOW_EXCEEDED",
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",

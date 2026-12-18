@@ -110,7 +110,12 @@ func TestStreamReadFailure(t *testing.T) {
 			tt.check(t, data)
 			e.flush(t)
 			if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
-				t.Errorf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+				t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+			}
+			// a broken connection is httpx's ReadError (ReadTimeout) to LiteLLM, which no provider raised
+			class := map[error]string{incomplete: "ReadError", timedOut: "ReadTimeout"}[tt.err]
+			if info := e.rec.failures[0].Payload.ErrorInformation; info.ErrorClass != class || info.ErrorCode != "" || info.LLMProvider != "" {
+				t.Errorf("logged as %+v", info)
 			}
 		})
 	}
@@ -164,6 +169,7 @@ func TestStreamInBandFailure(t *testing.T) {
 		events string
 		status string
 	}{
+		// relayed as it came, which LiteLLM logs as a success
 		{"messages", hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[]}`, anthropicOverloaded, "529"},
 		{"responses failed", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesFailedEv, "500"},
 		{"responses error", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesError, "429"},

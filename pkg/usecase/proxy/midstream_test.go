@@ -78,9 +78,14 @@ func TestMidStreamBeforeOutputFallsBack(t *testing.T) {
 	if h := w.Header(); h.Get("x-litellm-attempted-fallbacks") != "1" || h.Get("x-litellm-model-id") != "gpt-b-dep" {
 		t.Errorf("headers %v", h)
 	}
+	// logged as LiteLLM's router logs it: the stream that failed, then the fallback's success
 	e.flush(t)
-	if len(e.rec.successes) != 1 || len(e.rec.failures) != 0 {
-		t.Errorf("logged %d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+	if len(e.rec.successes) != 1 || len(e.rec.failures) != 1 {
+		t.Fatalf("logged %d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+	}
+	if f, ok := e.rec.failures[0].Payload, e.rec.successes[0].Payload; f.ModelID != "gpt-dep" || ok.ModelGroup != "gpt-b" ||
+		f.ErrorInformation.ErrorClass != "MidStreamFallbackError" || f.CompletionTokens != 0 {
+		t.Errorf("failure %s on %s (%d tokens), success of %s", f.ErrorInformation.ErrorClass, f.ModelID, f.CompletionTokens, ok.ModelGroup)
 	}
 }
 

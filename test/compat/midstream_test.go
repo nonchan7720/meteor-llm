@@ -56,12 +56,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			name: "responses/before-output-no-fallback",
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError))},
+			logs:    1,
 		},
 		{
 			name: "responses/before-output-fallback-fails",
@@ -69,6 +71,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)),
 				streamReply(cutStream(openAIStreamBackup, 2, openAIStreamError))},
+			logs: 1,
 		},
 		{
 			name: "responses/after-text-fallback-fails",
@@ -102,12 +105,14 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup","router-cut-claude"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)),
 				streamReply(cutStream(openAIStreamBackup, 5, openAIStreamError)), streamReply(anthropicStreamBackup)},
+			logs: 2,
 		},
 		{
 			name: "responses/before-output-retried",
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-retry","input":"hi","stream":true}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			// after text, the fallback is asked to continue the text
@@ -122,6 +127,7 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 6, openAIStreamRateLimited)), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			// the output the text took is taken off the limit the continuation gets
@@ -129,12 +135,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"max_output_tokens":100,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			name: "responses/after-text-instructions",
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut","input":"Say hello","instructions":"Be brief","stream":true,"num_retries":0,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 6, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			// a Claude fallback continues its own prefilled answer
@@ -142,12 +150,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-cut-prefill"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(anthropicStreamBackup)},
+			logs:    2,
 		},
 		{
 			name: "responses/after-text-no-fallback",
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError))},
+			logs:    1,
 		},
 		{
 			// output without text: there is nothing to continue
@@ -155,12 +165,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 4, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    1,
 		},
 		{
 			name: "responses/after-tool-call",
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"tools":[` + weatherToolOpenAI + `],"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStreamFunctionCall, 3, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    1,
 		},
 		{
 			// a structured answer cannot be continued as text
@@ -168,6 +180,7 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"text":{"format":{"type":"json_schema","name":"a","schema":{"type":"object"}}},"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(openAIStreamBackup)},
+			logs:    1,
 		},
 		{
 			// a native stream whose connection drops after output is not continued
@@ -175,6 +188,7 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, "compat:drop")), streamReply(openAIStreamBackup)},
+			logs:    1,
 		},
 		{
 			// translated from a chat deployment, a dropped connection is continued
@@ -182,12 +196,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses",
 				Body: `{"model":"router-cut-claude",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 4, "compat:drop")), streamReply(openAIStreamBackup)},
+			logs:    2,
 		},
 		{
 			name: "messages/before-content",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded)), streamReply(anthropicStreamBackup)},
+			logs:    2,
 		},
 		{
 			// with nothing to take over, the stream is the provider's as it came
@@ -195,6 +211,7 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"router-cut-claude",` + messagesInput + `}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded))},
+			logs:    1,
 		},
 		{
 			name: "messages/before-content-fallback-fails",
@@ -202,6 +219,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded)),
 				streamReply(cutStream(anthropicStreamBackup, 2, anthropicStreamOverloaded))},
+			logs: 2,
 		},
 		{
 			// a keepalive went out before the failure: the answer has started, and the fallback's
@@ -211,6 +229,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(anthropicPing + "compat:stall 300ms\n\n" + cutStream(anthropicStream, 1, anthropicStreamOverloaded)),
 				errorReply(http.StatusInternalServerError, anthropicError500, nil)},
+			logs: 2,
 		},
 		{
 			// the fallback refuses: the client gets the error the stream was cut for
@@ -219,6 +238,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, anthropicStreamOverloaded)),
 				errorReply(http.StatusInternalServerError, anthropicError500, nil)},
+			logs: 2,
 		},
 		{
 			name: "responses/before-output-fallback-refuses",
@@ -226,12 +246,14 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)),
 				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
 		},
 		{
 			name: "messages/dropped-before-content",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 2, "compat:drop")), streamReply(anthropicStreamBackup)},
+			logs:    2,
 		},
 		{
 			// after content, the provider's error reaches the client: nothing is continued
@@ -239,12 +261,14 @@ func TestRouterMidStream(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 4, anthropicStreamOverloaded)), streamReply(anthropicStreamBackup)},
+			logs:    1,
 		},
 		{
 			name: "messages/dropped-after-content",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"router-cut-claude",` + messagesInput + `,"fallbacks":["router-client-fallback"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 4, "compat:drop")), streamReply(anthropicStreamBackup)},
+			logs:    1,
 		},
 	})
 }

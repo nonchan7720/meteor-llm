@@ -304,7 +304,7 @@ func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload, req *hook
 	set(&a, "hidden_params", p.HiddenParams)
 	set(&a, "gen_ai.request.model", p.Model)
 	set(&a, "llm.request.type", p.CallType)
-	set(&a, "gen_ai.system", cmp.Or(p.CustomLLMProvider, "Unknown"))
+	set(&a, "gen_ai.system", cmp.Or(string(p.CustomLLMProvider), "Unknown"))
 	params := p.ModelParameters
 	for _, k := range []string{"max_tokens", "temperature", "top_p"} {
 		if v := params[k]; truthy(v) {

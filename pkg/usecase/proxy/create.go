@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,8 +70,14 @@ type call struct {
 	// text, and continued the request (in the client's API) last sent for it.
 	continuation *midstream.Continuation
 	continued    map[string]any
-	// continuedGroup is the group of the fallback that continued the stream last.
-	continuedGroup string
+	// servedGroup is the group of the fallback that served the call (or continued its stream last).
+	servedGroup string
+	// translated is the request last sent to a provider of the other API.
+	translated map[string]any
+	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
+	// failure before its stream was, ended once the call's end was logged with its last stream's
+	// failure; served once an attempt served the call
+	failureLogged, attemptLogged, ended, served bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -150,6 +157,10 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	}
 	// the call is in flight on the deployment until its response is read: a stream to its end
 	c.done = res.Done
+	c.served = true
+	if res.Fallbacks > 0 {
+		c.servedGroup = res.Group
+	}
 	defer res.Done(router.Outcome{})
 	if cs.opened != nil {
 		return cs.run(ctx, res)
@@ -164,7 +175,16 @@ func (c *call) run(ctx context.Context, w Sink) error {
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
 // until it sends output while a retry or a fallback could take over; its failure before then is
 // the attempt's.
-func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[string]any) error {
+func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[string]any) (err error) {
+	if c.continuation == nil {
+		// LiteLLM's router logs an attempt that fails as it fails (a continuation's, the cut)
+		defer func() {
+			// a verdict on the call (a during_call guardrail's) is the call's to log
+			if err != nil && !router.IsFinal(err) {
+				c.logAttempt(ctx, err)
+			}
+		}()
+	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
 	resp, err := c.attempt(ctx, d, params)
@@ -431,6 +451,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			return nil, err
 		}
 		body = translated
+		c.translated = translated
 		if c.bridge.betas != nil {
 			c.betas = c.bridge.betas(body)
 		}
@@ -749,45 +770,148 @@ func (c *call) logSuccess(ctx context.Context) {
 	c.log(ctx, nil)
 }
 
+// log logs the call: its success, with the group of the fallback that served it and the parameters
+// of the request that hop was sent; or its failure (see logFailure).
 func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	in.Response = c.response
-	p := callback.NewPayload(in)
-	if c.continuedGroup != "" {
-		// the fallback that continued a stream cut short logs a call of its own, as LiteLLM's: of the
-		// group that served it, the router's parameters spent
-		p.ModelGroup = c.continuedGroup
-		for _, k := range routerFields {
-			delete(p.ModelParameters, k)
+	p := c.payload(in)
+	if c.servedGroup != "" {
+		p.ModelGroup = c.servedGroup
+	}
+	if err != nil {
+		if !c.ended {
+			c.logFailure(ctx, in, p, failedCall)
+		}
+		return
+	}
+	for k := range p.ModelParameters {
+		if v, ok := c.continued[k]; ok {
+			// a continuation lowers the output limits
+			p.ModelParameters[k] = v
 		}
 	}
 	c.emit(ctx, in, p)
 }
 
-// cutLog is the log of the failure of a stream cut after text, for when a fallback goes on with it
-// (see relay): as LiteLLM's router logs it, with the usage of the request sent and the text streamed.
-func (c *call) cutLog(cut error, sent map[string]any, text string) func(context.Context) {
-	err := &hook.ServiceError{
-		Service: string(c.deployment.Provider), StatusCode: http.StatusInternalServerError,
-		Class: "MidStreamFallbackError", Message: cut.Error(),
+// failure is what a logged failure is the failure of.
+type failure int
+
+const (
+	// failedCall: the call, which no attempt may take over any more
+	failedCall failure = iota
+	// failedAttempt: an attempt, before its stream (refused, or answered with an error)
+	failedAttempt
+	// failedStream: a stream, cut or broken
+	failedStream
+)
+
+// logFailure emits the log of a failure of what as LiteLLM does. The attempts of a Responses call
+// share one logging object, which logs the call's first failure alone. Those of a Messages call
+// share one for their failures before a stream (the first is logged), while each stream logs its
+// own failure; the call's own failure is logged only if nothing was, or an attempt served it.
+func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *callback.StandardLoggingPayload, what failure) {
+	if c.in.CallType != hook.CallTypeAnthropicMessages {
+		if c.failureLogged {
+			return
+		}
+	} else {
+		switch what {
+		case failedAttempt:
+			if c.attemptLogged {
+				return
+			}
+			c.attemptLogged = true
+		case failedCall:
+			if c.failureLogged && !c.served {
+				return
+			}
+		}
 	}
-	in := c.payloadInput(err)
-	req := *c.req
-	// logged by the router, not by the stream
-	req.Stream = false
-	in.Request = &req
-	in.Estimated, in.CompletionTokens = true, c.countTokens(text)
-	if c.s.tokens != nil {
-		in.PromptTokens = c.s.tokens.ResponsesPrompt(sent)
-	}
+	c.failureLogged = true
+	c.emit(ctx, in, p)
+}
+
+// payload is the logging payload of in: without the router's parameters, which the router spent,
+// and without the stream flag on a failure, as LiteLLM logs them.
+func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
 	for _, k := range routerFields {
 		delete(p.ModelParameters, k)
 	}
-	return func(ctx context.Context) { c.emit(ctx, in, p) }
+	if in.Err != nil {
+		p.Stream = false
+	}
+	return p
+}
+
+// logAttempt logs an attempt that failed with err, on its deployment.
+func (c *call) logAttempt(ctx context.Context, err error) {
+	if ce, ok := errors.AsType[*cutError](err); ok {
+		ce.hop.reported = true
+		in, p := c.streamFailure(ce.hop, ce.err)
+		c.logFailure(ctx, in, p, failedStream)
+		return
+	}
+	in := c.payloadInput(err)
+	// the call goes on: the row keeps the request as it is now
+	in.Request = c.snapshot()
+	p := c.payload(in)
+	p.ModelGroup = c.deployment.ModelName
+	c.logFailure(ctx, in, p, failedAttempt)
+}
+
+// logStream logs the call once h, its last stream, ended with the failure err: a stream whose
+// connection dropped, or a Responses stream cut for its failure, is logged as LiteLLM's router logs a
+// stream's failure (see streamFailure); any other failure as the call's. A Messages stream that
+// relayed the provider's error event is a failure too, which LiteLLM logs as a success.
+func (c *call) logStream(ctx context.Context, h *hop, err error) {
+	if h.reported {
+		// the attempt logged the stream's failure as it failed
+		return
+	}
+	if _, dropped := h.dropped(); dropped || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
+		in, p := c.streamFailure(h, err)
+		c.logFailure(ctx, in, p, failedStream)
+		return
+	}
+	c.log(ctx, err)
+}
+
+// streamFailure is the log of h's stream, which failed with err: on h's deployment, with the failure
+// LiteLLM logs (see hop.logged) and the usage of the stream so far (see hop.counted).
+func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callback.StandardLoggingPayload) {
+	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	in := c.payloadInput(h.logged(err))
+	// logged by the router, not by the stream; the call may go on, so the row keeps the request
+	// as it is now
+	req := c.snapshot()
+	req.Stream = false
+	in.Request = req
+	in.Counted = h.counted()
+	p := c.payload(in)
+	p.ModelGroup = h.deployment.ModelName
+	return in, p
+}
+
+// snapshot is a copy of the request that later attempts do not change (a during_call guardrail
+// rewrites the body), for a log emitted while the call goes on: callbacks read it concurrently.
+func (c *call) snapshot() *hook.Request {
+	req := *c.req
+	req.Body = deepCopy(c.req.Body)
+	req.Metadata = deepCopy(c.req.Metadata)
+	req.GuardrailInformation = slices.Clone(c.req.GuardrailInformation)
+	return &req
 }
 
 func (c *call) payloadInput(err error) callback.PayloadInput {
+	if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+		// no deployment was picked: the log names the group alone
+		return callback.PayloadInput{
+			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
+			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
+		}
+	}
 	return callback.PayloadInput{
 		Request:             c.req,
 		Err:                 err,

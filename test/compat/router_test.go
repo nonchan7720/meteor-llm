@@ -30,17 +30,20 @@ func TestRouter(t *testing.T) {
 			name:    "retry/other-deployment",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-retry","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+			logs:    2,
 		},
 		{
 			name:    "retry/stream-before-output",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"router-retry","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), streamReply(openAIStream)},
+			logs:    2,
 		},
 		{
 			// a request that may not be retried is answered with the provider's error
 			name:    "retry/not-retried",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-retry","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil), jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// the group's retries run out, then the group it falls back to serves the call
@@ -48,24 +51,28 @@ func TestRouter(t *testing.T) {
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi"}`},
 			replies: append(slices.Repeat([]reply{errorReply(http.StatusInternalServerError, openAIError500, nil)}, 3),
 				jsonReply(openAIText)),
+			logs: 2,
 		},
 		{
 			name: "fallback/no-retries",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
 				jsonReply(openAIText)},
+			logs: 2,
 		},
 		{
 			name: "fallback/all-fail",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
 				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
 		},
 		{
 			// a request longer than the context window goes to the context-window fallback at once
 			name:    "fallback/context-window",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-ctx","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusBadRequest, openAIContextWindow, nil), jsonReply(openAIText)},
+			logs:    2,
 		},
 		{
 			// the fallbacks a request names
@@ -73,6 +80,7 @@ func TestRouter(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-client-fallback","max_tokens":20,` +
 				`"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["router-backup"]}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, anthropicError500, nil), jsonReply(openAIText)},
+			logs:    2,
 		},
 		{
 			// a rate limit cools the deployment down; with both down, the call fails
@@ -80,29 +88,34 @@ func TestRouter(t *testing.T) {
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"}),
 				errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"})},
+			logs: 1,
 		},
 		{
 			// no deployment of the group is left to call
 			name: "cooldown/no-deployments",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
+			logs: 1,
 		},
 		{
 			// a deployment of weight 0 is never picked while another has weight
 			name:    "pick/weight",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-weight","input":"hi"}`},
 			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// least-busy, named by the request, picks the first deployment while none is busy
 			name:    "pick/least-busy",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-busy","input":"hi","routing_strategy":"least-busy"}`},
 			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// the deployments of the lowest order are picked first; the next order is a fallback
 			name:    "pick/order",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi"}`},
 			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// a fallback group walks its own fallbacks
@@ -110,6 +123,7 @@ func TestRouter(t *testing.T) {
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
 				errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+			logs: 2,
 		},
 		{
 			// max_fallbacks bounds how deep the fallbacks go, not how many targets of a level are tried
@@ -117,6 +131,7 @@ func TestRouter(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0,` +
 				`"max_fallbacks":1,"fallbacks":["router-nest-b","router-backup"]}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusInternalServerError, openAIError500, nil)}, 3),
+			logs:    1,
 		},
 		{
 			// a request's list keyed by group
@@ -124,12 +139,14 @@ func TestRouter(t *testing.T) {
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-nest-a","input":"hi","num_retries":0,` +
 				`"fallbacks":[{"router-other":["router-nest-c"]},{"router-nest-a":["router-backup"]}]}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+			logs:    2,
 		},
 		{
 			name: "fallback/next-order",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
 				jsonReply(openAIText)},
+			logs: 2,
 		},
 	})
 }

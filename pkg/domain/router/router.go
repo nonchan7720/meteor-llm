@@ -300,7 +300,7 @@ func (r *Router) noDeployments(group string, cooling map[string]Cooldown) error 
 	}
 	seconds := int(math.Ceil(wait.Seconds()))
 	return &NoDeploymentsError{
-		StatusCode: http.StatusTooManyRequests, Type: typ,
+		StatusCode: http.StatusTooManyRequests, Type: typ, Class: "RouterRateLimitError",
 		Message:    msg + " Try again in " + strconv.Itoa(seconds) + " seconds.",
 		RetryAfter: seconds,
 	}

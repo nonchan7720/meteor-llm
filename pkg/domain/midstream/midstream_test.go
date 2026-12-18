@@ -67,6 +67,31 @@ func TestProgressToolCall(t *testing.T) {
 	}
 }
 
+// Generated is what the stream generated, text and tool input alike, on either API.
+func TestProgressGenerated(t *testing.T) {
+	var r midstream.Progress
+	for _, ev := range []string{
+		`{"type":"response.output_text.delta","delta":"Hi "}`,
+		`{"type":"response.function_call_arguments.delta","delta":"{\"city\":"}`,
+		`{"type":"response.custom_tool_call_input.delta","delta":"x"}`,
+	} {
+		r.See(hook.CallTypeResponses, []byte(ev))
+	}
+	if r.Generated() != `Hi {"city":x` || r.Text() != "Hi " {
+		t.Errorf("responses: generated %q, text %q", r.Generated(), r.Text())
+	}
+	var m midstream.Progress
+	for _, ev := range []string{
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"a\""}}`,
+	} {
+		m.See(hook.CallTypeAnthropicMessages, []byte(ev))
+	}
+	if m.Generated() != `Hello{"a"` {
+		t.Errorf("messages: generated %q", m.Generated())
+	}
+}
+
 func TestProgressMessages(t *testing.T) {
 	var p midstream.Progress
 	for _, ev := range []string{

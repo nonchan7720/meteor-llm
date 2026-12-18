@@ -210,8 +210,9 @@ func TestCrossFormatStreamUntranslatable(t *testing.T) {
 	if !ok || svc.StatusCode != http.StatusInternalServerError || w.Body.Len() != 0 {
 		t.Fatalf("err = %#v body %q", err, w.Body.String())
 	}
+	// each attempt of a Messages call logs its failure
 	e.flush(t)
-	if len(e.rec.failures) != 1 {
-		t.Errorf("failures %+v", e.rec.failures)
+	if len(e.rec.failures) != 3 || len(e.gw.reqs) != 3 {
+		t.Errorf("logged %d failures of %d attempts", len(e.rec.failures), len(e.gw.reqs))
 	}
 }
