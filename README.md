@@ -98,7 +98,7 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 - Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
 - OpenAI モデルへの `/v1/messages/count_tokens`。
 
-レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`previous_response_id` と `/v1/responses/{id}` は元のデプロイメントへ届きます。
+レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、元のデプロイメントが要求されたモデルグループにあればそこへ送り、なければ要求されたグループのデプロイメントへ送ります。LiteLLM では `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたときの動きで、meteor-llm は常にこうします（LiteLLM の既定はグループ内でランダムに選ぶため、前のレスポンスを持たないデプロイメントに当たることがあります）。
 
 ## 設定
 

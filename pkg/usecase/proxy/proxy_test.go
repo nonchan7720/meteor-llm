@@ -117,6 +117,7 @@ func (r *recorder) ResponseHeaders(context.Context, *hook.Request, map[string]an
 var deployments = llm.NewDeployments([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
+	{ModelName: "gpt", ID: "gpt-dep-2", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-2"},
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
 	{ModelName: "bedrock-claude", ID: "bedrock-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
 	{ModelName: "bedrock-nova", ID: "nova-dep", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
@@ -533,15 +534,27 @@ func TestDuringCallPassKeepsStream(t *testing.T) {
 	}
 }
 
+// TestPreviousResponseIDRoutes: as LiteLLM's router, a previous_response_id pins the call to the
+// deployment that made the response when that deployment is in the model group asked for; another
+// group's deployment is not used, and the call goes to the group asked for.
 func TestPreviousResponseIDRoutes(t *testing.T) {
-	e := newEnv(t)
-	prev := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_prev")
-	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","previous_response_id":"`+prev+`"}`); err != nil {
-		t.Fatal(err)
-	}
-	req, body := e.gw.last(t)
-	if body["previous_response_id"] != "resp_prev" || req.Deployment.ID != "gpt-b-dep" || body["model"] != "gpt-4o-mini" {
-		t.Errorf("upstream %+v %v", req.Deployment, body)
+	for _, tt := range []struct {
+		name, dep, wantDep, wantModel string
+	}{
+		{"same group", "gpt-dep-2", "gpt-dep-2", "gpt-4o-2"},
+		{"another group", "gpt-b-dep", "gpt-dep", "gpt-4o"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			prev := llm.EncodeResponseID("openai", tt.dep, "resp_prev")
+			if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","previous_response_id":"`+prev+`"}`); err != nil {
+				t.Fatal(err)
+			}
+			req, body := e.gw.last(t)
+			if body["previous_response_id"] != "resp_prev" || req.Deployment.ID != tt.wantDep || body["model"] != tt.wantModel {
+				t.Errorf("upstream %+v %v", req.Deployment, body)
+			}
+		})
 	}
 }
 

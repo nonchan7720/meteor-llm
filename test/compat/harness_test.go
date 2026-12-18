@@ -180,6 +180,20 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: gpt-pair
+    litellm_params:
+      model: openai/gpt-upstream-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: gpt-pair-a
+  - model_name: gpt-pair
+    litellm_params:
+      model: openai/gpt-upstream-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: gpt-pair-b
   - model_name: gpt-native-timeout
     litellm_params:
       model: openai/gpt-upstream
@@ -235,6 +249,10 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
         x-team: compat
 litellm_settings:
   callbacks: ["generic_api"]
+# meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
+# LiteLLM does with this check (without it, its router picks a deployment at random)
+router_settings:
+  optional_pre_call_checks: ["responses_api_deployment_check"]
 general_settings:
   master_key: {{.MasterKey}}
 `))
