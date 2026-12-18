@@ -37,7 +37,7 @@ func NewRootCommand() *cobra.Command {
 		Version:       version.Version,
 	}
 	root.SetVersionTemplate(versionLine())
-	root.AddCommand(newProxyCommand(), newGuardrailCommand(), newVersionCommand())
+	root.AddCommand(newProxyCommand(), newGuardrailCommand(), newCostWorkerCommand(), newVersionCommand())
 	return root
 }
 

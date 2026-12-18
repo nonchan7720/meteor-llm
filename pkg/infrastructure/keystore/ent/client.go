@@ -15,6 +15,7 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 )
@@ -26,6 +27,8 @@ type Client struct {
 	Schema *migrate.Schema
 	// APIKey is the client for interacting with the APIKey builders.
 	APIKey *APIKeyClient
+	// CostBatch is the client for interacting with the CostBatch builders.
+	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
@@ -42,6 +45,7 @@ func NewClient(opts ...Option) *Client {
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.APIKey = NewAPIKeyClient(c.config)
+	c.CostBatch = NewCostBatchClient(c.config)
 	c.CostLimit = NewCostLimitClient(c.config)
 	c.CostSpend = NewCostSpendClient(c.config)
 }
@@ -137,6 +141,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ctx:       ctx,
 		config:    cfg,
 		APIKey:    NewAPIKeyClient(cfg),
+		CostBatch: NewCostBatchClient(cfg),
 		CostLimit: NewCostLimitClient(cfg),
 		CostSpend: NewCostSpendClient(cfg),
 	}, nil
@@ -159,6 +164,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ctx:       ctx,
 		config:    cfg,
 		APIKey:    NewAPIKeyClient(cfg),
+		CostBatch: NewCostBatchClient(cfg),
 		CostLimit: NewCostLimitClient(cfg),
 		CostSpend: NewCostSpendClient(cfg),
 	}, nil
@@ -190,6 +196,7 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	c.APIKey.Use(hooks...)
+	c.CostBatch.Use(hooks...)
 	c.CostLimit.Use(hooks...)
 	c.CostSpend.Use(hooks...)
 }
@@ -198,6 +205,7 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	c.APIKey.Intercept(interceptors...)
+	c.CostBatch.Intercept(interceptors...)
 	c.CostLimit.Intercept(interceptors...)
 	c.CostSpend.Intercept(interceptors...)
 }
@@ -207,6 +215,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
 	case *APIKeyMutation:
 		return c.APIKey.mutate(ctx, m)
+	case *CostBatchMutation:
+		return c.CostBatch.mutate(ctx, m)
 	case *CostLimitMutation:
 		return c.CostLimit.mutate(ctx, m)
 	case *CostSpendMutation:
@@ -346,6 +356,139 @@ func (c *APIKeyClient) mutate(ctx context.Context, m *APIKeyMutation) (Value, er
 		return (&APIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown APIKey mutation op: %q", m.Op())
+	}
+}
+
+// CostBatchClient is a client for the CostBatch schema.
+type CostBatchClient struct {
+	config
+}
+
+// NewCostBatchClient returns a client for the CostBatch from the given config.
+func NewCostBatchClient(c config) *CostBatchClient {
+	return &CostBatchClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `costbatch.Hooks(f(g(h())))`.
+func (c *CostBatchClient) Use(hooks ...Hook) {
+	c.hooks.CostBatch = append(c.hooks.CostBatch, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `costbatch.Intercept(f(g(h())))`.
+func (c *CostBatchClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CostBatch = append(c.inters.CostBatch, interceptors...)
+}
+
+// Create returns a builder for creating a CostBatch entity.
+func (c *CostBatchClient) Create() *CostBatchCreate {
+	mutation := newCostBatchMutation(c.config, OpCreate)
+	return &CostBatchCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CostBatch entities.
+func (c *CostBatchClient) CreateBulk(builders ...*CostBatchCreate) *CostBatchCreateBulk {
+	return &CostBatchCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CostBatchClient) MapCreateBulk(slice any, setFunc func(*CostBatchCreate, int)) *CostBatchCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CostBatchCreateBulk{err: fmt.Errorf("calling to CostBatchClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CostBatchCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CostBatchCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CostBatch.
+func (c *CostBatchClient) Update() *CostBatchUpdate {
+	mutation := newCostBatchMutation(c.config, OpUpdate)
+	return &CostBatchUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CostBatchClient) UpdateOne(_m *CostBatch) *CostBatchUpdateOne {
+	mutation := newCostBatchMutation(c.config, OpUpdateOne, withCostBatch(_m))
+	return &CostBatchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CostBatchClient) UpdateOneID(id int) *CostBatchUpdateOne {
+	mutation := newCostBatchMutation(c.config, OpUpdateOne, withCostBatchID(id))
+	return &CostBatchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CostBatch.
+func (c *CostBatchClient) Delete() *CostBatchDelete {
+	mutation := newCostBatchMutation(c.config, OpDelete)
+	return &CostBatchDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CostBatchClient) DeleteOne(_m *CostBatch) *CostBatchDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CostBatchClient) DeleteOneID(id int) *CostBatchDeleteOne {
+	builder := c.Delete().Where(costbatch.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CostBatchDeleteOne{builder}
+}
+
+// Query returns a query builder for CostBatch.
+func (c *CostBatchClient) Query() *CostBatchQuery {
+	return &CostBatchQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCostBatch},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CostBatch entity by its id.
+func (c *CostBatchClient) Get(ctx context.Context, id int) (*CostBatch, error) {
+	return c.Query().Where(costbatch.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CostBatchClient) GetX(ctx context.Context, id int) *CostBatch {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CostBatchClient) Hooks() []Hook {
+	return c.hooks.CostBatch
+}
+
+// Interceptors returns the client interceptors.
+func (c *CostBatchClient) Interceptors() []Interceptor {
+	return c.inters.CostBatch
+}
+
+func (c *CostBatchClient) mutate(ctx context.Context, m *CostBatchMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CostBatchCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CostBatchUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CostBatchUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CostBatchDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CostBatch mutation op: %q", m.Op())
 	}
 }
 
@@ -618,9 +761,9 @@ func (c *CostSpendClient) mutate(ctx context.Context, m *CostSpendMutation) (Val
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		APIKey, CostLimit, CostSpend []ent.Hook
+		APIKey, CostBatch, CostLimit, CostSpend []ent.Hook
 	}
 	inters struct {
-		APIKey, CostLimit, CostSpend []ent.Interceptor
+		APIKey, CostBatch, CostLimit, CostSpend []ent.Interceptor
 	}
 )

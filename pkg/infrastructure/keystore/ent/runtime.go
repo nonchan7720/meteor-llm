@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/schema"
@@ -79,6 +80,30 @@ func init() {
 			return nil
 		}
 	}()
+	costbatchFields := schema.CostBatch{}.Fields()
+	_ = costbatchFields
+	// costbatchDescBatchID is the schema descriptor for batch_id field.
+	costbatchDescBatchID := costbatchFields[0].Descriptor()
+	// costbatch.BatchIDValidator is a validator for the "batch_id" field. It is called by the builders before save.
+	costbatch.BatchIDValidator = func() func(string) error {
+		validators := costbatchDescBatchID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(batch_id string) error {
+			for _, fn := range fns {
+				if err := fn(batch_id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// costbatchDescAppliedAt is the schema descriptor for applied_at field.
+	costbatchDescAppliedAt := costbatchFields[1].Descriptor()
+	// costbatch.DefaultAppliedAt holds the default value on creation for the applied_at field.
+	costbatch.DefaultAppliedAt = costbatchDescAppliedAt.Default.(func() time.Time)
 	costlimitFields := schema.CostLimit{}.Fields()
 	_ = costlimitFields
 	// costlimitDescCostKey is the schema descriptor for cost_key field.

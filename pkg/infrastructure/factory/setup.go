@@ -1,4 +1,4 @@
-// Package factory builds the guardrails and callbacks a config names.
+// Package factory builds the guardrails, callbacks and spend queue a config names.
 package factory
 
 import (
