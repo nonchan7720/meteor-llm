@@ -360,7 +360,8 @@ type failingSink struct{ *httptest.ResponseRecorder }
 
 func (failingSink) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
-// A client that went away ends the call: the provider's stream is closed, and the deployment is not
+// A client that went away ends the call once the provider's stream is read (see
+// TestClientGoneStreamIsReadToTheEnd) and closed, and the deployment is not
 // blamed for it.
 func TestMidStreamClientGone(t *testing.T) {
 	for _, tc := range []struct{ name, stream string }{

@@ -1,0 +1,174 @@
+package spend_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+)
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func newTracker(t *testing.T, repo spend.Repository, opts ...spend.TrackerOption) *spend.Tracker {
+	t.Helper()
+	// the tests flush themselves
+	tr := spend.NewTracker(repo, append([]spend.TrackerOption{spend.WithFlushInterval(time.Hour), spend.WithLogger(quiet)}, opts...)...)
+	t.Cleanup(func() { _ = tr.Close(context.Background()) })
+	return tr
+}
+
+func TestTrackerChecksBudgets(t *testing.T) {
+	ctx := t.Context()
+	repo := spend.NewMemory()
+	must(t, set(repo, spend.Limit{Key: "project", MaxBudget: 1}))
+	must(t, set(repo, spend.Limit{Key: "project", Value: "big", MaxBudget: 100}))
+	tr := newTracker(t, repo, spend.WithCacheTTL(time.Hour))
+
+	a := spend.Scope{Key: "project", Value: "a"}
+	big := spend.Scope{Key: "project", Value: "big"}
+	free := spend.Scope{Key: "session", Value: "s"}
+	must(t, tr.Check(ctx, []spend.Scope{a, big, free}))
+
+	// queued amounts count before they are written
+	tr.Record([]spend.Scope{a, big, free}, 0.6)
+	must(t, tr.Check(ctx, []spend.Scope{a}))
+	tr.Record([]spend.Scope{a, big, free}, 0.4)
+	var exceeded *spend.ExceededError
+	if err := tr.Check(ctx, []spend.Scope{free, big, a}); !errors.As(err, &exceeded) || exceeded.Scope != a || exceeded.MaxBudget != 1 {
+		t.Fatalf("check at the budget: %v", err)
+	}
+	if want := "Budget has been exceeded! project=a Current cost: 1, Max budget: 1"; exceeded.Error() != want {
+		t.Fatalf("error %q, want %q", exceeded.Error(), want)
+	}
+	must(t, tr.Check(ctx, []spend.Scope{big, free}))
+
+	// once written, the stored spend counts (the cache is dropped by the write)
+	must(t, tr.Flush(ctx))
+	spends, err := repo.Spends(ctx, []spend.Scope{a, free})
+	must(t, err)
+	if len(spends) != 2 || spends[0].Amount != 1 || spends[1].Amount != 1 {
+		t.Fatalf("written spends: %+v", spends)
+	}
+	if err := tr.Check(ctx, []spend.Scope{a}); !errors.As(err, &exceeded) {
+		t.Fatalf("check after the write: %v", err)
+	}
+
+	// a reset is seen once the tracker forgets the scope
+	must(t, repo.ResetSpend(ctx, a, time.Now()))
+	tr.Forget(a)
+	must(t, tr.Check(ctx, []spend.Scope{a}))
+
+	// a raised default is seen once the tracker forgets the key
+	must(t, repo.AddSpend(ctx, a, 5, time.Now()))
+	tr.ForgetKey("project")
+	if err := tr.Check(ctx, []spend.Scope{a}); err == nil {
+		t.Fatal("spent 5 of 1")
+	}
+	must(t, set(repo, spend.Limit{Key: "project", MaxBudget: 10}))
+	tr.ForgetKey("project")
+	must(t, tr.Check(ctx, []spend.Scope{a}))
+}
+
+func TestTrackerResetsWithTheBudgetDuration(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	var clock atomic.Pointer[time.Time]
+	clock.Store(&now)
+	repo := spend.NewMemory()
+	must(t, set(repo, spend.Limit{Key: "project", MaxBudget: 1, BudgetDuration: "1d"}))
+	tr := newTracker(t, repo, spend.WithClock(func() time.Time { return *clock.Load() }))
+	a := []spend.Scope{{Key: "project", Value: "a"}}
+
+	tr.Record(a, 2)
+	must(t, tr.Flush(ctx))
+	if err := tr.Check(ctx, a); err == nil {
+		t.Fatal("spent 2 of 1")
+	}
+	next := now.Add(25 * time.Hour)
+	clock.Store(&next)
+	must(t, tr.Check(ctx, a))
+}
+
+// failing fails every call while it is set.
+type failing struct {
+	spend.Repository
+	fail atomic.Bool
+}
+
+var errDown = errors.New("database down")
+
+func (f *failing) Limits(ctx context.Context, s []spend.Scope) ([]spend.Limit, error) {
+	if f.fail.Load() {
+		return nil, errDown
+	}
+	return f.Repository.Limits(ctx, s)
+}
+
+func (f *failing) AddSpend(ctx context.Context, s spend.Scope, amount float64, now time.Time) error {
+	if f.fail.Load() {
+		return errDown
+	}
+	return f.Repository.AddSpend(ctx, s, amount, now)
+}
+
+func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
+	ctx := t.Context()
+	mem := spend.NewMemory()
+	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 1}))
+	repo := &failing{Repository: mem}
+	repo.fail.Store(true)
+	tr := newTracker(t, repo)
+	a := []spend.Scope{{Key: "project", Value: "a"}}
+
+	// a database that cannot tell the budget lets the call through
+	must(t, tr.Check(ctx, a))
+	tr.Record(a, 2)
+	if err := tr.Flush(ctx); err != nil {
+		t.Fatal(err) // the worker logs the failure; Flush only waits for it
+	}
+	if s, _ := mem.Spends(ctx, a); len(s) != 0 {
+		t.Fatalf("written while down: %+v", s)
+	}
+	repo.fail.Store(false)
+	if err := tr.Check(ctx, a); err == nil {
+		t.Fatal("the amount not written does not count")
+	}
+	must(t, tr.Close(ctx))
+	if s, _ := mem.Spends(ctx, a); len(s) != 1 || s[0].Amount != 2 {
+		t.Fatalf("written on close: %+v", s)
+	}
+}
+
+func TestTrackerWritesOnItsOwn(t *testing.T) {
+	mem := spend.NewMemory()
+	tr := spend.NewTracker(mem, spend.WithFlushInterval(10*time.Millisecond), spend.WithLogger(quiet))
+	defer func() { _ = tr.Close(context.Background()) }()
+	a := []spend.Scope{{Key: "k", Value: "v"}}
+	tr.Record(a, 0.5)
+	tr.Record(a, 0) // nothing
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s, _ := mem.Spends(t.Context(), a); len(s) == 1 && s[0].Amount == 0.5 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the worker did not write the spend")
+}
+
+func set(repo spend.Repository, l spend.Limit) error {
+	_, err := repo.SetLimit(context.Background(), l)
+	return err
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

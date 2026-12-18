@@ -493,3 +493,35 @@ guardrails:
 		t.Error("a timeout that is not a number was accepted")
 	}
 }
+
+// A deployment's prices (of litellm_params, which win, and model_info) price its calls; they are no
+// setting the proxy ignores.
+func TestDeploymentPrices(t *testing.T) {
+	cfg, err := config.Parse([]byte(`model_list:
+  - {model_name: a, litellm_params: {model: openai/x, api_key: k, input_cost_per_token: 0.5, output_cost_per_token: "1e-6"}, model_info: {input_cost_per_token: 9, cache_read_input_token_cost: 0.1, id: a1}}
+  - {model_name: b, litellm_params: {model: openai/y, api_key: k}}
+general_settings:
+  cost_keys_header: X-Cost-Keys
+  cost_header_prefix: X-Cost-
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"input_cost_per_token": 0.5, "output_cost_per_token": "1e-6", "cache_read_input_token_cost": 0.1}
+	if !reflect.DeepEqual(ds[0].Prices, want) || ds[1].Prices != nil {
+		t.Errorf("prices %v, %v", ds[0].Prices, ds[1].Prices)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+	if h := cfg.SpendHeaders(); h.Keys != "x-cost-keys" || h.Prefix != "x-cost-" {
+		t.Errorf("headers %+v", h)
+	}
+	if h := (&config.Config{}).SpendHeaders(); h.Keys != "x-meteor-cost-keys" || h.Prefix != "x-meteor-cost-" {
+		t.Errorf("default headers %+v", h)
+	}
+}

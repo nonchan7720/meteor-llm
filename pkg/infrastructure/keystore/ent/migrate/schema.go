@@ -47,14 +47,67 @@ var (
 			},
 		},
 	}
+	// CostLimitsColumns holds the columns for the "cost_limits" table.
+	CostLimitsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "cost_key", Type: field.TypeString, Size: 255},
+		{Name: "cost_value", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "max_budget", Type: field.TypeFloat64},
+		{Name: "budget_duration", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "updated_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+	}
+	// CostLimitsTable holds the schema information for the "cost_limits" table.
+	CostLimitsTable = &schema.Table{
+		Name:       "cost_limits",
+		Columns:    CostLimitsColumns,
+		PrimaryKey: []*schema.Column{CostLimitsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "costlimit_cost_key_cost_value",
+				Unique:  true,
+				Columns: []*schema.Column{CostLimitsColumns[1], CostLimitsColumns[2]},
+			},
+		},
+	}
+	// CostSpendsColumns holds the columns for the "cost_spends" table.
+	CostSpendsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "cost_key", Type: field.TypeString, Size: 255},
+		{Name: "cost_value", Type: field.TypeString, Size: 255},
+		{Name: "spend", Type: field.TypeFloat64, Default: 0},
+		{Name: "reset_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "updated_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+	}
+	// CostSpendsTable holds the schema information for the "cost_spends" table.
+	CostSpendsTable = &schema.Table{
+		Name:       "cost_spends",
+		Columns:    CostSpendsColumns,
+		PrimaryKey: []*schema.Column{CostSpendsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "costspend_cost_key_cost_value",
+				Unique:  true,
+				Columns: []*schema.Column{CostSpendsColumns[1], CostSpendsColumns[2]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		APIKeysTable,
+		CostLimitsTable,
+		CostSpendsTable,
 	}
 )
 
 func init() {
 	APIKeysTable.Annotation = &entsql.Annotation{
 		Table: "api_keys",
+	}
+	CostLimitsTable.Annotation = &entsql.Annotation{
+		Table: "cost_limits",
+	}
+	CostSpendsTable.Annotation = &entsql.Annotation{
+		Table: "cost_spends",
 	}
 }

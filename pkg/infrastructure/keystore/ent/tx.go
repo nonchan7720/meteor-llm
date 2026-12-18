@@ -14,6 +14,10 @@ type Tx struct {
 	config
 	// APIKey is the client for interacting with the APIKey builders.
 	APIKey *APIKeyClient
+	// CostLimit is the client for interacting with the CostLimit builders.
+	CostLimit *CostLimitClient
+	// CostSpend is the client for interacting with the CostSpend builders.
+	CostSpend *CostSpendClient
 
 	// lazily loaded.
 	client     *Client
@@ -146,6 +150,8 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.APIKey = NewAPIKeyClient(tx.config)
+	tx.CostLimit = NewCostLimitClient(tx.config)
+	tx.CostSpend = NewCostSpendClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

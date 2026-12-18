@@ -21,6 +21,30 @@ func (f APIKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.APIKeyMutation", m)
 }
 
+// The CostLimitFunc type is an adapter to allow the use of ordinary
+// function as CostLimit mutator.
+type CostLimitFunc func(context.Context, *ent.CostLimitMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CostLimitFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CostLimitMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CostLimitMutation", m)
+}
+
+// The CostSpendFunc type is an adapter to allow the use of ordinary
+// function as CostSpend mutator.
+type CostSpendFunc func(context.Context, *ent.CostSpendMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CostSpendFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CostSpendMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CostSpendMutation", m)
+}
+
 // Condition is a hook condition function.
 type Condition func(context.Context, ent.Mutation) bool
 

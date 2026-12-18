@@ -17,7 +17,8 @@ const (
 // StandardLoggingPayload is what every logging callback receives (LiteLLM's StandardLoggingPayload),
 // with the same JSON field names so a consumer of LiteLLM's payload reads it unchanged.
 //
-// Cost tracking is not ported yet: response_cost is always 0.
+// response_cost is the cost of a call whose response the proxy read (see pkg/domain/cost), 0 for a
+// failure, as LiteLLM's.
 type StandardLoggingPayload struct {
 	ID            string       `json:"id"`
 	TraceID       string       `json:"trace_id"`

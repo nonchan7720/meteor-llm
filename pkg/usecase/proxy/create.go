@@ -22,6 +22,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -85,6 +86,9 @@ type call struct {
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
+	// scopes are what the call's cost counts against; costed is set once it was counted
+	scopes []spend.Scope
+	costed bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -126,6 +130,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		return err
 	}
 	w.Header().Set("x-litellm-model-id", c.deployment.ID)
+	if err := c.budget(ctx); err != nil {
+		return err
+	}
 
 	if err := c.preCall(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
@@ -228,7 +235,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
-	resp, err := c.send(ctx, body)
+	// the provider answers the call, and bills it, whether the client waits or not: its answer is read
+	// to the end to count what it cost
+	resp, err := c.send(context.WithoutCancel(ctx), body)
 	if err != nil {
 		return nil, err
 	}
@@ -814,6 +823,7 @@ func (c *call) log(ctx context.Context, err error) {
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
 	}
+	c.priced(p, err)
 	if err != nil {
 		if !c.ended {
 			c.logFailure(ctx, in, p, failedCall)

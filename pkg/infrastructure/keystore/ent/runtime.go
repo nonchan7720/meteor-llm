@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/schema"
 )
 
@@ -77,4 +79,94 @@ func init() {
 			return nil
 		}
 	}()
+	costlimitFields := schema.CostLimit{}.Fields()
+	_ = costlimitFields
+	// costlimitDescCostKey is the schema descriptor for cost_key field.
+	costlimitDescCostKey := costlimitFields[0].Descriptor()
+	// costlimit.CostKeyValidator is a validator for the "cost_key" field. It is called by the builders before save.
+	costlimit.CostKeyValidator = func() func(string) error {
+		validators := costlimitDescCostKey.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(cost_key string) error {
+			for _, fn := range fns {
+				if err := fn(cost_key); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// costlimitDescCostValue is the schema descriptor for cost_value field.
+	costlimitDescCostValue := costlimitFields[1].Descriptor()
+	// costlimit.DefaultCostValue holds the default value on creation for the cost_value field.
+	costlimit.DefaultCostValue = costlimitDescCostValue.Default.(string)
+	// costlimit.CostValueValidator is a validator for the "cost_value" field. It is called by the builders before save.
+	costlimit.CostValueValidator = costlimitDescCostValue.Validators[0].(func(string) error)
+	// costlimitDescBudgetDuration is the schema descriptor for budget_duration field.
+	costlimitDescBudgetDuration := costlimitFields[3].Descriptor()
+	// costlimit.DefaultBudgetDuration holds the default value on creation for the budget_duration field.
+	costlimit.DefaultBudgetDuration = costlimitDescBudgetDuration.Default.(string)
+	// costlimit.BudgetDurationValidator is a validator for the "budget_duration" field. It is called by the builders before save.
+	costlimit.BudgetDurationValidator = costlimitDescBudgetDuration.Validators[0].(func(string) error)
+	// costlimitDescCreatedAt is the schema descriptor for created_at field.
+	costlimitDescCreatedAt := costlimitFields[4].Descriptor()
+	// costlimit.DefaultCreatedAt holds the default value on creation for the created_at field.
+	costlimit.DefaultCreatedAt = costlimitDescCreatedAt.Default.(func() time.Time)
+	// costlimitDescUpdatedAt is the schema descriptor for updated_at field.
+	costlimitDescUpdatedAt := costlimitFields[5].Descriptor()
+	// costlimit.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	costlimit.DefaultUpdatedAt = costlimitDescUpdatedAt.Default.(func() time.Time)
+	// costlimit.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	costlimit.UpdateDefaultUpdatedAt = costlimitDescUpdatedAt.UpdateDefault.(func() time.Time)
+	costspendFields := schema.CostSpend{}.Fields()
+	_ = costspendFields
+	// costspendDescCostKey is the schema descriptor for cost_key field.
+	costspendDescCostKey := costspendFields[0].Descriptor()
+	// costspend.CostKeyValidator is a validator for the "cost_key" field. It is called by the builders before save.
+	costspend.CostKeyValidator = func() func(string) error {
+		validators := costspendDescCostKey.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(cost_key string) error {
+			for _, fn := range fns {
+				if err := fn(cost_key); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// costspendDescCostValue is the schema descriptor for cost_value field.
+	costspendDescCostValue := costspendFields[1].Descriptor()
+	// costspend.CostValueValidator is a validator for the "cost_value" field. It is called by the builders before save.
+	costspend.CostValueValidator = func() func(string) error {
+		validators := costspendDescCostValue.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(cost_value string) error {
+			for _, fn := range fns {
+				if err := fn(cost_value); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// costspendDescSpend is the schema descriptor for spend field.
+	costspendDescSpend := costspendFields[2].Descriptor()
+	// costspend.DefaultSpend holds the default value on creation for the spend field.
+	costspend.DefaultSpend = costspendDescSpend.Default.(float64)
+	// costspendDescUpdatedAt is the schema descriptor for updated_at field.
+	costspendDescUpdatedAt := costspendFields[4].Descriptor()
+	// costspend.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	costspend.DefaultUpdatedAt = costspendDescUpdatedAt.Default.(func() time.Time)
+	// costspend.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	costspend.UpdateDefaultUpdatedAt = costspendDescUpdatedAt.UpdateDefault.(func() time.Time)
 }

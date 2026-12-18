@@ -48,6 +48,8 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `POST /v1/messages/count_tokens` | Anthropic のトークン数計測 |
 | `POST /guardrails/apply_guardrail`（`/apply_guardrail` も可） | ガードレールを単体で適用 |
 | `GET /health/liveliness`、`GET /health/readiness` | ヘルスチェック |
+| `/key/*` | 仮想キーの管理（下記） |
+| `/cost/*` | コスト上限の設定と集計の参照（下記） |
 
 認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization`（`Bearer` / `Basic` / AWS SigV4 の `Credential=`）、`API-Key`、`x-api-key`、`x-goog-api-key`、`Ocp-Apim-Subscription-Key` の順にキーを読みます。空のヘッダはないものとして扱います。キーがない・形式が違う・見つからない・期限切れ・停止中の 401 は、メッセージ・`type`・`param` とも LiteLLM と同じです。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
 
@@ -85,6 +87,56 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
   -d '{"key_alias": "ci-bot", "user_id": "alice", "duration": "30d"}'
 ```
+
+### コスト集計と上限
+
+呼び出しのコストを LiteLLM の `completion_cost` と同じ計算で求め、コールバックのログ（StandardLoggingPayload の `response_cost` と `hidden_params.response_cost`）に記録します。さらに、クライアントがヘッダで指定した「コストキー」の単位でコストを集計し、上限を超えた単位の呼び出しを止めます。
+
+- **単価**: LiteLLM v1.113.0（`test/compat` と同じ版）のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **計算**: 入力・出力・推論・キャッシュ読み書き（5 分 / 1 時間 / 30 分 / 12 時間）のトークン単価、サービスティア（`priority` / `flex` など。応答が示したティアを優先）、プロンプト長の段階（`_above_200k_tokens` など）、Anthropic の `fast` と地域（`inference_geo`）、Bedrock の地域、OpenAI のデータレジデンシー（`eu.api.openai.com` など）の割増、Web 検索の回数課金に対応しています。モデル名はデプロイメントの `base_model`、応答のモデル名（変換なしのとき）、上流のモデル名の順に探します。音声・画像・動画トークン（テキストとして計算）、割引・マージン、`x-litellm-response-cost*` ヘッダには対応していません。価格の分からないモデルのコストは 0 です。
+- **検証**: LiteLLM をクローンしてビルドし、その `completion_cost` で計算したゴールデン（`pkg/domain/cost/testdata`、170 ケース）とビット単位で一致することをテストしています。生成方法は `pkg/domain/cost/testdata/gen/golden.py` の冒頭にあります。
+
+#### コストキーのヘッダ
+
+クライアントは集計の単位を次のヘッダで指定します。
+
+```http
+x-meteor-cost-keys: project,session
+x-meteor-cost-project: proj-a
+x-meteor-cost-session: s-123
+```
+
+`x-meteor-cost-keys` にキーをカンマ区切りで並べ、各キーの値を `x-meteor-cost-<キー>` で送ります。呼び出しのコストは `(project, proj-a)` と `(session, s-123)` のそれぞれに加算されます。
+
+- キーは英小文字・数字・`-`・`_`（大文字は小文字として扱います）、値は 255 文字までです。キーを並べたのに値のヘッダがなければ 400 にします（意図した上限をすり抜けないように）。
+- ヘッダ名は `general_settings.cost_keys_header`（既定 `x-meteor-cost-keys`）と `general_settings.cost_header_prefix`（既定 `x-meteor-cost-`）で変えられます。
+
+#### 上限と集計の保存
+
+上限は master key で `/cost/*` から設定します。`database_url` があれば DB（テーブル `cost_limits` / `cost_spends`）に、なければプロセスのメモリに保存します（再起動で消えます）。
+
+- 集計の書き込みはレスポンスを待たせません。コストはメモリのキューに積み、バックグラウンドで約 1 秒ごとにまとめて DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。DB に書けないときはキューに残して次回に書き、シャットダウン時にも書き出します。
+- 呼び出しの前に、各単位の「DB の集計 + まだ書いていない分」が `max_budget` に達していないか確かめます。上限と集計は単位ごとに 5 秒キャッシュします（上限の変更はそのプロセスにはすぐ反映）。DB を読めないときは呼び出しを止めずにエラーを記録します。
+- 上限に達した単位の呼び出しは、LiteLLM の `BudgetExceededError` と同じく 400（Responses API では `type: budget_exceeded`、Messages API では `invalid_request_error`。メッセージは `Budget has been exceeded! ...`）で断り、失敗としてログに記録します。上流には送りません。
+- `budget_duration`（`30d`、`1mo`、`daily` など）を付けると、その単位の最初の支出から期間ごとに集計を 0 に戻します。
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `POST /cost/limit/set` | 上限を設定（`key`、`value`、`max_budget`（USD）、`budget_duration`）。`value` を省くとそのキーのすべての値の既定の上限（個別の上限がある値はそちらを優先） |
+| `POST /cost/limit/delete` | 上限を削除（`key`、`value`） |
+| `GET /cost/limit/list` | 上限の一覧（`key`、`value`、`page`、`size`） |
+| `GET /cost/spend/info?key=...&value=...` | 単位の集計・適用される上限・残り（`remaining_budget`）・次のリセット時刻 |
+| `GET /cost/spend/list` | 集計の一覧（`key`、`value`、`page`、`size`） |
+| `POST /cost/spend/reset` | 単位の集計を 0 に戻す（`key`、`value`） |
+
+```sh
+curl -s localhost:4000/cost/limit/set -H "Authorization: Bearer $MASTER_KEY" \
+  -d '{"key": "project", "value": "proj-a", "max_budget": 50, "budget_duration": "30d"}'
+```
+
+#### クライアントが途中で切断したとき
+
+エージェントがリクエストを中断しても、プロバイダは応答を最後まで生成して課金します。そのため meteor-llm は、クライアントが切断しても上流への呼び出しを取り消さず、ストリームは誰にも送らずに最後まで読み、応答全体の usage からコストを計算して集計します（ログはクライアント起因の失敗として、そのコスト付きで記録します）。LiteLLM は切断で上流を閉じ、何も記録しません。
 
 ### API 形式の相互変換
 
@@ -216,7 +268,7 @@ model_list:
 
 ### ガードレール
 
-`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。途中で切れたストリーム（最後のイベントが来ないもの、上流のエラーで終わったもの）も、届いた分を検査します。フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを閉じ、そのデプロイメントの失敗には数えません。
+`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。途中で切れたストリーム（最後のイベントが来ないもの、上流のエラーで終わったもの）も、届いた分を検査します。フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを最後まで読んでコストを集計し（「コスト集計と上限」）、そのデプロイメントの失敗には数えません。
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
 
@@ -250,8 +302,8 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
-| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F。フレームワークに依存しない |
-| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理 |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
+| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |

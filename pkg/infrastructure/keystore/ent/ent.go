@@ -13,6 +13,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -73,7 +75,9 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			apikey.Table: apikey.ValidColumn,
+			apikey.Table:    apikey.ValidColumn,
+			costlimit.Table: costlimit.ValidColumn,
+			costspend.Table: costspend.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)
