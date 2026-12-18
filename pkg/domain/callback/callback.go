@@ -151,10 +151,20 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 	}
 }
 
-// Close waits for the events in flight, then closes every callback that implements hook.Closer.
+// Close waits for the events in flight, until ctx is done, then closes every callback that
+// implements hook.Closer.
 func (m *Manager) Close(ctx context.Context) error {
-	m.wg.Wait()
 	var errs []error
+	done := make(chan struct{})
+	go func() {
+		m.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		errs = append(errs, fmt.Errorf("callbacks still logging: %w", ctx.Err()))
+	}
 	for _, c := range HooksOf[hook.Closer](m) {
 		if err := c.Close(ctx); err != nil {
 			errs = append(errs, err)

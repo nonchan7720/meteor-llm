@@ -53,7 +53,10 @@ func (o *options) logger(cmd *cobra.Command) (*slog.Logger, error) {
 	if err := level.UnmarshalText([]byte(o.logLevel)); err != nil {
 		return nil, fmt.Errorf("--log-level: %w", err)
 	}
-	return slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})), nil
+	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
+	// what is logged without a logger at hand (a request's internal error) goes the same way
+	slog.SetDefault(logger)
+	return logger, nil
 }
 
 func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
@@ -79,9 +82,20 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 func (o *options) serve(ctx context.Context, logger *slog.Logger, h http.Handler, cleanup func(context.Context) error) error {
 	ln, err := net.Listen("tcp", net.JoinHostPort(o.host, strconv.Itoa(o.port)))
 	if err != nil {
-		return err
+		// what was made for the server (the key database, the callbacks) is released all the same
+		return errors.Join(err, runCleanup(ctx, cleanup))
 	}
 	return serveListener(ctx, logger, ln, h, cleanup)
+}
+
+// shutdownGrace is how long a shutdown waits for the requests in flight, and then how long the
+// cleanup has (each its own: a slow request does not take the cleanup's time).
+var shutdownGrace = 30 * time.Second
+
+func runCleanup(ctx context.Context, cleanup func(context.Context) error) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	defer cancel()
+	return cleanup(cleanupCtx)
 }
 
 func serveListener(ctx context.Context, logger *slog.Logger, ln net.Listener, h http.Handler, cleanup func(context.Context) error) error {
@@ -95,9 +109,15 @@ func serveListener(ctx context.Context, logger *slog.Logger, ln net.Listener, h 
 	case serveErr = <-errc:
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
-	err := errors.Join(srv.Shutdown(shutdownCtx), cleanup(shutdownCtx))
+	err := srv.Shutdown(shutdownCtx)
+	if err != nil {
+		// requests still running past the grace period (a stream that does not end) are cut
+		logger.Warn("requests still running at shutdown are cut", "error", err)
+		err = errors.Join(err, srv.Close())
+	}
+	err = errors.Join(err, runCleanup(ctx, cleanup))
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return errors.Join(serveErr, err)
 	}

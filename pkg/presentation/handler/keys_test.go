@@ -145,6 +145,9 @@ func TestKeyRequestErrors(t *testing.T) {
 	}{
 		{"POST", "/key/generate", `{"models":["gpt"],"max_budget":10}`, "max_budget, models", 400},
 		{"POST", "/key/generate", `{"key_type":"management"}`, "key_type", 400},
+		// 0 is a limit (no requests, no budget), not the absence of one: refused, never ignored
+		{"POST", "/key/generate", `{"rpm_limit":0,"max_budget":0,"spend":0}`, "max_budget, rpm_limit", 400},
+		{"POST", "/key/update", `{"key":"sk-user-key-0001","tpm_limit":0}`, "tpm_limit", 400},
 		{"POST", "/key/generate", `{"key_alias":5}`, `"loc":["body","key_alias"]`, 422},
 		{"POST", "/key/generate", `not json`, `"loc":["body",0],"msg":"JSON decode error"`, 422},
 		{"POST", "/key/generate", `[]`, "Invalid JSON payload: expected an object", 400},

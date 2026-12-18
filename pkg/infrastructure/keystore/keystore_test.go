@@ -81,6 +81,16 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 	if err := s.Create(ctx, apikey.Key{Token: apikey.Hash("sk-b"), KeyAlias: "ci"}); !errors.Is(err, apikey.ErrAliasTaken) {
 		t.Errorf("duplicate alias: %v", err)
 	}
+	// the fields hold apikey.MaxFieldLength characters, not bytes
+	wide := strings.Repeat("é", apikey.MaxFieldLength)
+	if err := s.Create(ctx, apikey.Key{Token: apikey.Hash("sk-wide"), KeyAlias: wide, UserID: wide, TeamID: wide}); err != nil {
+		t.Errorf("%d two-byte characters: %v", apikey.MaxFieldLength, err)
+	} else if got, _ := s.Get(ctx, apikey.Hash("sk-wide")); got.KeyAlias != wide || got.UserID != wide {
+		t.Errorf("wide fields came back as %q", got.KeyAlias)
+	}
+	if _, err := s.Delete(ctx, []string{apikey.Hash("sk-wide")}); err != nil {
+		t.Fatal(err)
+	}
 	// keys without an alias do not clash
 	for _, key := range []string{"sk-b", "sk-c"} {
 		if err := s.Create(ctx, apikey.Key{Token: apikey.Hash(key), UserID: "u2"}); err != nil {

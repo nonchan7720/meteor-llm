@@ -62,6 +62,9 @@ func (k Key) Status(now time.Time) string {
 	return StatusActive
 }
 
+// MaxFieldLength is how many characters a key's alias, user id and team id hold.
+const MaxFieldLength = 255
+
 // ErrNotFound is the error of a key that is not stored.
 var ErrNotFound = errors.New("api key not found")
 

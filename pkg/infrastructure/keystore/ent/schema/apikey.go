@@ -33,17 +33,17 @@ func (APIKey) Fields() []ent.Field {
 		// the SHA-256 of the key, hex
 		field.String("id").StorageKey("token").MaxLen(64).NotEmpty().Immutable(),
 		field.String("key_name").MaxLen(64).Default(""),
-		field.String("key_alias").MaxLen(255).Optional().Nillable(),
-		field.String("user_id").MaxLen(255).Default(""),
-		field.String("team_id").MaxLen(255).Default(""),
+		field.String("key_alias").MaxRuneLen(255).Optional().Nillable(),
+		field.String("user_id").MaxRuneLen(255).Default(""),
+		field.String("team_id").MaxRuneLen(255).Default(""),
 		field.JSON("metadata", map[string]any{}).Optional(),
 		field.Time("expires_at").Optional().Nillable().SchemaType(precise),
 		// nil for a key never blocked or unblocked (LiteLLM shows null)
 		field.Bool("blocked").Optional().Nillable(),
 		field.Time("created_at").Default(time.Now).Immutable().SchemaType(precise),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
-		field.String("created_by").MaxLen(255).Default(""),
-		field.String("updated_by").MaxLen(255).Default(""),
+		field.String("created_by").MaxRuneLen(255).Default(""),
+		field.String("updated_by").MaxRuneLen(255).Default(""),
 	}
 }
 

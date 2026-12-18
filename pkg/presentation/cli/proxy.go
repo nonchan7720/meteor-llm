@@ -57,6 +57,7 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)
+		keys.MasterKeys = cfg.MasterKeys()
 	}
 	handler.NewKeys(a.auth, keys).Register(a.mux)
 	return a.mux, a.close, nil

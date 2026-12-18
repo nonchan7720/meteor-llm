@@ -6,6 +6,7 @@ package keyadmin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -37,6 +39,8 @@ const (
 // Service manages the keys of a repository.
 type Service struct {
 	keys apikey.Repository
+	// MasterKeys are the proxy's master keys, which no virtual key may have as its value.
+	MasterKeys []string
 	// Now is the clock; time.Now by default.
 	Now func() time.Time
 }
@@ -77,6 +81,9 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 	if err := validAlias(in.KeyAlias); err != nil {
 		return Generated{}, err
 	}
+	if err := fitting(map[string]*string{"key_alias": &in.KeyAlias, "user_id": &in.UserID, "team_id": &in.TeamID}); err != nil {
+		return Generated{}, err
+	}
 	secret := in.Secret
 	switch {
 	case secret == "":
@@ -90,6 +97,11 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 	}
 	if err := s.aliasFree(ctx, in.KeyAlias, ""); err != nil {
 		return Generated{}, err
+	}
+	for _, master := range s.MasterKeys {
+		if subtle.ConstantTimeCompare([]byte(secret), []byte(master)) == 1 {
+			return Generated{}, keyTaken
+		}
 	}
 	now := s.now()
 	k := apikey.Key{
@@ -122,14 +134,17 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 	return Generated{Secret: secret, Key: k}, nil
 }
 
+// keyTaken is the error of a key whose value is in use (by a stored key or a master key).
+var keyTaken = &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key",
+	Message: "This key already exists. Choose another key, or leave key out to have one made."}
+
 // conflict is the error of a key that could not be stored for its alias or token.
 func (s *Service) conflict(ctx context.Context, k apikey.Key) error {
 	if err := s.aliasFree(ctx, k.KeyAlias, k.Token); err != nil {
 		return err
 	}
 	// LiteLLM overwrites the stored key; here a key is never replaced by making it again
-	return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key",
-		Message: "This key already exists. Choose another key, or leave key out to have one made."}
+	return keyTaken
 }
 
 // aliasFree is the error of an alias another key than token has (LiteLLM's _enforce_unique_key_alias).
@@ -152,6 +167,18 @@ func (s *Service) aliasFree(ctx context.Context, alias, token string) error {
 
 // unsafeAlias is LiteLLM's _UNSAFE_SECRET_NAME_PATTERN: a ".." path segment or a control character.
 var unsafeAlias = regexp.MustCompile(`(^|/)\.\.(/|$)|[\x00-\x1f\x7f-\x9f\x{2028}\x{2029}]`)
+
+// fitting is the error of the first field (by name) too long for the store, nil when all fit; a
+// nil field is not set.
+func fitting(fields map[string]*string) error {
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		if v := fields[name]; v != nil && utf8.RuneCountInString(*v) > apikey.MaxFieldLength {
+			return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: name,
+				Message: fmt.Sprintf("Invalid %s: at most %d characters", name, apikey.MaxFieldLength)}
+		}
+	}
+	return nil
+}
 
 // validAlias is the error of an alias LiteLLM refuses (its _validate_key_alias_format).
 func validAlias(alias string) error {
@@ -190,6 +217,9 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 		k, err = s.findAlias(ctx, in.KeyAlias)
 	}
 	if err != nil {
+		return apikey.Key{}, err
+	}
+	if err := fitting(map[string]*string{"key_alias": in.NewKeyAlias, "user_id": in.UserID, "team_id": in.TeamID}); err != nil {
 		return apikey.Key{}, err
 	}
 	now := s.now()

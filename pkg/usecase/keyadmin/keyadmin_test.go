@@ -109,6 +109,13 @@ func TestGenerateErrors(t *testing.T) {
 		{keyadmin.GenerateInput{Duration: new("")}, proxyError{status: 500, typ: "internal_server_error", message: "Invalid duration format"}},
 		{keyadmin.GenerateInput{Duration: new("-1")}, proxyError{status: 500, typ: "internal_server_error", message: "Invalid duration format"}},
 		{keyadmin.GenerateInput{Duration: new("45")}, proxyError{status: 500, typ: "internal_server_error", message: "Unsupported duration unit, passed duration: 45"}},
+		// the store holds 255 characters of these: a longer value is the caller's mistake, not a 500
+		{keyadmin.GenerateInput{KeyAlias: strings.Repeat("a", 256)}, proxyError{status: 400, typ: "bad_request_error", param: "key_alias",
+			message: "Invalid key_alias: at most 255 characters"}},
+		{keyadmin.GenerateInput{UserID: strings.Repeat("u", 256)}, proxyError{status: 400, typ: "bad_request_error", param: "user_id",
+			message: "Invalid user_id: at most 255 characters"}},
+		{keyadmin.GenerateInput{TeamID: strings.Repeat("t", 256)}, proxyError{status: 400, typ: "bad_request_error", param: "team_id",
+			message: "Invalid team_id: at most 255 characters"}},
 		// LiteLLM would overwrite the key: here it is refused
 		{keyadmin.GenerateInput{Secret: "sk-my-own-key-123"}, proxyError{status: 400, typ: "bad_request_error", param: "key",
 			message: "This key already exists. Choose another key, or leave key out to have one made."}},
@@ -119,9 +126,32 @@ func TestGenerateErrors(t *testing.T) {
 			t.Errorf("%+v:\n got  %+v\n want %+v", tt.in, got, tt.want)
 		}
 	}
+	if _, err := s.Generate(t.Context(), keyadmin.GenerateInput{KeyAlias: strings.Repeat("é", 255)}); err != nil {
+		t.Errorf("255 characters: %v", err)
+	}
+	long := strings.Repeat("x", 256)
+	for _, in := range []keyadmin.UpdateInput{{Key: "sk-my-own-key-123", NewKeyAlias: &long}, {Key: "sk-my-own-key-123", UserID: &long}, {Key: "sk-my-own-key-123", TeamID: &long}} {
+		if _, err := s.Update(t.Context(), in); asProxyError(err).status != 400 {
+			t.Errorf("update %+v: %v", in, err)
+		}
+	}
 	// "..." inside a name is not a path segment
 	if _, err := s.Generate(t.Context(), keyadmin.GenerateInput{KeyAlias: "release-1.0..2"}); err != nil {
 		t.Errorf("release-1.0..2: %v", err)
+	}
+}
+
+// TestGenerateRefusesAMasterKey: a virtual key with a master key's value would be a second name for
+// the master key, which authenticates first.
+func TestGenerateRefusesAMasterKey(t *testing.T) {
+	s, repo := newService()
+	s.MasterKeys = []string{"sk-the-master-key-1"}
+	_, err := s.Generate(t.Context(), keyadmin.GenerateInput{Secret: "sk-the-master-key-1"})
+	if got := asProxyError(err); got.status != 400 || got.param != "key" {
+		t.Errorf("err = %+v", got)
+	}
+	if keys, _, _ := repo.List(t.Context(), apikey.Filter{}); len(keys) != 0 {
+		t.Errorf("stored %v", keys)
 	}
 }
 
