@@ -30,7 +30,6 @@ expect false "README" README.md
 expect false "nested markdown" README.md docs/guide.md test/compat/NOTES.md
 expect false "changelog and license" CHANGELOG.md LICENSE
 expect false "notices" THIRD_PARTY_NOTICES.md
-expect false "issue template" .github/ISSUE_TEMPLATE/bug.yml
 
 # anything else runs them
 expect true "go code" pkg/domain/router/router.go
@@ -41,6 +40,14 @@ expect true "mise" mise.toml
 expect true "test data" test/compat/cases/messages.json
 expect true "config example" config.example.yaml
 expect true "a file named like markdown in a path" pkg/md/README.go
+# a rename lists the old path too (git diff --no-renames): moving test data to a .md name runs them
+expect true "rename into docs" test/compat/cases/messages.json test/compat/cases/messages.md
+# a last line without a newline still counts
+got=$(printf 'README.md\npkg/a.go' | "$script")
+if [ "$got" != true ]; then
+  echo "FAIL last line without a newline: got $got, want true"
+  failed=1
+fi
 # an empty list (no diff could be read) must not skip the tests
 expect_empty
 

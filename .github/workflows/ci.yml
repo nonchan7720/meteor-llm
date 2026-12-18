@@ -21,7 +21,9 @@ concurrency:
 jobs:
   # whether the pull request changes anything the database, compat and live jobs can be affected by
   # (scripts/ci-needs-tests.sh): a documentation-only change skips them, and GitHub counts a skipped
-  # job as passed for the required checks. Every other event runs them.
+  # job as passed for the required checks. Only a PR into the default branch skips: a stacked PR's
+  # base can be changed to main without a new run (an "edited" event), and its green checks would
+  # then stand for its base's code too. Every other event runs them.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -36,9 +38,18 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            tests=$(git diff --name-only HEAD^1 HEAD | scripts/ci-needs-tests.sh)
+          if [ "$EVENT" = pull_request ] && [ "$BASE" = "$DEFAULT" ]; then
+            # --no-renames: a rename lists its old path too
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            # a change to the check itself is not judged by itself: it runs the tests
+            if grep -qx 'scripts/ci-needs-tests.sh' <<<"$changed"; then
+              tests=true
+            else
+              tests=$(scripts/ci-needs-tests.sh <<<"$changed")
+            fi
           else
             tests=true
           fi
