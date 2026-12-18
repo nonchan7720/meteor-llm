@@ -38,3 +38,6 @@ go.work.sum
 
 # feedback-gate state
 .claude/.gate-status/
+
+# goreleaser output
+/dist/
