@@ -2,6 +2,7 @@ package cost
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 )
 
@@ -24,6 +25,35 @@ type Billed struct {
 	Geo        string
 	// Model is the model the response names.
 	Model string
+	// reported is the usage's cost field, as the provider stated it.
+	reported any
+}
+
+// ReportedCost is the cost the provider states on the usage (usage.cost): a number, or an object
+// with its total under total_cost (LiteLLM's provider_reported_usage_cost); false when it states
+// none that is finite and not negative.
+func (b Billed) ReportedCost() (float64, bool) {
+	v := b.reported
+	if m, ok := v.(map[string]any); ok {
+		v = m["total_cost"]
+	}
+	var f float64
+	switch n := v.(type) {
+	case json.Number:
+		var err error
+		if f, err = n.Float64(); err != nil {
+			return 0, false
+		}
+	case float64:
+		f = n
+	case int:
+		f = float64(n)
+	case int64:
+		f = float64(n)
+	default:
+		return 0, false
+	}
+	return f, !math.IsInf(f, 0) && !math.IsNaN(f) && f >= 0
 }
 
 // Bill reads what the response (in the API's format, assembled for a stream) bills, as LiteLLM's
@@ -35,7 +65,7 @@ func Bill(api API, resp map[string]any) (Billed, bool) {
 	if !isMap {
 		return Billed{}, false
 	}
-	b := Billed{Model: str(resp["model"])}
+	b := Billed{Model: str(resp["model"]), reported: usage["cost"]}
 	b.ServedTier = str(resp["service_tier"])
 	if b.ServedTier == "" {
 		b.ServedTier = str(usage["service_tier"])
@@ -67,6 +97,22 @@ func BillableTier(requested, served string) Tier {
 		return Standard
 	}
 	return TierNamed(requested)
+}
+
+// billableTierName is the name of the tier BillableTier picks, as LiteLLM logs it: the tier the
+// provider says it served when that is a priced tier, none when it says the base tier or the call
+// asked for auto, else the tier asked for.
+func billableTierName(requested, served string) string {
+	switch s := strings.ToLower(served); s {
+	case "flex", "balanced", "priority", "fast", "ultrafast":
+		return s
+	case "default", "standard":
+		return ""
+	}
+	if strings.EqualFold(requested, "auto") {
+		return ""
+	}
+	return requested
 }
 
 // messagesUsage is an Anthropic usage as LiteLLM bills it: the prompt is the input with the cache
@@ -114,6 +160,7 @@ func messagesUsage(usage map[string]any) Usage {
 	if detailed {
 		unattributed := max(write-w5m-w1h, 0)
 		u.CacheWrite, u.CacheWrite1h = unattributed+w5m, w1h
+		u.Lifetimes = &Lifetimes{M5: w5m, H1: w1h}
 	} else {
 		u.CacheWrite = write
 	}
@@ -165,60 +212,102 @@ func webSearchRequests(usage map[string]any) int64 {
 	return count(stu["web_search_requests"])
 }
 
-// responsesUsage is a Responses API usage as LiteLLM bills it: the cached input read from the cache
-// and the written (cache_write_tokens, by lifetime), the rest of the input as text; the reasoning
-// tokens apart from the rest of the output.
+// responsesUsage is a Responses API usage as LiteLLM bills it (transform_response_api_usage_to_chat_usage,
+// then billed_usage): the input split into what was read from the cache (by modality: text, audio,
+// image), written to it (by lifetime) and read fresh (by modality), with the overlap between the
+// cached and the per-modality counts taken out; the output split by modality, the reasoning tokens
+// apart from the text. A response's usage is read as a Responses API usage: the realtime API's
+// input_token_details and output_token_details are not read, as LiteLLM reads none for a response.
 func responsesUsage(usage map[string]any) Usage {
 	input, output := count(usage["input_tokens"]), count(usage["output_tokens"])
 	u := Usage{PromptTokens: input, Text: input, Output: output}
 	if d, ok := usage["input_tokens_details"].(map[string]any); ok {
-		cached := count(d["cached_tokens"])
-		write := count(d["cache_write_tokens"])
-		var w30m, w12h int64
-		lifetimes := false
-		if wd, ok := d["cache_write_tokens_details"].(map[string]any); ok {
-			_, has30 := wd["ttl_30m_tokens"]
-			_, has12 := wd["ttl_12h_tokens"]
-			lifetimes = has30 && wd["ttl_30m_tokens"] != nil || has12 && wd["ttl_12h_tokens"] != nil
-			w30m, w12h = count(wd["ttl_30m_tokens"]), count(wd["ttl_12h_tokens"])
-		}
-		text := count(d["text_tokens"])
-		audio, image, video := count(d["audio_tokens"]), count(d["image_tokens"]), count(d["video_tokens"])
-		u.CacheRead = cached
-		total := text + cached + audio + write + image + video
-		switch {
-		case (cached > 0 || write > 0) && total > input:
-			u.Text = max(input-cached-write, 0)
-		case text == 0:
-			u.Text = max(input-cached-audio-write-image-video, 0)
-		default:
-			u.Text = text
-		}
-		if lifetimes {
-			u.CacheWrite = max(write-w30m-w12h, 0) + w30m
-			u.CacheWrite12h = w12h
-		} else {
-			u.CacheWrite = write
-		}
+		promptDetails(&u, d, input)
 	}
 	if d, ok := usage["output_tokens_details"].(map[string]any); ok {
-		r := count(d["reasoning_tokens"])
-		other := count(d["audio_tokens"]) + count(d["image_tokens"]) + count(d["video_tokens"])
-		var text int64
-		if v, ok := d["text_tokens"]; ok && v != nil {
-			reported := count(v)
-			nested := min(r, reported, max(reported+r+other-output, 0))
-			text = reported - nested
-		}
-		if text == 0 {
-			text = output
-			if r+other > 0 {
-				text = max(0, output-r-other)
-			}
-		}
-		u.Output, u.Reasoning = text, r
+		completionDetails(&u, d, output)
 	}
 	return u
+}
+
+// promptDetails splits the prompt by its input_tokens_details (LiteLLM's _billed_prompt_tokens and
+// billed_usage).
+func promptDetails(u *Usage, d map[string]any, prompt int64) {
+	hit := count(d["cached_tokens"])
+	creation := count(d["cache_write_tokens"])
+	if creation == 0 {
+		creation = count(d["cache_creation_tokens"])
+	}
+	cached, _ := d["cached_tokens_details"].(map[string]any)
+	cachedAudio := min(count(cached["audio_tokens"]), hit)
+	cachedText := min(count(cached["text_tokens"]), hit-cachedAudio)
+	cachedImage := min(count(cached["image_tokens"]), hit-cachedAudio-cachedText)
+	text := max(count(d["text_tokens"])-cachedText, 0)
+	audio := max(count(d["audio_tokens"])-cachedAudio, 0)
+	image := max(count(d["image_tokens"])-cachedImage, 0)
+	video := count(d["video_tokens"])
+	if total := text + hit + audio + creation + image + video; (hit > 0 || creation > 0) && total > prompt {
+		// the modalities overlap the cache: each bills only what the cache did not cover
+		budget := max(prompt-hit-creation, 0)
+		audio = min(audio, budget)
+		image = min(image, budget-audio)
+		video = min(video, budget-audio-image)
+		text = budget - audio - image - video
+	} else if text == 0 {
+		text = max(prompt-hit-audio-creation-image-video, 0)
+	}
+	u.Text, u.Audio, u.Image, u.Video = text, audio, image, video
+	u.CacheRead = cachedText + max(hit-(cachedText+cachedAudio+cachedImage), 0)
+	u.CacheReadAudio, u.CacheReadImage = cachedAudio, cachedImage
+	u.ExplicitCacheRead = d["cache_type"] == "ephemeral" && hit > 0
+
+	// OpenAI splits the writes into 30 minute and 12 hour ones
+	var m30, h12 int64
+	if wd, ok := d["cache_write_tokens_details"].(map[string]any); ok {
+		n30, has30 := integer(wd["ttl_30m_tokens"])
+		n12, has12 := integer(wd["ttl_12h_tokens"])
+		if has30 || has12 {
+			m30, h12 = max(n30, 0), max(n12, 0)
+			u.Lifetimes = &Lifetimes{M30: m30, H12: h12}
+		}
+	}
+	u.CacheWrite = max(creation-m30-h12, 0) + m30
+	u.CacheWrite12h = h12
+}
+
+// completionDetails splits the output by its output_tokens_details (LiteLLM's
+// _billed_completion_tokens): the text tokens it reports (less the reasoning tokens nested in them),
+// else what the other modalities and the reasoning leave.
+func completionDetails(u *Usage, d map[string]any, output int64) {
+	detail := func(key string) int64 {
+		n, _ := integer(d[key])
+		return n
+	}
+	reasoningTokens := detail("reasoning_tokens")
+	audio, image, video := detail("audio_tokens"), detail("image_tokens"), detail("video_tokens")
+	other := audio + image + video
+	var text int64
+	if reported, ok := integer(d["text_tokens"]); ok {
+		// the Responses transform takes the nested reasoning out, and the cost calculator again
+		text = withoutNestedReasoning(output, reported, reasoningTokens, other)
+	}
+	text = withoutNestedReasoning(output, text, reasoningTokens, other)
+	if text == 0 {
+		text = output
+		if all := reasoningTokens + other; all > 0 {
+			text = max(0, output-all)
+		}
+	}
+	u.Output = max(text, 0)
+	u.Reasoning = max(reasoningTokens, 0)
+	u.OutputAudio, u.OutputImage, u.OutputVideo = max(audio, 0), max(image, 0), max(video, 0)
+}
+
+// withoutNestedReasoning is the text tokens less the reasoning tokens a provider counted in them too
+// (LiteLLM's text_tokens_without_nested_reasoning).
+func withoutNestedReasoning(output, text, reasoningTokens, other int64) int64 {
+	nested := min(reasoningTokens, text, max(text+reasoningTokens+other-output, 0))
+	return text - nested
 }
 
 // webSearchCalls is the web searches a Responses response ran: its web_search_call items.
