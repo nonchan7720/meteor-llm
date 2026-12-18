@@ -45,3 +45,6 @@ __pycache__/
 
 # Node (the Codex CLI of the live tests)
 node_modules/
+
+# goreleaser output
+/dist/
