@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"entgo.io/ent/dialect"
@@ -29,6 +30,8 @@ import (
 // Store is an apikey.Repository in a database.
 type Store struct {
 	client *ent.Client
+	// pruned is when the IDs of old spend batches were last deleted (Unix nanoseconds)
+	pruned atomic.Int64
 }
 
 var _ apikey.Repository = (*Store)(nil)

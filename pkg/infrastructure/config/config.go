@@ -153,9 +153,96 @@ type GeneralSettings struct {
 	// CostKeysHeader names the header a client lists its cost keys in (x-meteor-cost-keys when
 	// empty); CostHeaderPrefix starts the header of each key's value (x-meteor-cost-). meteor-llm's
 	// own settings: see pkg/domain/spend.
-	CostKeysHeader   string         `yaml:"cost_keys_header"`
-	CostHeaderPrefix string         `yaml:"cost_header_prefix"`
-	Unsupported      map[string]any `yaml:",inline"`
+	CostKeysHeader   string `yaml:"cost_keys_header"`
+	CostHeaderPrefix string `yaml:"cost_header_prefix"`
+	// CostQueue is the queue the calls' spends go through to the database; without one the proxy
+	// writes them itself. meteor-llm's own setting.
+	CostQueue   *CostQueue     `yaml:"cost_queue"`
+	Unsupported map[string]any `yaml:",inline"`
+}
+
+// CostQueue types.
+const (
+	CostQueueRedis = "redis"
+	CostQueueSQS   = "sqs"
+	CostQueueSNS   = "sns"
+	CostQueueKafka = "kafka"
+)
+
+// CostQueue is the queue the spends go through (general_settings.cost_queue): the proxy publishes
+// them, and the processes that consume the queue (the proxy too, unless consume is false, or
+// meteor-llm cost-worker) write them to the database.
+type CostQueue struct {
+	// Type is redis, sqs, sns or kafka.
+	Type string `yaml:"type"`
+	// Consume is whether the proxy also writes the queue's spends to the database (true when unset).
+	Consume *Flag `yaml:"consume"`
+
+	// redis: a stream read by a consumer group
+	RedisURL string `yaml:"redis_url"`
+	Stream   string `yaml:"stream"`
+
+	// sqs: the queue; sns: the topic, and the SQS queue subscribed to it that is consumed
+	QueueURL           string `yaml:"queue_url"`
+	TopicARN           string `yaml:"topic_arn"`
+	EndpointURL        string `yaml:"endpoint_url"`
+	AWSRegionName      string `yaml:"aws_region_name"`
+	AWSAccessKeyID     string `yaml:"aws_access_key_id"`
+	AWSSecretAccessKey string `yaml:"aws_secret_access_key"`
+	AWSSessionToken    string `yaml:"aws_session_token"`
+	AWSProfileName     string `yaml:"aws_profile_name"`
+	AWSRoleName        string `yaml:"aws_role_name"`
+	AWSSessionName     string `yaml:"aws_session_name"`
+	AWSExternalID      string `yaml:"aws_external_id"`
+
+	// kafka: a topic read by a consumer group
+	Brokers       StringList `yaml:"brokers"`
+	Topic         string     `yaml:"topic"`
+	SASLMechanism string     `yaml:"sasl_mechanism"`
+	SASLUsername  string     `yaml:"sasl_username"`
+	SASLPassword  string     `yaml:"sasl_password"`
+	TLS           Flag       `yaml:"tls"`
+
+	// Group is the consumer group of redis and kafka (meteor-llm when empty).
+	Group string `yaml:"group"`
+}
+
+// Consumes is whether the proxy writes the queue's spends to the database.
+func (q *CostQueue) Consumes() bool { return q.Consume == nil || bool(*q.Consume) }
+
+func (q *CostQueue) validate(database string) []error {
+	var errs []error
+	missing := func(name string) {
+		errs = append(errs, fmt.Errorf("general_settings.cost_queue: type %s needs %s", q.Type, name))
+	}
+	switch q.Type {
+	case CostQueueRedis:
+		if q.RedisURL == "" {
+			missing("redis_url")
+		}
+	case CostQueueSQS:
+		if q.QueueURL == "" {
+			missing("queue_url")
+		}
+	case CostQueueSNS:
+		if q.TopicARN == "" {
+			missing("topic_arn")
+		}
+		if q.Consumes() && q.QueueURL == "" {
+			missing("queue_url (the SQS queue subscribed to the topic), or consume: false")
+		}
+	case CostQueueKafka:
+		if len(q.Brokers) == 0 {
+			missing("brokers")
+		}
+	default:
+		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type %q: not redis, sqs, sns or kafka", q.Type))
+	}
+	if database == "" {
+		// the queue carries the spends to the database
+		errs = append(errs, fmt.Errorf("general_settings.cost_queue needs a database_url (or %s)", EnvDatabaseURL))
+	}
+	return errs
 }
 
 // GuardrailEntry is one entry of guardrails.
@@ -410,6 +497,9 @@ func (c *Config) validate() error {
 		if v, ok := c.GeneralSettings.Unsupported[name]; ok && v != nil && v != false {
 			errs = append(errs, fmt.Errorf("general_settings.%s restricts who gets in, and this proxy does not support it: remove it, or run LiteLLM", name))
 		}
+	}
+	if q := c.GeneralSettings.CostQueue; q != nil {
+		errs = append(errs, q.validate(c.GeneralSettings.DatabaseURL)...)
 	}
 	if c.GeneralSettings.DatabaseURL != "" && len(c.GeneralSettings.MasterKey) == 0 {
 		// without a master key every caller is let in, so the virtual keys would check nothing

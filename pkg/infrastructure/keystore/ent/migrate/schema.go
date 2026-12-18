@@ -47,6 +47,25 @@ var (
 			},
 		},
 	}
+	// CostBatchesColumns holds the columns for the "cost_batches" table.
+	CostBatchesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "batch_id", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "applied_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+	}
+	// CostBatchesTable holds the schema information for the "cost_batches" table.
+	CostBatchesTable = &schema.Table{
+		Name:       "cost_batches",
+		Columns:    CostBatchesColumns,
+		PrimaryKey: []*schema.Column{CostBatchesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "costbatch_applied_at",
+				Unique:  false,
+				Columns: []*schema.Column{CostBatchesColumns[2]},
+			},
+		},
+	}
 	// CostLimitsColumns holds the columns for the "cost_limits" table.
 	CostLimitsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -95,6 +114,7 @@ var (
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		APIKeysTable,
+		CostBatchesTable,
 		CostLimitsTable,
 		CostSpendsTable,
 	}
@@ -103,6 +123,9 @@ var (
 func init() {
 	APIKeysTable.Annotation = &entsql.Annotation{
 		Table: "api_keys",
+	}
+	CostBatchesTable.Annotation = &entsql.Annotation{
+		Table: "cost_batches",
 	}
 	CostLimitsTable.Annotation = &entsql.Annotation{
 		Table: "cost_limits",

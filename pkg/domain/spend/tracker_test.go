@@ -109,11 +109,11 @@ func (f *failing) Limits(ctx context.Context, s []spend.Scope) ([]spend.Limit, e
 	return f.Repository.Limits(ctx, s)
 }
 
-func (f *failing) AddSpend(ctx context.Context, s spend.Scope, amount float64, now time.Time) error {
+func (f *failing) ApplyBatch(ctx context.Context, b spend.Batch) error {
 	if f.fail.Load() {
 		return errDown
 	}
-	return f.Repository.AddSpend(ctx, s, amount, now)
+	return f.Repository.ApplyBatch(ctx, b)
 }
 
 func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {

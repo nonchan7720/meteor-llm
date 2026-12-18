@@ -14,6 +14,8 @@ type Tx struct {
 	config
 	// APIKey is the client for interacting with the APIKey builders.
 	APIKey *APIKeyClient
+	// CostBatch is the client for interacting with the CostBatch builders.
+	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
@@ -150,6 +152,7 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.APIKey = NewAPIKeyClient(tx.config)
+	tx.CostBatch = NewCostBatchClient(tx.config)
 	tx.CostLimit = NewCostLimitClient(tx.config)
 	tx.CostSpend = NewCostSpendClient(tx.config)
 }
