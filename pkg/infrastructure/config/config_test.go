@@ -163,6 +163,8 @@ func TestCostQueue(t *testing.T) {
 		{name: "sns", queue: "    type: sns\n    topic_arn: arn:t\n    queue_url: https://sqs/1/q\n", consumes: true},
 		{name: "sns publishing only", queue: "    type: sns\n    topic_arn: arn:t\n    consume: \"false\"\n"},
 		{name: "sns consumed without a queue", queue: "    type: sns\n    topic_arn: arn:t\n", err: "queue_url"},
+		{name: "kafka", queue: "    type: kafka\n    brokers: a:9092,b:9092\n    tls: true\n", consumes: true},
+		{name: "kafka without brokers", queue: "    type: kafka\n", err: "brokers"},
 		{name: "unknown type", queue: "    type: rabbitmq\n", err: "rabbitmq"},
 		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "strem"},
 	} {
@@ -186,6 +188,10 @@ func TestCostQueue(t *testing.T) {
 	// the queue carries the spends to the database
 	if _, err := config.Load(write(t, "general_settings:\n  master_key: sk-1\n  cost_queue: {type: redis, redis_url: redis://r}\n")); err == nil || !strings.Contains(err.Error(), "database_url") {
 		t.Errorf("no database: %v", err)
+	}
+	cfg, err := config.Load(write(t, db+"    type: kafka\n    brokers: [a:9092]\n"))
+	if err != nil || !reflect.DeepEqual([]string(cfg.GeneralSettings.CostQueue.Brokers), []string{"a:9092"}) {
+		t.Errorf("brokers: %v %v", cfg, err)
 	}
 }
 

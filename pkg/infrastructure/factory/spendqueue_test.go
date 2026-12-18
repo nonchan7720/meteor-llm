@@ -17,6 +17,7 @@ func TestSpendQueue(t *testing.T) {
 		want string
 	}{
 		{config.CostQueue{Type: "redis", RedisURL: "redis://127.0.0.1:1"}, "*spendqueue.Redis"},
+		{config.CostQueue{Type: "kafka", Brokers: config.StringList{"127.0.0.1:1"}, SASLMechanism: "PLAIN"}, "*spendqueue.Kafka"},
 		{config.CostQueue{Type: "sqs", QueueURL: "https://sqs/1/q", AWSRegionName: "us-east-1", AWSAccessKeyID: "a", AWSSecretAccessKey: "s"}, "*spendqueue.SQS"},
 		{config.CostQueue{Type: "sns", TopicARN: "arn:t", AWSRegionName: "us-east-1"}, "*spendqueue.SNS"},
 	} {
@@ -33,6 +34,9 @@ func TestSpendQueue(t *testing.T) {
 	q, _ := factory.SpendQueue(t.Context(), &config.CostQueue{Type: "sns", TopicARN: "arn:t", AWSRegionName: "us-east-1"}, logger)
 	if err := q.Consume(t.Context(), nil); err != spendqueue.ErrNoSubscription {
 		t.Errorf("consumed: %v", err)
+	}
+	if _, err := factory.SpendQueue(t.Context(), &config.CostQueue{Type: "kafka", Brokers: config.StringList{"b"}, SASLMechanism: "x"}, logger); err == nil {
+		t.Error("an unknown SASL mechanism was accepted")
 	}
 	if _, err := factory.SpendQueue(t.Context(), &config.CostQueue{Type: "nats"}, logger); err == nil {
 		t.Error("an unknown type was accepted")

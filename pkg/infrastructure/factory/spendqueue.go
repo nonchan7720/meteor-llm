@@ -17,6 +17,11 @@ func SpendQueue(ctx context.Context, q *config.CostQueue, logger *slog.Logger) (
 	switch q.Type {
 	case config.CostQueueRedis:
 		return spendqueue.NewRedis(spendqueue.RedisOptions{URL: q.RedisURL, Stream: q.Stream, Group: q.Group, Logger: logger})
+	case config.CostQueueKafka:
+		return spendqueue.NewKafka(spendqueue.KafkaOptions{
+			Brokers: q.Brokers, Topic: q.Topic, Group: q.Group, SASLMechanism: q.SASLMechanism,
+			SASLUsername: q.SASLUsername, SASLPassword: q.SASLPassword, TLS: bool(q.TLS), Logger: logger,
+		})
 	case config.CostQueueSQS, config.CostQueueSNS:
 		cfg, err := awsconfig.FromCredentials(ctx, awsconfig.Credentials{
 			Region: q.AWSRegionName, AccessKeyID: q.AWSAccessKeyID, SecretAccessKey: q.AWSSecretAccessKey,
