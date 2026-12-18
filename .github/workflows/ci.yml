@@ -107,7 +107,7 @@ jobs:
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
 
-  # the spend queues on the brokers they support (miniredis and a fake of SQS run in
+  # the spend queues on the brokers they support (miniredis and fakes of SQS and SNS run in
   # the ci job)
   queues:
     needs: changes

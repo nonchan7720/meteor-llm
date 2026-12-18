@@ -11,6 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.64.4
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2
+	github.com/aws/aws-sdk-go-v2/service/sns v1.50.2
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.55.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.55.1
 	github.com/aws/smithy-go v1.31.2

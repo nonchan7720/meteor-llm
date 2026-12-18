@@ -1,3 +1,6 @@
 package spendqueue
 
-var NewSQSWith = newSQS
+var (
+	NewSQSWith = newSQS
+	NewSNSWith = newSNS
+)

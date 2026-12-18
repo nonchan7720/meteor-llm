@@ -44,7 +44,7 @@ run = [
 env = { METEOR_TEST_DATABASE_URLS = "postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys" }
 
 [tasks."test:queue"]
-description = "Run the spend queues' tests on Redis and MiniStack (SQS) too (docker compose --profile queue)"
+description = "Run the spend queues' tests on Redis and MiniStack (SQS and SNS) too (docker compose --profile queue)"
 run = [
   "docker compose --profile queue up -d --wait redis ministack",
   "go test -race -count=1 ./pkg/infrastructure/spendqueue/...",
