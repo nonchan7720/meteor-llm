@@ -42,3 +42,6 @@ go.work.sum
 # Python (the SDK tests)
 .venv/
 __pycache__/
+
+# goreleaser output
+/dist/
