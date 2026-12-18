@@ -1,0 +1,103 @@
+package proxy
+
+import (
+	"encoding/json"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
+)
+
+// messagesConverse serves the Messages API on a Bedrock deployment LiteLLM reaches through Converse:
+// its Messages to Chat Completions adapter, then its Converse transformation.
+var messagesConverse = &bridge{
+	path:          llm.BedrockConversePath,
+	upstreamError: converseUpstreamError,
+	request: func(body map[string]any, upstream string) (map[string]any, error) {
+		messages, optional, err := converseMessagesCall(body, upstream)
+		if err != nil {
+			return nil, err
+		}
+		return converse.Request(converseModel(upstream), messages, optional)
+	},
+	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
+		messages, optional, err := converseMessagesCall(req, upstream)
+		if err != nil {
+			return nil, err
+		}
+		chat, err := converse.Response(converseModel(upstream), resp, messages, optional)
+		if err != nil {
+			return nil, err
+		}
+		return messageschat.ResponseFromChat(chat, req, model)
+	},
+	stream: func(req map[string]any, model, upstream string) translate.Stream {
+		_, optional, err := converseMessagesCall(req, upstream)
+		if err != nil {
+			optional = map[string]any{}
+		}
+		return &converseMessagesStream{
+			chunks: converse.NewStream(converseModel(upstream), optional),
+			out:    messageschat.NewStreamWrapper(req, model),
+		}
+	},
+}
+
+// converseMessagesCall is the Chat Completions call LiteLLM makes for a Messages request and the
+// Converse optional params of its parameters.
+func converseMessagesCall(body map[string]any, upstream string) ([]any, map[string]any, error) {
+	messages, chat, err := messageschat.RequestToChat(body, "bedrock/"+upstream)
+	if err != nil {
+		return nil, nil, err
+	}
+	optional, err := converseOptional(converseModel(upstream), chat)
+	if err != nil {
+		return nil, nil, err
+	}
+	return messages, optional, nil
+}
+
+// converseMessagesStream translates ConverseStream's events (named by their type; an exception as
+// "exception") into the Messages API's; a failure ends the stream with an error event.
+type converseMessagesStream struct {
+	chunks *converse.Stream
+	out    *messageschat.StreamWrapper
+	failed bool
+	roles
+}
+
+func (s *converseMessagesStream) Event(name string, data []byte, emit translate.Emit) error {
+	if s.failed {
+		return nil
+	}
+	payload, status, message := converseEvent(name, data)
+	if payload == nil {
+		s.fail(emit, status, message)
+		return nil
+	}
+	chunk, err := s.chunks.Chunk(payload)
+	if err != nil {
+		status, message := converseStreamError(err)
+		s.fail(emit, status, message)
+		return nil
+	}
+	if !s.relays(chunk) {
+		return nil
+	}
+	return s.out.Chunk(chunk, emit)
+}
+
+func (s *converseMessagesStream) fail(emit translate.Emit, status int, message string) {
+	s.failed = true
+	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
+	emit("error", data)
+}
+
+func (s *converseMessagesStream) Close(emit translate.Emit) error {
+	if s.failed {
+		return nil
+	}
+	return s.out.Close(emit)
+}

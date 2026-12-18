@@ -25,7 +25,7 @@ func mbBudgetEffort(thinking map[string]any) (string, error) {
 		budget = 0
 	}
 	if _, isBool := budget.(bool); !isBool {
-		if f, ok := pyvalue.Number(budget); ok {
+		if f, ok := pyvalue.Float(budget); ok {
 			switch {
 			case f >= mbHighThinkingBudget:
 				return "high", nil
@@ -38,7 +38,7 @@ func mbBudgetEffort(thinking map[string]any) (string, error) {
 			}
 		}
 	}
-	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.TypeName(budget) +
+	return "", mbUnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(budget) +
 		". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
 }
 
@@ -139,7 +139,7 @@ func mbReasoning(body map[string]any) (map[string]any, error) {
 	}
 	reasoning := map[string]any{}
 	if effort != nil {
-		reasoning["effort"] = pyvalue.DeepCopy(effort)
+		reasoning["effort"] = pyvalue.Clone(effort)
 	}
 	if summary := mbRequestedSummary(thinking); pyvalue.Truthy(summary) {
 		reasoning["summary"] = summary

@@ -27,7 +27,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 		return nil, mbBadRequest("messages: Field required")
 	}
 	// Work on a copy, so neither the translation nor the caller's later changes to the output reach the input.
-	body = pyvalue.DeepCopy(body).(map[string]any)
+	body = pyvalue.Clone(body).(map[string]any)
 	rawMessages, present := body["messages"]
 	if !present {
 		return nil, mbBadRequest("messages: Field required")
@@ -127,7 +127,7 @@ func ToResponsesRequest(body map[string]any, model string) (map[string]any, erro
 	}
 	if metadata, ok := body["metadata"].(map[string]any); ok {
 		if userID, present := metadata["user_id"]; present {
-			out["user"] = pyvalue.FirstRunes(pyvalue.Str(userID), mbMaxPromptCacheKeyLength)
+			out["user"] = pyvalue.FirstRunes(pyvalue.PyStr(userID), mbMaxPromptCacheKeyLength)
 			if key := mbPromptCacheKey(userID); key != "" {
 				out["prompt_cache_key"] = key
 			}
@@ -201,7 +201,7 @@ func mbContextManagement(raw any) ([]any, error) {
 		if trigger, ok := edit["trigger"].(map[string]any); ok && trigger["value"] != nil {
 			threshold, ok := mbPyInt(trigger["value"])
 			if !ok {
-				return nil, mbBadRequest("context_management: compact_20260112 trigger value " + pyvalue.Repr(trigger["value"]) +
+				return nil, mbBadRequest("context_management: compact_20260112 trigger value " + pyvalue.PyRepr(trigger["value"]) +
 					" is not an integer")
 			}
 			entry["compact_threshold"] = threshold
@@ -226,7 +226,7 @@ func mbPyInt(v any) (int64, bool) {
 		i, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(x), "_", ""), 10, 64)
 		return i, err == nil
 	}
-	return pyvalue.Int(v)
+	return pyvalue.Trunc(v)
 }
 
 // mbPromptCacheKey is LiteLLM's prompt_cache_key_from_user_id: the session id Claude Code packs into

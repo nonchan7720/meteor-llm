@@ -1,6 +1,10 @@
 package responsesbridge
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
 
 // JSON mode answers (LiteLLM's _convert_tool_response_to_message and the response-format helpers of
 // litellm/llms/base_llm/base_utils.py): when a response_format becomes the json_tool_call tool, the
@@ -15,7 +19,7 @@ type rbAnswerSchema struct {
 
 func rbStringSet(v any) map[string]bool {
 	set := map[string]bool{}
-	list, ok := rbArray(v)
+	list, ok := pyvalue.Array(v)
 	if !ok {
 		return set
 	}
@@ -32,13 +36,13 @@ func rbStringSet(v any) map[string]bool {
 // rbNewAnswerSchema is response_format_schema; nil when the schema is no object or its properties
 // are no object.
 func rbNewAnswerSchema(v any) *rbAnswerSchema {
-	document, ok := rbObject(v)
+	document, ok := pyvalue.Object(v)
 	if !ok {
 		return nil
 	}
 	properties := map[string]any{}
 	if p, present := document["properties"]; present {
-		if properties, ok = rbObject(p); !ok {
+		if properties, ok = pyvalue.Object(p); !ok {
 			return nil
 		}
 	}
@@ -50,8 +54,8 @@ func rbNewAnswerSchema(v any) *rbAnswerSchema {
 		s.declared[k] = true
 	}
 	additional := document["additionalProperties"]
-	_, additionalIsObject := rbObject(additional)
-	pattern, _ := rbObject(document["patternProperties"])
+	_, additionalIsObject := pyvalue.Object(additional)
+	pattern, _ := pyvalue.Object(document["patternProperties"])
 	s.allowsUndeclared = additional == true || additionalIsObject || len(pattern) > 0
 	return s
 }
@@ -66,14 +70,14 @@ func rbAnswerObject(text string) map[string]any {
 	if err != nil {
 		return nil
 	}
-	m, _ := rbObject(v)
+	m, _ := pyvalue.Object(v)
 	return m
 }
 
 // rbAnswerJSON is response_format_answer_json (json.dumps without ASCII escaping).
 func rbAnswerJSON(v any) string {
 	var b strings.Builder
-	rbWritePyJSON(&b, v, ", ", ": ", false)
+	pyvalue.WritePyJSON(&b, v, ", ", ": ", false)
 	return b.String()
 }
 
@@ -82,10 +86,10 @@ func rbAnswerJSON(v any) string {
 func rbJSONModeContent(calls []map[string]any, schema *rbAnswerSchema) (string, bool) {
 	arguments := make([]string, len(calls))
 	for i, call := range calls {
-		function, _ := rbObject(call["function"])
-		arguments[i], _ = rbText(function["arguments"])
+		function, _ := pyvalue.Object(call["function"])
+		arguments[i], _ = pyvalue.Text(function["arguments"])
 	}
-	first, _ := rbObject(calls[0]["function"])
+	first, _ := pyvalue.Object(calls[0]["function"])
 	if first["arguments"] == nil {
 		return "", false
 	}
@@ -102,9 +106,9 @@ func rbJSONModeContent(calls []map[string]any, schema *rbAnswerSchema) (string, 
 		return rbAnswerJSON(rbUnwrapEnvelope(payload, schema, rbResponseFormatToolName)), true
 	}
 	if values := payload["values"]; values != nil {
-		return rbPyDumps(values), true
+		return pyvalue.PyDumps(values), true
 	}
-	return rbPyDumps(payload), true
+	return pyvalue.PyDumps(payload), true
 }
 
 type rbEnvelopeLayer struct {
@@ -148,7 +152,7 @@ func rbEnvelopeLayerOf(payload map[string]any, schema *rbAnswerSchema, toolName 
 		return nil
 	}
 	wrapped := payload[wrappers[0]]
-	inner, _ := rbObject(wrapped)
+	inner, _ := pyvalue.Object(wrapped)
 	if s, isStr := wrapped.(string); isStr && namesTheTool {
 		inner = rbAnswerObject(s)
 	}

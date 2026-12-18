@@ -1,6 +1,6 @@
 // Package bedrockinvoke serves the Anthropic Messages API from a Claude model on Amazon Bedrock's
-// InvokeModel API, as LiteLLM's AmazonAnthropicClaudeMessagesConfig does: Request makes the InvokeModel body
-// of a Messages request, Response completes a non-streaming reply, and Stream relays the chunks of
+// InvokeModel API, as LiteLLM's AmazonAnthropicClaudeMessagesConfig does: InvokeRequest makes the InvokeModel body
+// of a Messages request, InvokeResponse completes a non-streaming reply, and InvokeStream relays the chunks of
 // InvokeModelWithResponseStream as Messages API events. It knows nothing of AWS: signing, the endpoint and
 // the event-stream framing are the caller's.
 //
@@ -21,7 +21,7 @@
 // The stream side moves amazon-bedrock-invocationMetrics into the usage of the chunk carrying it, holds
 // message_delta until message_stop to complete its usage (input tokens and cache reads and writes, from
 // message_stop and else message_start), and closes a stream that ends without message_stop or an error with
-// LiteLLM's incomplete-stream api_error. StreamException maps an exception of the event stream to LiteLLM's
+// LiteLLM's incomplete-stream api_error. InvokeStreamException maps an exception of the event stream to LiteLLM's
 // status and message.
 //
 // The model capabilities (capabilities_gen.go) and the expected transformations (testdata/golden.json) are

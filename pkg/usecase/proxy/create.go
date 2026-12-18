@@ -123,9 +123,11 @@ func (c *call) parse() error {
 		}
 	}
 	if !dep.Serves(c.in.CallType) {
-		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: this proxy sends Bedrock only the Messages API of Claude (InvokeModel), not what LiteLLM sends through Converse", model, dep.Provider, dep.UpstreamModel))
+		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: %s on it is not served by this proxy, "+
+			"which sends Bedrock the Messages API (InvokeModel for Claude) and the models LiteLLM reaches through Converse",
+			model, dep.Provider, dep.UpstreamModel, c.in.Route))
 	}
-	b, ok := bridgeFor(c.in.CallType, dep.API())
+	b, ok := bridgeFor(c.in.CallType, dep.API(c.in.CallType))
 	if !ok {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
 	}
@@ -181,7 +183,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
-		Header:     forwardHeaders(c.deployment.API(), c.in.Header),
+		Header:     forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header),
 		Body:       body,
 	}
 	moderations := c.moderations()
@@ -300,6 +302,9 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	err := providerError(c.deployment.Provider, resp)
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
+		if c.bridge.upstreamError != nil {
+			svc.StatusCode, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
+		}
 		svc.Body = nil
 	}
 	return err
@@ -338,7 +343,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	}
 	changed := false
 	if c.bridge != nil {
-		if body, err = c.bridge.response(body, c.req.Body, c.req.Model); err != nil {
+		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true

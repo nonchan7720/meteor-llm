@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Ported from LiteLLM test_anthropic_chat_transformation.py (test_map_tool_choice*).
@@ -52,7 +54,7 @@ func TestRbReasoningEffortOnBudgetModels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rbTestEqualJSON(t, got["thinking"], `{"type": "enabled", "budget_tokens": `+rbPyNumber(budget)+`}`)
+			rbTestEqualJSON(t, got["thinking"], `{"type": "enabled", "budget_tokens": `+pyvalue.PyNumber(budget)+`}`)
 			if _, has := got["output_config"]; has {
 				t.Errorf("output_config set: %v", got["output_config"])
 			}
@@ -92,7 +94,7 @@ func TestRbReasoningEffortOnAdaptiveModels(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %s: %v", model, effort, err)
 			}
-			thinking, _ := rbObject(got["thinking"])
+			thinking, _ := pyvalue.Object(got["thinking"])
 			if thinking["type"] != "adaptive" || thinking["budget_tokens"] != nil {
 				t.Errorf("%s %s: thinking = %v", model, effort, thinking)
 			}
@@ -107,7 +109,7 @@ func TestRbReasoningEffortOnAdaptiveModels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		thinking, _ := rbObject(got["thinking"])
+		thinking, _ := pyvalue.Object(got["thinking"])
 		if thinking["type"] != "adaptive" {
 			t.Errorf("%v: thinking = %v", effort, thinking)
 		}

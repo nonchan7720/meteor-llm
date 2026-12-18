@@ -6,6 +6,11 @@
 // Anthropic Messages request, and the Anthropic response back through the pivot into a Responses
 // response. The pivot never leaves the package.
 //
+// The pivot's two ends are also exported (ToChatRequest, FromChatResponse, ChatStream) for a provider
+// LiteLLM reaches with Chat Completions and whose chat transformation is ported elsewhere (Bedrock's
+// Converse, package converse). There the fields litellm.responses() does not name go to the chat call
+// as they are (_bridge_kwargs), and the Responses fields the bridge cannot translate are refused.
+//
 // Model capabilities (default max_tokens, adaptive thinking, sampling parameters, forced tool use,
 // native structured output, ...) come from a snapshot of the Anthropic rows and the Claude
 // fallback_generalizations rules of LiteLLM's model cost map. LiteLLM's drop_params and modify_params
@@ -15,7 +20,8 @@
 //   - previous_response_id and the session store behind it (rejected with a 400), cold storage;
 //   - compaction items and context_management (rejected with a 400);
 //   - tool_search / client tool search and MCP tools (rejected with a 400);
-//   - every provider other than Anthropic, and Anthropic beta headers (only the body is built);
+//   - providers other than Anthropic and Bedrock Converse, and Anthropic beta headers (only the body
+//     is built);
 //   - the in-process TOOL_CALLS_CACHE that rebuilds a missing function_call from a cached response;
 //   - replaying the web search results of a turn Claude ran searches in: web_search_call items go
 //     back as server tool calls without their results, so thinking blocks are not interleaved

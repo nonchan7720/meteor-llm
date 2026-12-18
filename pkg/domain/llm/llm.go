@@ -21,9 +21,18 @@ const (
 	ProviderOpenAI Provider = "openai"
 	// ProviderAnthropic is the Anthropic Messages API.
 	ProviderAnthropic Provider = "anthropic"
-	// ProviderBedrock is Amazon Bedrock: Claude through InvokeModel, in the Messages API's format.
+	// ProviderBedrock is Amazon Bedrock (LiteLLM's bedrock provider). Its calls are sent in the API
+	// Deployment.API names: Anthropic's for InvokeModel of Claude, ProviderBedrockConverse's for
+	// Converse.
 	ProviderBedrock Provider = "bedrock"
+	// ProviderBedrockConverse is Bedrock's Converse API: never a deployment's provider, the API a
+	// Bedrock deployment's call is sent in.
+	ProviderBedrockConverse Provider = "bedrock_converse"
 )
+
+// BedrockConversePath is the path of a call in Bedrock's Converse API (its body a Converse request,
+// "stream" naming ConverseStream): the gateway sends it to the deployment's model.
+const BedrockConversePath = "/converse"
 
 // ProviderOf is the provider whose API a call type is written for, or "" for none. A deployment of
 // another provider is reached by translating the call (pkg/usecase/proxy's bridges).
@@ -71,34 +80,45 @@ type AWS struct {
 	RuntimeEndpoint string
 }
 
-// API is the API the deployment's requests are written in, "" for one this proxy cannot write. A
-// Bedrock model whose id names Claude takes the Messages API through InvokeModel (LiteLLM's
-// AmazonAnthropicClaudeMessagesConfig); the converse/ route and other models take Converse, and the
-// claude_platform/ and mantle/ routes other APIs.
-func (d Deployment) API() Provider {
+// API is the API a call of the type is sent to the deployment in, "" for one this proxy cannot send
+// it. A Bedrock deployment follows LiteLLM's routing: the Messages API of a model whose id names
+// Claude goes through InvokeModel in the Messages API's own format (AmazonAnthropicClaudeMessagesConfig);
+// the Messages API of other models and the Responses API go through litellm.completion, which
+// sends them to Converse when the model's route is Converse. Bedrock's other APIs (InvokeModel for
+// models other than Claude, its OpenAI Chat Completions and Responses, the Claude Platform,
+// bedrock-mantle) are not served.
+func (d Deployment) API(ct hook.CallType) Provider {
 	if d.Provider != ProviderBedrock {
 		return d.Provider
 	}
-	for _, route := range []string{"converse/", "claude_platform/", "mantle/"} {
-		if strings.HasPrefix(d.UpstreamModel, route) {
+	model := d.UpstreamModel
+	switch ct {
+	case hook.CallTypeAnthropicMessages:
+		switch {
+		case bedrockMessagesInvoke(model):
+			return ProviderAnthropic
+		case bedrockMessagesOtherAPI(model):
 			return ""
 		}
+	case hook.CallTypeResponses:
+		if bedrockOpenAIResponses(model) {
+			return ""
+		}
+	default:
+		return ""
 	}
-	if strings.Contains(d.UpstreamModel, "claude") {
-		return ProviderAnthropic
+	if bedrockRouteOf(model) == string(BedrockConverse) {
+		return ProviderBedrockConverse
 	}
 	return ""
 }
 
-// Serves reports whether the deployment's provider takes a call of the type (whether a translation
-// to its API exists is the proxy's to say). A Bedrock deployment takes the Messages API alone:
-// LiteLLM sends the Responses API to Bedrock through Converse.
+// Serves reports whether the deployment takes a call of the type (whether a translation to its API
+// exists is the proxy's to say). A Bedrock deployment takes the Messages and Responses APIs (to
+// create a message or a response) when API names one.
 func (d Deployment) Serves(ct hook.CallType) bool {
-	switch {
-	case d.API() == "":
-		return false
-	case d.Provider == ProviderBedrock:
-		return ct == hook.CallTypeAnthropicMessages
+	if d.Provider == ProviderBedrock {
+		return d.API(ct) != ""
 	}
 	return true
 }

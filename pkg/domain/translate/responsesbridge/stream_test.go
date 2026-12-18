@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Tests of the streaming direction, ported from LiteLLM's
@@ -57,7 +58,7 @@ func rbTestCollector(t *testing.T, out *[]rbTestStreamEvent) func(string, []byte
 func rbTestCheckSequence(t *testing.T, events []rbTestStreamEvent) {
 	t.Helper()
 	for i, e := range events {
-		if n, ok := rbInteger(e.data["sequence_number"]); !ok || n != int64(i) {
+		if n, ok := pyvalue.Integer(e.data["sequence_number"]); !ok || n != int64(i) {
 			t.Errorf("event %d (%s) has sequence_number %v", i, e.name, e.data["sequence_number"])
 		}
 	}
@@ -109,7 +110,7 @@ func rbTestEqualStrings(t *testing.T, got, want []string) {
 
 // rbTestItem is the item of an output_item event.
 func rbTestItem(event map[string]any) map[string]any {
-	item, _ := rbObject(event["item"])
+	item, _ := pyvalue.Object(event["item"])
 	return item
 }
 
@@ -118,7 +119,7 @@ func rbTestItemEvents(events []rbTestStreamEvent) []string {
 	var out []string
 	for _, e := range events {
 		if e.name == "response.output_item.added" || e.name == "response.output_item.done" {
-			out = append(out, e.name+" "+rbTextOr(rbTestItem(e.data)["type"], ""))
+			out = append(out, e.name+" "+pyvalue.TextOr(rbTestItem(e.data)["type"], ""))
 		}
 	}
 	return out
@@ -130,7 +131,7 @@ func rbTestFinal(t *testing.T, events []rbTestStreamEvent) map[string]any {
 	if len(events) == 0 {
 		t.Fatal("no events")
 	}
-	response, ok := rbObject(events[len(events)-1].data["response"])
+	response, ok := pyvalue.Object(events[len(events)-1].data["response"])
 	if !ok {
 		t.Fatalf("last event %s carries no response", events[len(events)-1].name)
 	}
@@ -140,7 +141,7 @@ func rbTestFinal(t *testing.T, events []rbTestStreamEvent) map[string]any {
 func rbTestJoinedDeltas(events []rbTestStreamEvent, eventType string) string {
 	var b strings.Builder
 	for _, e := range rbTestOfType(events, eventType) {
-		b.WriteString(rbTextOr(e["delta"], ""))
+		b.WriteString(pyvalue.TextOr(e["delta"], ""))
 	}
 	return b.String()
 }
@@ -285,7 +286,7 @@ func TestResponsesBridgeStreamNamedEventsAndCloseAfterStop(t *testing.T) {
 	var out []rbTestStreamEvent
 	emit := rbTestCollector(t, &out)
 	for _, e := range rbTestArgentinaStream(t) {
-		name := rbTextOr(rbTestDecode(t, e)["type"], "")
+		name := pyvalue.TextOr(rbTestDecode(t, e)["type"], "")
 		if err := stream.Event(name, []byte(e), emit); err != nil {
 			t.Fatal(err)
 		}
@@ -365,12 +366,12 @@ func rbTestRefusalDelta(t *testing.T, outputTokens int) string {
 
 // rbTestParts lists (type, text or refusal) of a message item's content.
 func rbTestParts(item map[string]any) []string {
-	parts, _ := rbArray(item["content"])
+	parts, _ := pyvalue.Array(item["content"])
 	var out []string
 	for _, p := range parts {
-		part, _ := rbObject(p)
-		text := rbTextOr(part["text"], rbTextOr(part["refusal"], ""))
-		out = append(out, rbTextOr(part["type"], "")+": "+text)
+		part, _ := pyvalue.Object(p)
+		text := pyvalue.TextOr(part["text"], pyvalue.TextOr(part["refusal"], ""))
+		out = append(out, pyvalue.TextOr(part["type"], "")+": "+text)
 	}
 	return out
 }
@@ -396,7 +397,7 @@ func TestResponsesBridgeStreamRefusalPart(t *testing.T) {
 				"response.output_item.done", "response.incomplete")
 			rbTestEqualStrings(t, rbTestTypes(out), want)
 			done := rbTestOfType(out, "response.refusal.done")[0]
-			if n, _ := rbInteger(done["content_index"]); n != int64(len(tc.parts)-1) || done["refusal"] != rbTestRefusalExplain {
+			if n, _ := pyvalue.Integer(done["content_index"]); n != int64(len(tc.parts)-1) || done["refusal"] != rbTestRefusalExplain {
 				t.Errorf("refusal.done = %v", done)
 			}
 			rbTestEqualStrings(t, rbTestParts(rbTestItem(rbTestOfType(out, "response.output_item.done")[0])), tc.parts)
@@ -434,8 +435,8 @@ func rbTestSearchCalls(output []map[string]any) []string {
 	var out []string
 	for _, item := range output {
 		if item["type"] == "web_search_call" {
-			action, _ := rbObject(item["action"])
-			out = append(out, rbTextOr(item["status"], "")+" "+rbTextOr(action["query"], ""))
+			action, _ := pyvalue.Object(item["action"])
+			out = append(out, pyvalue.TextOr(item["status"], "")+" "+pyvalue.TextOr(action["query"], ""))
 		}
 	}
 	return out
@@ -445,7 +446,7 @@ func rbTestStatusesOf(output []map[string]any, itemType string) []string {
 	var out []string
 	for _, item := range output {
 		if item["type"] == itemType {
-			out = append(out, rbTextOr(item["status"], ""))
+			out = append(out, pyvalue.TextOr(item["status"], ""))
 		}
 	}
 	return out
@@ -507,7 +508,7 @@ func TestResponsesBridgeStreamPausedTurnKeepsItsPendingSearch(t *testing.T) {
 			}
 			var types []string
 			for _, item := range output {
-				types = append(types, rbTextOr(item["type"], ""))
+				types = append(types, pyvalue.TextOr(item["type"], ""))
 			}
 			rbTestEqualStrings(t, types, []string{"reasoning", "web_search_call", "message", "web_search_call"})
 		})
@@ -620,11 +621,11 @@ func TestResponsesBridgeStreamToolArgumentsAreChunked(t *testing.T) {
 	deltas := rbTestOfType(out, "response.function_call_arguments.delta")
 	var joined strings.Builder
 	for i, d := range deltas {
-		delta := rbTextOr(d["delta"], "")
+		delta := pyvalue.TextOr(d["delta"], "")
 		if n := utf8.RuneCountInString(delta); n > 10 || (i < len(deltas)-1 && n != 10) {
 			t.Errorf("delta %q has %d characters", delta, n)
 		}
-		if index, _ := rbInteger(d["output_index"]); d["item_id"] != "fc_toolu_test" || index != 0 {
+		if index, _ := pyvalue.Integer(d["output_index"]); d["item_id"] != "fc_toolu_test" || index != 0 {
 			t.Errorf("delta %v", d)
 		}
 		joined.WriteString(delta)
@@ -712,7 +713,7 @@ func TestResponsesBridgeStreamReasoningThenText(t *testing.T) {
 
 	var addedIDs, addedTypes []any
 	for i, e := range rbTestOfType(out, "response.output_item.added") {
-		if n, _ := rbInteger(e["output_index"]); n != int64(i) {
+		if n, _ := pyvalue.Integer(e["output_index"]); n != int64(i) {
 			t.Errorf("added %d at output_index %v", i, e["output_index"])
 		}
 		addedIDs = append(addedIDs, rbTestItem(e)["id"])
@@ -743,7 +744,7 @@ func TestResponsesBridgeStreamToolOnly(t *testing.T) {
 	)...)
 	for _, e := range out {
 		if index, has := e.data["output_index"]; has {
-			if n, _ := rbInteger(index); n != 0 {
+			if n, _ := pyvalue.Integer(index); n != 0 {
 				t.Errorf("%s at output_index %v", e.name, index)
 			}
 		}
@@ -769,7 +770,7 @@ func TestResponsesBridgeStreamEmptyAnswerKeepsItsMessage(t *testing.T) {
 	if len(added) != 1 || rbTestItem(added[0])["type"] != "message" {
 		t.Fatalf("added = %v", added)
 	}
-	rbTestEqualJSON(t, rbTestFinal(t, out)["output"], `[{"type": "message", "id": "`+rbTextOr(rbTestItem(added[0])["id"], "")+`",
+	rbTestEqualJSON(t, rbTestFinal(t, out)["output"], `[{"type": "message", "id": "`+pyvalue.TextOr(rbTestItem(added[0])["id"], "")+`",
 		"status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "", "annotations": []}]}]`)
 }
 
@@ -841,7 +842,7 @@ func TestResponsesBridgeStreamErrorEvent(t *testing.T) {
 		out := rbTestRunStream(t, rbTestTextRequest, rbTestMessageStart(t, rbTestModel, rbTestUsage(9, 1)),
 			`{"type": "error", "error": {"type": "api_error"}}`)
 		rbTestEqualStrings(t, rbTestTypes(out), []string{"response.failed"})
-		failed, _ := rbObject(out[0].data["response"])
+		failed, _ := pyvalue.Object(out[0].data["response"])
 		rbTestEqualJSON(t, failed["error"], `{"code": "server_error", "message": "litellm.InternalServerError: AnthropicException - {'type': 'error', 'error': {'type': 'api_error'}}. Handle with `+"`litellm.InternalServerError`"+`."}`)
 	})
 }
@@ -861,7 +862,7 @@ func TestResponsesBridgeStreamEchoesToolChoiceAndReasoning(t *testing.T) {
 		)...)
 		var responses []map[string]any
 		for _, e := range out {
-			if r, ok := rbObject(e.data["response"]); ok {
+			if r, ok := pyvalue.Object(e.data["response"]); ok {
 				responses = append(responses, r)
 			}
 		}

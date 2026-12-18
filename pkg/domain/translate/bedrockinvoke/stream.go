@@ -15,21 +15,21 @@ type MessagesEvent struct {
 	Data map[string]any
 }
 
-// Stream relays the chunks of InvokeModelWithResponseStream as the Messages API's events, as LiteLLM does:
+// InvokeStream relays the chunks of InvokeModelWithResponseStream as the Messages API's events, as LiteLLM does:
 // Bedrock's invocation metrics become the usage of the chunk carrying them, and message_delta is held back
 // until message_stop so its usage can take the input and cache token counts the stream reports at its end.
-type Stream struct {
+type InvokeStream struct {
 	startUsage map[string]any
 	pending    map[string]any
 	ended      bool
 }
 
-// NewStream starts the relay of one response stream.
-func NewStream() *Stream { return &Stream{} }
+// NewInvokeStream starts the relay of one response stream.
+func NewInvokeStream() *InvokeStream { return &InvokeStream{} }
 
 // Chunk relays one chunk (the JSON object of an InvokeModelWithResponseStream chunk), returning the events
 // it releases, none or several.
-func (s *Stream) Chunk(chunk map[string]any) []MessagesEvent {
+func (s *InvokeStream) Chunk(chunk map[string]any) []MessagesEvent {
 	if metrics, ok := chunk["amazon-bedrock-invocationMetrics"]; ok {
 		delete(chunk, "amazon-bedrock-invocationMetrics")
 		if pyvalue.Truthy(metrics) {
@@ -59,7 +59,7 @@ func (s *Stream) Chunk(chunk map[string]any) []MessagesEvent {
 
 // Close ends the relay once the stream has ended: the message_delta still held is released, and a stream
 // that ended before its message_stop ends with LiteLLM's api_error.
-func (s *Stream) Close() []MessagesEvent {
+func (s *InvokeStream) Close() []MessagesEvent {
 	out := s.flush(nil)
 	if !s.ended {
 		s.ended = true
@@ -72,7 +72,7 @@ func (s *Stream) Close() []MessagesEvent {
 
 // flush releases the message_delta held back, with the input and cache token counts of the message_stop's
 // usage (stop, when it is the message_stop that releases it) and the cache counts of message_start it lacks.
-func (s *Stream) flush(stop map[string]any) []MessagesEvent {
+func (s *InvokeStream) flush(stop map[string]any) []MessagesEvent {
 	if s.pending == nil {
 		return nil
 	}
@@ -141,9 +141,9 @@ var streamExceptionStatus = map[string]int{
 	"serviceUnavailableException": http.StatusServiceUnavailable,
 }
 
-// StreamException is the error LiteLLM raises when Bedrock ends a response stream with an exception: its
+// InvokeStreamException is the error LiteLLM raises when Bedrock ends a response stream with an exception: its
 // :exception-type (as the eventstream header names it, "modelStreamErrorException") and its payload.
-func StreamException(exceptionType string, payload []byte) *hook.HTTPError {
+func InvokeStreamException(exceptionType string, payload []byte) *hook.HTTPError {
 	status, ok := streamExceptionStatus[exceptionType]
 	if !ok {
 		status = http.StatusBadRequest

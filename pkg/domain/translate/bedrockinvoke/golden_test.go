@@ -91,7 +91,7 @@ func loadGolden(t *testing.T) golden {
 // schema's key order, which a Go map does not have.
 func canon(t *testing.T, v any) string {
 	t.Helper()
-	b, err := json.Marshal(normalized(pyvalue.DeepCopy(v)))
+	b, err := json.Marshal(normalized(pyvalue.Clone(v)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,14 +123,14 @@ func normalized(v any) any {
 	return v
 }
 
-func TestGoldenRequests(t *testing.T) {
+func TestInvokeGoldenRequests(t *testing.T) {
 	for _, c := range loadGolden(t).Requests {
 		t.Run(c.Name, func(t *testing.T) {
 			header := http.Header{}
 			if c.Header != nil {
 				header.Set("Anthropic-Beta", *c.Header)
 			}
-			got, err := Request(c.Model, pyvalue.Map(pyvalue.DeepCopy(c.Body)), header)
+			got, err := InvokeRequest(c.Model, pyvalue.Map(pyvalue.Clone(c.Body)), header)
 			if c.Error != nil {
 				var he *hook.HTTPError
 				if !errors.As(err, &he) {
@@ -151,16 +151,16 @@ func TestGoldenRequests(t *testing.T) {
 	}
 }
 
-func TestGoldenStreams(t *testing.T) {
+func TestInvokeGoldenStreams(t *testing.T) {
 	for _, c := range loadGolden(t).Streams {
 		t.Run(c.Name, func(t *testing.T) {
-			s := NewStream()
+			s := NewInvokeStream()
 			got := []MessagesEvent{}
 			for _, chunk := range c.Chunks {
-				got = append(got, s.Chunk(pyvalue.Map(pyvalue.DeepCopy(chunk)))...)
+				got = append(got, s.Chunk(pyvalue.Map(pyvalue.Clone(chunk)))...)
 			}
 			if c.Exception != nil {
-				err := StreamException(c.Exception[0], []byte(pyvalue.Dumps(map[string]any{"message": c.Exception[1]})))
+				err := InvokeStreamException(c.Exception[0], []byte(pyvalue.PyDumps(map[string]any{"message": c.Exception[1]})))
 				if err.StatusCode != c.Error.Status || err.Detail != c.Error.Message {
 					t.Fatalf("got the error %d %v\nwant %d %s", err.StatusCode, err.Detail, c.Error.Status, c.Error.Message)
 				}
@@ -178,20 +178,20 @@ func TestGoldenStreams(t *testing.T) {
 	}
 }
 
-func TestGoldenResponses(t *testing.T) {
+func TestInvokeGoldenResponses(t *testing.T) {
 	for _, c := range loadGolden(t).Responses {
 		t.Run(c.Name, func(t *testing.T) {
-			if g, w := canon(t, Response(pyvalue.Map(pyvalue.DeepCopy(c.Body)))), canon(t, c.Want); g != w {
+			if g, w := canon(t, InvokeResponse(pyvalue.Map(pyvalue.Clone(c.Body)))), canon(t, c.Want); g != w {
 				t.Fatalf("body\n got %s\nwant %s", g, w)
 			}
 		})
 	}
 }
 
-// TestGoldenCapabilities checks the fallback rules a model id the cost map does not name gets its
+// TestInvokeGoldenCapabilities checks the fallback rules a model id the cost map does not name gets its
 // capabilities from. An ARN is left out: LiteLLM's Python probes read it differently from the Rust
 // transformation it runs, whose output the request goldens hold.
-func TestGoldenCapabilities(t *testing.T) {
+func TestInvokeGoldenCapabilities(t *testing.T) {
 	for model, w := range loadGolden(t).Capabilities {
 		if strings.HasPrefix(model, "arn:") {
 			continue
@@ -224,7 +224,7 @@ func TestRequestKeepsCacheTTL(t *testing.T) {
 		"system":     []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h", "scope": "global"}}},
 		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
 	}
-	got, err := Request("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+	got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestRequestWithoutMaxTokens(t *testing.T) {
 		if maxTokens == nil {
 			body["max_tokens"] = nil
 		}
-		_, err := Request("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+		_, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
 		e, ok := errors.AsType[*hook.HTTPError](err)
 		if !ok || e.StatusCode != http.StatusBadRequest || e.Detail != "anthropic_messages: Missing required parameter: 'max_tokens'." {
 			t.Errorf("max_tokens %v: %v", maxTokens, err)

@@ -120,6 +120,8 @@ var deployments = llm.NewDeployments([]llm.Deployment{
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
 	{ModelName: "bedrock-claude", ID: "bedrock-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
 	{ModelName: "bedrock-nova", ID: "nova-dep", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
+	{ModelName: "bedrock-titan", ID: "titan-dep", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.titan-text-express-v1"},
+	{ModelName: "bedrock-claude-invoke", ID: "invoke-dep", Provider: llm.ProviderBedrock, UpstreamModel: "invoke/anthropic.claude-3-haiku-20240307-v1:0"},
 })
 
 type env struct {
@@ -593,7 +595,7 @@ func TestCountTokens(t *testing.T) {
 func TestModels(t *testing.T) {
 	e := newEnv(t)
 	got := e.svc.Models()
-	if len(got) != 5 || got[0] != "gpt" || got[3] != "bedrock-claude" {
+	if len(got) != 7 || got[0] != "gpt" || got[3] != "bedrock-claude" {
 		t.Errorf("models %v", got)
 	}
 }
@@ -624,11 +626,12 @@ func TestBedrock(t *testing.T) {
 		ct   hook.CallType
 		body string
 	}{
-		{hook.CallTypeResponses, `{"model":"bedrock-claude","input":"hi"}`},
-		{hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
+		// LiteLLM sends these to InvokeModel in formats other than the Messages API's
+		{hook.CallTypeResponses, `{"model":"bedrock-claude-invoke","input":"hi"}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"bedrock-titan","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
 	} {
 		_, err := e.create(t, tt.ct, tt.body)
-		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(he.Detail), "Converse") {
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(he.Detail), "not served") {
 			t.Errorf("%s %s: %v", tt.ct, tt.body, err)
 		}
 	}

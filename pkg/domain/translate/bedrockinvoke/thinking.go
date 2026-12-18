@@ -95,7 +95,7 @@ func mapReasoningEffort(c capabilities, effort any) (map[string]any, error) {
 			return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
 		}
 	}
-	return nil, badRequest("Unmapped reasoning effort: " + pyvalue.Repr(effort) +
+	return nil, badRequest("Unmapped reasoning effort: " + pyvalue.PyRepr(effort) +
 		". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.")
 }
 
@@ -106,8 +106,8 @@ func capThinkingBudget(thinking map[string]any, maxTokens any) map[string]any {
 	if !pyvalue.IsInt(maxTokens) || !isInt || !pyvalue.IsInt(budget) {
 		return thinking
 	}
-	limit, _ := pyvalue.Int(maxTokens)
-	b, _ := pyvalue.Int(budget)
+	limit, _ := pyvalue.Trunc(maxTokens)
+	b, _ := pyvalue.Trunc(budget)
 	if limit <= minThinkingBudget {
 		return nil
 	}
@@ -124,7 +124,7 @@ func capThinkingBudget(thinking map[string]any, maxTokens any) map[string]any {
 // effortError is LiteLLM's refusal of an effort level the model does not take, or "".
 func effortError(model string, c capabilities, effort any) string {
 	if effort == "max" && !c.adaptive && !c.supportsEffort("max") || effort == "xhigh" && !c.supportsEffort("xhigh") {
-		return "effort=" + pyvalue.Repr(effort) + " is not supported by this model. Got model: " + model
+		return "effort=" + pyvalue.PyRepr(effort) + " is not supported by this model. Got model: " + model
 	}
 	return ""
 }
@@ -157,7 +157,7 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 	}
 	level, ok := outputConfigEfforts[effort]
 	if !ok {
-		return bedrockBadRequest("Invalid reasoning_effort: " + pyvalue.Repr(effort) +
+		return bedrockBadRequest("Invalid reasoning_effort: " + pyvalue.PyRepr(effort) +
 			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'")
 	}
 	if msg := effortError(model, c, level); msg != "" {
@@ -183,7 +183,7 @@ func numericBudget(v any) (int64, bool) {
 		i, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
 		return i, err == nil
 	}
-	return pyvalue.Int(v)
+	return pyvalue.Trunc(v)
 }
 
 // translateLegacyThinking turns thinking enabled into adaptive thinking on the adaptive-thinking models
@@ -199,7 +199,7 @@ func translateLegacyThinking(c capabilities, params map[string]any) error {
 	}
 	budget, ok := numericBudget(raw)
 	if !ok {
-		return unsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.TypeName(raw) +
+		return unsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.PyTypeName(raw) +
 			". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy")
 	}
 	adaptive := maps.Clone(th)
@@ -311,7 +311,7 @@ func ensureThinkingForClearThinking(model string, c capabilities, req map[string
 			return
 		}
 	}
-	if limit, ok := pyvalue.Int(req["max_tokens"]); ok && pyvalue.IsInt(req["max_tokens"]) && limit <= minThinkingBudget {
+	if limit, ok := pyvalue.Trunc(req["max_tokens"]); ok && pyvalue.IsInt(req["max_tokens"]) && limit <= minThinkingBudget {
 		return
 	}
 	if c.adaptive {

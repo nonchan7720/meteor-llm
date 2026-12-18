@@ -34,11 +34,11 @@ var invokeFields = []string{
 const dropParamsHint = "To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` " +
 	"under `litellm_settings` in the proxy config."
 
-// Request is the InvokeModel body of a Messages request (body, as decoded with json.Number numbers) to the
+// InvokeRequest is the InvokeModel body of a Messages request (body, as decoded with json.Number numbers) to the
 // Bedrock model id model (an id, a cross-region inference profile id or an ARN), with the client's
 // anthropic-beta in header, as LiteLLM's AmazonAnthropicClaudeMessagesConfig makes it. A request LiteLLM
 // refuses is a *hook.HTTPError with LiteLLM's status and message. body is not changed.
-func Request(model string, body map[string]any, header http.Header) (map[string]any, error) {
+func InvokeRequest(model string, body map[string]any, header http.Header) (map[string]any, error) {
 	if body["max_tokens"] == nil {
 		// the proxy's own check, before it routes the request
 		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "anthropic_messages: Missing required parameter: 'max_tokens'."}
@@ -50,7 +50,7 @@ func Request(model string, body map[string]any, header http.Header) (map[string]
 	params := map[string]any{}
 	for _, k := range optionalParams {
 		if v := body[k]; v != nil {
-			params[k] = pyvalue.DeepCopy(v)
+			params[k] = pyvalue.Clone(v)
 		}
 	}
 	if metadata, ok := params["metadata"].(map[string]any); ok {
@@ -63,7 +63,7 @@ func Request(model string, body map[string]any, header http.Header) (map[string]
 	if err := checkParams(model, c, params); err != nil {
 		return nil, err
 	}
-	messages := pyvalue.DeepCopy(body["messages"])
+	messages := pyvalue.Clone(body["messages"])
 	requestedThinking := params["thinking"]
 
 	clampReasoningEffort(c, params)
@@ -171,7 +171,7 @@ func refuseUnsupported(body map[string]any) error {
 
 // threadError is the error body LiteLLM answers a message thread with, as its json.dumps writes it.
 func threadError(typ, code, message string) string {
-	return `{"type": "error", "error": {"type": "` + typ + `", "message": ` + pyvalue.Dumps(message) +
+	return `{"type": "error", "error": {"type": "` + typ + `", "message": ` + pyvalue.PyDumps(message) +
 		`, "details": {"error_code": "` + code + `"}}}`
 }
 
@@ -180,7 +180,7 @@ func threadError(typ, code, message string) string {
 func checkParams(model string, c capabilities, params map[string]any) error {
 	if v, ok := params["speed"]; ok {
 		// fast mode is the Anthropic API's alone
-		return unsupportedParams(model + " does not support speed=" + pyvalue.Repr(v) + ". " + dropParamsHint)
+		return unsupportedParams(model + " does not support speed=" + pyvalue.PyRepr(v) + ". " + dropParamsHint)
 	}
 	for _, p := range []string{"temperature", "top_p", "top_k"} {
 		v, ok := params[p]
@@ -191,7 +191,7 @@ func checkParams(model string, c capabilities, params map[string]any) error {
 		if p == "temperature" {
 			hint = "Only temperature=1 is supported. "
 		}
-		return unsupportedParams(model + " does not support " + p + "=" + pyvalue.Str(v) + ". " + hint + dropParamsHint)
+		return unsupportedParams(model + " does not support " + p + "=" + pyvalue.PyStr(v) + ". " + hint + dropParamsHint)
 	}
 	return nil
 }
@@ -201,7 +201,7 @@ func isOne(v any) bool {
 	if b, ok := v.(bool); ok {
 		return b
 	}
-	f, ok := pyvalue.Number(v)
+	f, ok := pyvalue.Float(v)
 	return ok && f == 1
 }
 

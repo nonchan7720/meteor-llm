@@ -2,7 +2,7 @@
 
 軽量 LLM proxy。[LiteLLM Proxy](https://github.com/BerriAI/litellm) の **LLM proxy・ガードレール・コールバック** を Go に移植したもので、LiteLLM の `config.yaml` をそのまま（対応範囲内で）読めます。
 
-- **LLM proxy**: OpenAI Responses API と Anthropic Messages API をプロバイダ（OpenAI・Anthropic・AWS Bedrock の Claude）へ転送します。
+- **LLM proxy**: OpenAI Responses API と Anthropic Messages API をプロバイダ（OpenAI・Anthropic・AWS Bedrock）へ転送します。
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と、AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 
@@ -111,7 +111,12 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 
 ### AWS Bedrock
 
-`bedrock/<モデル ID>` のうち Claude のモデル（ID に `claude` を含むもの）へ、Messages API（`/v1/messages`）を InvokeModel / InvokeModelWithResponseStream で送ります（LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じ経路）。AWS SDK v2 で SigV4 署名し、Bedrock のイベントストリームは Messages API の SSE にして返します。
+`bedrock/<モデル ID>` へは、LiteLLM と同じ経路で送ります。AWS SDK v2 で SigV4 署名し、Bedrock のイベントストリームはクライアントの API の SSE にして返します。
+
+| クライアントの API | Claude のモデル（ID に `claude` を含むもの） | それ以外のモデル（Nova・Llama・Mistral など）と `converse/` 経路 |
+| --- | --- | --- |
+| Messages API（`/v1/messages`） | InvokeModel / InvokeModelWithResponseStream（LiteLLM の `AmazonAnthropicClaudeMessagesConfig`） | Converse / ConverseStream（LiteLLM の Messages → Chat Completions アダプタ → `AmazonConverseConfig`） |
+| Responses API（`/v1/responses`） | Converse / ConverseStream（LiteLLM の Responses → Chat Completions ブリッジ → `AmazonConverseConfig`） | 同左 |
 
 ```yaml
 model_list:
@@ -124,16 +129,18 @@ model_list:
       aws_secret_access_key: os.environ/AWS_SECRET_ACCESS_KEY
 ```
 
-- 認証: `aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`（`aws_session_name`、`aws_external_id`）。`api_key` は Bedrock API キーとして Bearer で送ります（HTTPS のみ）。
+- 認証: `aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`（`aws_session_name`、`aws_external_id`）。`api_key` は Bedrock API キーとして Bearer で送ります。送り先が HTTPS でなければ送らずにエラーにします（SDK の Bearer 認証と同じ。LiteLLM は http の送り先にも送ります）。
 - リージョン: `aws_region_name` → ARN やモデルのパス（`bedrock/eu-west-1/anthropic.claude-...`）のリージョン → `AWS_REGION_NAME` → `AWS_REGION` → 共有設定（プロファイルのリージョン、`AWS_DEFAULT_REGION`）→ `us-west-2`。
-- 送り先: LiteLLM の InvokeModel と同じく `api_base` → `aws_bedrock_runtime_endpoint` → 環境変数 `AWS_BEDROCK_RUNTIME_ENDPOINT` → リージョンの既定。
+- 送り先: LiteLLM と同じく、InvokeModel は `api_base` → `aws_bedrock_runtime_endpoint` → 環境変数 `AWS_BEDROCK_RUNTIME_ENDPOINT` → リージョンの既定、Converse は `aws_bedrock_runtime_endpoint` → `AWS_BEDROCK_RUNTIME_ENDPOINT` → `api_base` → リージョンの既定。Converse の送り先が OpenAI の経路（`/openai/v1`・`/v1/chat/completions`・`/v1/responses` など）で終わる場合は、LiteLLM と同じくその経路を外してから `/model/<ID>/converse` を付けます。
 - `extra_headers` は LiteLLM と同じく Bedrock への要求に付けます。AWS のヘッダ（`x-amz-*`・`x-amzn-*` など）は SigV4 の署名に含め、それ以外は署名の後に付けます。SigV4 でない `Authorization` は署名の代わりに送ります（Bedrock API キーのときは API キーが優先）。
-- `invoke/` とリージョンのパスはモデル ID から外します。ARN（推論プロファイル）も使えます。
-- ボディは LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じく変換します（`pkg/domain/translate/bedrockinvoke`。期待値は LiteLLM の公式イメージ内で LiteLLM 自身を動かして生成）。`anthropic_version: bedrock-2023-05-31` を入れ、`model` と `stream` を外し、`reasoning_effort` や `thinking` をモデルが受け付ける形（adaptive thinking と `output_config.effort`、thinking の予算、モデルごとの effort 上限）に直し、structured output はモデルに応じて `output_config.format` か最後の user ターンへの埋め込みにし、`context_management` は Bedrock が受け付ける edit だけを残します。`anthropic_beta` はクライアントの `anthropic-beta` と使っている機能から作り、Bedrock の名前に変換します。`cache_control` からは Bedrock が拒否する `scope` を外し、LiteLLM が拒否するリクエスト（`speed`、サンプリングパラメータを持たないモデルへの `temperature` など）は LiteLLM と同じステータスとメッセージで返します。
-- ストリームは LiteLLM と同じく、`amazon-bedrock-invocationMetrics` をそのチャンクの `usage` に移し、`message_delta` の usage を `message_stop` の時点で補い、`message_stop` なしで終わったストリームは LiteLLM の incomplete-stream エラーで閉じます。
-- Bedrock のエラーはステータスを保ったまま Messages API のエラー形式で返します（`error.type` は LiteLLM の対応表どおりで、503 は `api_error`）。ストリームの途中で Bedrock が例外を返したときは、LiteLLM と同じステータスと文面（例外の payload をそのまま引用）の `error` イベントで終えます。最初のチャンクより前の例外は、LiteLLM と同じくそのステータスの JSON エラーで返します。JSON として読めないチャンク（構文エラー、オブジェクトでない値）は、LiteLLM と同じく Python の例外の文面（`Expecting value: line 1 column 1 (char 0)` など）の `api_error` でストリームを終え、最初のチャンクなら 500 の JSON エラーで返します。Bedrock の応答ヘッダ（`x-amzn-requestid` など）は他のプロバイダと同じく `llm_provider-` を付けて返します。STS などで認証情報を得られなかった場合は Bedrock のエラーではないので 500 になります。SDK のリトライはしません（LiteLLM も botocore のリトライを使いません）。
-- まだ対応していないもの（400 を返します）: Bedrock への Responses API と `count_tokens`、Claude 以外のモデルと `converse/` 経路（LiteLLM はこれらを Converse API で送ります）。
-- LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
+- `invoke/`・`converse/`・`nova/` などの経路とリージョンのパスはモデル ID から外します。ARN（推論プロファイル）も使えます。
+- InvokeModel のボディは LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じく変換します（`pkg/domain/translate/bedrockinvoke`。期待値は LiteLLM の公式イメージ内で LiteLLM 自身を動かして生成）。`anthropic_version: bedrock-2023-05-31` を入れ、`model` と `stream` を外し、`reasoning_effort` や `thinking` をモデルが受け付ける形（adaptive thinking と `output_config.effort`、thinking の予算、モデルごとの effort 上限）に直し、structured output はモデルに応じて `output_config.format` か最後の user ターンへの埋め込みにし、`context_management` は Bedrock が受け付ける edit だけを残します。`anthropic_beta` はクライアントの `anthropic-beta` と使っている機能から作り、Bedrock の名前に変換します。`cache_control` からは Bedrock が拒否する `scope` を外し、LiteLLM が拒否するリクエスト（`speed`、サンプリングパラメータを持たないモデルへの `temperature` など）は LiteLLM と同じステータスとメッセージで返します。
+- InvokeModel のストリームは LiteLLM と同じく、`amazon-bedrock-invocationMetrics` をそのチャンクの `usage` に移し、`message_delta` の usage を `message_stop` の時点で補い、`message_stop` なしで終わったストリームは LiteLLM の incomplete-stream エラーで閉じます。
+- Converse のボディは LiteLLM と同じく、クライアントの要求を Chat Completions に変換してから Converse の要求にします（メッセージ・システム・ツール・tool_choice・thinking と reasoning_effort・構造化出力・stop・推論パラメータ・キャッシュポイント・画像と文書）。モデルが受け付けないパラメータは LiteLLM と同じ文面の 400 にし、OpenAI のパラメータでないフィールド（`top_k` など）はそのまま `additionalModelRequestFields` に入れます（LiteLLM が自分で使うキーワード、`tags`・`num_retries`・`fallbacks` などは送りません）。Responses API では、LiteLLM と同じく `litellm.responses()` が引数として受けないフィールドも Chat Completions の呼び出しに渡します。Chat Completions に変換できない Responses のフィールド（`max_tool_calls`・`partial_images` など）は 400 にし、`client_metadata` は送りません。応答・ストリームも LiteLLM と同じくクライアントの API の形にします。
+- Bedrock のエラーはクライアントの API のエラー形式で返します。InvokeModel ではステータスをそのまま返し（`error.type` は LiteLLM の対応表どおりで、503 は `api_error`）、ストリームの途中の例外は LiteLLM と同じステータスと文面（例外の payload をそのまま引用）の `error` イベントで、最初のチャンクより前の例外はそのステータスの JSON エラーで返します。InvokeModel のストリームで JSON として読めないチャンク（構文エラー、オブジェクトでない値）は、LiteLLM と同じく Python の例外の文面（`Expecting value: line 1 column 1 (char 0)` など）の `api_error` でストリームを終え、最初のチャンクなら 500 の JSON エラーで返します。Converse では LiteLLM の例外の対応付けと同じく、500 を 503、タイムアウトを 408、スロットリングを 429 にし、文面を `litellm.<例外クラス>: BedrockException ...` にします。ストリームの途中で Bedrock が例外（`throttlingException` など）を返したときは、LiteLLM の例外の対応付けと同じステータスと文面（`litellm.RateLimitError: BedrockException: Rate Limit Error - ...`）で、Messages API は `error` イベント、Responses API は `response.failed` にして終えます。イベントストリームの `error` メッセージは、botocore と同じくステータス 400、payload を文面にします。ストリームの本文が途中で壊れた場合（イベントの途中で終わる・チェックサムが合わない・イベントが 1 つもない）は LiteLLM と同じ 502 の `litellm.BadGatewayError`（`Bedrock stream ended with N undecoded bytes after M events (...)` など）、接続が途中で切れた場合は 500 の `litellm.APIConnectionError`、`timeout` を超えて何も届かない場合は 408 の `litellm.Timeout` で、同じく `error` イベント／`response.failed` にして終えます。JSON として読めないイベントは、LiteLLM と同じく Python の例外の文面の `litellm.APIConnectionError`（`Expecting value: line 1 column 1 (char 0)` など）で終えます。ConverseStream の `timeout` は LiteLLM と同じく、応答ヘッダまでと本文の読み取り 1 回ごとの上限です（ストリーム全体の上限ではありません）。Bedrock の応答ヘッダ（`x-amzn-requestid` など）は他のプロバイダと同じく `llm_provider-` を付けて返します。STS などで認証情報を得られなかった場合は Bedrock のエラーではないので 500 になります。SDK のリトライはしません（LiteLLM も botocore のリトライを使いません）。
+- まだ対応していないもの（400 を返します）: `count_tokens`、`invoke/` 経路の Claude 以外のモデル（Titan・Llama など。LiteLLM はモデルごとの InvokeModel 形式に変換します）と `invoke/` 経路への Responses API、Bedrock の OpenAI 互換の Responses API（`openai.gpt-oss` など、LiteLLM が bedrock-runtime の `/openai/v1/responses` に送るモデル）、Claude Platform（`claude_platform/`）と bedrock-mantle（`mantle/`）、Converse の `guardrailConfig`、URL で渡した画像・文書・動画（`http(s)://` は LiteLLM がダウンロードして埋め込みますが、meteor-llm は外部へ取りに行きません。base64 で渡してください。`s3://` も未対応です）。
+- Converse での LiteLLM との違い: ストリームに対応しないモデルで LiteLLM が行う疑似ストリーム（fake stream）はせず、ConverseStream を呼びます。`/v1/models` のコンテキスト長と `usage.cost` は LiteLLM のモデル情報（コストマップ）を移植していないため返しません。Messages API では `context_management` のポリフィル、`message_start` の入力トークンの見積もり、advisor ツールと MCP ゲートウェイのツールを移植していません。一覧は `pkg/domain/translate/converse/doc.go`・`pkg/domain/translate/messageschat/doc.go`・`test/compat/known_test.go` にあります。
+- InvokeModel での LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
 
 ### ガードレール
 
@@ -203,7 +210,7 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 - 上流は [freellmpool](https://pypi.org/project/freellmpool/)（`test/live/pool`、バージョンとハッシュを `uv.lock` で固定）です。無料の LLM プロバイダをまとめて 1 つの OpenAI 互換エンドポイントにします。モデルは既定で `kilo/openrouter/free` で、`METEOR_LIVE_MODEL` で変えられます。
 - meteor-llm を仮想キー付きで起動し、Responses API（通常・ストリーム・ツール呼び出しとその結果を返す 2 往復）と、Messages API を Responses に相互変換する 3 種（通常・ストリーム・ツール）を送ります。generic_api コールバックが仮想キーの alias と user で記録することも確かめます。
 - [Codex CLI](https://github.com/openai/codex)（`test/live/codex`、`package-lock.json` で固定）を meteor-llm に向け、シェルのツールでファイルを読み書きする複数ターンのタスクを実行させ、最後の返答（`--output-last-message`）とできたファイルを確かめます（このプロバイダでは Codex はパッチのツールを出さないため、ファイルはシェルで書かれます）。freellmpool の Responses API は function 型のツールしか受け付けないため、Codex の Web 検索とサブエージェントは無効にしています。
-- Bedrock は [MiniStack](https://github.com/ministackorg/ministack)（AWS エミュレータ、digest で固定したコンテナをテストが起動。`METEOR_LIVE_MINISTACK_URL` で起動済みのものも使えます）に送ります。MiniStack の bedrock-runtime は Claude の InvokeModel に決まった文面で答え、本物と同じイベントストリーム形式でストリームを返すので、SigV4 で署名した要求・ストリームの変換・コールバックの記録を毎回同じ結果で確かめられます。インターネットは不要で、`mise run test:bedrock`（`METEOR_LIVE_POOL=off` で freellmpool を起動しない）として `mise run ci` にも入っています。[AWS 公式のエミュレータ](https://aws.amazon.com/jp/blogs/news/test-your-applications-against-aws-locally-with-aws-emulator/)は現時点で bedrock-runtime を持たないため使っていません。
+- Bedrock は [MiniStack](https://github.com/ministackorg/ministack)（AWS エミュレータ、digest で固定したコンテナをテストが起動。`METEOR_LIVE_MINISTACK_URL` で起動済みのものも使えます）に送ります。MiniStack の bedrock-runtime は Claude の InvokeModel と Nova の Converse に決まった文面で答え、本物と同じイベントストリーム形式でストリームを返すので、SigV4 で署名した要求・ストリームの変換・コールバックの記録を毎回同じ結果で確かめられます。インターネットは不要で、`mise run test:bedrock`（`METEOR_LIVE_POOL=off` で freellmpool を起動しない）として `mise run ci` にも入っています。[AWS 公式のエミュレータ](https://aws.amazon.com/jp/blogs/news/test-your-applications-against-aws-locally-with-aws-emulator/)は現時点で bedrock-runtime を持たないため使っていません。
 - 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎日の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
 
 ### リリース

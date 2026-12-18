@@ -268,7 +268,7 @@ func mbNonZeroInt(v any) bool {
 	if !pyvalue.IsInt(v) {
 		return false
 	}
-	n, ok := pyvalue.Number(v)
+	n, ok := pyvalue.Float(v)
 	return ok && n != 0
 }
 
@@ -357,7 +357,7 @@ func (s *mbStream) mcpCall(item map[string]any) {
 	started := maps.Clone(toolUse)
 	started["input"] = map[string]any{}
 	use := s.openBlock("", false, started)
-	s.queueDelta(use, map[string]any{"type": "input_json_delta", "partial_json": pyvalue.Dumps(toolUse["input"])})
+	s.queueDelta(use, map[string]any{"type": "input_json_delta", "partial_json": pyvalue.PyDumps(toolUse["input"])})
 	s.queueStop(use)
 	s.queueStop(s.openBlock("", false, result))
 }
@@ -406,7 +406,7 @@ func (s *mbStream) thinkingLeftOut(item map[string]any) (string, bool) {
 	}
 	var whole []byte
 	for _, part := range pyvalue.List(parts) {
-		whole = append(whole, pyvalue.Str(mbOr(pyvalue.Map(part)["text"], ""))...)
+		whole = append(whole, pyvalue.PyStr(mbOr(pyvalue.Map(part)["text"], ""))...)
 	}
 	return sent.leftOutOf(string(whole))
 }
@@ -462,7 +462,7 @@ func (s *mbStream) complete(response map[string]any) {
 // fail ends the stream with an error event.
 func (s *mbStream) fail(status int, message string) {
 	s.failed = true
-	s.queue = append(s.queue, mbAnthropicError(status, message))
+	s.queue = append(s.queue, AnthropicError(status, message))
 }
 
 // mbSentThinking is LiteLLM's _SentThinking: what a thinking block streamed, kept as a digest and a length in code

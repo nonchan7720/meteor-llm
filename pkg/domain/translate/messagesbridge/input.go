@@ -27,7 +27,7 @@ func mbWithBreakpoint(target map[string]any, marker any) map[string]any {
 	}
 	marked := make(map[string]any, len(target)+1)
 	maps.Copy(marked, target)
-	marked["prompt_cache_breakpoint"] = pyvalue.DeepCopy(marker)
+	marked["prompt_cache_breakpoint"] = pyvalue.Clone(marker)
 	return marked
 }
 
@@ -51,7 +51,7 @@ func mbImageURL(source any) any {
 		if !pyvalue.Truthy(data) {
 			return nil
 		}
-		return "data:" + pyvalue.Str(pyvalue.Get(s, "media_type", "image/jpeg")) + ";base64," + pyvalue.Str(data)
+		return "data:" + pyvalue.PyStr(pyvalue.Get(s, "media_type", "image/jpeg")) + ";base64," + pyvalue.PyStr(data)
 	case "url":
 		return s["url"]
 	}
@@ -256,7 +256,7 @@ func mbToolResultItems(items []any, block map[string]any, pending []any) ([]any,
 			}
 		}
 	default:
-		text = pyvalue.Str(x)
+		text = pyvalue.PyStr(x)
 	}
 	var inside []any
 	if breakpoint != nil {
@@ -268,7 +268,7 @@ func mbToolResultItems(items []any, block map[string]any, pending []any) ([]any,
 	}
 	items = append(items, map[string]any{
 		"type":    "function_call_output",
-		"call_id": pyvalue.DeepCopy(pyvalue.Get(block, "tool_use_id", "")),
+		"call_id": pyvalue.Clone(pyvalue.Get(block, "tool_use_id", "")),
 		"output":  mbToolResultOutputValue(text, fileParts, outputBreakpoint),
 	})
 	if len(inside) > 0 {
@@ -313,7 +313,7 @@ func mbReadableThinking(block map[string]any) string {
 		if !pyvalue.Truthy(thinking) {
 			return ""
 		}
-		return pyvalue.Str(thinking)
+		return pyvalue.PyStr(thinking)
 	}
 	var b strings.Builder
 	for _, chunk := range chunks {
@@ -397,17 +397,17 @@ func mbAssistantItems(content []any) []any {
 		case "tool_use":
 			items = append(items, map[string]any{
 				"type":      "function_call",
-				"call_id":   pyvalue.DeepCopy(pyvalue.Get(block, "id", "")),
-				"name":      pyvalue.DeepCopy(pyvalue.Get(block, "name", "")),
-				"arguments": pyvalue.Dumps(pyvalue.Get(block, "input", map[string]any{})),
+				"call_id":   pyvalue.Clone(pyvalue.Get(block, "id", "")),
+				"name":      pyvalue.Clone(pyvalue.Get(block, "name", "")),
+				"arguments": pyvalue.PyDumps(pyvalue.Get(block, "input", map[string]any{})),
 			})
 		case "mcp_tool_use":
 			call := map[string]any{
 				"type":         "mcp_call",
-				"id":           pyvalue.DeepCopy(pyvalue.Get(block, "id", "")),
-				"server_label": pyvalue.DeepCopy(pyvalue.Get(block, "server_name", "")),
-				"name":         pyvalue.DeepCopy(pyvalue.Get(block, "name", "")),
-				"arguments":    pyvalue.Dumps(pyvalue.Get(block, "input", map[string]any{})),
+				"id":           pyvalue.Clone(pyvalue.Get(block, "id", "")),
+				"server_label": pyvalue.Clone(pyvalue.Get(block, "server_name", "")),
+				"name":         pyvalue.Clone(pyvalue.Get(block, "name", "")),
+				"arguments":    pyvalue.PyDumps(pyvalue.Get(block, "input", map[string]any{})),
 			}
 			var result map[string]any
 			if key := block["id"]; mbHashable(key) {
@@ -426,7 +426,7 @@ func mbAssistantItems(content []any) []any {
 	var parts []any
 	for _, block := range blocks {
 		if block["type"] == "text" {
-			parts = append(parts, map[string]any{"type": "output_text", "text": pyvalue.DeepCopy(pyvalue.Get(block, "text", ""))})
+			parts = append(parts, map[string]any{"type": "output_text", "text": pyvalue.Clone(pyvalue.Get(block, "text", ""))})
 		}
 	}
 	if len(parts) > 0 {

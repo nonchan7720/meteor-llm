@@ -1,0 +1,2972 @@
+[
+ {
+  "status": 400,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 400,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 400,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 400,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 400,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 400,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 400,
+  "message": "plain text",
+  "want": {
+   "class": "BadRequestError",
+   "status": 400,
+   "message": "litellm.BadRequestError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 401,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 401,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 401,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 401,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 401,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 401,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 401,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 401,
+  "message": "plain text",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 401,
+   "message": "litellm.AuthenticationError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 402,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 402,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 402,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 402,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 402,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 402,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 402,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 402,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 402,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 402,
+  "message": "plain text",
+  "want": {
+   "class": "PaymentRequiredError",
+   "status": 402,
+   "message": "litellm.PaymentRequiredError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 403,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 403,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 403,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 403,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 403,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 403,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 403,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 403,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 403,
+  "message": "plain text",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 403,
+   "message": "litellm.PermissionDeniedError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 404,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 404,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 404,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 404,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 404,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 404,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 404,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 404,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 404,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 404,
+  "message": "plain text",
+  "want": {
+   "class": "NotFoundError",
+   "status": 404,
+   "message": "litellm.NotFoundError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 408,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 408,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 408,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 408,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 408,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 408,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 408,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 408,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 408,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 408,
+  "message": "plain text",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 409,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 409,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 409,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 409,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 409,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 409,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 409,
+  "message": "plain text",
+  "want": {
+   "class": "BadRequestError",
+   "status": 409,
+   "message": "litellm.BadRequestError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 413,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 413,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 413,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 413,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 413,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 413,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 413,
+  "message": "plain text",
+  "want": {
+   "class": "BadRequestError",
+   "status": 413,
+   "message": "litellm.BadRequestError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 422,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 422,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 422,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 422,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 422,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 422,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 422,
+  "message": "plain text",
+  "want": {
+   "class": "BadRequestError",
+   "status": 422,
+   "message": "litellm.BadRequestError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 424,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 424,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 424,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 424,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 424,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 424,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 424,
+  "message": "plain text",
+  "want": {
+   "class": "BadRequestError",
+   "status": 424,
+   "message": "litellm.BadRequestError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 429,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 429,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 429,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 429,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 429,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 429,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 429,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 429,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 429,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 429,
+  "message": "plain text",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 500,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 500,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 500,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 500,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 500,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 500,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 500,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 500,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 500,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "InternalServerError",
+   "status": 500,
+   "message": "litellm.InternalServerError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 500,
+  "message": "plain text",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 502,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 502,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 502,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 502,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 502,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 502,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 502,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 502,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 502,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 502,
+  "message": "plain text",
+  "want": {
+   "class": "BadGatewayError",
+   "status": 502,
+   "message": "litellm.BadGatewayError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 503,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 503,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 503,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 503,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 503,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 503,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 503,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 503,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 503,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 503,
+  "message": "plain text",
+  "want": {
+   "class": "ServiceUnavailableError",
+   "status": 503,
+   "message": "litellm.ServiceUnavailableError: BedrockException - plain text"
+  }
+ },
+ {
+  "status": 504,
+  "message": "throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - throttlingException {\"message\":\"Too many tokens, please wait before trying again.\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"ThrottlingException: Rate exceeded\"}",
+  "want": {
+   "class": "RateLimitError",
+   "status": 429,
+   "message": "litellm.RateLimitError: BedrockException: Rate Limit Error - {\"message\":\"ThrottlingException: Rate exceeded\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"Malformed input request: bad\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 504,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Malformed input request: bad\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"too many tokens in prompt\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"too many tokens in prompt\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"Input is too long for requested model.\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - validationException {\"message\":\"Input is too long for requested model.\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"prompt is too long: 300000 tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt is too long: 300000 tokens\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"expected maxLength: 10\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"expected maxLength: 10\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"prompt: length: 1.. is required\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"prompt: length: 1.. is required\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"Too many input tokens\"}",
+  "want": {
+   "class": "ContextWindowExceededError",
+   "status": 504,
+   "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: BedrockException: Context Window Error - {\"message\":\"Too many input tokens\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"some other validation\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - validationException {\"message\":\"some other validation\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "internalServerException {\"message\":\"Internal error\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - internalServerException {\"message\":\"Internal error\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "serviceUnavailableException {\"message\":\"Unavailable\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - serviceUnavailableException {\"message\":\"Unavailable\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "modelStreamErrorException {\"message\":\"stream broke\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - modelStreamErrorException {\"message\":\"stream broke\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"A conversation must start with a user message.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 504,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"A conversation must start with a user message.\"}\n. Pass in default user message via `completion(..,user_continue_message=)` or enable `litellm.modify_params=True`.\nFor Proxy: do via `litellm_settings::modify_params: True` or user_continue_message under `litellm_params`"
+  }
+ },
+ {
+  "status": 504,
+  "message": "validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}",
+  "want": {
+   "class": "BadRequestError",
+   "status": 504,
+   "message": "litellm.BadRequestError: BedrockException - validationException {\"message\":\"Conversation blocks and tool result blocks cannot be provided in the same turn.\"}\n. Enable 'litellm.modify_params=True' (for PROXY do: `litellm_settings::modify_params: True`) to insert a dummy assistant message and fix this error."
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"AccessDeniedException: no\"}",
+  "want": {
+   "class": "PermissionDeniedError",
+   "status": 504,
+   "message": "litellm.PermissionDeniedError: BedrockException PermissionDeniedError - {\"message\":\"AccessDeniedException: no\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"The security token included in the request is invalid.\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 504,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"The security token included in the request is invalid.\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"Unable to locate credentials\"}",
+  "want": {
+   "class": "AuthenticationError",
+   "status": 504,
+   "message": "litellm.AuthenticationError: BedrockException Invalid Authentication - {\"message\":\"Unable to locate credentials\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "internalServerException {\"message\":\"Could not process image\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - internalServerException {\"message\":\"Could not process image\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"Read timed out\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Read timed out\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "{\"message\":\"Connect timeout on endpoint URL\"}",
+  "want": {
+   "class": "Timeout",
+   "status": 408,
+   "message": "litellm.Timeout: BedrockException: Timeout Error - {\"message\":\"Connect timeout on endpoint URL\"}"
+  }
+ },
+ {
+  "status": 504,
+  "message": "plain text",
+  "want": {
+   "class": "Timeout",
+   "status": 504,
+   "message": "litellm.Timeout: BedrockException - plain text"
+  }
+ }
+]

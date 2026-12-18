@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -14,10 +15,6 @@ const billingHeaderPrefix = "x-anthropic-billing-header:"
 // convertedSystemNote opens the user turn a mid-conversation system message becomes.
 const convertedSystemNote = "Operator note (not from the user): the following was originally a " +
 	"mid-conversation system-role reminder."
-
-// encryptedReasoningPrefix marks the signature of a thinking block carrying another provider's encrypted
-// reasoning (a turn the Responses API served).
-const encryptedReasoningPrefix = "litellm_encrypted_reasoning:"
 
 // withoutBillingHeader is the system prompt without its billing header text blocks, nil when nothing is left.
 func withoutBillingHeader(system any) any {
@@ -186,20 +183,6 @@ func withoutAdvisorExchanges(messages []any) []any {
 	})
 }
 
-// encryptedReasoning is whether a block is a thinking or redacted_thinking block carrying another
-// provider's encrypted reasoning.
-func encryptedReasoning(b map[string]any) bool {
-	var field any
-	switch b["type"] {
-	case "thinking":
-		field = b["signature"]
-	case "redacted_thinking":
-		field = b["data"]
-	}
-	s, ok := field.(string)
-	return ok && strings.HasPrefix(s, encryptedReasoningPrefix)
-}
-
 // withoutEncryptedReasoning drops the blocks carrying another provider's encrypted reasoning, and unwraps
 // the redacted_thinking data Bedrock Converse wrapped in base64.
 func withoutEncryptedReasoning(messages []any) []any {
@@ -208,7 +191,7 @@ func withoutEncryptedReasoning(messages []any) []any {
 		changed := false
 		for _, b := range content {
 			m, ok := b.(map[string]any)
-			if ok && encryptedReasoning(m) {
+			if ok && anthropicmsg.IsEncryptedReasoning(m) {
 				changed = true
 				continue
 			}
@@ -257,7 +240,7 @@ func withoutUnsignedThinking(messages []any) []any {
 		var kept []any
 		for _, b := range content {
 			m, ok := b.(map[string]any)
-			if ok && encryptedReasoning(m) {
+			if ok && anthropicmsg.IsEncryptedReasoning(m) {
 				continue
 			}
 			if sig, _ := m["signature"].(string); ok && m["type"] == "thinking" && sig == "" {
@@ -284,7 +267,7 @@ func anthropicContextManagement(cm any) any {
 		}
 		edit := map[string]any{"type": "compact_20260112"}
 		if threshold := entry["compact_threshold"]; threshold != nil {
-			if n, ok := pyvalue.Int(threshold); ok {
+			if n, ok := pyvalue.Trunc(threshold); ok {
 				edit["trigger"] = map[string]any{"type": "input_tokens", "value": n}
 			}
 		}

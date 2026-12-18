@@ -1,6 +1,10 @@
 package responsesbridge
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
 
 // Ported from LiteLLM test_anthropic_chat_transformation.py (test_translate_system_message_* and
 // test_transform_request_*_system_*): blank system text is dropped, everything else is kept as it
@@ -32,10 +36,10 @@ func TestRbTopLevelSystem(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wrapper := rbTestDecode(t, `{"messages": `+tt.messages+`}`)
-			raw, _ := rbArray(wrapper["messages"])
+			raw, _ := pyvalue.Array(wrapper["messages"])
 			var messages []map[string]any
 			for _, m := range raw {
-				msg, _ := rbObject(m)
+				msg, _ := pyvalue.Object(m)
 				messages = append(messages, msg)
 			}
 			got := rbTopLevelSystem(messages)
@@ -156,17 +160,17 @@ func TestRbConvertedSystemCacheControl(t *testing.T) {
 	for cacheControl, want := range tests {
 		placed := rbPlaceMidConversationSystem(rbTestMessages(t, `[{"role": "user", "content": "q1"},
 			{"role": "system", "content": "reminder", "cache_control": `+cacheControl+`}]`), false)
-		content, _ := rbArray(placed[1]["content"])
+		content, _ := pyvalue.Array(placed[1]["content"])
 		rbTestEqualJSON(t, content[1], want)
 	}
 }
 
 func rbTestMessages(t *testing.T, s string) []map[string]any {
 	t.Helper()
-	raw, _ := rbArray(rbTestDecode(t, `{"m": `+s+`}`)["m"])
+	raw, _ := pyvalue.Array(rbTestDecode(t, `{"m": `+s+`}`)["m"])
 	messages := make([]map[string]any, 0, len(raw))
 	for _, m := range raw {
-		msg, _ := rbObject(m)
+		msg, _ := pyvalue.Object(m)
 		messages = append(messages, msg)
 	}
 	return messages
@@ -174,10 +178,10 @@ func rbTestMessages(t *testing.T, s string) []map[string]any {
 
 func rbTestTexts(t *testing.T, msg map[string]any) []any {
 	t.Helper()
-	content, _ := rbArray(msg["content"])
+	content, _ := pyvalue.Array(msg["content"])
 	var texts []any
 	for _, b := range content {
-		block, _ := rbObject(b)
+		block, _ := pyvalue.Object(b)
 		texts = append(texts, block["text"])
 	}
 	return texts

@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Reasoning items (LiteLLM's reasoning_items.py): Claude's signed thinking blocks travel inside a
@@ -19,9 +21,9 @@ const (
 func rbVerifiableThinkingBlock(block map[string]any) bool {
 	switch block["type"] {
 	case "thinking":
-		return rbTruthy(block["signature"])
+		return pyvalue.Truthy(block["signature"])
 	case "redacted_thinking":
-		return rbTruthy(block["data"])
+		return pyvalue.Truthy(block["data"])
 	}
 	return false
 }
@@ -30,20 +32,20 @@ func rbVerifiableThinkingBlock(block map[string]any) bool {
 func rbEncodeThinkingBlocks(blocks []any) (string, bool) {
 	var kept []any
 	for _, b := range blocks {
-		if m, ok := rbObject(b); ok && rbVerifiableThinkingBlock(m) {
+		if m, ok := pyvalue.Object(b); ok && rbVerifiableThinkingBlock(m) {
 			kept = append(kept, m)
 		}
 	}
 	if len(kept) == 0 {
 		return "", false
 	}
-	return rbPyDumpsCompact(kept), true
+	return pyvalue.PyDumpsCompact(kept), true
 }
 
 // rbDecodeThinkingBlocks reads the verifiable blocks back from a JSON array; nil when there are
 // none (an opaque provider blob, a single object, an array of something else).
 func rbDecodeThinkingBlocks(encrypted any) []any {
-	s, ok := rbText(encrypted)
+	s, ok := pyvalue.Text(encrypted)
 	if !ok || strings.TrimSpace(s) == "" {
 		return nil
 	}
@@ -55,7 +57,7 @@ func rbDecodeThinkingBlocks(encrypted any) []any {
 	}
 	var blocks []any
 	for _, m := range members {
-		if block, ok := rbObject(m); ok && rbVerifiableThinkingBlock(block) {
+		if block, ok := pyvalue.Object(m); ok && rbVerifiableThinkingBlock(block) {
 			blocks = append(blocks, block)
 		}
 	}
@@ -93,11 +95,11 @@ func rbReasoningTextFromContent(item map[string]any) string {
 	case []any:
 		var parts []string
 		for _, b := range c {
-			block, ok := rbObject(b)
+			block, ok := pyvalue.Object(b)
 			if !ok || block["type"] == "encrypted_content" || block["type"] == "redacted_thinking" {
 				continue
 			}
-			if t, ok := rbText(block["text"]); ok && strings.TrimSpace(t) != "" {
+			if t, ok := pyvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
 				parts = append(parts, strings.TrimSpace(t))
 			}
 		}
@@ -107,14 +109,14 @@ func rbReasoningTextFromContent(item map[string]any) string {
 }
 
 func rbReasoningTextFromSummary(item map[string]any) string {
-	summary, _ := rbArray(item["summary"])
+	summary, _ := pyvalue.Array(item["summary"])
 	var parts []string
 	for _, b := range summary {
-		block, ok := rbObject(b)
+		block, ok := pyvalue.Object(b)
 		if !ok {
 			continue
 		}
-		if t, ok := rbText(block["text"]); ok && strings.TrimSpace(t) != "" {
+		if t, ok := pyvalue.Text(block["text"]); ok && strings.TrimSpace(t) != "" {
 			parts = append(parts, strings.TrimSpace(t))
 		}
 	}
@@ -129,7 +131,7 @@ func rbReasoningItemMessage(item map[string]any) (map[string]any, bool) {
 		text = rbReasoningTextFromSummary(item)
 	}
 	var blocks []any
-	if enc, ok := rbText(item["encrypted_content"]); ok {
+	if enc, ok := pyvalue.Text(item["encrypted_content"]); ok {
 		blocks = rbDecodeThinkingBlocks(rbUnwrapEncryptedContent(enc))
 	}
 	if text == "" && len(blocks) == 0 {
@@ -175,9 +177,9 @@ func rbMergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
 		return msg
 	}
 	for _, msg := range messages {
-		ownBlocks, _ := rbArray(msg["thinking_blocks"])
-		ownText, _ := rbText(msg["reasoning_content"])
-		if msg["role"] == "assistant" && msg["content"] == nil && !rbTruthy(msg["tool_calls"]) &&
+		ownBlocks, _ := pyvalue.Array(msg["thinking_blocks"])
+		ownText, _ := pyvalue.Text(msg["reasoning_content"])
+		if msg["role"] == "assistant" && msg["content"] == nil && !pyvalue.Truthy(msg["tool_calls"]) &&
 			(ownText != "" || len(ownBlocks) > 0) {
 			pending = append(pending, pendingReasoning{ownText, ownBlocks})
 			continue
@@ -209,11 +211,11 @@ func rbMergeReasoningOnlyMessages(messages []map[string]any) []map[string]any {
 
 func rbApplyPendingReasoning(msg map[string]any, pending func() ([]string, []any)) {
 	texts, pendingBlocks := pending()
-	ownBlocks, _ := rbArray(msg["thinking_blocks"])
+	ownBlocks, _ := pyvalue.Array(msg["thinking_blocks"])
 	blocks := append(append([]any{}, pendingBlocks...), ownBlocks...)
 	keepsEvery := len(blocks) <= rbServerToolSteps(msg)+1
 	if len(texts) > 0 {
-		if existing, _ := rbText(msg["reasoning_content"]); existing != "" {
+		if existing, _ := pyvalue.Text(msg["reasoning_content"]); existing != "" {
 			texts = append(texts, existing)
 		}
 		msg["reasoning_content"] = strings.Join(texts, "\n")
@@ -232,10 +234,10 @@ func rbServerToolSteps(msg map[string]any) int {
 		return 0
 	}
 	n := 0
-	calls, _ := rbArray(msg["tool_calls"])
+	calls, _ := pyvalue.Array(msg["tool_calls"])
 	for _, c := range calls {
-		call, _ := rbObject(c)
-		if id, _ := rbText(call["id"]); strings.HasPrefix(id, rbServerToolUsePrefix) {
+		call, _ := pyvalue.Object(c)
+		if id, _ := pyvalue.Text(call["id"]); strings.HasPrefix(id, rbServerToolUsePrefix) {
 			n++
 		}
 	}

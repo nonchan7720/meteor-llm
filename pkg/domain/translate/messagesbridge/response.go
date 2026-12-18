@@ -32,9 +32,9 @@ func ToMessagesResponse(resp map[string]any, requestModel string) (map[string]an
 			for _, part := range pyvalue.Maps(mbOr(item["content"], []any{})) {
 				switch part["type"] {
 				case "output_text":
-					content = append(content, map[string]any{"type": "text", "text": pyvalue.Str(mbOr(part["text"], ""))})
+					content = append(content, map[string]any{"type": "text", "text": pyvalue.PyStr(mbOr(part["text"], ""))})
 				case "refusal":
-					content = append(content, map[string]any{"type": "text", "text": pyvalue.Str(mbOr(part["refusal"], ""))})
+					content = append(content, map[string]any{"type": "text", "text": pyvalue.PyStr(mbOr(part["refusal"], ""))})
 				}
 			}
 		case "reasoning":
@@ -48,12 +48,12 @@ func ToMessagesResponse(resp map[string]any, requestModel string) (map[string]an
 		case "function_call":
 			input := mbToolInput(item["arguments"])
 			if _, isObject := input.(map[string]any); !isObject {
-				return nil, fmt.Errorf("messagesbridge: function_call %s arguments are not a JSON object", pyvalue.Repr(item["call_id"]))
+				return nil, fmt.Errorf("messagesbridge: function_call %s arguments are not a JSON object", pyvalue.PyRepr(item["call_id"]))
 			}
 			content = append(content, map[string]any{
 				"type":  "tool_use",
-				"id":    pyvalue.Str(mbOr(item["call_id"], mbOr(item["id"], ""))),
-				"name":  pyvalue.Str(mbOr(item["name"], "")),
+				"id":    pyvalue.PyStr(mbOr(item["call_id"], mbOr(item["id"], ""))),
+				"name":  pyvalue.PyStr(mbOr(item["name"], "")),
 				"input": input,
 			})
 			stopReason = "tool_use"
@@ -71,10 +71,10 @@ func ToMessagesResponse(resp map[string]any, requestModel string) (map[string]an
 	}
 	model := requestModel
 	if model == "" {
-		model = pyvalue.Str(mbOr(resp["model"], "unknown-model"))
+		model = pyvalue.PyStr(mbOr(resp["model"], "unknown-model"))
 	}
 	return map[string]any{
-		"id":            pyvalue.DeepCopy(resp["id"]),
+		"id":            pyvalue.Clone(resp["id"]),
 		"type":          "message",
 		"role":          "assistant",
 		"model":         model,
@@ -119,7 +119,7 @@ func mbThinkingBlock(summary []any, encrypted any) map[string]any {
 		if !ok {
 			continue
 		}
-		if text := pyvalue.Str(mbOr(m["text"], "")); text != "" {
+		if text := pyvalue.PyStr(mbOr(m["text"], "")); text != "" {
 			texts = append(texts, text)
 		}
 	}
@@ -140,7 +140,7 @@ func mbThinkingBlock(summary []any, encrypted any) map[string]any {
 
 // mbToolInput is LiteLLM's _tool_input: the decoded arguments, {} when they are not JSON.
 func mbToolInput(arguments any) any {
-	d := json.NewDecoder(strings.NewReader(pyvalue.Str(mbOr(arguments, "{}"))))
+	d := json.NewDecoder(strings.NewReader(pyvalue.PyStr(mbOr(arguments, "{}"))))
 	d.UseNumber()
 	var v any
 	if err := d.Decode(&v); err != nil || d.More() {
@@ -153,18 +153,18 @@ func mbToolInput(arguments any) any {
 // for a call its MCP connector made.
 func mbMcpBlocks(call map[string]any) []any {
 	input := mbToolInput(call["arguments"])
-	id := pyvalue.Str(mbOr(call["id"], ""))
+	id := pyvalue.PyStr(mbOr(call["id"], ""))
 	errValue := call["error"]
-	text := pyvalue.Str(errValue)
+	text := pyvalue.PyStr(errValue)
 	if errValue == nil {
-		text = pyvalue.Str(mbOr(call["output"], ""))
+		text = pyvalue.PyStr(mbOr(call["output"], ""))
 	}
 	return []any{
 		map[string]any{
 			"type":        "mcp_tool_use",
 			"id":          id,
-			"name":        pyvalue.Str(mbOr(call["name"], "")),
-			"server_name": pyvalue.Str(mbOr(call["server_label"], "")),
+			"name":        pyvalue.PyStr(mbOr(call["name"], "")),
+			"server_name": pyvalue.PyStr(mbOr(call["server_label"], "")),
 			"input":       input,
 		},
 		map[string]any{
@@ -181,7 +181,7 @@ func mbPositiveTokens(v any) (int64, bool) {
 	if _, isBool := v.(bool); isBool {
 		return 0, false
 	}
-	n, ok := pyvalue.Int(v)
+	n, ok := pyvalue.Trunc(v)
 	return n, ok && n > 0
 }
 
@@ -208,8 +208,8 @@ func mbUsage(usage map[string]any) map[string]any {
 	if details == nil {
 		details = map[string]any{}
 	}
-	prompt, _ := pyvalue.Int(usage["input_tokens"])
-	completion, _ := pyvalue.Int(usage["output_tokens"])
+	prompt, _ := pyvalue.Trunc(usage["input_tokens"])
+	completion, _ := pyvalue.Trunc(usage["output_tokens"])
 	cacheRead := mbFirstPositive(usage["cache_read_input_tokens"], usage["prompt_cache_hit_tokens"], details["cached_tokens"])
 	cacheCreation := mbFirstPositive(usage["cache_creation_input_tokens"], details["cache_creation_tokens"], details["cache_write_tokens"])
 	var webSearch int64

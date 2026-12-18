@@ -196,6 +196,23 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_secret_access_key: compat-secret
       extra_headers:
         x-team: compat
+  - model_name: nova-bedrock
+    litellm_params:
+      model: bedrock/amazon.nova-lite-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+  - model_name: nova-bedrock-timeout
+    litellm_params:
+      model: bedrock/amazon.nova-lite-v1:0
+      api_base: {{.Upstream}}/openai/v1
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      timeout: 1
+      extra_headers:
+        x-team: compat
 litellm_settings:
   callbacks: ["generic_api"]
 general_settings:
@@ -443,6 +460,12 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 	for k, v := range rep.Header {
 		w.Header().Set(k, v)
 	}
+	if rep.ContentType == converseStreamType {
+		w.Header().Set("Content-Type", eventStreamType)
+		w.WriteHeader(rep.Status)
+		writeConverseStream(w, rep.Body)
+		return
+	}
 	w.Header().Set("Content-Type", rep.ContentType)
 	w.WriteHeader(rep.Status)
 	if rep.ContentType == eventStreamType {
@@ -495,6 +518,74 @@ func writeEventStream(w http.ResponseWriter, sse string) {
 			{Name: ":event-type", Value: eventstream.StringValue("chunk")},
 			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
 		}, Payload: payload})
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// converseStreamType is Bedrock's ConverseStream: a reply of this type is written as Bedrock's
+// event stream, an event for each server-sent event of its body, of the event's type.
+const converseStreamType = "application/vnd.amazon.eventstream+converse"
+
+func writeConverseStream(w http.ResponseWriter, sse string) {
+	enc := eventstream.NewEncoder()
+	flusher, _ := w.(http.Flusher)
+	for ev := range strings.SplitSeq(strings.TrimSpace(sse), "\n\n") {
+		var name, data string
+		for line := range strings.SplitSeq(ev, "\n") {
+			if v, ok := strings.CutPrefix(line, "event: "); ok {
+				name = v
+			} else if v, ok := strings.CutPrefix(line, "data: "); ok {
+				if data != "" {
+					data += "\n"
+				}
+				data += v
+			}
+		}
+		headers := eventstream.Headers{
+			{Name: ":message-type", Value: eventstream.StringValue("event")},
+			{Name: ":event-type", Value: eventstream.StringValue(name)},
+			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+		}
+		// "exception:<type>" is an exception of that type; "error:<code>" an error message with that
+		// code, data its payload.
+		if typ, ok := strings.CutPrefix(name, "exception:"); ok {
+			headers = eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("exception")},
+				{Name: ":exception-type", Value: eventstream.StringValue(typ)},
+				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+			}
+		} else if code, ok := strings.CutPrefix(name, "error:"); ok {
+			headers = eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("error")},
+				{Name: ":error-code", Value: eventstream.StringValue(code)},
+				{Name: ":error-message", Value: eventstream.StringValue("header: " + data)},
+			}
+		}
+		var msg bytes.Buffer
+		_ = enc.Encode(&msg, eventstream.Message{Headers: headers, Payload: []byte(data)})
+		switch name {
+		case "stall":
+			// nothing more comes for longer than the deployment's timeout
+			time.Sleep(2500 * time.Millisecond)
+			continue
+		case "drop":
+			// the connection is closed without ending the body
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		case "truncate":
+			// the body ends inside an event
+			_, _ = w.Write(msg.Bytes()[:msg.Len()/2])
+			return
+		case "corrupt":
+			// an event whose checksum does not match
+			b := msg.Bytes()
+			b[len(b)-1] ^= 0xff
+		}
+		_, _ = w.Write(msg.Bytes())
 		if flusher != nil {
 			flusher.Flush()
 		}

@@ -20,7 +20,7 @@ type knownDiff struct {
 }
 
 // proxyTests are the tests of the LLM routes.
-var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/"}
+var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/", "TestBedrockConverse/"}
 
 var known = []knownDiff{
 	{
@@ -77,8 +77,14 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "cost tracking is not ported (response_cost is 0 and spend is not tracked)",
-		paths:  []string{"$.header.x-litellm-response-cost*", "$.header.x-litellm-key-spend"},
+		reason: "cost tracking is not ported (response_cost is 0 and spend is not tracked; a Responses stream " +
+			"through a chat backend carries no usage.cost)",
+		paths: []string{"$.header.x-litellm-response-cost*", "$.header.x-litellm-key-spend", "$.body[*].data.response.usage.cost"},
+	},
+	{
+		reason: "the model cost map is not ported: LiteLLM lists a model it knows with its context window " +
+			"and mode on /v1/models",
+		paths: []string{"$.body.data[*].max_input_tokens", "$.body.data[*].max_output_tokens", "$.body.data[*].mode"},
 	},
 	{
 		reason: "LiteLLM internals with no meaning for meteor-llm (callback timing, which core served)",

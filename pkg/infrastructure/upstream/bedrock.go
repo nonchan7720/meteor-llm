@@ -66,7 +66,7 @@ func bedrockInvokeBody(model string, body []byte, header http.Header) (out []byt
 		return nil, false, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "invalid JSON body: the request body must be a JSON object"}
 	}
 	stream = req["stream"] == true
-	invoke, err := bedrockinvoke.Request(model, req, header)
+	invoke, err := bedrockinvoke.InvokeRequest(model, req, header)
 	if err != nil {
 		return nil, false, err
 	}
@@ -76,15 +76,21 @@ func bedrockInvokeBody(model string, body []byte, header http.Header) (out []byt
 
 // bedrockClients are the Bedrock runtime clients of the deployments, by bedrockClientKey.
 type bedrockClients struct {
-	mu      sync.Mutex
-	clients map[string]*bedrockruntime.Client
+	mu    sync.Mutex
+	conns map[string]*bedrockConn
 }
 
-func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegion string) (*bedrockruntime.Client, error) {
+// bedrockConn is a deployment's AWS configuration and its runtime client.
+type bedrockConn struct {
+	cfg    aws.Config
+	client *bedrockruntime.Client
+}
+
+func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion string) (*bedrockConn, error) {
 	key := bedrockClientKey(d, modelRegion)
 	g.bedrock.mu.Lock()
 	defer g.bedrock.mu.Unlock()
-	if c, ok := g.bedrock.clients[key]; ok {
+	if c, ok := g.bedrock.conns[key]; ok {
 		return c, nil
 	}
 	region := d.AWS.Region
@@ -99,7 +105,7 @@ func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegi
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: aws configuration of %s: %w", d.ID, err)
 	}
-	c := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
+	client := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
 		o.HTTPClient = awsconfig.HTTPClient(g.client)
 		// LiteLLM sends Bedrock its requests over its own HTTP client, without botocore's retries
 		o.Retryer = aws.NopRetryer{}
@@ -112,10 +118,11 @@ func (g *Gateway) bedrockClient(ctx context.Context, d llm.Deployment, modelRegi
 			o.AuthSchemePreference = []string{"httpBearerAuth"}
 		}
 	})
-	if g.bedrock.clients == nil {
-		g.bedrock.clients = map[string]*bedrockruntime.Client{}
+	c := &bedrockConn{cfg: cfg, client: client}
+	if g.bedrock.conns == nil {
+		g.bedrock.conns = map[string]*bedrockConn{}
 	}
-	g.bedrock.clients[key] = c
+	g.bedrock.conns[key] = c
 	return c, nil
 }
 
@@ -147,6 +154,9 @@ func cmpOr(vs ...string) string {
 // whose chunks are written back as the Messages API's server-sent events.
 func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
+	if req.Method == http.MethodPost && req.Path == llm.BedrockConversePath {
+		return g.sendConverse(ctx, req)
+	}
 	if req.Method != http.MethodPost || req.Path != "/v1/messages" {
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
@@ -155,10 +165,11 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if err != nil {
 		return nil, err
 	}
-	client, err := g.bedrockClient(ctx, d, modelRegion)
+	conn, err := g.bedrockConn(ctx, d, modelRegion)
 	if err != nil {
 		return nil, err
 	}
+	client := conn.client
 	cancel := func() {}
 	if t := d.Timeout; t > 0 {
 		ctx, cancel = context.WithTimeout(ctx, t)
@@ -269,7 +280,7 @@ func bedrockResponse(body []byte) []byte {
 	if err := dec.Decode(&resp); err != nil || resp == nil {
 		return body
 	}
-	out, err := translate.Marshal(bedrockinvoke.Response(resp))
+	out, err := translate.Marshal(bedrockinvoke.InvokeResponse(resp))
 	if err != nil {
 		return body
 	}
@@ -280,7 +291,7 @@ func bedrockResponse(body []byte) []byte {
 // server-sent events, as LiteLLM relays them; a broken stream ends with an error event.
 // first is the stream's first event, already received (nil for none).
 func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
-	s := bedrockinvoke.NewStream()
+	s := bedrockinvoke.NewInvokeStream()
 	// relay writes the events of a chunk; a chunk LiteLLM cannot read ends the stream with the
 	// api_error of Python's exception (errStreamEnded)
 	relay := func(e types.ResponseStream) error {
@@ -338,7 +349,7 @@ func bedrockStreamException(ae smithy.APIError) *hook.HTTPError {
 		code = strings.ToLower(code[:1]) + code[1:]
 	}
 	payload, _ := translate.Marshal(exceptionPayload(ae))
-	return bedrockinvoke.StreamException(code, payload)
+	return bedrockinvoke.InvokeStreamException(code, payload)
 }
 
 // streamExceptionPayload is the payload of an event stream exception, its fields in Bedrock's order:

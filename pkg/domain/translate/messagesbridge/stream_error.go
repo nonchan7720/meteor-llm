@@ -85,11 +85,11 @@ func mbStreamErrorStatusAndMessage(errObj any) (int, string) {
 	fields := pyvalue.Map(errObj)
 	message := "Response API in-stream error"
 	if raw := fields["message"]; raw != nil {
-		message = pyvalue.Str(raw)
+		message = pyvalue.PyStr(raw)
 	}
 	var candidates []string
 	if code, ok := mbErrorFieldValue(fields["code"]); ok {
-		candidates = append(candidates, pyvalue.Str(code))
+		candidates = append(candidates, pyvalue.PyStr(code))
 	}
 	if errType, ok := fields["type"].(string); ok {
 		candidates = append(candidates, errType)
@@ -119,10 +119,10 @@ func mbErrorFieldStatus(field string) (int, bool) {
 	return status, ok
 }
 
-// mbAnthropicError is LiteLLM's AnthropicExceptionMapping.transform_to_anthropic_error: the Anthropic error event
+// AnthropicError is LiteLLM's AnthropicExceptionMapping.transform_to_anthropic_error: the Anthropic error event
 // for a failure's status and message. A message that is an Anthropic error already passes through; a JSON message
 // gives its own message; the details of an Anthropic error quoted inside the message are kept.
-func mbAnthropicError(status int, rawMessage string) map[string]any {
+func AnthropicError(status int, rawMessage string) map[string]any {
 	parsed, isObject := mbLoadJSON(rawMessage).(map[string]any)
 	if isObject && mbIsAnthropicError(parsed) {
 		return parsed

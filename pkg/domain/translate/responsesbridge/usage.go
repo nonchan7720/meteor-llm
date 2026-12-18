@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Token usage: Anthropic's usage object as LiteLLM's chat usage (AnthropicConfig.calculate_usage),
@@ -23,7 +25,7 @@ type rbChatUsage struct {
 
 // rbUsageCount is `int(value)` for an int or float count, else 0 (None, a string, ...).
 func rbUsageCount(v any) int64 {
-	if f, ok := rbFloat(v); ok && !math.IsInf(f, 0) && !math.IsNaN(f) {
+	if f, ok := pyvalue.Float(v); ok && !math.IsInf(f, 0) && !math.IsNaN(f) {
 		return int64(f)
 	}
 	return 0
@@ -31,7 +33,7 @@ func rbUsageCount(v any) int64 {
 
 // rbIterationTokens is _iteration_tokens: a positive finite count, else 0.
 func rbIterationTokens(iteration map[string]any, key string) int64 {
-	if f, ok := rbFloat(iteration[key]); ok && f > 0 && !math.IsInf(f, 0) {
+	if f, ok := pyvalue.Float(iteration[key]); ok && f > 0 && !math.IsInf(f, 0) {
 		return int64(f)
 	}
 	return 0
@@ -39,7 +41,7 @@ func rbIterationTokens(iteration map[string]any, key string) int64 {
 
 // rbThinkingTokens reads output_tokens_details.thinking_tokens as pydantic's lax int would.
 func rbThinkingTokens(usage map[string]any) (int64, bool) {
-	details, ok := rbObject(usage["output_tokens_details"])
+	details, ok := pyvalue.Object(usage["output_tokens_details"])
 	if !ok {
 		return 0, false
 	}
@@ -51,7 +53,7 @@ func rbThinkingTokens(usage map[string]any) (int64, bool) {
 	if _, isBool := v.(bool); isBool {
 		return 0, false
 	}
-	return rbInteger(v)
+	return pyvalue.Integer(v)
 }
 
 // rbEstimatedTokens approximates LiteLLM's tokenizer count of visible reasoning text.
@@ -60,11 +62,11 @@ func rbEstimatedTokens(text string) int64 {
 }
 
 func rbIsAdvisorIteration(v any) bool {
-	it, ok := rbObject(v)
+	it, ok := pyvalue.Object(v)
 	if !ok || it["type"] != "advisor_message" {
 		return false
 	}
-	_, named := rbText(it["model"])
+	_, named := pyvalue.Text(it["model"])
 	return named
 }
 
@@ -75,10 +77,10 @@ func rbCalculateUsage(usage map[string]any, reasoningContent *string, content []
 		completionTokens: rbUsageCount(usage["output_tokens"]),
 	}
 	var iterations []map[string]any
-	if reported, ok := rbArray(usage["iterations"]); ok {
+	if reported, ok := pyvalue.Array(usage["iterations"]); ok {
 		for _, it := range reported {
 			if !rbIsAdvisorIteration(it) {
-				m, _ := rbObject(it)
+				m, _ := pyvalue.Object(it)
 				iterations = append(iterations, m)
 			}
 		}
@@ -132,7 +134,7 @@ func rbCalculateUsage(usage map[string]any, reasoningContent *string, content []
 
 func rbHasThinkingBlock(content []any) bool {
 	for _, b := range content {
-		if block, ok := rbObject(b); ok && (block["type"] == "thinking" || block["type"] == "redacted_thinking") {
+		if block, ok := pyvalue.Object(b); ok && (block["type"] == "thinking" || block["type"] == "redacted_thinking") {
 			return true
 		}
 	}

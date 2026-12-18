@@ -93,7 +93,7 @@ func inlineSchema(req map[string]any, schema any) {
 		if msg["role"] != "user" {
 			continue
 		}
-		block := map[string]any{"type": "text", "text": pyvalue.Dumps(schema)}
+		block := map[string]any{"type": "text", "text": pyvalue.PyDumps(schema)}
 		var content []any
 		switch x := pyvalue.Get(msg, "content", []any{}).(type) {
 		case string:
@@ -347,7 +347,7 @@ var enumTypes = map[string]func(any) bool{
 	"null":    func(v any) bool { return v == nil },
 	"boolean": func(v any) bool { _, ok := v.(bool); return ok },
 	"integer": pyvalue.IsInt,
-	"number":  func(v any) bool { _, ok := pyvalue.Number(v); return ok },
+	"number":  func(v any) bool { _, ok := pyvalue.Float(v); return ok },
 	"string":  func(v any) bool { _, ok := v.(string); return ok },
 	"array":   func(v any) bool { _, ok := v.([]any); return ok },
 	"object":  func(v any) bool { _, ok := v.(map[string]any); return ok },
@@ -357,7 +357,7 @@ var enumTypes = map[string]func(any) bool{
 // the description instead, oneOf as anyOf, and objects closed (filter_anthropic_output_schema).
 func filterOutputSchema(schema map[string]any) map[string]any {
 	minItems, hasMin := schema["minItems"]
-	keepMinItems := hasMin && pyvalue.IsInt(minItems) && (pyvalue.Str(minItems) == "0" || pyvalue.Str(minItems) == "1")
+	keepMinItems := hasMin && pyvalue.IsInt(minItems) && (pyvalue.PyStr(minItems) == "0" || pyvalue.PyStr(minItems) == "1")
 	unsupported := func(k string) bool {
 		return (k != "minItems" || !keepMinItems) && slices.ContainsFunc(constraintLabels, func(l struct{ keyword, label string }) bool {
 			return l.keyword == k
@@ -369,9 +369,9 @@ func filterOutputSchema(schema map[string]any) map[string]any {
 		if !ok || !unsupported(l.keyword) || v == false {
 			continue
 		}
-		value := pyvalue.Str(v)
+		value := pyvalue.PyStr(v)
 		if _, isMap := v.(map[string]any); isMap || pyvalue.List(v) != nil {
-			value = pyvalue.Dumps(v)
+			value = pyvalue.PyDumps(v)
 		}
 		notes = append(notes, strings.ReplaceAll(l.label, "%s", value))
 	}
@@ -379,7 +379,7 @@ func filterOutputSchema(schema map[string]any) map[string]any {
 	if len(notes) > 0 {
 		note := "Note: " + strings.Join(notes, ", ") + "."
 		if d := schema["description"]; pyvalue.Truthy(d) {
-			note = pyvalue.Str(d) + " " + note
+			note = pyvalue.PyStr(d) + " " + note
 		}
 		result["description"] = note
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -119,6 +120,11 @@ func runCases(t *testing.T, cases []compatCase) {
 		t.Run(c.name, func(t *testing.T) {
 			want := snapshot(t, litellm, c)
 			got := snapshot(t, meteor, c)
+			if os.Getenv("COMPAT_DUMP") != "" {
+				w, _ := json.Marshal(want["body"])
+				g, _ := json.Marshal(got["body"])
+				t.Logf("litellm %s\nmeteor  %s", w, g)
+			}
 			diffs := allowed(diffJSON("$", want, got), c.allow)
 			diffs = allowedKnown(t.Name(), diffs)
 			if len(diffs) > 0 {
@@ -483,6 +489,253 @@ func TestBedrockClaude(t *testing.T) {
 			name: "messages/no-max-tokens",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
+		},
+	})
+}
+
+// TestBedrockConverse: the Responses API on Bedrock deployments goes to Converse, for Claude and for
+// a model LiteLLM reaches through Converse alone.
+func TestBedrockConverse(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name: "responses-claude/text",
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"claude-bedrock","input":"Say hello","instructions":"Be brief","max_output_tokens":256,"temperature":0.2}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/text",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":[{"role":"user","content":"Say hello"}],"top_p":0.9}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name: "responses-claude/tool-round-trip",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"tool_choice":"auto","input":[` +
+				`{"role":"user","content":"Weather in Tokyo?"},` +
+				`{"type":"function_call","call_id":"call_prev","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},` +
+				`{"type":"function_call_output","call_id":"call_prev","output":"Sunny"},` +
+				`{"role":"user","content":"And Tokyo?"}]}`},
+			replies: []reply{jsonReply(converseToolUse)},
+		},
+		{
+			name:    "responses-nova/stream-tool",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","tools":[` + weatherToolOpenAI + `],"input":"Weather in Tokyo?","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
+		},
+		{
+			name:    "responses-nova/upstream-400",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/stream-exception",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
+		},
+		{
+			name:    "responses-nova/stream-error-frame",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
+		},
+		{
+			// a deployment with extra_headers (and an api_base ending in an OpenAI route)
+			name:    "responses-nova/extra-headers",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello"}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "messages-nova/extra-headers",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "responses-nova/stream-undecodable-event",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
+		},
+		{
+			name:    "messages-nova/stream-undecodable-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
+		},
+		{
+			name:    "responses-nova/stream-array-event",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
+		},
+		{
+			name:    "messages-nova/stream-array-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
+		},
+		{
+			name:    "messages-nova/stream-string-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`"x"`)}},
+		},
+		{
+			name:    "messages-nova/stream-null-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`null`)}},
+		},
+		{
+			name:    "messages-nova/stream-number-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`1.5`)}},
+		},
+		{
+			name:    "messages-nova/stream-bool-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`true`)}},
+		},
+		{
+			name:    "messages-nova/stream-broken-event",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith("{\"contentBlockIndex\":0,\n \"delta\": {\"text\" \"lo\"}}")}},
+		},
+		{
+			name:    "responses-nova/stream-truncated",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
+		},
+		{
+			name:    "responses-nova/stream-corrupt",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
+		},
+		{
+			// the deployment's api_base ends with bedrock-runtime's OpenAI route
+			name:    "responses-nova/stream-stalled",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+		},
+		{
+			name:    "responses-nova/stream-dropped",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
+		},
+		{
+			name: "responses-nova/provider-specific",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","top_k":5,"tags":["team-a"],` +
+				`"num_retries":0,"custom_field":{"a":1},"client_metadata":{"k":"v"}}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/untranslatable",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","max_tool_calls":3,"moderation":null}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name:    "responses-nova/unsupported-chat-param",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","seed":1}`},
+			replies: []reply{jsonReply(converseText)},
+		},
+		{
+			name: "messages-nova/text",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"system":"Be brief",` +
+				`"messages":[{"role":"user","content":"Say hello"}],"temperature":0.2,"top_k":5}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name: "messages-nova/tool-round-trip",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
+				`"tool_choice":{"type":"auto"},"messages":[` +
+				`{"role":"user","content":"Weather in Osaka?"},` +
+				`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_prev","name":"get_weather","input":{"city":"Osaka"}}]},` +
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prev","content":"Sunny"},{"type":"text","text":"And Tokyo?"}]}]}`},
+			replies: []reply{jsonReply(converseToolUse)},
+		},
+		{
+			name: "messages-nova/stream-tool",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
+				`"messages":[{"role":"user","content":"Weather in Tokyo?"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
+		},
+		{
+			name:    "messages-nova/stream-exception",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
+		},
+		{
+			name:    "messages-nova/stream-error-frame",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
+		},
+		{
+			name:    "messages-nova/stream-truncated",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
+		},
+		{
+			name:    "messages-nova/stream-corrupt",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
+		},
+		{
+			// the deployment's api_base ends with bedrock-runtime's OpenAI route
+			name:    "messages-nova/stream-stalled",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamStalled}},
+		},
+		{
+			name:    "messages-nova/stream-dropped",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}},
+		},
+		{
+			name:    "messages-nova/upstream-400",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/upstream-500",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
+		},
+		{
+			name:    "messages-nova/upstream-429",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, `{"message":"Too many requests"}`, bedrockErrorType("ThrottlingException"))},
+		},
+		{
+			name:    "responses-nova/upstream-500",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
+		},
+		{
+			name:    "responses-nova/upstream-504",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusGatewayTimeout, `{"message":"timed out"}`, bedrockErrorType("ModelTimeoutException"))},
+		},
+		{
+			name: "messages-nova/owned-fields",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],` +
+				`"tags":["team-a"],"num_retries":0,"custom_field":{"a":1}}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name:    "messages-nova/unsupported-param",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"top_p":0.5,"output_config":{"effort":"low"}}`},
+			replies: []reply{jsonReply(converseText)},
 		},
 	})
 }

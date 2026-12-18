@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
 // Responses API instructions and input items into Chat Completions messages (LiteLLM's
@@ -18,14 +20,14 @@ var rbToolCallItemTypes = map[string]bool{"function_call": true, "custom_tool_ca
 // rbCheckMessageRoles is missing_role.py plus the role type check: a message item needs a string
 // role.
 func rbCheckMessageRoles(input any) error {
-	items, isList := rbArray(input)
+	items, isList := pyvalue.Array(input)
 	if !isList {
-		if m, ok := rbObject(input); ok {
+		if m, ok := pyvalue.Object(input); ok {
 			items = []any{m}
 		}
 	}
 	for i, it := range items {
-		item, ok := rbObject(it)
+		item, ok := pyvalue.Object(it)
 		if !ok {
 			continue
 		}
@@ -34,7 +36,7 @@ func rbCheckMessageRoles(input any) error {
 			param = "input.role"
 		}
 		role, present := item["role"]
-		if !rbTruthy(role) {
+		if !pyvalue.Truthy(role) {
 			_, hasContent := item["content"]
 			if item["type"] == "message" || (item["type"] == nil && hasContent) {
 				return rbInvalidRequest("Missing required parameter: '"+param+"'.", param)
@@ -43,7 +45,7 @@ func rbCheckMessageRoles(input any) error {
 		}
 		if _, isStr := role.(string); present && !isStr {
 			return rbInvalidRequest(fmt.Sprintf("Invalid type for '%s': expected a string, got %s",
-				param, rbPyTypeName(role)), param)
+				param, pyvalue.PyTypeName(role)), param)
 		}
 	}
 	return nil
@@ -52,8 +54,8 @@ func rbCheckMessageRoles(input any) error {
 // rbInputToMessages builds the Chat Completions messages of a Responses request.
 func rbInputToMessages(body map[string]any, plan *rbToolPlan) ([]map[string]any, error) {
 	var messages []map[string]any
-	if instructions := body["instructions"]; rbTruthy(instructions) {
-		messages = append(messages, map[string]any{"role": "system", "content": rbClone(instructions)})
+	if instructions := body["instructions"]; pyvalue.Truthy(instructions) {
+		messages = append(messages, map[string]any{"role": "system", "content": pyvalue.Clone(instructions)})
 	}
 	var items []any
 	switch in := body["input"].(type) {
@@ -76,24 +78,24 @@ func rbConvertInputItems(items []any, plan *rbToolPlan) ([]map[string]any, error
 	var messages []map[string]any
 	seenCallIDs := map[string]bool{}
 	for _, it := range items {
-		item, ok := rbObject(it)
+		item, ok := pyvalue.Object(it)
 		if !ok {
 			continue
 		}
-		itemType, _ := rbText(item["type"])
+		itemType, _ := pyvalue.Text(item["type"])
 		converted, err := rbConvertInputItem(item, plan)
 		if err != nil {
 			return nil, err
 		}
 		if rbToolCallItemTypes[itemType] {
-			if id := rbTextOr(item["call_id"], rbTextOr(item["id"], "")); id != "" {
+			if id := pyvalue.TextOr(item["call_id"], pyvalue.TextOr(item["id"], "")); id != "" {
 				seenCallIDs[id] = true
 			}
 			if n := len(messages); n > 0 && messages[n-1]["role"] == "assistant" {
 				last := messages[n-1]
 				for _, msg := range converted {
-					calls, _ := rbArray(msg["tool_calls"])
-					existing, _ := rbArray(last["tool_calls"])
+					calls, _ := pyvalue.Array(msg["tool_calls"])
+					existing, _ := pyvalue.Array(last["tool_calls"])
 					last["tool_calls"] = append(existing, calls...)
 				}
 				continue
@@ -122,7 +124,7 @@ func rbMergedTrailingAssistant(messages, converted []map[string]any, hostedSearc
 	if last["role"] != "assistant" || next["role"] != "assistant" {
 		return nil, false
 	}
-	if (!rbTruthy(last["tool_calls"]) && !hostedSearch) || rbTruthy(next["tool_calls"]) {
+	if (!pyvalue.Truthy(last["tool_calls"]) && !hostedSearch) || pyvalue.Truthy(next["tool_calls"]) {
 		return nil, false
 	}
 	nextContent := next["content"]
@@ -131,7 +133,7 @@ func rbMergedTrailingAssistant(messages, converted []map[string]any, hostedSearc
 	}
 	merged := maps.Clone(last)
 	prevContent := last["content"]
-	if nextStr, isStr := nextContent.(string); isStr && !rbTruthy(prevContent) {
+	if nextStr, isStr := nextContent.(string); isStr && !pyvalue.Truthy(prevContent) {
 		merged["content"] = nextStr
 		if cc := rbFirstNonNil(next["cache_control"], last["cache_control"]); cc != nil {
 			merged["cache_control"] = cc
@@ -139,7 +141,7 @@ func rbMergedTrailingAssistant(messages, converted []map[string]any, hostedSearc
 		return merged, true
 	}
 	var blocks []any
-	if rbTruthy(prevContent) {
+	if pyvalue.Truthy(prevContent) {
 		blocks = append(blocks, rbContentBlocksCarrying(prevContent, last["cache_control"])...)
 	}
 	blocks = append(blocks, rbContentBlocksCarrying(nextContent, next["cache_control"])...)
@@ -166,7 +168,7 @@ func rbContentBlocksCarrying(content, cacheControl any) []any {
 		blocks = append(blocks, c...)
 	}
 	if cacheControl != nil && len(blocks) > 0 {
-		if last, ok := rbObject(blocks[len(blocks)-1]); ok {
+		if last, ok := pyvalue.Object(blocks[len(blocks)-1]); ok {
 			last = maps.Clone(last)
 			last["cache_control"] = cacheControl
 			blocks[len(blocks)-1] = last
@@ -176,7 +178,7 @@ func rbContentBlocksCarrying(content, cacheControl any) []any {
 }
 
 func rbConvertInputItem(item map[string]any, plan *rbToolPlan) ([]map[string]any, error) {
-	itemType, _ := rbText(item["type"])
+	itemType, _ := pyvalue.Text(item["type"])
 	switch {
 	case itemType == "web_search_call":
 		replay := map[string]any{}
@@ -185,15 +187,15 @@ func rbConvertInputItem(item map[string]any, plan *rbToolPlan) ([]map[string]any
 				replay[k] = v
 			}
 		}
-		return []map[string]any{{"role": "assistant", "content": "Hosted web search: " + rbPydanticJSON(replay)}}, nil
+		return []map[string]any{{"role": "assistant", "content": "Hosted web search: " + pyvalue.PydanticJSON(replay)}}, nil
 	case rbToolOutputItemTypes[itemType]:
 		msg := map[string]any{
 			"role":         "tool",
 			"content":      rbToolOutputToChatContent(item["output"]),
 			"tool_call_id": rbPyStrOrEmpty(item["call_id"]),
 		}
-		if cc := item["cache_control"]; rbTruthy(cc) {
-			msg["cache_control"] = rbClone(cc)
+		if cc := item["cache_control"]; pyvalue.Truthy(cc) {
+			msg["cache_control"] = pyvalue.Clone(cc)
 		}
 		return []map[string]any{msg}, nil
 	case rbToolCallItemTypes[itemType]:
@@ -212,24 +214,24 @@ func rbConvertInputItem(item map[string]any, plan *rbToolPlan) ([]map[string]any
 	if !present || content == nil {
 		return nil, nil
 	}
-	role := rbTextOr(item["role"], "user")
+	role := pyvalue.TextOr(item["role"], "user")
 	value := rbResponsesContentToChat(content)
 	msg := map[string]any{"role": role, "content": value}
-	if cc := item["cache_control"]; rbTruthy(cc) {
+	if cc := item["cache_control"]; pyvalue.Truthy(cc) {
 		if list, isList := value.([]any); isList {
-			msg["content"] = rbContentBlocksCarrying(list, rbClone(cc))
+			msg["content"] = rbContentBlocksCarrying(list, pyvalue.Clone(cc))
 		} else {
-			msg["cache_control"] = rbClone(cc)
+			msg["cache_control"] = pyvalue.Clone(cc)
 		}
 	}
 	return []map[string]any{msg}, nil
 }
 
 func rbPyStrOrEmpty(v any) string {
-	if !rbTruthy(v) {
+	if !pyvalue.Truthy(v) {
 		return ""
 	}
-	return rbPyStr(v)
+	return pyvalue.PyStr(v)
 }
 
 // rbFunctionCallMessage turns a function_call or custom_tool_call item into an assistant tool call.
@@ -237,12 +239,12 @@ func rbFunctionCallMessage(item map[string]any, plan *rbToolPlan) map[string]any
 	itemType := item["type"]
 	arguments := rbSerializeToolArguments(item["arguments"])
 	if arguments == "" && itemType == "custom_tool_call" {
-		if input := rbTextOr(item["input"], ""); input != "" {
-			arguments = rbPyDumps(map[string]any{"content": input})
+		if input := pyvalue.TextOr(item["input"], ""); input != "" {
+			arguments = pyvalue.PyDumps(map[string]any{"content": input})
 		}
 	}
-	rawName := rbTextOr(item["name"], "")
-	namespace := rbTextOr(item["namespace"], "")
+	rawName := pyvalue.TextOr(item["name"], "")
+	namespace := pyvalue.TextOr(item["namespace"], "")
 	deferredTopLevel := namespace == rawName && !plan.selfNamedMembers[rawName]
 	name := rawName
 	if namespace != "" && !deferredTopLevel && itemType != "custom_tool_call" {
@@ -251,13 +253,13 @@ func rbFunctionCallMessage(item map[string]any, plan *rbToolPlan) map[string]any
 		name = mapped
 	}
 	call := map[string]any{
-		"id":       rbTextOr(item["call_id"], rbTextOr(item["id"], "")),
+		"id":       pyvalue.TextOr(item["call_id"], pyvalue.TextOr(item["id"], "")),
 		"type":     "function",
 		"function": map[string]any{"name": name, "arguments": arguments},
 		"index":    0,
 	}
-	if cc := item["cache_control"]; rbTruthy(cc) {
-		call["cache_control"] = rbClone(cc)
+	if cc := item["cache_control"]; pyvalue.Truthy(cc) {
+		call["cache_control"] = pyvalue.Clone(cc)
 	}
 	return map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{call}}
 }
@@ -270,7 +272,7 @@ func rbSerializeToolArguments(v any) string {
 	case string:
 		return a
 	}
-	return rbPyDumps(v)
+	return pyvalue.PyDumps(v)
 }
 
 // rbToolOutputToChatContent is tool_output_to_chat_content.
@@ -284,19 +286,19 @@ func rbToolOutputToChatContent(output any) any {
 		if media := rbResponsesMediaPart(o); media != nil {
 			return []any{media}
 		}
-		return rbPyDumps(o)
+		return pyvalue.PyDumps(o)
 	case []any:
 		var blocks []any
 		var texts []string
 		nonText := false
 		for _, p := range o {
-			part, ok := rbObject(p)
+			part, ok := pyvalue.Object(p)
 			if !ok {
 				continue
 			}
 			switch part["type"] {
 			case "input_text", "output_text", "text":
-				if t, ok := rbText(part["text"]); ok {
+				if t, ok := pyvalue.Text(part["text"]); ok {
 					texts = append(texts, t)
 					if t != "" {
 						blocks = append(blocks, map[string]any{"type": "text", "text": t})
@@ -316,9 +318,9 @@ func rbToolOutputToChatContent(output any) any {
 		if joined != "" || len(texts) == len(o) {
 			return joined
 		}
-		return rbPyDumps(o)
+		return pyvalue.PyDumps(o)
 	}
-	return rbPyDumps(output)
+	return pyvalue.PyDumps(output)
 }
 
 // rbResponsesMediaPart converts an input_image or input_file part; nil for anything else.
@@ -337,7 +339,7 @@ func rbResponsesImagePart(item map[string]any) map[string]any {
 	if source == nil {
 		source = item["url"]
 	}
-	fields, isObj := rbObject(source)
+	fields, isObj := pyvalue.Object(source)
 	url := source
 	if isObj {
 		url = fields["url"]
@@ -347,7 +349,7 @@ func rbResponsesImagePart(item map[string]any) map[string]any {
 	}
 	format := rbFirstTruthy(fields["format"], fields["mime_type"], fields["content_type"],
 		item["format"], item["mime_type"], item["content_type"])
-	detail, ok := rbText(rbFirstTruthy(fields["detail"], item["detail"]))
+	detail, ok := pyvalue.Text(rbFirstTruthy(fields["detail"], item["detail"]))
 	if !ok {
 		detail = "auto"
 	}
@@ -357,14 +359,14 @@ func rbResponsesImagePart(item map[string]any) map[string]any {
 	}
 	part := map[string]any{"type": "image_url", "image_url": imageURL}
 	if cc, ok := item["cache_control"]; ok {
-		part["cache_control"] = rbClone(cc)
+		part["cache_control"] = pyvalue.Clone(cc)
 	}
 	return part
 }
 
 func rbFirstTruthy(values ...any) any {
 	for _, v := range values {
-		if rbTruthy(v) {
+		if pyvalue.Truthy(v) {
 			return v
 		}
 	}
@@ -373,7 +375,7 @@ func rbFirstTruthy(values ...any) any {
 
 func rbResponsesFilePart(item map[string]any) map[string]any {
 	fields := map[string]any{}
-	if nested, ok := rbObject(item["file"]); ok {
+	if nested, ok := pyvalue.Object(item["file"]); ok {
 		maps.Copy(fields, nested)
 	}
 	for k, v := range item {
@@ -383,7 +385,7 @@ func rbResponsesFilePart(item map[string]any) map[string]any {
 	}
 	file := map[string]any{}
 	for _, k := range []string{"file_data", "filename", "detail"} {
-		if rbTruthy(fields[k]) {
+		if pyvalue.Truthy(fields[k]) {
 			file[k] = fields[k]
 		}
 	}
@@ -395,7 +397,7 @@ func rbResponsesFilePart(item map[string]any) map[string]any {
 	}
 	part := map[string]any{"type": "file", "file": file}
 	if cc, ok := item["cache_control"]; ok {
-		part["cache_control"] = rbClone(cc)
+		part["cache_control"] = pyvalue.Clone(cc)
 	}
 	return part
 }
@@ -419,11 +421,11 @@ func rbResponsesContentToChat(content any) any {
 		}
 		return out
 	}
-	return rbClone(content)
+	return pyvalue.Clone(content)
 }
 
 func rbResponsesPartToChat(part map[string]any) map[string]any {
-	partType, _ := rbText(part["type"])
+	partType, _ := pyvalue.Text(part["type"])
 	switch partType {
 	case "input_image":
 		return rbResponsesImagePart(part)
@@ -431,9 +433,9 @@ func rbResponsesPartToChat(part map[string]any) map[string]any {
 		return rbResponsesFilePart(part)
 	case "input_audio":
 		// Anthropic takes no audio; the prompt factory skips the part.
-		return map[string]any{"type": "input_audio", "input_audio": rbClone(part["input_audio"])}
+		return map[string]any{"type": "input_audio", "input_audio": pyvalue.Clone(part["input_audio"])}
 	case "refusal":
-		if refusal, ok := rbText(part["refusal"]); ok {
+		if refusal, ok := pyvalue.Text(part["refusal"]); ok {
 			return map[string]any{"type": "text", "text": refusal}
 		}
 		return nil
@@ -441,7 +443,7 @@ func rbResponsesPartToChat(part map[string]any) map[string]any {
 		if part["encrypted_content"] == nil {
 			return nil
 		}
-		return map[string]any{"type": "text", "text": rbPyStr(part["encrypted_content"])}
+		return map[string]any{"type": "text", "text": pyvalue.PyStr(part["encrypted_content"])}
 	}
 	text, present := part["text"]
 	if !present || text == nil {
@@ -449,7 +451,7 @@ func rbResponsesPartToChat(part map[string]any) map[string]any {
 	}
 	out := map[string]any{"type": rbChatContentType(partType), "text": text}
 	if cc, ok := part["cache_control"]; ok {
-		out["cache_control"] = rbClone(cc)
+		out["cache_control"] = pyvalue.Clone(cc)
 	}
 	return out
 }
@@ -485,7 +487,7 @@ func rbUnpairedToolOutputsAsUserTurns(messages []map[string]any) []map[string]an
 	var previous map[string]any
 	out := make([]map[string]any, 0, len(messages))
 	for _, msg := range messages {
-		if msg["role"] == "tool" && !answerable[rbTextOr(msg["tool_call_id"], "")] {
+		if msg["role"] == "tool" && !answerable[pyvalue.TextOr(msg["tool_call_id"], "")] {
 			out = append(out, rbToolOutputAsUserTurn(msg))
 		} else {
 			out = append(out, msg)
@@ -494,10 +496,10 @@ func rbUnpairedToolOutputsAsUserTurns(messages []map[string]any) []map[string]an
 			if previous == nil || previous["role"] != "assistant" {
 				answerable = map[string]bool{}
 			}
-			calls, _ := rbArray(msg["tool_calls"])
+			calls, _ := pyvalue.Array(msg["tool_calls"])
 			for _, c := range calls {
-				call, _ := rbObject(c)
-				if id := rbTextOr(call["id"], ""); id != "" {
+				call, _ := pyvalue.Object(c)
+				if id := pyvalue.TextOr(call["id"], ""); id != "" {
 					answerable[id] = true
 				}
 			}
@@ -512,12 +514,12 @@ func rbToolOutputAsUserTurn(tool map[string]any) map[string]any {
 	if content == nil {
 		content = ""
 	}
-	if list, ok := rbArray(content); ok {
+	if list, ok := pyvalue.Array(content); ok {
 		parts := make([]any, len(list))
 		for i, p := range list {
 			parts[i] = p
-			if part, ok := rbObject(p); ok && part["type"] == "tool_reference" {
-				if name, ok := rbText(part["tool_name"]); ok {
+			if part, ok := pyvalue.Object(p); ok && part["type"] == "tool_reference" {
+				if name, ok := pyvalue.Text(part["tool_name"]); ok {
 					parts[i] = map[string]any{"type": "text", "text": "[tool reference: " + name + "]"}
 				}
 			}

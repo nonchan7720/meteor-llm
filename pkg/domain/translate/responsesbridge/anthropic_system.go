@@ -1,6 +1,10 @@
 package responsesbridge
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+)
 
 // System messages of the Chat Completions pivot on the Anthropic wire (AnthropicConfig's
 // translate_system_message and mid_conversation_system.py): the leading run becomes the top-level
@@ -35,17 +39,17 @@ func rbTopLevelSystem(run []map[string]any) []any {
 			}
 			block := map[string]any{"type": "text", "text": content}
 			if cc, ok := msg["cache_control"]; ok {
-				block["cache_control"] = rbClone(cc)
+				block["cache_control"] = pyvalue.Clone(cc)
 			}
 			blocks = append(blocks, block)
 		case []any:
 			for _, p := range content {
-				part, ok := rbObject(p)
+				part, ok := pyvalue.Object(p)
 				if !ok {
 					continue
 				}
 				text := part["text"]
-				blank := !rbTruthy(text)
+				blank := !pyvalue.Truthy(text)
 				if s, isStr := text.(string); isStr {
 					blank = strings.TrimSpace(s) == ""
 				}
@@ -54,7 +58,7 @@ func rbTopLevelSystem(run []map[string]any) []any {
 				}
 				block := map[string]any{"type": part["type"], "text": text}
 				if cc, ok := part["cache_control"]; ok {
-					block["cache_control"] = rbClone(cc)
+					block["cache_control"] = pyvalue.Clone(cc)
 				}
 				blocks = append(blocks, block)
 			}
@@ -65,7 +69,7 @@ func rbTopLevelSystem(run []map[string]any) []any {
 
 // rbNormalizedCacheControl is _cache_control: only the ephemeral shape Anthropic accepts.
 func rbNormalizedCacheControl(v any) map[string]any {
-	cc, ok := rbObject(v)
+	cc, ok := pyvalue.Object(v)
 	if !ok || cc["type"] != "ephemeral" {
 		return nil
 	}
@@ -86,11 +90,11 @@ func rbSystemTextParts(msg map[string]any) []rbSystemTextPart {
 	case []any:
 		var parts []rbSystemTextPart
 		for _, p := range content {
-			part, ok := rbObject(p)
+			part, ok := pyvalue.Object(p)
 			if !ok || part["type"] != "text" {
 				continue
 			}
-			if text, ok := rbText(part["text"]); ok && text != "" {
+			if text, ok := pyvalue.Text(part["text"]); ok && text != "" {
 				parts = append(parts, rbSystemTextPart{text, rbNormalizedCacheControl(part["cache_control"])})
 			}
 		}
@@ -233,10 +237,10 @@ func rbMessageRenders(msg map[string]any) bool {
 		if _, isStr := content.(string); isStr {
 			return true
 		}
-		parts, _ := rbArray(content)
+		parts, _ := pyvalue.Array(content)
 		for _, p := range parts {
-			part, _ := rbObject(p)
-			partType, _ := rbText(part["type"])
+			part, _ := pyvalue.Object(p)
+			partType, _ := pyvalue.Text(part["type"])
 			switch {
 			case partType == "thinking" || partType == "redacted_thinking":
 				if rbVerifiableThinkingBlock(part) {
@@ -246,21 +250,21 @@ func rbMessageRenders(msg map[string]any) bool {
 				return true
 			}
 		}
-		blocks, _ := rbArray(msg["thinking_blocks"])
+		blocks, _ := pyvalue.Array(msg["thinking_blocks"])
 		for _, b := range blocks {
-			if block, ok := rbObject(b); ok && rbVerifiableThinkingBlock(block) {
+			if block, ok := pyvalue.Object(b); ok && rbVerifiableThinkingBlock(block) {
 				return true
 			}
 		}
-		return rbTruthy(msg["tool_calls"]) || rbTruthy(msg["function_call"])
+		return pyvalue.Truthy(msg["tool_calls"]) || pyvalue.Truthy(msg["function_call"])
 	}
 	content := msg["content"]
-	if _, isStr := content.(string); isStr || !rbTruthy(content) {
+	if _, isStr := content.(string); isStr || !pyvalue.Truthy(content) {
 		return true
 	}
-	parts, _ := rbArray(content)
+	parts, _ := pyvalue.Array(content)
 	for _, p := range parts {
-		part, _ := rbObject(p)
+		part, _ := pyvalue.Object(p)
 		switch part["type"] {
 		case "text", "image_url", "document", "file":
 			return true
