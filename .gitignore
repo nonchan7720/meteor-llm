@@ -39,5 +39,9 @@ go.work.sum
 # feedback-gate state
 .claude/.gate-status/
 
+# Python (the SDK tests)
+.venv/
+__pycache__/
+
 # goreleaser output
 /dist/

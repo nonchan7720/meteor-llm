@@ -141,15 +141,25 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 ```bash
 mise install          # ツールチェーン
 mise run ci           # tidy / vet / lint / test / test:scripts / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
+mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 ```
 
-GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
+GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
 
 - main 以外に向けた PR（スタックした PR）。あとで向き先が main に変わっても、新しく CI が走らないためです。
 - 判定のスクリプト自体を変える PR。
 - 変更の一覧が読めなかったときと、判定のジョブが失敗したとき。
 
 `ci` ジョブはどの変更でも実行します。
+
+### LiteLLM との互換性の検証
+
+`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。
+
+- **差分テスト**（`test/compat`）: 同じリクエストを両方に送り、上流が受け取ったリクエスト（パス・ヘッダ・ボディ）、クライアントへの応答（ステータス・ヘッダ・ボディ・ストリームのイベント列）、generic_api コールバックが送ったログを比較します。呼び出しごとに変わる値（ID・時刻）は型だけを比べます。
+- **公式 SDK のテスト**（`test/sdk`）: OpenAI と Anthropic の公式 Python SDK を両方のプロキシに向け、通常の応答・ストリーム・ツール呼び出し・形式の相互変換・エラーを SDK が正しく解釈できるかを確かめます。
+
+分かっている差分は `test/compat/known_test.go`（SDK テストは `test/sdk/conftest.py` の `KNOWN`）に理由付きで列挙しています。新しい差分が出るとテストが失敗し、直った差分が一覧に残っていても失敗します。
 
 ### リリース
 

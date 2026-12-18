@@ -1,5 +1,10 @@
 version: "2"
 
+run:
+  # lint the LiteLLM comparison tests (test/compat) too
+  build-tags:
+    - compat
+
 linters:
   # the defaults (errcheck, govet, ineffassign, staticcheck, unused) plus
   # what gopls shows in the editor, so CI and the editor agree

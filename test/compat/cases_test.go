@@ -1,0 +1,250 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// compatCase is one request sent to both proxies.
+type compatCase struct {
+	name    string
+	req     clientRequest
+	replies []reply
+	// logs is how many generic_api payloads the call logs (0: none are compared).
+	logs int
+	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
+	// differ, each with the reason in a comment.
+	allow []string
+}
+
+// upstreamHeaders are the request headers compared at the upstream.
+var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type"}
+
+// ignoredResponseHeaders differ by server, not by behaviour.
+var ignoredResponseHeaders = map[string]bool{
+	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
+	"x-litellm-call-id": true, "x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
+	"llm_provider-date": true, "llm_provider-content-length": true, "x-litellm-version": true,
+}
+
+// snapshot is everything compared for one proxy.
+func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
+	t.Helper()
+	p.upstream.script(c.replies...)
+	p.logs.reset()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	resp, err := p.do(ctx, c.req)
+	if err != nil {
+		t.Fatalf("%s: %v", p.name, err)
+	}
+	header := map[string]any{}
+	for k, vs := range resp.Header {
+		k = strings.ToLower(k)
+		if ignoredResponseHeaders[k] {
+			continue
+		}
+		v := strings.Join(vs, ", ")
+		if k == "content-type" {
+			v, _, _ = strings.Cut(v, ";")
+		}
+		header[k] = v
+	}
+	var upstream []any
+	for _, r := range p.upstream.requests() {
+		h := map[string]any{}
+		for _, k := range upstreamHeaders {
+			if v := r.Header.Get(k); v != "" {
+				if k == "content-type" {
+					v, _, _ = strings.Cut(v, ";")
+				}
+				h[k] = v
+			}
+		}
+		upstream = append(upstream, map[string]any{
+			"method": r.Method, "path": r.Path, "query": r.Query, "header": h,
+			"body": body(r.Header.Get("Content-Type"), r.Body),
+		})
+	}
+	out := map[string]any{
+		"status":   resp.Status,
+		"header":   header,
+		"body":     body(resp.Header.Get("Content-Type"), resp.Body),
+		"upstream": upstream,
+	}
+	if c.logs > 0 {
+		var logs []any
+		for _, l := range p.logs.wait(c.logs, 15*time.Second) {
+			logs = append(logs, l)
+		}
+		out["log"] = logs
+	}
+	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
+	// the same
+	b, _ := json.Marshal(out)
+	b = bytes.ReplaceAll(b, []byte(p.upstream.srv.URL), []byte("<upstream>"))
+	b = bytes.ReplaceAll(b, []byte(p.logs.srv.URL), []byte("<logs>"))
+	v, _ := decode(b)
+	return normalize(v).(map[string]any)
+}
+
+func runCases(t *testing.T, cases []compatCase) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			want := snapshot(t, litellm, c)
+			got := snapshot(t, meteor, c)
+			diffs := allowed(diffJSON("$", want, got), c.allow)
+			diffs = allowedKnown(diffs)
+			if len(diffs) > 0 {
+				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
+			}
+		})
+	}
+}
+
+func TestNative(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name:    "responses/text",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "responses/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(openAIStream)},
+			logs:    1,
+		},
+		{
+			name:    "responses/function-call",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Weather in Tokyo?","tools":[` + weatherToolOpenAI + `],"tool_choice":"auto"}`},
+			replies: []reply{jsonReply(openAIFunctionCall)},
+		},
+		{
+			name:    "responses/upstream-400",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"hi","temperature":5}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
+			logs:    1,
+		},
+		{
+			name:    "messages/text",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
+		{
+			name:    "messages/stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(anthropicStream)},
+			logs:    1,
+		},
+		{
+			name: "messages/tool-use",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "fine-grained-tool-streaming-2025-05-14"},
+				Body: `{"model":"claude-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
+			replies: []reply{jsonReply(anthropicToolUse)},
+		},
+		{
+			name:    "messages/upstream-400",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":100000,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, anthropicError400, nil)},
+			logs:    1,
+		},
+		{
+			name:    "messages/count-tokens",
+			req:     clientRequest{Path: "/v1/messages/count_tokens", Body: `{"model":"claude-native","messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(`{"input_tokens":10}`)},
+		},
+	})
+}
+
+func TestCrossFormat(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name:    "messages-to-openai/text",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}],"temperature":0.2}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "messages-to-openai/stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(openAIStream)},
+			logs:    1,
+		},
+		{
+			name: "messages-to-openai/tool-round-trip",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"tool_choice":{"type":"auto"},"messages":[` +
+				`{"role":"user","content":"Weather in Tokyo?"},` +
+				`{"role":"assistant","content":[{"type":"text","text":"Let me check."},{"type":"tool_use","id":"toolu_prev","name":"get_weather","input":{"city":"Osaka"}}]},` +
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prev","content":"Sunny"},{"type":"text","text":"And Tokyo?"}]}]}`},
+			replies: []reply{jsonReply(openAIFunctionCall)},
+		},
+		{
+			name:    "messages-to-openai/stream-tool",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"messages":[{"role":"user","content":"Weather in Tokyo?"}],"stream":true}`},
+			replies: []reply{streamReply(openAIStreamFunctionCall)},
+		},
+		{
+			name:    "messages-to-openai/upstream-400",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
+		},
+		{
+			name:    "responses-to-anthropic/text",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","instructions":"Be brief","max_output_tokens":256,"temperature":0.2}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
+		{
+			name:    "responses-to-anthropic/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","stream":true}`},
+			replies: []reply{streamReply(anthropicStream)},
+			logs:    1,
+		},
+		{
+			name: "responses-to-anthropic/tool-round-trip",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":[` +
+				`{"role":"user","content":"Weather in Tokyo?"},` +
+				`{"type":"function_call","call_id":"call_prev","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},` +
+				`{"type":"function_call_output","call_id":"call_prev","output":"Sunny"},` +
+				`{"role":"user","content":"And Tokyo?"}]}`},
+			replies: []reply{jsonReply(anthropicToolUse)},
+		},
+		{
+			name:    "responses-to-anthropic/stream-tool",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":"Weather in Tokyo?","stream":true}`},
+			replies: []reply{streamReply(anthropicStreamToolUse)},
+		},
+		{
+			name:    "responses-to-anthropic/upstream-429",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi"}`},
+			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+		},
+	})
+}
+
+func TestProxyEdges(t *testing.T) {
+	runCases(t, []compatCase{
+		{name: "auth/missing-key", req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
+		{name: "auth/wrong-key", req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
+		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}},
+		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}},
+		{
+			name:    "messages/upstream-429",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+		},
+	})
+}

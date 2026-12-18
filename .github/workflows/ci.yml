@@ -100,16 +100,26 @@ jobs:
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
 
-  # Placeholders for required checks whose real jobs are not on main yet: the compat tests
-  # (test/compat, test/sdk) and the live tests (test/live) arrive with the stacked pull requests
-  # that add them, and replace these. Until then, these report the checks so that pull requests
-  # into main are not left waiting for them.
+  # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
+  # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
   compat:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
-      - run: echo "placeholder until the compat tests land on main"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          cache: true
+      - run: mise run test:compat
 
+  # Placeholder for the required check live, whose real job (test/live) arrives with a stacked pull
+  # request and replaces this. Until then, it reports the check so that pull requests into main are
+  # not left waiting for it.
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 5
