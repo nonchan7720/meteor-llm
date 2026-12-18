@@ -1,0 +1,191 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// loadCase is requests sent while others are in flight: each starts at its offset from the first.
+type loadCase struct {
+	name    string
+	reqs    []timedRequest
+	replies []reply
+	// sequential sends each request once the one before it was answered (and its offset passed).
+	sequential bool
+}
+
+type timedRequest struct {
+	at  time.Duration
+	req clientRequest
+}
+
+// outcome is what is compared of each response of a load case: how the router served it.
+type outcome struct {
+	Status     int    `json:"status"`
+	ModelID    string `json:"model_id,omitempty"`
+	Retries    string `json:"retries,omitempty"`
+	RetryAfter string `json:"retry_after,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Code       string `json:"code,omitempty"`
+}
+
+// runLoad sends the case's requests to p and returns how each was served, in the order they were
+// sent, and the models the upstream was called for.
+func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
+	t.Helper()
+	p.upstream.script(c.replies...)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out := make([]outcome, len(c.reqs))
+	var wg sync.WaitGroup
+	start := time.Now()
+	for i, r := range c.reqs {
+		time.Sleep(time.Until(start.Add(r.at)))
+		if c.sequential {
+			wg.Wait()
+			// the proxy may count the call done just after it answered
+			time.Sleep(300 * time.Millisecond)
+		}
+		wg.Go(func() {
+			resp, err := p.do(ctx, r.req)
+			if err != nil {
+				t.Errorf("%s request %d: %v", p.name, i, err)
+				return
+			}
+			o := outcome{
+				Status:     resp.Status,
+				Retries:    resp.Header.Get("x-litellm-attempted-retries"),
+				RetryAfter: resp.Header.Get("retry-after"),
+			}
+			if resp.Status == http.StatusOK {
+				o.ModelID = resp.Header.Get("x-litellm-model-id")
+			}
+			var e struct {
+				Error struct {
+					Type string `json:"type"`
+					Code any    `json:"code"`
+				} `json:"error"`
+			}
+			if resp.Status != http.StatusOK && json.Unmarshal(resp.Body, &e) == nil {
+				o.Type = e.Error.Type
+				if e.Error.Code != nil {
+					b, _ := json.Marshal(e.Error.Code)
+					o.Code = strings.Trim(string(b), `"`)
+				}
+			}
+			out[i] = o
+		})
+	}
+	wg.Wait()
+	var models []string
+	for _, r := range p.upstream.requests() {
+		var b struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(r.Body, &b)
+		models = append(models, b.Model)
+	}
+	return out, models
+}
+
+// TestRouterLoad compares how the router spreads calls that overlap: least-busy and the
+// deployments' max_parallel_requests.
+func TestRouterLoad(t *testing.T) {
+	const delay = 1500 * time.Millisecond
+	slow := reply{Status: http.StatusOK, ContentType: "application/json", Body: openAIText, Delay: delay}
+	responses := func(group string, extra string) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: `{"model":"` + group + `","input":"hi"` + extra + `}`}
+	}
+	busy := responses("router-busy", `,"routing_strategy":"least-busy"`)
+	at := func(offsets ...time.Duration) func(clientRequest) []timedRequest {
+		return func(r clientRequest) []timedRequest {
+			var out []timedRequest
+			for _, o := range offsets {
+				out = append(out, timedRequest{at: o, req: r})
+			}
+			return out
+		}
+	}
+	ms := time.Millisecond
+	cases := []loadCase{
+		{
+			// with none in flight, least-busy picks the first deployment of the group every time
+			name:       "least-busy/one-at-a-time",
+			reqs:       at(0, 0, 0, 0)(busy),
+			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 4),
+			sequential: true,
+		},
+		{
+			// a deployment with a call in flight is passed over for one with fewer
+			name:    "least-busy/overlapping",
+			reqs:    at(0, 200*ms, 400*ms, 600*ms)(busy),
+			replies: slices.Repeat([]reply{slow}, 4),
+		},
+		{
+			// a stream counts as in flight until it ends
+			name: "least-busy/stream",
+			reqs: at(0, 400*ms)(responses("router-busy", `,"routing_strategy":"least-busy","stream":true`)),
+			replies: slices.Repeat([]reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1))},
+				2),
+		},
+		{
+			// a deployment with all its slots in use refuses the call at once; it is not cooled down
+			name: "max-parallel/full",
+			reqs: append(at(0, 300*ms)(responses("router-parallel", `,"num_retries":0`)),
+				timedRequest{at: 2500 * ms, req: responses("router-parallel", `,"num_retries":0`)}),
+			replies: slices.Repeat([]reply{slow}, 3),
+		},
+		{
+			// a deployment's rpm is its limit when it sets no max_parallel_requests
+			name:    "max-parallel/from-rpm",
+			reqs:    at(0, 200*ms, 400*ms)(responses("router-parallel-rpm", `,"num_retries":0`)),
+			replies: slices.Repeat([]reply{slow}, 3),
+		},
+		{
+			// else its tpm, as tpm/1000*6 and at least 1
+			name:    "max-parallel/from-tpm",
+			reqs:    at(0, 300*ms)(responses("router-parallel-tpm", `,"num_retries":0`)),
+			replies: slices.Repeat([]reply{slow}, 2),
+		},
+		{
+			// a stream holds its slot until it ends
+			name: "max-parallel/stream",
+			reqs: []timedRequest{
+				{req: responses("router-parallel", `,"num_retries":0,"stream":true`)},
+				{at: 400 * ms, req: responses("router-parallel", `,"num_retries":0`)},
+			},
+			replies: []reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1)), slow},
+		},
+		{
+			name: "max-parallel/stream-messages",
+			reqs: []timedRequest{
+				{req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-parallel","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true}`}},
+				{at: 400 * ms, req: responses("router-parallel", `,"num_retries":0`)},
+			},
+			replies: []reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1)), slow},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			want, wantModels := runLoad(t, litellm, c)
+			got, gotModels := runLoad(t, meteor, c)
+			asJSON := func(responses []outcome, models []string) any {
+				b, _ := json.Marshal(map[string]any{"responses": responses, "upstream": models})
+				v, _ := decode(b)
+				return v
+			}
+			w, g := asJSON(want, wantModels), asJSON(got, gotModels)
+			if diffs := allowedKnown(t.Name(), diffJSON("$", w, g)); len(diffs) > 0 {
+				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
+			}
+		})
+	}
+}

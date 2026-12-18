@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
@@ -28,12 +30,13 @@ func replies(rs ...func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResp
 	}
 }
 
-// routedEnv is an env whose router has these settings and never waits.
-func routedEnv(t *testing.T, s router.Settings) *env {
+// routedEnv is an env whose router has these settings and never waits; opts replace its options.
+func routedEnv(t *testing.T, s router.Settings, opts ...router.Option) *env {
 	t.Helper()
 	e := newEnv(t)
-	r, err := router.New(deployments.All(), s, router.WithRandom(func() float64 { return 0 }),
-		router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil }))
+	opts = append([]router.Option{router.WithRandom(func() float64 { return 0 }),
+		router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil })}, opts...)
+	r, err := router.New(deployments.All(), s, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,5 +175,79 @@ func TestRouterRequestLists(t *testing.T) {
 		if _, err := e.create(t, hook.CallTypeResponses, body); err == nil {
 			t.Errorf("%s: no error", body)
 		}
+	}
+}
+
+// A call is in flight until its response is written: least-busy then sends the next call, one at
+// a time, to the group's first deployment again. The request names the strategy, which is the
+// proxy's and not sent upstream.
+func TestRouterLeastBusy(t *testing.T) {
+	// simple-shuffle would pick gpt-dep-2
+	e := routedEnv(t, router.DefaultSettings(), router.WithRandom(func() float64 { return 0.99 }))
+	for i, stream := range []bool{false, true, false} {
+		if stream {
+			e.gw.reply = reply(200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
+		} else {
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+		}
+		body := `{"model":"gpt","input":"x","routing_strategy":"least-busy","stream":` + strconv.FormatBool(stream) + `}`
+		if _, err := e.create(t, hook.CallTypeResponses, body); err != nil {
+			t.Fatal(err)
+		}
+		req, sent := e.gw.last(t)
+		if req.Deployment.ID != "gpt-dep" {
+			t.Errorf("call %d went to %s, want gpt-dep", i, req.Deployment.ID)
+		}
+		if _, ok := sent["routing_strategy"]; ok {
+			t.Errorf("routing_strategy sent upstream: %v", sent)
+		}
+	}
+}
+
+// A strategy LiteLLM lets a request name that this router does not run is refused; others are
+// ignored, as LiteLLM ignores them.
+func TestRouterRequestStrategy(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"cost-based-routing"}`)
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+		t.Errorf("%v, want a 400", err)
+	}
+	for _, s := range []string{`"lar1"`, `"fastest"`, `3`} {
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":`+s+`}`); err != nil {
+			t.Errorf("%s: %v", s, err)
+		}
+	}
+}
+
+// nested makes another call from the post-call hook of the first, which has its whole response.
+type nested struct {
+	e    *env
+	t    *testing.T
+	done bool
+}
+
+func (n *nested) PostCallSuccess(context.Context, *hook.Request, map[string]any) error {
+	if n.done {
+		return nil
+	}
+	n.done = true
+	if _, err := n.e.create(n.t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"least-busy"}`); err != nil {
+		n.t.Error(err)
+	}
+	return nil
+}
+
+// A response that is not streamed ends its call on the deployment once its body is read, before
+// the post-call hooks run, as LiteLLM's does: least-busy sends the next call to the same deployment.
+func TestRouterCallEndsWithTheBody(t *testing.T) {
+	e := routedEnv(t, router.DefaultSettings(), router.WithRandom(func() float64 { return 0.99 }))
+	e.cbs.Add(&nested{e: e, t: t}, callback.EventBoth)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"least-busy"}`); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.gw.reqs) != 2 || e.gw.reqs[0].Deployment.ID != "gpt-dep" || e.gw.reqs[1].Deployment.ID != "gpt-dep" {
+		t.Errorf("calls went to %v, want gpt-dep twice", e.gw.reqs)
 	}
 }

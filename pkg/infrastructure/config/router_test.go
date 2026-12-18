@@ -135,3 +135,35 @@ func load(t *testing.T, body string) *config.Config {
 	}
 	return cfg
 }
+
+// A deployment's limit of calls in flight is LiteLLM's: max_parallel_requests, else litellm_params'
+// rpm, else its tpm as tpm/1000*6 (at least 1); model_info's rpm and tpm do not count.
+func TestMaxParallelRequestsFromParams(t *testing.T) {
+	cfg := load(t, `
+model_list:
+  - {model_name: g, litellm_params: {model: openai/a, max_parallel_requests: 3, rpm: 10}}
+  - {model_name: g, litellm_params: {model: openai/b, rpm: 2.5, tpm: 1000}}
+  - {model_name: g, litellm_params: {model: openai/c, tpm: 100}}
+  - {model_name: g, litellm_params: {model: openai/d, tpm: 2000}}
+  - {model_name: g, litellm_params: {model: openai/e, rpm: 0}}
+  - {model_name: g, litellm_params: {model: openai/f}, model_info: {rpm: 5}}
+  - {model_name: g, litellm_params: {model: openai/g, max_parallel_requests: -2}}
+  - {model_name: g, litellm_params: {model: openai/h, tpm: -2000}}
+router_settings:
+  default_max_parallel_requests: 4
+`)
+	s, err := cfg.Router()
+	if err != nil || s.DefaultMaxParallelRequests != 4 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	deps, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []*int{new(3), new(3), new(1), new(12), new(0), nil, new(-1), new(-12)} {
+		got := deps[i].Routing.MaxParallelRequests
+		if (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%s: %v, want %v", deps[i].UpstreamModel, got, want)
+		}
+	}
+}

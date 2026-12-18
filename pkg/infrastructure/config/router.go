@@ -32,6 +32,8 @@ type RouterSettings struct {
 	RetryPolicy            map[string]int            `yaml:"retry_policy"`
 	ModelGroupRetryPolicy  map[string]map[string]int `yaml:"model_group_retry_policy"`
 	AllowedFailsPolicy     map[string]int            `yaml:"allowed_fails_policy"`
+	// DefaultMaxParallelRequests bounds the calls in flight of a deployment with no limit of its own.
+	DefaultMaxParallelRequests *int `yaml:"default_max_parallel_requests"`
 	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
 	FallbackOnUnsupportedParams *bool          `yaml:"fallback_on_unsupported_params"`
 	Unsupported                 map[string]any `yaml:",inline"`
@@ -61,6 +63,9 @@ func (c *Config) Router() (router.Settings, error) {
 		s.CooldownTime = seconds(rs.CooldownTime)
 	}
 	s.DisableCooldowns = bool(rs.DisableCooldowns)
+	if n := rs.DefaultMaxParallelRequests; n != nil {
+		s.DefaultMaxParallelRequests = *n
+	}
 	s.RetryAfter = seconds(rs.RetryAfter)
 	if rs.FallbackOnUnsupportedParams != nil {
 		s.FallbackOnUnsupportedParams = *rs.FallbackOnUnsupportedParams
@@ -201,6 +206,8 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 	if n, ok := num("num_retries", p.NumRetries); ok {
 		r.NumRetries = intOf(n)
 	}
+	maxParallel, set := num("max_parallel_requests", p.MaxParallelRequests)
+	r.MaxParallelRequests = parallelLimit(maxParallel, set, p.RPM, p.TPM)
 	if n, ok := num("allowed_fails", info["allowed_fails"]); ok {
 		r.AllowedFails = intOf(n)
 	}
@@ -212,6 +219,32 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 		r.AllowedFailsPolicy = policy
 	}
 	return r, errors.Join(errs...)
+}
+
+// parallelLimit is LiteLLM's calculate_max_parallel_requests of litellm_params: the
+// max_parallel_requests, else the rpm, else the tpm as tpm/1000*6 (1 instead of 0); nil when none is
+// set. A limit of n.5 lets n+1 calls in, and a negative one none, as LiteLLM's comparison does.
+func parallelLimit(maxParallel float64, set bool, rpm, tpm any) *int {
+	limit := func(f float64) *int {
+		if f < 0 {
+			return new(-1)
+		}
+		return new(int(math.Ceil(f)))
+	}
+	if set {
+		return limit(maxParallel)
+	}
+	// a bad rpm or tpm was reported as the deployment's weight
+	if n, ok := number(rpm); ok && rpm != nil {
+		return limit(n)
+	}
+	if n, ok := number(tpm); ok && tpm != nil {
+		if limit := int(n / 1000 * 6); limit != 0 {
+			return new(limit)
+		}
+		return new(1)
+	}
+	return nil
 }
 
 func intOf(f float64) *int {

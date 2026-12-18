@@ -18,10 +18,30 @@ const (
 // Strategies are the routing strategies a configuration may name.
 const (
 	SimpleShuffle = "simple-shuffle"
+	LeastBusy     = "least-busy"
 )
 
 // implemented are the strategies this router runs.
-var implemented = []string{SimpleShuffle}
+var implemented = []string{SimpleShuffle, LeastBusy}
+
+// overridable are the strategies a request may name (LiteLLM's _OVERRIDABLE_ROUTING_STRATEGIES).
+var overridable = []string{
+	"simple-shuffle", "least-busy", "usage-based-routing", "usage-based-routing-v2", "latency-based-routing",
+	"cost-based-routing",
+}
+
+// RequestStrategy is the strategy a request's routing_strategy picks its deployment by: "" for the
+// router's own when the name is not one a request may override it with, as LiteLLM ignores it. A
+// name LiteLLM would honour that this router does not run is an error.
+func RequestStrategy(name string) (string, error) {
+	switch {
+	case !slices.Contains(overridable, name):
+		return "", nil
+	case !slices.Contains(implemented, name):
+		return "", fmt.Errorf("routing_strategy %q is not supported; use one of %v", name, implemented)
+	}
+	return name, nil
+}
 
 // litellmStrategies are the strategies LiteLLM knows.
 var litellmStrategies = []string{
@@ -61,6 +81,9 @@ type Settings struct {
 	// FallbackOnUnsupportedParams sends a provider's bad request (400, 413, 422) and a parameter the
 	// provider does not take to the fallbacks; LiteLLM's default is true.
 	FallbackOnUnsupportedParams bool
+	// DefaultMaxParallelRequests bounds the calls in flight of a deployment that sets no limit of its
+	// own; 0 for none.
+	DefaultMaxParallelRequests int
 	// RetryPolicy and GroupRetryPolicy (by model group, which replaces it) set the retries by
 	// failure class.
 	RetryPolicy      RetryPolicy

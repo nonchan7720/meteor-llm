@@ -1,6 +1,7 @@
 package router
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -29,6 +30,9 @@ type Call struct {
 	CooldownTime *time.Duration
 	// Pinned is a deployment of the group the call must stay on, if any.
 	Pinned string
+	// Strategy, when set, replaces the router's routing strategy (the request's routing_strategy,
+	// see RequestStrategy).
+	Strategy string
 }
 
 // Attempt sends the call to a deployment; params are the request parameters the fallback targets
@@ -45,6 +49,16 @@ type Result struct {
 	Retries, MaxRetries int
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
+	// done ends the call on its deployment.
+	done func()
+}
+
+// Done tells the router the deployment is done with the call: its response was read to the end, or
+// given up. A call counts in flight, for least-busy and max_parallel_requests, until then.
+func (r Result) Done() {
+	if r.done != nil {
+		r.done()
+	}
 }
 
 // Run serves the call as LiteLLM's Router does: within its group with retries, then along its
@@ -52,7 +66,7 @@ type Result struct {
 // the failure of the group asked for, except along the group's own order tiers, which return the
 // last one.
 func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, error) {
-	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}}
+	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}, refused: map[string]int{}}
 	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
 	return res, unmarked(err)
 }
@@ -77,6 +91,8 @@ type walk struct {
 	attempt Attempt
 	// tried are the fallback targets already attempted, by id
 	tried map[string]bool
+	// refused are the picks of the call a full deployment refused, by deployment id
+	refused map[string]int
 }
 
 // level is one level of the walk: the group it serves (or an order tier of it), the request
@@ -288,9 +304,9 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
 	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
 	res := Result{Group: lv.group}
-	d, err := r.try(ctx, w, in, lv.params)
+	d, done, err := r.try(ctx, w, in, lv.params)
 	if err == nil {
-		res.Deployment = d
+		res.Deployment, res.done = d, done
 		return res, nil
 	}
 	f := FailureOf(err)
@@ -316,9 +332,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		if r.sleep(ctx, r.backoff(f, retry, size, len(healthy))) != nil || retry == budget {
 			return res, err
 		}
-		d, err = r.try(ctx, w, in, lv.params)
+		d, done, err = r.try(ctx, w, in, lv.params)
 		if err == nil {
-			res.Deployment, res.Retries, res.MaxRetries = d, retry+1, budget
+			res.Deployment, res.Retries, res.MaxRetries, res.done = d, retry+1, budget, done
 			return res, nil
 		}
 		if f = FailureOf(err); f.final {
@@ -328,19 +344,33 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 	return res, err
 }
 
-// try picks a deployment and sends the call to it, recording how it went. A failed pick returns a
-// zero deployment.
-func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, error) {
-	d, err := r.pick(ctx, in)
+// try picks a deployment and sends the call to it, recording how it went. A call it served is in
+// flight until done; a pick that failed for want of a deployment returns a zero one.
+func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(), error) {
+	in.refused = w.refused
+	d, done, err := r.pick(ctx, in, cmp.Or(w.call.Strategy, r.settings.Strategy))
 	if err != nil {
-		return llm.Deployment{}, err
+		if d.ID != "" {
+			// a full deployment: least-busy counts it busy for the rest of the call, as LiteLLM's
+			// reservation of a pick that never started does
+			w.refused[d.ID]++
+		}
+		return d, nil, err
 	}
+	served := false
+	// the call ends on the deployment however the attempt does, a panic included, unless it served
+	defer func() {
+		if !served {
+			done()
+		}
+	}()
 	if err := w.attempt(ctx, d, params); err != nil {
 		r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
-		return d, err
+		return d, nil, err
 	}
 	r.succeeded(ctx, d)
-	return d, nil
+	served = true
+	return d, done, nil
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:

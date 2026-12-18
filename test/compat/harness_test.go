@@ -340,6 +340,44 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-nest-c
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+  - model_name: router-busy
+    litellm_params:
+      model: openai/gpt-busy-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-busy-a
+  - model_name: router-busy
+    litellm_params:
+      model: openai/gpt-busy-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-busy-b
+  - model_name: router-parallel
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      max_parallel_requests: 1
+    model_info:
+      id: router-parallel
+  - model_name: router-parallel-rpm
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 2
+    model_info:
+      id: router-parallel-rpm
+  - model_name: router-parallel-tpm
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      tpm: 100
+    model_info:
+      id: router-parallel-tpm
 litellm_settings:
   callbacks: ["generic_api"]
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
@@ -525,6 +563,8 @@ type reply struct {
 	ContentType string
 	Header      map[string]string
 	Body        string
+	// Delay is how long the upstream waits before it answers.
+	Delay time.Duration
 }
 
 // received is a request the upstream got.
@@ -590,6 +630,7 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"compat: no scripted reply"}}`, http.StatusTeapot)
 		return
 	}
+	time.Sleep(rep.Delay)
 	for k, v := range rep.Header {
 		w.Header().Set(k, v)
 	}

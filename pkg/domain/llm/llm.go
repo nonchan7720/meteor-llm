@@ -92,6 +92,10 @@ type Routing struct {
 	// AllowedFailsPolicy is the allowed fails by failure class (model_info.allowed_fails_policy,
 	// keyed by LiteLLM's field names: RateLimitErrorAllowedFails, ...).
 	AllowedFailsPolicy map[string]int
+	// MaxParallelRequests bounds the deployment's calls in flight in the process: its
+	// max_parallel_requests, else its rpm, else its tpm as tpm/1000*6 (at least 1), as LiteLLM
+	// derives it. 0 is no limit; nil is the router's default_max_parallel_requests.
+	MaxParallelRequests *int
 }
 
 // ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.

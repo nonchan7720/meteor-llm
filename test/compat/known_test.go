@@ -26,6 +26,13 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
+		reason: "max_parallel_requests: a deployment's slot is held until its stream ends, as LiteLLM holds it " +
+			"for a chat stream; LiteLLM gives it back once a Responses or Messages stream starts, so the limit " +
+			"only bounds how many of those start (its own slots.py says it should not)",
+		paths: []string{"$.responses[1].*", "$.upstream[1]"},
+		tests: []string{"TestRouterLoad/max-parallel/stream"},
+	},
+	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
 	},

@@ -105,6 +105,8 @@ type ModelParams struct {
 	Order        any `yaml:"order"`
 	CooldownTime any `yaml:"cooldown_time"`
 	NumRetries   any `yaml:"num_retries"`
+	// MaxParallelRequests bounds the deployment's calls in flight (else its rpm or tpm does).
+	MaxParallelRequests any `yaml:"max_parallel_requests"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use.
 	Unsupported map[string]any `yaml:",inline"`
 }
