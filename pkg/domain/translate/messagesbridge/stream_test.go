@@ -16,30 +16,30 @@ import (
 // stream cases of test_responses_adapters_handler.py. LiteLLM's _process_all feeds events without the message_start
 // its iterator sends before reading the upstream; here every stream starts with it, so those tests skip it.
 
-// mbStreamIncomplete is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE.
-const mbStreamIncomplete = "Provider stream ended before emitting a message_stop event; the response is incomplete " +
+// streamIncomplete is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE.
+const streamIncomplete = "Provider stream ended before emitting a message_stop event; the response is incomplete " +
 	"and any partial content (e.g. tool_use input JSON) may be truncated."
 
-// mbStreamEvent is one event the stream emitted: its SSE event name and its data.
-type mbStreamEvent struct {
+// streamEvent is one event the stream emitted: its SSE event name and its data.
+type streamEvent struct {
 	name string
 	data map[string]any
 }
 
-// mbStreamFeed sends each upstream event (JSON data, its event name taken from its type) to s and returns what s
+// streamFeed sends each upstream event (JSON data, its event name taken from its type) to s and returns what s
 // emitted, closing the stream when closing is set.
-func mbStreamFeed(t *testing.T, s translate.Stream, closing bool, events ...string) []mbStreamEvent {
+func streamFeed(t *testing.T, s translate.Stream, closing bool, events ...string) []streamEvent {
 	t.Helper()
-	var out []mbStreamEvent
+	var out []streamEvent
 	emit := func(name string, data []byte) {
-		m := mbObject(t, string(data))
+		m := object(t, string(data))
 		if m["type"] != name {
 			t.Errorf("event %q carries data of type %v", name, m["type"])
 		}
-		out = append(out, mbStreamEvent{name: name, data: m})
+		out = append(out, streamEvent{name: name, data: m})
 	}
 	for _, e := range events {
-		name, _ := mbObject(t, e)["type"].(string)
+		name, _ := object(t, e)["type"].(string)
 		if err := s.Event(name, []byte(e), emit); err != nil {
 			t.Fatalf("Event %s: %v", e, err)
 		}
@@ -52,25 +52,25 @@ func mbStreamFeed(t *testing.T, s translate.Stream, closing bool, events ...stri
 	return out
 }
 
-// mbStreamDrain is LiteLLM's _drain_async: the whole stream, closed once the upstream ends.
-func mbStreamDrain(t *testing.T, events ...string) []mbStreamEvent {
+// streamDrain is LiteLLM's _drain_async: the whole stream, closed once the upstream ends.
+func streamDrain(t *testing.T, events ...string) []streamEvent {
 	t.Helper()
-	return mbStreamFeed(t, messagesbridge.NewMessagesStream(nil, "m"), true, events...)
+	return streamFeed(t, messagesbridge.NewMessagesStream(nil, "m"), true, events...)
 }
 
-// mbStreamProcess is LiteLLM's _process_all: the events the upstream events make, the stream left open, without
+// streamProcess is LiteLLM's _process_all: the events the upstream events make, the stream left open, without
 // the leading message_start.
-func mbStreamProcess(t *testing.T, events ...string) []mbStreamEvent {
+func streamProcess(t *testing.T, events ...string) []streamEvent {
 	t.Helper()
-	out := mbStreamFeed(t, messagesbridge.NewMessagesStream(nil, "m"), false, events...)
+	out := streamFeed(t, messagesbridge.NewMessagesStream(nil, "m"), false, events...)
 	if len(out) == 0 || out[0].name != "message_start" {
-		t.Fatalf("the stream does not start with message_start: %v", mbStreamShape(out))
+		t.Fatalf("the stream does not start with message_start: %v", streamShape(out))
 	}
 	return out[1:]
 }
 
-// mbStreamShape is each event's type, with its index when it has one.
-func mbStreamShape(events []mbStreamEvent) []string {
+// streamShape is each event's type, with its index when it has one.
+func streamShape(events []streamEvent) []string {
 	out := make([]string, 0, len(events))
 	for _, e := range events {
 		if index, ok := e.data["index"]; ok {
@@ -82,8 +82,8 @@ func mbStreamShape(events []mbStreamEvent) []string {
 	return out
 }
 
-// mbStreamData is the data of the events.
-func mbStreamData(events []mbStreamEvent) []any {
+// streamData is the data of the events.
+func streamData(events []streamEvent) []any {
 	out := make([]any, 0, len(events))
 	for _, e := range events {
 		out = append(out, e.data)
@@ -91,17 +91,17 @@ func mbStreamData(events []mbStreamEvent) []any {
 	return out
 }
 
-// mbStreamSameShape fails the test unless the events have the shape want.
-func mbStreamSameShape(t *testing.T, events []mbStreamEvent, want ...string) {
+// streamSameShape fails the test unless the events have the shape want.
+func streamSameShape(t *testing.T, events []streamEvent, want ...string) {
 	t.Helper()
-	if got := mbStreamShape(events); strings.Join(got, ", ") != strings.Join(want, ", ") {
+	if got := streamShape(events); strings.Join(got, ", ") != strings.Join(want, ", ") {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
 
-// mbStreamOfType is the events whose type is name.
-func mbStreamOfType(events []mbStreamEvent, name string) []mbStreamEvent {
-	var out []mbStreamEvent
+// streamOfType is the events whose type is name.
+func streamOfType(events []streamEvent, name string) []streamEvent {
+	var out []streamEvent
 	for _, e := range events {
 		if e.name == name {
 			out = append(out, e)
@@ -110,10 +110,10 @@ func mbStreamOfType(events []mbStreamEvent, name string) []mbStreamEvent {
 	return out
 }
 
-// mbStreamDeltas is the delta field key of the content_block_delta events whose delta type is deltaType.
-func mbStreamDeltas(events []mbStreamEvent, deltaType, key string) []any {
+// streamDeltas is the delta field key of the content_block_delta events whose delta type is deltaType.
+func streamDeltas(events []streamEvent, deltaType, key string) []any {
 	var out []any
-	for _, e := range mbStreamOfType(events, "content_block_delta") {
+	for _, e := range streamOfType(events, "content_block_delta") {
 		if delta := e.data["delta"].(map[string]any); delta["type"] == deltaType {
 			out = append(out, delta[key])
 		}
@@ -121,8 +121,8 @@ func mbStreamDeltas(events []mbStreamEvent, deltaType, key string) []any {
 	return out
 }
 
-// mbStreamJoin is the strings joined.
-func mbStreamJoin(values []any) string {
+// streamJoin is the strings joined.
+func streamJoin(values []any) string {
 	var b strings.Builder
 	for _, v := range values {
 		s, _ := v.(string)
@@ -131,8 +131,8 @@ func mbStreamJoin(values []any) string {
 	return b.String()
 }
 
-// mbStreamMarshal is v as JSON.
-func mbStreamMarshal(t *testing.T, v any) string {
+// streamMarshal is v as JSON.
+func streamMarshal(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -141,57 +141,57 @@ func mbStreamMarshal(t *testing.T, v any) string {
 	return string(b)
 }
 
-var mbStreamMessageID = regexp.MustCompile(`^msg_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var streamMessageID = regexp.MustCompile(`^msg_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func TestMessagesBridgeStreamMessageStartEmittedExactlyOnce(t *testing.T) {
 	// TestMessageStartEmittedExactlyOnce, TestProcessEventResponseCreatedGuard
-	events := mbStreamDrain(t,
+	events := streamDrain(t,
 		`{"type": "response.created"}`,
 		`{"type": "response.created"}`,
 		`{"type": "response.output_text.delta", "item_id": "m1", "delta": "hi"}`)
-	if got := len(mbStreamOfType(events, "message_start")); got != 1 {
+	if got := len(streamOfType(events, "message_start")); got != 1 {
 		t.Errorf("%d message_start events, want 1", got)
 	}
 	if events[0].name != "message_start" {
 		t.Fatalf("first event %s, want message_start", events[0].name)
 	}
-	if got := mbStreamDeltas(events, "text_delta", "text"); mbStreamJoin(got) != "hi" {
+	if got := streamDeltas(events, "text_delta", "text"); streamJoin(got) != "hi" {
 		t.Errorf("text %v, want hi", got)
 	}
 	start := events[0].data
 	message := start["message"].(map[string]any)
 	id, _ := message["id"].(string)
-	if !mbStreamMessageID.MatchString(id) {
+	if !streamMessageID.MatchString(id) {
 		t.Errorf("message id %q is not msg_ and a UUID4", id)
 	}
 	delete(message, "id")
-	mbSameJSON(t, start, `{"type": "message_start", "message": {"type": "message", "role": "assistant", "content": [],
+	sameJSON(t, start, `{"type": "message_start", "message": {"type": "message", "role": "assistant", "content": [],
 	  "model": "m", "stop_reason": null, "stop_sequence": null,
 	  "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}`)
 }
 
 func TestMessagesBridgeStreamMessageIDsDiffer(t *testing.T) {
-	first := mbStreamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
-	second := mbStreamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
+	first := streamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
+	second := streamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
 	if first == second {
 		t.Errorf("two streams share the message id %v", first)
 	}
 }
 
-// mbStreamGptTurn is TestReasoningItemWithoutSummaryText._gpt_turn.
-func mbStreamGptTurn(t *testing.T, deltas []string, encrypted any) []string {
+// streamGptTurn is TestReasoningItemWithoutSummaryText._gpt_turn.
+func streamGptTurn(t *testing.T, deltas []string, encrypted any) []string {
 	t.Helper()
 	events := []string{
 		`{"type": "response.created"}`,
 		`{"type": "response.output_item.added", "item": {"type": "reasoning", "id": "rs_1"}}`,
 	}
 	for _, d := range deltas {
-		events = append(events, mbStreamMarshal(t, map[string]any{
+		events = append(events, streamMarshal(t, map[string]any{
 			"type": "response.reasoning_summary_text.delta", "item_id": "rs_1", "delta": d,
 		}))
 	}
 	return append(events,
-		mbStreamMarshal(t, map[string]any{
+		streamMarshal(t, map[string]any{
 			"type": "response.output_item.done",
 			"item": map[string]any{"type": "reasoning", "id": "rs_1", "encrypted_content": encrypted},
 		}),
@@ -203,43 +203,43 @@ func mbStreamGptTurn(t *testing.T, deltas []string, encrypted any) []string {
 
 func TestMessagesBridgeStreamReasoningWithoutSummaryText(t *testing.T) {
 	t.Run("no summary emits no thinking block", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, nil, nil)...)
-		mbStreamSameShape(t, events[1:], "content_block_start 0", "content_block_delta 0", "content_block_stop 0",
+		events := streamDrain(t, streamGptTurn(t, nil, nil)...)
+		streamSameShape(t, events[1:], "content_block_start 0", "content_block_delta 0", "content_block_stop 0",
 			"message_delta", "message_stop")
-		mbSameJSON(t, events[1].data["content_block"], `{"type": "text", "text": ""}`)
+		sameJSON(t, events[1].data["content_block"], `{"type": "text", "text": ""}`)
 	})
 	t.Run("only empty summary deltas emit no thinking block", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, []string{"", ""}, nil)...)
-		if got := mbStreamDeltas(events, "thinking_delta", "thinking"); len(got) != 0 {
+		events := streamDrain(t, streamGptTurn(t, []string{"", ""}, nil)...)
+		if got := streamDeltas(events, "thinking_delta", "thinking"); len(got) != 0 {
 			t.Errorf("thinking deltas %v, want none", got)
 		}
-		for _, e := range mbStreamOfType(events, "content_block_start") {
+		for _, e := range streamOfType(events, "content_block_start") {
 			if e.data["content_block"].(map[string]any)["type"] == "thinking" {
 				t.Errorf("a thinking block was opened: %v", e.data)
 			}
 		}
 	})
 	t.Run("summary text still emits a thinking block", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, []string{"Weigh", "ing options"}, nil)...)
-		mbStreamSameShape(t, events[1:], "content_block_start 0", "content_block_delta 0", "content_block_delta 0",
+		events := streamDrain(t, streamGptTurn(t, []string{"Weigh", "ing options"}, nil)...)
+		streamSameShape(t, events[1:], "content_block_start 0", "content_block_delta 0", "content_block_delta 0",
 			"content_block_delta 0", "content_block_stop 0", "content_block_start 1", "content_block_delta 1",
 			"content_block_stop 1", "message_delta", "message_stop")
-		mbSameJSON(t, events[1].data["content_block"], `{"type": "thinking", "thinking": "", "signature": ""}`)
-		if got := mbStreamJoin(mbStreamDeltas(events, "thinking_delta", "thinking")); got != "Weighing options" {
+		sameJSON(t, events[1].data["content_block"], `{"type": "thinking", "thinking": "", "signature": ""}`)
+		if got := streamJoin(streamDeltas(events, "thinking_delta", "thinking")); got != "Weighing options" {
 			t.Errorf("thinking %q", got)
 		}
 	})
 	t.Run("the reasoning item id is never streamed as a signature", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, []string{"Weighing options"}, nil)...)
+		events := streamDrain(t, streamGptTurn(t, []string{"Weighing options"}, nil)...)
 		for i, e := range events {
 			delta, _ := e.data["delta"].(map[string]any)
 			if delta["type"] != "signature_delta" {
 				continue
 			}
-			mbSameJSON(t, e.data, `{"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": ""}}`)
-			mbSameJSON(t, events[i+1].data, `{"type": "content_block_stop", "index": 0}`)
+			sameJSON(t, e.data, `{"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": ""}}`)
+			sameJSON(t, events[i+1].data, `{"type": "content_block_stop", "index": 0}`)
 		}
-		if got := mbStreamDeltas(events, "signature_delta", "signature"); len(got) != 1 {
+		if got := streamDeltas(events, "signature_delta", "signature"); len(got) != 1 {
 			t.Errorf("signature deltas %v, want one", got)
 		}
 	})
@@ -247,7 +247,7 @@ func TestMessagesBridgeStreamReasoningWithoutSummaryText(t *testing.T) {
 
 func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 	t.Run("reasoning text deltas become one closed thinking block", func(t *testing.T) {
-		events := mbStreamDrain(t,
+		events := streamDrain(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.output_item.added", "item": {"type": "reasoning", "id": "rs_1"}}`,
 			`{"type": "response.reasoning_text.delta", "item_id": "rs_1", "content_index": 0, "delta": "17*23"}`,
@@ -257,7 +257,7 @@ func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 			`{"type": "response.output_text.delta", "item_id": "msg_1", "delta": "391"}`,
 			`{"type": "response.output_item.done", "item": {"type": "message", "id": "msg_1"}}`,
 			`{"type": "response.completed"}`)
-		mbSameJSON(t, mbStreamData(events[1:len(events)-2]), `[
+		sameJSON(t, streamData(events[1:len(events)-2]), `[
 		  {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "17*23"}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": " is 391."}},
@@ -270,7 +270,7 @@ func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 	t.Run("a whole reasoning item without deltas becomes one closed thinking block", func(t *testing.T) {
 		item := `{"type": "reasoning", "id": "rs_1", "summary": [],
 		  "content": [{"type": "reasoning_text", "text": "Just answer 391."}], "encrypted_content": null}`
-		events := mbStreamDrain(t,
+		events := streamDrain(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.output_item.added", "item": `+item+`}`,
 			`{"type": "response.output_item.done", "item": `+item+`}`,
@@ -278,7 +278,7 @@ func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 			`{"type": "response.output_text.delta", "item_id": "msg_1", "delta": "391"}`,
 			`{"type": "response.output_item.done", "item": {"type": "message", "id": "msg_1"}}`,
 			`{"type": "response.completed"}`)
-		mbSameJSON(t, mbStreamData(events[1:len(events)-2]), `[
+		sameJSON(t, streamData(events[1:len(events)-2]), `[
 		  {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Just answer 391."}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": ""}},
@@ -290,23 +290,23 @@ func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamEncryptedReasoningIsStreamedForReplay(t *testing.T) {
-	signature := "litellm_encrypted_reasoning:" + mbEncryptedReasoning
+	signature := "litellm_encrypted_reasoning:" + encryptedReasoning
 	t.Run("encrypted content is the signature streamed before the block closes", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, []string{"Weighing options"}, mbEncryptedReasoning)...)
-		mbSameJSON(t, mbStreamData(events[1:5]), `[
+		events := streamDrain(t, streamGptTurn(t, []string{"Weighing options"}, encryptedReasoning)...)
+		sameJSON(t, streamData(events[1:5]), `[
 		  {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Weighing options"}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "`+signature+`"}},
 		  {"type": "content_block_stop", "index": 0}]`)
 	})
 	t.Run("reasoning without summary streams a redacted thinking block", func(t *testing.T) {
-		events := mbStreamDrain(t, mbStreamGptTurn(t, nil, mbEncryptedReasoning)...)
-		mbStreamSameShape(t, events[1:], "content_block_start 0", "content_block_stop 0", "content_block_start 1",
+		events := streamDrain(t, streamGptTurn(t, nil, encryptedReasoning)...)
+		streamSameShape(t, events[1:], "content_block_start 0", "content_block_stop 0", "content_block_start 1",
 			"content_block_delta 1", "content_block_stop 1", "message_delta", "message_stop")
-		mbSameJSON(t, events[1].data["content_block"], `{"type": "redacted_thinking", "data": "`+signature+`"}`)
+		sameJSON(t, events[1].data["content_block"], `{"type": "redacted_thinking", "data": "`+signature+`"}`)
 	})
 	t.Run("summary parts are separated inside the one thinking block", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.output_item.added", "item": {"type": "reasoning", "id": "rs_1"}}`,
 			`{"type": "response.reasoning_summary_part.added", "item_id": "rs_1", "summary_index": 0}`,
@@ -314,17 +314,17 @@ func TestMessagesBridgeStreamEncryptedReasoningIsStreamedForReplay(t *testing.T)
 			`{"type": "response.reasoning_summary_part.added", "item_id": "rs_1", "summary_index": 1}`,
 			`{"type": "response.reasoning_summary_text.delta", "item_id": "rs_1", "delta": "Second."}`,
 			`{"type": "response.output_item.done", "item": {"type": "reasoning", "id": "rs_1"}}`)
-		if got := mbStreamJoin(mbStreamDeltas(events, "thinking_delta", "thinking")); got != "First.\n\nSecond." {
+		if got := streamJoin(streamDeltas(events, "thinking_delta", "thinking")); got != "First.\n\nSecond." {
 			t.Errorf("thinking %q", got)
 		}
-		if got := len(mbStreamOfType(events, "content_block_start")); got != 1 {
+		if got := len(streamOfType(events, "content_block_start")); got != 1 {
 			t.Errorf("%d blocks, want 1", got)
 		}
 	})
 }
 
-// mbStreamChatCompletionsToolTurn is TestToolUseBlockClosedExactlyOnce._chat_completions_bridge_tool_turn.
-var mbStreamChatCompletionsToolTurn = []string{
+// streamChatCompletionsToolTurn is TestToolUseBlockClosedExactlyOnce._chat_completions_bridge_tool_turn.
+var streamChatCompletionsToolTurn = []string{
 	`{"type": "response.created"}`,
 	`{"type": "response.output_item.added", "item": {"type": "function_call", "id": "call_1", "call_id": "call_1", "name": "get_weather"}}`,
 	`{"type": "response.function_call_arguments.delta", "item_id": "call_1", "delta": "{\"city\": \""}`,
@@ -336,50 +336,50 @@ var mbStreamChatCompletionsToolTurn = []string{
 }
 
 func TestMessagesBridgeStreamToolUseBlockClosedExactlyOnce(t *testing.T) {
-	events := mbStreamDrain(t, mbStreamChatCompletionsToolTurn...)
-	mbStreamSameShape(t, events, "message_start", "content_block_start 0", "content_block_delta 0",
+	events := streamDrain(t, streamChatCompletionsToolTurn...)
+	streamSameShape(t, events, "message_start", "content_block_start 0", "content_block_delta 0",
 		"content_block_delta 0", "content_block_stop 0", "message_delta", "message_stop")
-	mbSameJSON(t, events[1].data["content_block"], `{"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {}}`)
-	if got := mbStreamJoin(mbStreamDeltas(events, "input_json_delta", "partial_json")); got != `{"city": "Tokyo"}` {
+	sameJSON(t, events[1].data["content_block"], `{"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {}}`)
+	if got := streamJoin(streamDeltas(events, "input_json_delta", "partial_json")); got != `{"city": "Tokyo"}` {
 		t.Errorf("input %q", got)
 	}
 }
 
 func TestMessagesBridgeStreamTextDeltaWithoutOutputItemAdded(t *testing.T) {
 	t.Run("a content_block_start is synthesized before the delta", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.output_text.delta", "item_id": "i1", "delta": "Hel"}`,
 			`{"type": "response.output_text.delta", "item_id": "i1", "delta": "lo"}`)
-		mbSameJSON(t, mbStreamData(events), `[
+		sameJSON(t, streamData(events), `[
 		  {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hel"}},
 		  {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "lo"}}]`)
 	})
 	t.Run("a delta without item id never yields a negative index", func(t *testing.T) {
-		events := mbStreamProcess(t, `{"type": "response.output_text.delta", "delta": "Hi"}`)
-		mbStreamSameShape(t, events, "content_block_start 0", "content_block_delta 0")
+		events := streamProcess(t, `{"type": "response.output_text.delta", "delta": "Hi"}`)
+		streamSameShape(t, events, "content_block_start 0", "content_block_delta 0")
 	})
 	t.Run("an unregistered item id opens a new text block", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.output_item.added", "item": {"type": "reasoning", "id": "rs_1"}}`,
 			`{"type": "response.reasoning_summary_text.delta", "item_id": "rs_1", "delta": "hm"}`,
 			`{"type": "response.output_text.delta", "item_id": "m1", "delta": "Hi"}`)
-		mbSameJSON(t, events[2].data, `{"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}`)
-		mbStreamSameShape(t, events[2:], "content_block_start 1", "content_block_delta 1")
+		sameJSON(t, events[2].data, `{"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}`)
+		streamSameShape(t, events[2:], "content_block_start 1", "content_block_delta 1")
 	})
 	t.Run("a registered item id does not synthesize a start", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.output_item.added", "item": {"type": "message", "id": "m1"}}`,
 			`{"type": "response.output_text.delta", "item_id": "m1", "delta": "Hi"}`)
-		mbStreamSameShape(t, events, "content_block_start 0", "content_block_delta 0")
+		streamSameShape(t, events, "content_block_start 0", "content_block_delta 0")
 	})
 }
 
 func TestMessagesBridgeStreamCompletedUsageCarriesCacheTokens(t *testing.T) {
-	events := mbStreamProcess(t, `{"type": "response.completed", "response": {"status": "completed", "output": [],
+	events := streamProcess(t, `{"type": "response.completed", "response": {"status": "completed", "output": [],
 	  "usage": {"input_tokens": 4017, "input_tokens_details": {"cached_tokens": 4004, "cache_write_tokens": 10},
 	    "output_tokens": 5, "total_tokens": 4022}}}`)
-	mbSameJSON(t, mbStreamData(events), `[
+	sameJSON(t, streamData(events), `[
 	  {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null},
 	   "usage": {"input_tokens": 3, "output_tokens": 5, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 4004}},
 	  {"type": "message_stop"}]`)
@@ -387,39 +387,39 @@ func TestMessagesBridgeStreamCompletedUsageCarriesCacheTokens(t *testing.T) {
 
 func TestMessagesBridgeStreamRefusal(t *testing.T) {
 	t.Run("refusal deltas stream as text and stop with refusal details", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.output_item.added", "item": {"type": "message", "id": "msg_1"}}`,
 			`{"type": "response.refusal.delta", "item_id": "msg_1", "delta": "I cannot fulfill this."}`,
 			`{"type": "response.output_item.done", "item": {"type": "message", "id": "msg_1"}}`,
 			`{"type": "response.completed", "response": {"status": "completed",
 			  "output": [{"type": "message", "content": [{"type": "refusal", "refusal": "I cannot fulfill this."}]}], "usage": null}}`)
-		mbStreamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_stop 0",
+		streamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_stop 0",
 			"message_delta", "message_stop")
-		mbSameJSON(t, events[1].data["delta"], `{"type": "text_delta", "text": "I cannot fulfill this."}`)
-		mbSameJSON(t, events[3].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
+		sameJSON(t, events[1].data["delta"], `{"type": "text_delta", "text": "I cannot fulfill this."}`)
+		sameJSON(t, events[3].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
 		  "stop_details": {"type": "refusal", "category": null, "explanation": "I cannot fulfill this."}}`)
 	})
 	t.Run("a refusal in the completed response sets stop_reason refusal", func(t *testing.T) {
-		events := mbStreamProcess(t, `{"type": "response.completed", "response": {"status": "completed",
+		events := streamProcess(t, `{"type": "response.completed", "response": {"status": "completed",
 		  "output": [{"type": "message", "content": [{"type": "refusal", "refusal": "Policy violation"}]}], "usage": null}}`)
-		mbSameJSON(t, events[0].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
+		sameJSON(t, events[0].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
 		  "stop_details": {"type": "refusal", "category": null, "explanation": "Policy violation"}}`)
 	})
 	t.Run("streamed refusal text alone sets stop_reason refusal", func(t *testing.T) {
-		events := mbStreamProcess(t,
+		events := streamProcess(t,
 			`{"type": "response.refusal.delta", "item_id": "msg_1", "delta": "I can"}`,
 			`{"type": "response.refusal.delta", "item_id": "msg_1", "delta": "not."}`,
 			`{"type": "response.completed", "response": {"status": "completed", "output": []}}`)
-		mbStreamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_delta 0",
+		streamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_delta 0",
 			"message_delta", "message_stop")
-		mbSameJSON(t, events[3].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
+		sameJSON(t, events[3].data["delta"], `{"stop_reason": "refusal", "stop_sequence": null,
 		  "stop_details": {"type": "refusal", "category": null, "explanation": "I cannot."}}`)
 	})
 	t.Run("incomplete status takes precedence over refusal", func(t *testing.T) {
-		events := mbStreamProcess(t, `{"type": "response.incomplete", "response": {"status": "incomplete",
+		events := streamProcess(t, `{"type": "response.incomplete", "response": {"status": "incomplete",
 		  "output": [{"type": "message", "content": [{"type": "refusal", "refusal": "Partial refusal"}]}], "usage": null}}`)
-		mbSameJSON(t, events[0].data["delta"], `{"stop_reason": "max_tokens", "stop_sequence": null}`)
+		sameJSON(t, events[0].data["delta"], `{"stop_reason": "max_tokens", "stop_sequence": null}`)
 	})
 }
 
@@ -431,46 +431,46 @@ func TestMessagesBridgeStreamStopReason(t *testing.T) {
 		{"no response", `null`, "end_turn"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamProcess(t, `{"type": "response.completed", "response": `+tc.response+`}`)
-			mbSameJSON(t, events[0].data["delta"], `{"stop_reason": "`+tc.want+`", "stop_sequence": null}`)
-			mbSameJSON(t, events[0].data["usage"], `{"input_tokens": 0, "output_tokens": 0}`)
+			events := streamProcess(t, `{"type": "response.completed", "response": `+tc.response+`}`)
+			sameJSON(t, events[0].data["delta"], `{"stop_reason": "`+tc.want+`", "stop_sequence": null}`)
+			sameJSON(t, events[0].data["usage"], `{"input_tokens": 0, "output_tokens": 0}`)
 		})
 	}
 }
 
 func TestMessagesBridgeStreamUpstreamFailureEndsWithErrorEvent(t *testing.T) {
 	t.Run("response.failed emits an error event and ends the stream", func(t *testing.T) {
-		events := mbStreamDrain(t,
+		events := streamDrain(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.failed", "response": {"status": "failed", "output": [], "usage": null,
 			  "error": {"code": "rate_limit_exceeded", "message": "Rate limit reached for gpt-5.5, try again in 20s."}}}`,
 			`{"type": "response.output_text.delta", "item_id": "m1", "delta": "pulled again after the failure"}`,
 			`{"type": "response.completed"}`)
-		mbStreamSameShape(t, events, "message_start", "error")
-		mbSameJSON(t, events[1].data, `{"type": "error",
+		streamSameShape(t, events, "message_start", "error")
+		sameJSON(t, events[1].data, `{"type": "error",
 		  "error": {"type": "rate_limit_error", "message": "Rate limit reached for gpt-5.5, try again in 20s."}}`)
 	})
 	t.Run("a server error is an api_error", func(t *testing.T) {
-		events := mbStreamDrain(t,
+		events := streamDrain(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.failed", "response": {"id": "resp_1", "created_at": 1, "status": "failed", "output": [],
 			  "model": "m", "object": "response", "parallel_tool_calls": false, "tool_choice": "auto", "tools": [],
 			  "error": {"code": "server_error", "message": "The server had an error while processing your request."}}}`)
-		mbStreamSameShape(t, events, "message_start", "error")
-		mbSameJSON(t, events[1].data["error"], `{"type": "api_error", "message": "The server had an error while processing your request."}`)
+		streamSameShape(t, events, "message_start", "error")
+		sameJSON(t, events[1].data["error"], `{"type": "api_error", "message": "The server had an error while processing your request."}`)
 	})
 	t.Run("ending without a terminal event is an error, not a silent close", func(t *testing.T) {
-		events := mbStreamDrain(t,
+		events := streamDrain(t,
 			`{"type": "response.created"}`,
 			`{"type": "response.output_item.added", "item": {"type": "message", "id": "msg_1"}}`,
 			`{"type": "response.output_text.delta", "item_id": "msg_1", "delta": "Hi"}`)
-		mbStreamSameShape(t, events, "message_start", "content_block_start 0", "content_block_delta 0", "error")
-		mbSameJSON(t, events[3].data, `{"type": "error", "error": {"type": "api_error", "message": "`+mbStreamIncomplete+`"}}`)
+		streamSameShape(t, events, "message_start", "content_block_start 0", "content_block_delta 0", "error")
+		sameJSON(t, events[3].data, `{"type": "error", "error": {"type": "api_error", "message": "`+streamIncomplete+`"}}`)
 	})
 	t.Run("ending before any event is an error, not a silent close", func(t *testing.T) {
-		events := mbStreamDrain(t)
-		mbStreamSameShape(t, events, "message_start", "error")
-		mbSameJSON(t, events[1].data["error"], `{"type": "api_error", "message": "`+mbStreamIncomplete+`"}`)
+		events := streamDrain(t)
+		streamSameShape(t, events, "message_start", "error")
+		sameJSON(t, events[1].data["error"], `{"type": "api_error", "message": "`+streamIncomplete+`"}`)
 	})
 }
 
@@ -498,50 +498,50 @@ func TestMessagesBridgeStreamLastEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := messagesbridge.NewMessagesStream(nil, "m")
-			events := mbStreamFeed(t, s, true, tc.events...)
+			events := streamFeed(t, s, true, tc.events...)
 			if events[0].name != "message_start" || events[len(events)-1].name != tc.want {
-				t.Errorf("events %v, want message_start first and %s last", mbStreamShape(events), tc.want)
+				t.Errorf("events %v, want message_start first and %s last", streamShape(events), tc.want)
 			}
-			if again := mbStreamFeed(t, s, true); len(again) != 0 {
-				t.Errorf("closing again emitted %v", mbStreamShape(again))
+			if again := streamFeed(t, s, true); len(again) != 0 {
+				t.Errorf("closing again emitted %v", streamShape(again))
 			}
 		})
 	}
 }
 
-// mbStreamParallelCalls is LiteLLM's _PARALLEL_CALLS: item id, call id, name and arguments.
-var mbStreamParallelCalls = [][4]string{
+// streamParallelCalls is LiteLLM's _PARALLEL_CALLS: item id, call id, name and arguments.
+var streamParallelCalls = [][4]string{
 	{"fc_a", "call_98145f1b9bdb40fc82c5b2415ed291a5", "read_file", `{"path": "notes/a.md"}`},
 	{"fc_b", "call_0c8a1d2e3f4b5a6978695a4b3c2d1e0f", "run_command", `{"cmd": ["ls", "-la"]}`},
 }
 
-// mbStreamToolCallShape is LiteLLM's _ToolCallStreamShape and the way the arguments are split into deltas.
-type mbStreamToolCallShape struct {
+// streamToolCallShape is LiteLLM's _ToolCallStreamShape and the way the arguments are split into deltas.
+type streamToolCallShape struct {
 	split                          func(string) []string
 	deltasCarryItemID              bool
 	sendsArgumentsDone             bool
 	outputItemDoneCarriesArguments bool
 }
 
-// mbStreamToolCallEvents is _ToolCallProviderStream: the parallel calls streamed in the shape, then completed.
-func mbStreamToolCallEvents(t *testing.T, shape mbStreamToolCallShape) []string {
+// streamToolCallEvents is _ToolCallProviderStream: the parallel calls streamed in the shape, then completed.
+func streamToolCallEvents(t *testing.T, shape streamToolCallShape) []string {
 	t.Helper()
 	events := []string{`{"type": "response.created", "response": {"id": "resp_1", "status": "in_progress", "output": []}}`}
-	for i, call := range mbStreamParallelCalls {
+	for i, call := range streamParallelCalls {
 		itemID, callID, name, arguments := call[0], call[1], call[2], call[3]
 		item := func(arguments, status string) map[string]any {
 			return map[string]any{"type": "function_call", "id": itemID, "call_id": callID, "name": name, "arguments": arguments, "status": status}
 		}
-		events = append(events, mbStreamMarshal(t, map[string]any{"type": "response.output_item.added", "output_index": i, "item": item("", "in_progress")}))
+		events = append(events, streamMarshal(t, map[string]any{"type": "response.output_item.added", "output_index": i, "item": item("", "in_progress")}))
 		for _, piece := range shape.split(arguments) {
 			delta := map[string]any{"type": "response.function_call_arguments.delta", "output_index": i, "delta": piece}
 			if shape.deltasCarryItemID {
 				delta["item_id"] = itemID
 			}
-			events = append(events, mbStreamMarshal(t, delta))
+			events = append(events, streamMarshal(t, delta))
 		}
 		if shape.sendsArgumentsDone {
-			events = append(events, mbStreamMarshal(t, map[string]any{
+			events = append(events, streamMarshal(t, map[string]any{
 				"type": "response.function_call_arguments.done", "output_index": i, "item_id": itemID, "arguments": arguments,
 			}))
 		}
@@ -549,32 +549,32 @@ func mbStreamToolCallEvents(t *testing.T, shape mbStreamToolCallShape) []string 
 		if shape.outputItemDoneCarriesArguments {
 			doneArguments = arguments
 		}
-		events = append(events, mbStreamMarshal(t, map[string]any{"type": "response.output_item.done", "output_index": i, "item": item(doneArguments, "completed")}))
+		events = append(events, streamMarshal(t, map[string]any{"type": "response.output_item.done", "output_index": i, "item": item(doneArguments, "completed")}))
 	}
 	return append(events, `{"type": "response.completed", "response": {"id": "resp_1", "status": "completed", "output": []}}`)
 }
 
-func mbStreamNoDeltas(string) []string      { return nil }
-func mbStreamOneEmptyDelta(string) []string { return []string{""} }
-func mbStreamHalves(s string) []string      { return []string{s[:len(s)/2], s[len(s)/2:]} }
+func streamNoDeltas(string) []string      { return nil }
+func streamOneEmptyDelta(string) []string { return []string{""} }
+func streamHalves(s string) []string      { return []string{s[:len(s)/2], s[len(s)/2:]} }
 
 func TestMessagesBridgeStreamEachParallelToolUseStreamsItsArgumentsOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		shape mbStreamToolCallShape
+		shape streamToolCallShape
 	}{
-		{"done_events_only", mbStreamToolCallShape{mbStreamNoDeltas, true, true, true}},
-		{"output_item_done_only", mbStreamToolCallShape{mbStreamNoDeltas, true, false, true}},
-		{"arguments_done_only", mbStreamToolCallShape{mbStreamNoDeltas, true, true, false}},
-		{"empty_delta_then_arguments_done", mbStreamToolCallShape{mbStreamOneEmptyDelta, true, true, false}},
-		{"deltas_then_done_events", mbStreamToolCallShape{mbStreamHalves, true, true, true}},
-		{"deltas_then_output_item_done", mbStreamToolCallShape{mbStreamHalves, true, false, true}},
-		{"deltas_without_item_id", mbStreamToolCallShape{mbStreamHalves, false, true, true}},
+		{"done_events_only", streamToolCallShape{streamNoDeltas, true, true, true}},
+		{"output_item_done_only", streamToolCallShape{streamNoDeltas, true, false, true}},
+		{"arguments_done_only", streamToolCallShape{streamNoDeltas, true, true, false}},
+		{"empty_delta_then_arguments_done", streamToolCallShape{streamOneEmptyDelta, true, true, false}},
+		{"deltas_then_done_events", streamToolCallShape{streamHalves, true, true, true}},
+		{"deltas_then_output_item_done", streamToolCallShape{streamHalves, true, false, true}},
+		{"deltas_without_item_id", streamToolCallShape{streamHalves, false, true, true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamDrain(t, mbStreamToolCallEvents(t, tc.shape)...)
+			events := streamDrain(t, streamToolCallEvents(t, tc.shape)...)
 			var got []string
-			for _, start := range mbStreamOfType(events, "content_block_start") {
+			for _, start := range streamOfType(events, "content_block_start") {
 				block := start.data["content_block"].(map[string]any)
 				var input strings.Builder
 				for _, e := range events {
@@ -591,7 +591,7 @@ func TestMessagesBridgeStreamEachParallelToolUseStreamsItsArgumentsOnce(t *testi
 				got = append(got, fmt.Sprintf("%v %v %s", block["id"], block["name"], input.String()))
 			}
 			var want []string
-			for _, call := range mbStreamParallelCalls {
+			for _, call := range streamParallelCalls {
 				want = append(want, call[1]+" "+call[2]+" "+call[3])
 			}
 			if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -604,8 +604,8 @@ func TestMessagesBridgeStreamEachParallelToolUseStreamsItsArgumentsOnce(t *testi
 	}
 }
 
-// mbStreamDeltasThenWholeItem is _ProviderStreamThatSendsDeltasWithoutAnItemIdThenAWholeReasoningItem.
-func mbStreamDeltasThenWholeItem(t *testing.T, deltaType, streamed string, parts ...string) []string {
+// streamDeltasThenWholeItem is _ProviderStreamThatSendsDeltasWithoutAnItemIdThenAWholeReasoningItem.
+func streamDeltasThenWholeItem(t *testing.T, deltaType, streamed string, parts ...string) []string {
 	t.Helper()
 	summary := make([]any, 0, len(parts))
 	for _, p := range parts {
@@ -613,16 +613,16 @@ func mbStreamDeltasThenWholeItem(t *testing.T, deltaType, streamed string, parts
 	}
 	return []string{
 		`{"type": "response.created", "sequence_number": 0, "response": {"id": "resp_tools", "status": "in_progress", "output": []}}`,
-		mbStreamMarshal(t, map[string]any{"type": deltaType, "sequence_number": 1, "delta": streamed}),
-		mbStreamMarshal(t, map[string]any{"type": "response.output_item.done", "sequence_number": 2, "output_index": 0,
+		streamMarshal(t, map[string]any{"type": deltaType, "sequence_number": 1, "delta": streamed}),
+		streamMarshal(t, map[string]any{"type": "response.output_item.done", "sequence_number": 2, "output_index": 0,
 			"item": map[string]any{"type": "reasoning", "id": "rs_whole", "summary": summary, "encrypted_content": nil}}),
 	}
 }
 
-// mbStreamBlocks is the content_block_start and content_block_stop events.
-func mbStreamBlocks(events []mbStreamEvent) []string {
+// streamBlocks is the content_block_start and content_block_stop events.
+func streamBlocks(events []streamEvent) []string {
 	var out []string
-	for _, s := range mbStreamShape(events) {
+	for _, s := range streamShape(events) {
 		if strings.HasPrefix(s, "content_block_start") || strings.HasPrefix(s, "content_block_stop") {
 			out = append(out, s)
 		}
@@ -648,11 +648,11 @@ func TestMessagesBridgeStreamThinkingWithoutItemIDIsSentOnceWhenItsWholeItemFoll
 			"Weighing which fox story fits best.Picking the river one."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamProcess(t, mbStreamDeltasThenWholeItem(t, "response.reasoning_summary_text.delta", tc.streamed, tc.parts...)...)
-			if got := mbStreamBlocks(events); strings.Join(got, ", ") != "content_block_start 0, content_block_stop 0" {
+			events := streamProcess(t, streamDeltasThenWholeItem(t, "response.reasoning_summary_text.delta", tc.streamed, tc.parts...)...)
+			if got := streamBlocks(events); strings.Join(got, ", ") != "content_block_start 0, content_block_stop 0" {
 				t.Errorf("blocks %q", got)
 			}
-			if got := mbStreamJoin(mbStreamDeltas(events, "thinking_delta", "thinking")); got != tc.want {
+			if got := streamJoin(streamDeltas(events, "thinking_delta", "thinking")); got != tc.want {
 				t.Errorf("thinking %q, want %q", got, tc.want)
 			}
 		})
@@ -667,24 +667,24 @@ func TestMessagesBridgeStreamWholeReasoningItemNotContinuingTheDeltasIsSentWhole
 			"Weighing which fox story fits best.", "Picked the river story after all."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamProcess(t, mbStreamDeltasThenWholeItem(t, tc.deltaType, tc.streamed, tc.whole)...)
-			if got := mbStreamBlocks(events); strings.Join(got, ", ") !=
+			events := streamProcess(t, streamDeltasThenWholeItem(t, tc.deltaType, tc.streamed, tc.whole)...)
+			if got := streamBlocks(events); strings.Join(got, ", ") !=
 				"content_block_start 0, content_block_stop 0, content_block_start 1, content_block_stop 1" {
 				t.Errorf("blocks %q", got)
 			}
-			mbSameJSON(t, mbStreamDeltas(events, "thinking_delta", "thinking"), mbStreamMarshal(t, []string{tc.streamed, tc.whole}))
+			sameJSON(t, streamDeltas(events, "thinking_delta", "thinking"), streamMarshal(t, []string{tc.streamed, tc.whole}))
 		})
 	}
 }
 
 func TestMessagesBridgeStreamWholeReasoningItemIsRelayedAsThinking(t *testing.T) {
 	// test_a_whole_reasoning_item_from_the_mcp_tool_loop_is_relayed_as_thinking_and_billed_on_disconnect
-	events := mbStreamProcess(t,
+	events := streamProcess(t,
 		`{"type": "response.created", "sequence_number": 0, "response": {"id": "resp_tools", "status": "in_progress", "output": []}}`,
 		`{"type": "response.output_item.done", "sequence_number": 1, "output_index": 0, "item": {"type": "reasoning",
 		  "id": "rs_whole", "summary": [{"type": "summary_text", "text": "Weighing which fox story fits best."}], "encrypted_content": null}}`)
-	mbSameJSON(t, events[1].data["delta"], `{"type": "thinking_delta", "thinking": "Weighing which fox story fits best."}`)
-	mbStreamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_delta 0", "content_block_stop 0")
+	sameJSON(t, events[1].data["delta"], `{"type": "thinking_delta", "thinking": "Weighing which fox story fits best."}`)
+	streamSameShape(t, events, "content_block_start 0", "content_block_delta 0", "content_block_delta 0", "content_block_stop 0")
 }
 
 func TestMessagesBridgeStreamMcpCallStreamsAsItsToolUseAndResultBlocks(t *testing.T) {
@@ -692,14 +692,14 @@ func TestMessagesBridgeStreamMcpCallStreamsAsItsToolUseAndResultBlocks(t *testin
 	  "arguments": "{\"repoName\": \"BerriAI/litellm\"}", "output": "1 Overview", "error": null}`
 	added := `{"type": "mcp_call", "id": "mcp_0abc", "server_label": "docs", "name": "read_wiki_structure",
 	  "arguments": "", "output": null, "error": null}`
-	events := mbStreamProcess(t,
+	events := streamProcess(t,
 		`{"type": "response.output_item.added", "item": `+added+`}`,
 		`{"type": "response.mcp_call_arguments.delta", "item_id": "mcp_0abc", "delta": "{\"repoName\""}`,
 		`{"type": "response.output_item.done", "item": `+call+`}`,
 		`{"type": "response.output_item.added", "item": {"type": "message", "id": "msg_1"}}`,
 		`{"type": "response.output_text.delta", "item_id": "msg_1", "delta": "Overview"}`,
 		`{"type": "response.output_item.done", "item": {"type": "message", "id": "msg_1"}}`)
-	mbSameJSON(t, mbStreamData(events), `[
+	sameJSON(t, streamData(events), `[
 	  {"type": "content_block_start", "index": 0, "content_block": {"type": "mcp_tool_use", "id": "mcp_0abc",
 	    "name": "read_wiki_structure", "server_name": "docs", "input": {}}},
 	  {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"repoName\": \"BerriAI/litellm\"}"}},
@@ -716,22 +716,22 @@ func TestMessagesBridgeStreamSearchCallIsNotAToolUseWithoutAClientSearchTool(t *
 	// TestClientToolSearchStream.test_search_call_is_not_a_tool_use_without_a_client_search_tool
 	done := `{"type": "tool_search_call", "id": "tsc_1", "call_id": "call_search", "execution": "client",
 	  "arguments": {"query": "weather forecast"}, "status": "completed"}`
-	events := mbStreamDrain(t,
+	events := streamDrain(t,
 		`{"type": "response.created"}`,
 		`{"type": "response.output_item.added", "item": {"type": "tool_search_call", "id": "tsc_1", "call_id": "call_search",
 		  "execution": "client", "arguments": {}, "status": "in_progress"}}`,
 		`{"type": "response.output_item.done", "item": `+done+`}`,
 		`{"type": "response.completed", "response": {"output": [`+done+`], "status": "completed"}}`)
-	mbStreamSameShape(t, events, "message_start", "message_delta", "message_stop")
-	mbSameJSON(t, events[1].data["delta"], `{"stop_reason": "end_turn", "stop_sequence": null}`)
+	streamSameShape(t, events, "message_start", "message_delta", "message_stop")
+	sameJSON(t, events[1].data["delta"], `{"stop_reason": "end_turn", "stop_sequence": null}`)
 }
 
 func TestMessagesBridgeStreamHandlerSSEBody(t *testing.T) {
 	// test_responses_adapters_handler.py's RESPONSES_SSE_BODY, as the handler streams it
-	s := messagesbridge.NewMessagesStream(mbRequest(t, `{"stream": true}`), "gpt-5.6-luna")
-	var events []mbStreamEvent
+	s := messagesbridge.NewMessagesStream(request(t, `{"stream": true}`), "gpt-5.6-luna")
+	var events []streamEvent
 	emit := func(name string, data []byte) {
-		events = append(events, mbStreamEvent{name: name, data: mbObject(t, string(data))})
+		events = append(events, streamEvent{name: name, data: object(t, string(data))})
 	}
 	for _, e := range []struct{ name, data string }{
 		{"response.created", `{"type":"response.created","sequence_number":0,"response":{"id":"resp_lit6825",` +
@@ -751,12 +751,12 @@ func TestMessagesBridgeStreamHandlerSSEBody(t *testing.T) {
 	if err := s.Close(emit); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	mbStreamSameShape(t, events, "message_start", "message_delta", "message_stop")
+	streamSameShape(t, events, "message_start", "message_delta", "message_stop")
 	message := events[0].data["message"].(map[string]any)
 	if id, _ := message["id"].(string); !strings.HasPrefix(id, "msg_") || message["model"] != "gpt-5.6-luna" {
 		t.Errorf("message_start %v", message)
 	}
-	mbSameJSON(t, mbStreamData(events[1:]), `[
+	sameJSON(t, streamData(events[1:]), `[
 	  {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"input_tokens": 3, "output_tokens": 4}},
 	  {"type": "message_stop"}]`)
 }
@@ -796,10 +796,10 @@ func TestMessagesBridgeStreamErrorEvent(t *testing.T) {
 		{"no message", `{"type": "error"}`, `{"type": "api_error", "message": "Response API in-stream error"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamDrain(t, `{"type": "response.created"}`, tc.event,
+			events := streamDrain(t, `{"type": "response.created"}`, tc.event,
 				`{"type": "response.output_text.delta", "delta": "after the error"}`)
-			mbStreamSameShape(t, events, "message_start", "error")
-			mbSameJSON(t, events[1].data["error"], tc.want)
+			streamSameShape(t, events, "message_start", "error")
+			sameJSON(t, events[1].data["error"], tc.want)
 		})
 	}
 }
@@ -823,9 +823,9 @@ func TestMessagesBridgeStreamFailureStatus(t *testing.T) {
 		{`"vector_store_timeout"`, `null`, "api_error"},
 	} {
 		t.Run(tc.code+" "+tc.errType, func(t *testing.T) {
-			events := mbStreamProcess(t, `{"type": "response.failed", "response": {"status": "failed",
+			events := streamProcess(t, `{"type": "response.failed", "response": {"status": "failed",
 			  "error": {"code": `+tc.code+`, "type": `+tc.errType+`, "message": "failed"}}}`)
-			mbSameJSON(t, events[0].data, `{"type": "error", "error": {"type": "`+tc.want+`", "message": "failed"}}`)
+			sameJSON(t, events[0].data, `{"type": "error", "error": {"type": "`+tc.want+`", "message": "failed"}}`)
 		})
 	}
 }
@@ -866,13 +866,13 @@ func TestMessagesBridgeStreamFailureMessage(t *testing.T) {
 		{"deeply nested", "400", deep, map[string]any{"type": "error", "error": map[string]any{"type": "invalid_request_error", "message": deep}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := mbStreamProcess(t, mbStreamMarshal(t, map[string]any{"type": "response.failed",
+			events := streamProcess(t, streamMarshal(t, map[string]any{"type": "response.failed",
 				"response": map[string]any{"status": "failed", "error": map[string]any{"code": tc.code, "message": tc.message}}}))
 			want, ok := tc.want.(string)
 			if !ok {
-				want = mbStreamMarshal(t, tc.want)
+				want = streamMarshal(t, tc.want)
 			}
-			mbSameJSON(t, events[0].data, want)
+			sameJSON(t, events[0].data, want)
 		})
 	}
 }

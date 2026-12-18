@@ -11,7 +11,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // golden is testdata/golden.json: what LiteLLM's own code makes of each case, recorded by
@@ -101,7 +101,7 @@ func loadGolden(t *testing.T) golden {
 // schema's key order, which a Go map does not have.
 func canon(t *testing.T, v any) string {
 	t.Helper()
-	b, err := json.Marshal(normalized(pyvalue.Clone(v)))
+	b, err := json.Marshal(normalized(jsonvalue.Clone(v)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 			if c.Header != nil {
 				header.Set("Anthropic-Beta", *c.Header)
 			}
-			got, err := InvokeRequest(c.Model, pyvalue.Map(pyvalue.Clone(c.Body)), header, translate.RequestOptions{})
+			got, err := InvokeRequest(c.Model, jsonvalue.Map(jsonvalue.Clone(c.Body)), header, translate.RequestOptions{})
 			if c.Error != nil {
 				messages.Check(t, "requests/"+c.Name, translatetest.CheckError(t, err, c.Error.liteLLM()))
 				return
@@ -163,7 +163,7 @@ func TestInvokeGoldenStreams(t *testing.T) {
 			s := NewInvokeStream()
 			got := []MessagesEvent{}
 			for _, chunk := range c.Chunks {
-				got = append(got, s.Chunk(pyvalue.Map(pyvalue.Clone(chunk)))...)
+				got = append(got, s.Chunk(jsonvalue.Map(jsonvalue.Clone(chunk)))...)
 			}
 			if c.Exception != nil {
 				payload, _ := json.Marshal(map[string]any{"message": c.Exception[1]})
@@ -186,7 +186,7 @@ func TestInvokeGoldenStreams(t *testing.T) {
 func TestInvokeGoldenResponses(t *testing.T) {
 	for _, c := range loadGolden(t).Responses {
 		t.Run(c.Name, func(t *testing.T) {
-			if g, w := canon(t, InvokeResponse(pyvalue.Map(pyvalue.Clone(c.Body)))), canon(t, c.Want); g != w {
+			if g, w := canon(t, InvokeResponse(jsonvalue.Map(jsonvalue.Clone(c.Body)))), canon(t, c.Want); g != w {
 				t.Fatalf("body\n got %s\nwant %s", g, w)
 			}
 		})

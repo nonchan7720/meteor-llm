@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Anthropic betas a translated request may need.
@@ -24,7 +24,7 @@ func AnthropicBetas(body map[string]any) []string {
 			betas = append(betas, b)
 		}
 	}
-	tools := pyvalue.Maps(body["tools"])
+	tools := jsonvalue.Maps(body["tools"])
 	for _, t := range tools {
 		typ, _ := t["type"].(string)
 		switch {

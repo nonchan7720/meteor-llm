@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // order is the order get_optional_params collects the non-default OpenAI parameters in: its
@@ -61,7 +61,7 @@ func unsupportedNames(chat map[string]any, supported []string) []string {
 			continue
 		}
 		if k == "n" {
-			if n, ok := pyvalue.Integer(v); ok && n == 1 {
+			if n, ok := jsonvalue.Integer(v); ok && n == 1 {
 				continue
 			}
 		}
@@ -78,7 +78,7 @@ func ProviderSpecific(chat map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range chat {
 		if v != nil && !slices.Contains(openAI, k) && !slices.Contains(litellmOwned, k) && !strings.HasPrefix(k, internalKwargPrefix) {
-			out[k] = pyvalue.Clone(v)
+			out[k] = jsonvalue.Clone(v)
 		}
 	}
 	return out

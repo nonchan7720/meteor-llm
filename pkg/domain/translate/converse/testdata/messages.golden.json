@@ -1,5 +1,5 @@
 {
-  "params/reasoning_effort bogus claude 3.7": "invalid reasoning_effort \"bogus\": it must be one of minimal, low, medium, high, xhigh, max or none",
+  "params/reasoning_effort bogus claude 3.7": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"bogus\"",
   "params/reasoning_effort minimal gpt 5.6": "us.openai.gpt-5.6-sol does not support reasoning_effort=minimal. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
   "params/reasoning_effort nova 2 bad": "Nova 2 models do not take reasoning_effort \"minimal\": they take low, medium or high",
   "params/response_format json_schema without schema": "response_format.json_schema needs a schema",

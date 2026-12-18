@@ -5,7 +5,8 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // Stream is AWSEventStreamDecoder's Converse state for one streamed response: create one per
@@ -29,7 +30,7 @@ type Stream struct {
 // (see MapParams); optional is the request's optional params (json_mode and the tools whose names
 // are restored are read from it).
 func NewStream(model string, optional map[string]any) *Stream {
-	return &Stream{model: model, jsonMode: optional["json_mode"] == true, names: cvToolNameMap(optional), thinkingBlockIndex: -1}
+	return &Stream{model: model, jsonMode: optional["json_mode"] == true, names: toolNameMap(optional), thinkingBlockIndex: -1}
 }
 
 // Chunk is converse_chunk_parser for one event payload (the JSON of a messageStart,
@@ -47,15 +48,15 @@ func (s *Stream) Chunk(payload map[string]any) (map[string]any, error) {
 func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	if s.responseID == "" {
 		if start, ok := payload["messageStart"]; ok {
-			st, _ := pyvalue.Object(start)
-			if id := st["conversationId"]; pyvalue.Truthy(id) {
-				s.responseID = "chatcmpl-" + pyvalue.PyStr(id)
+			st, _ := jsonvalue.Object(start)
+			if id := st["conversationId"]; jsonvalue.Truthy(id) {
+				s.responseID = "chatcmpl-" + pytext.Str(id)
 			}
 		} else {
-			s.responseID = cvNewID()
+			s.responseID = newID()
 		}
 	}
-	index, err := cvIntField("contentBlockIndex", cvGetOr(payload, "contentBlockIndex", int64(0)))
+	index, err := intField("contentBlockIndex", getOr(payload, "contentBlockIndex", int64(0)))
 	if err != nil {
 		return nil, err
 	}
@@ -68,19 +69,19 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	psf := map[string]any{}
 	text := ""
 	if start, ok := payload["start"]; ok {
-		st, _ := pyvalue.Object(start)
+		st, _ := jsonvalue.Object(start)
 		toolUse, psf, thinking = s.start(st, index)
 	} else if d, ok := payload["delta"]; ok {
-		dl, _ := pyvalue.Object(d)
+		dl, _ := jsonvalue.Object(d)
 		text, toolUse, psf, reasoning, thinking = s.delta(dl, index)
 	} else if _, ok := payload["contentBlockIndex"]; ok {
 		toolUse = s.stop(index)
 	} else if reason, ok := payload["stopReason"]; ok {
-		finish = cvMapFinishReason(reason)
-		s.providerReasoningToks = cvThinkingTokens(payload["additionalModelResponseFields"])
+		finish = mapFinishReason(reason)
+		s.providerReasoningToks = thinkingTokens(payload["additionalModelResponseFields"])
 	} else if u, ok := payload["usage"]; ok {
-		uo, _ := pyvalue.Object(u)
-		usage, err = cvUsage(uo, nil, s.thinkingRan, s.providerReasoningToks)
+		uo, _ := jsonvalue.Object(u)
+		usage, err = chatUsage(uo, nil, s.thinkingRan, s.providerReasoningToks)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +90,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 		s.thinkingRan = true
 	}
 	trace := payload["trace"]
-	carries := pyvalue.Truthy(trace)
+	carries := jsonvalue.Truthy(trace)
 	for _, k := range []string{"start", "delta", "contentBlockIndex", "stopReason"} {
 		if _, ok := payload[k]; ok {
 			carries = true
@@ -116,12 +117,12 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 		choice["finish_reason"] = finish
 	}
 	top := map[string]any{}
-	if pyvalue.Truthy(trace) {
+	if jsonvalue.Truthy(trace) {
 		top["trace"] = trace
 	}
 	out := map[string]any{
 		"id":                       s.responseID,
-		"created":                  cvNow(),
+		"created":                  now(),
 		"model":                    s.model,
 		"object":                   "chat.completion.chunk",
 		"choices":                  []any{choice},
@@ -130,7 +131,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	if usage != nil {
 		out["usage"] = usage
 	}
-	if tier, ok := pyvalue.Object(payload["serviceTier"]); ok {
+	if tier, ok := jsonvalue.Object(payload["serviceTier"]); ok {
 		if t, ok := tier["type"].(string); ok && t != "" {
 			out["service_tier"] = t
 		}
@@ -138,12 +139,12 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// cvIntField reads the integer field name of a stream event as LiteLLM does (int()): a number
+// intField reads the integer field name of a stream event as LiteLLM does (int()): a number
 // (truncated), a boolean or an integer string.
-func cvIntField(name string, v any) (int64, error) {
+func intField(name string, v any) (int64, error) {
 	switch x := v.(type) {
 	case string:
-		if n, ok := cvParseInt(x); ok {
+		if n, ok := parseInt(x); ok {
 			return n, nil
 		}
 		return 0, fmt.Errorf("%s %q is not an integer", name, x)
@@ -153,10 +154,10 @@ func cvIntField(name string, v any) (int64, error) {
 		}
 		return 0, nil
 	}
-	if f, ok := pyvalue.Float(v); ok {
+	if f, ok := jsonvalue.Float(v); ok {
 		return int64(f), nil
 	}
-	return 0, fmt.Errorf("%s must be an integer, got %s", name, pyvalue.JSONType(v))
+	return 0, fmt.Errorf("%s must be an integer, got %s", name, jsonvalue.JSONType(v))
 }
 
 func (s *Stream) thinkingIndex(contentIndex int64) int {
@@ -177,7 +178,7 @@ func (s *Stream) thinkingBlocks(block map[string]any, contentIndex int64) []any 
 		tb = map[string]any{"type": "thinking", "index": index, "signature": sig, "thinking": ""}
 	} else if red, ok := block["redactedContent"]; ok {
 		data, _ := red.(string)
-		tb = map[string]any{"type": "redacted_thinking", "index": index, "data": cvNativeRedactedData(data)}
+		tb = map[string]any{"type": "redacted_thinking", "index": index, "data": nativeRedactedData(data)}
 	}
 	if tb == nil {
 		return []any{}
@@ -196,10 +197,10 @@ func (s *Stream) restoredName(name string) string {
 func (s *Stream) start(start map[string]any, index int64) (map[string]any, map[string]any, []any) {
 	s.toolInputs = nil
 	s.contentBlocksTool = false
-	if tu, ok := pyvalue.Object(start["toolUse"]); ok {
-		name := s.restoredName(pyvalue.PyStr(tu["name"]))
+	if tu, ok := jsonvalue.Object(start["toolUse"]); ok {
+		name := s.restoredName(pytext.Str(tu["name"]))
 		s.currentTool = &name
-		if s.jsonMode && name == cvResponseFormatToolName {
+		if s.jsonMode && name == responseFormatToolName {
 			return nil, map[string]any{}, nil
 		}
 		if s.toolCallsIndex == nil {
@@ -214,7 +215,7 @@ func (s *Stream) start(start map[string]any, index int64) (map[string]any, map[s
 		}, map[string]any{}, nil
 	}
 	if rc, ok := start["reasoningContent"]; ok && rc != nil {
-		block, _ := pyvalue.Object(rc)
+		block, _ := jsonvalue.Object(rc)
 		return nil, map[string]any{"reasoningContent": rc}, s.thinkingBlocks(block, index)
 	}
 	return nil, map[string]any{}, nil
@@ -234,13 +235,13 @@ func (s *Stream) delta(d map[string]any, index int64) (string, map[string]any, m
 		return text, nil, map[string]any{}, nil, nil
 	}
 	if tu, ok := d["toolUse"]; ok {
-		use, _ := pyvalue.Object(tu)
+		use, _ := jsonvalue.Object(tu)
 		input, _ := use["input"].(string)
 		if len(s.toolInputs) == 0 {
 			s.contentBlocksTool = true
 		}
 		s.toolInputs = append(s.toolInputs, input)
-		if s.jsonMode && s.currentTool != nil && *s.currentTool == cvResponseFormatToolName {
+		if s.jsonMode && s.currentTool != nil && *s.currentTool == responseFormatToolName {
 			return input, nil, map[string]any{}, nil, nil
 		}
 		return "", map[string]any{
@@ -248,7 +249,7 @@ func (s *Stream) delta(d map[string]any, index int64) (string, map[string]any, m
 		}, map[string]any{}, nil, nil
 	}
 	if rc, ok := d["reasoningContent"]; ok {
-		block, _ := pyvalue.Object(rc)
+		block, _ := jsonvalue.Object(rc)
 		var reasoning *string
 		if t, ok := block["text"].(string); ok {
 			reasoning = &t
@@ -268,7 +269,7 @@ func (s *Stream) delta(d map[string]any, index int64) (string, map[string]any, m
 
 // stop is _handle_converse_stop_event.
 func (s *Stream) stop(index int64) map[string]any {
-	if s.jsonMode && s.currentTool != nil && *s.currentTool == cvResponseFormatToolName {
+	if s.jsonMode && s.currentTool != nil && *s.currentTool == responseFormatToolName {
 		s.currentTool = nil
 		return nil
 	}
@@ -313,19 +314,19 @@ func Relays(chunk map[string]any, roleGiven bool) bool {
 	if _, ok := chunk["usage"]; ok {
 		return true
 	}
-	choices, _ := pyvalue.Array(chunk["choices"])
+	choices, _ := jsonvalue.Array(chunk["choices"])
 	if len(choices) == 0 {
 		return false
 	}
-	choice, _ := pyvalue.Object(choices[0])
+	choice, _ := jsonvalue.Object(choices[0])
 	if choice["finish_reason"] != nil {
 		return true
 	}
-	delta, _ := pyvalue.Object(choice["delta"])
+	delta, _ := jsonvalue.Object(choice["delta"])
 	if s, ok := delta["content"].(string); ok && s != "" {
 		return true
 	}
-	if calls, ok := pyvalue.Array(delta["tool_calls"]); ok && len(calls) > 0 {
+	if calls, ok := jsonvalue.Array(delta["tool_calls"]); ok && len(calls) > 0 {
 		return true
 	}
 	for _, k := range []string{"function_call", "reasoning_content", "provider_specific_fields", "annotations", "reasoning_items"} {
@@ -336,5 +337,5 @@ func Relays(chunk map[string]any, roleGiven bool) bool {
 	if !roleGiven && delta["role"] != nil {
 		return true
 	}
-	return pyvalue.Truthy(delta["thinking_blocks"]) || pyvalue.Truthy(delta["reasoning_details"])
+	return jsonvalue.Truthy(delta["thinking_blocks"]) || jsonvalue.Truthy(delta["reasoning_details"])
 }

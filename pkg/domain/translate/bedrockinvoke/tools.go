@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // normalizeTools rewrites, in place, the tools Bedrock would refuse: a custom field is dropped, its boolean
@@ -22,7 +22,7 @@ func normalizeTools(req map[string]any) {
 		}
 		custom, hasCustom := tool["custom"]
 		delete(tool, "custom")
-		if deferred, ok := pyvalue.Map(custom)["defer_loading"].(bool); hasCustom && ok {
+		if deferred, ok := jsonvalue.Map(custom)["defer_loading"].(bool); hasCustom && ok {
 			if _, set := tool["defer_loading"]; !set {
 				tool["defer_loading"] = deferred
 			}
@@ -56,7 +56,7 @@ func customTypesToObject(schema map[string]any) {
 		}
 		stack = append(stack, node["items"], node["additionalProperties"])
 		for _, container := range []string{"properties", "$defs"} {
-			for _, sub := range pyvalue.Map(node[container]) {
+			for _, sub := range jsonvalue.Map(node[container]) {
 				stack = append(stack, sub)
 			}
 		}

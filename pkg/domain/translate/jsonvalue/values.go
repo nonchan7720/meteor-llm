@@ -1,31 +1,32 @@
-// Package pyvalue reads the loosely typed JSON bodies the translations work on, and writes values
-// as Python (and so LiteLLM) writes them: repr(), str(), json.dumps.
-package pyvalue
+// Package jsonvalue reads the loosely typed JSON bodies the translations work on (decoded with
+// UseNumber).
+package jsonvalue
 
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 // Helpers to read the loosely typed JSON bodies (decoded with UseNumber, so numbers are
 // json.Number; float64 and Go integers are accepted too).
 
+// Object is v as a JSON object, if it is one.
 func Object(v any) (map[string]any, bool) {
 	m, ok := v.(map[string]any)
 	return m, ok
 }
 
+// Array is v as a JSON array, if it is one.
 func Array(v any) ([]any, bool) {
 	l, ok := v.([]any)
 	return l, ok
 }
 
+// Text is v as a JSON string, if it is one.
 func Text(v any) (string, bool) {
 	s, ok := v.(string)
 	return s, ok
@@ -162,6 +163,7 @@ func Integer(v any) (int64, bool) {
 	return 0, false
 }
 
+// IsNumber reports whether v is a JSON number.
 func IsNumber(v any) bool {
 	_, ok := Float(v)
 	return ok
@@ -212,6 +214,7 @@ func Clone(v any) any {
 	return v
 }
 
+// CloneObject is a deep copy of a JSON object.
 func CloneObject(m map[string]any) map[string]any {
 	c, _ := Clone(m).(map[string]any)
 	return c
@@ -237,160 +240,12 @@ func JSONType(v any) string {
 	return "unknown"
 }
 
-// PyNumber renders a number as Python prints it.
-func PyNumber(v any) string {
-	switch x := v.(type) {
-	case json.Number:
-		if IsInt(x) {
-			return string(x)
-		}
-		f, err := x.Float64()
-		if err != nil {
-			return x.String()
-		}
-		return PyFloat(f)
-	case float64:
-		return PyFloat(x)
-	case float32:
-		return PyFloat(float64(x))
+// SortedKeys are the keys of m, sorted.
+func SortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	if i, ok := Integer(v); ok {
-		return strconv.FormatInt(i, 10)
-	}
-	return ""
-}
-
-func PyFloat(f float64) string {
-	if math.IsInf(f, 1) {
-		return "inf"
-	}
-	if math.IsInf(f, -1) {
-		return "-inf"
-	}
-	if math.IsNaN(f) {
-		return "nan"
-	}
-	abs := math.Abs(f)
-	if abs != 0 && (abs >= 1e16 || abs < 1e-4) {
-		s := strconv.FormatFloat(f, 'e', -1, 64)
-		mant, exp, _ := strings.Cut(s, "e")
-		sign := exp[0]
-		digits := strings.TrimLeft(exp[1:], "0")
-		if len(digits) < 2 {
-			digits = strings.Repeat("0", 2-len(digits)) + digits
-		}
-		return mant + "e" + string(sign) + digits
-	}
-	s := strconv.FormatFloat(f, 'f', -1, 64)
-	if !strings.Contains(s, ".") {
-		s += ".0"
-	}
-	return s
-}
-
-// PyRepr is Python's repr() of a JSON value, used where LiteLLM formats a value into a message;
-// dict keys come out sorted.
-func PyRepr(v any) string {
-	return PyReprWith(v, SortedKeys)
-}
-
-// PyReprWith is PyRepr with dict keys in the order keys gives (Python prints insertion order, which
-// a decoded map no longer has).
-func PyReprWith(v any, keys func(map[string]any) []string) string {
-	switch x := v.(type) {
-	case nil:
-		return "None"
-	case bool:
-		if x {
-			return "True"
-		}
-		return "False"
-	case string:
-		return PyStrRepr(x)
-	case []any:
-		parts := make([]string, len(x))
-		for i, e := range x {
-			parts[i] = PyReprWith(e, keys)
-		}
-		return "[" + strings.Join(parts, ", ") + "]"
-	case map[string]any:
-		order := keys(x)
-		parts := make([]string, len(order))
-		for i, k := range order {
-			parts[i] = PyStrRepr(k) + ": " + PyReprWith(x[k], keys)
-		}
-		return "{" + strings.Join(parts, ", ") + "}"
-	}
-	if IsNumber(v) {
-		return PyNumber(v)
-	}
-	return ""
-}
-
-func PyStrRepr(s string) string {
-	quote := byte('\'')
-	if strings.Contains(s, "'") && !strings.Contains(s, "\"") {
-		quote = '"'
-	}
-	var b strings.Builder
-	b.WriteByte(quote)
-	for _, r := range s {
-		switch {
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == rune(quote):
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r < 0x20 || r == 0x7f:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		case r < utf8.RuneSelf || unicode.IsPrint(r):
-			b.WriteRune(r)
-		case r <= 0xff:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		case r <= 0xffff:
-			fmt.Fprintf(&b, `\u%04x`, r)
-		default:
-			fmt.Fprintf(&b, `\U%08x`, r)
-		}
-	}
-	b.WriteByte(quote)
-	return b.String()
-}
-
-// PyStr is Python's str() of a JSON value.
-func PyStr(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return PyRepr(v)
-}
-
-// PyInt reads a value Python holds as an int: an integral number written without a fraction or exponent.
-// A float, even an integral one, is not an int.
-func PyInt(v any) (int64, bool) {
-	if _, ok := v.(float64); ok {
-		return 0, false
-	}
-	return Integer(v)
-}
-
-// pyIsSpace is Python's str.isspace() for one character.
-func pyIsSpace(r rune) bool {
-	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
-}
-
-// PyStrip is Python's str.strip().
-func PyStrip(s string) string {
-	return strings.TrimFunc(s, pyIsSpace)
-}
-
-// PyRStrip is Python's str.rstrip().
-func PyRStrip(s string) string {
-	return strings.TrimRightFunc(s, pyIsSpace)
+	slices.Sort(keys)
+	return keys
 }

@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // The streaming direction, second hop: the chat chunks into Responses API events (LiteLLM's
@@ -20,18 +20,18 @@ import (
 // filtering and finish handling of CustomStreamWrapper in between and the response.failed event
 // LiteLLM's proxy writes when the stream raises (ResponsesStreamErrorState.format_failure).
 
-// rbArgumentDeltaSize is the size, in characters, of the argument deltas a tool call streams in.
-const rbArgumentDeltaSize = 10
+// argumentDeltaSize is the size, in characters, of the argument deltas a tool call streams in.
+const argumentDeltaSize = 10
 
-// rbStreamEndedEarly is the error a stream that ends before its finish reason fails with.
-const rbStreamEndedEarly = "Stream ended before a finish_reason was received"
+// streamEndedEarly is the error a stream that ends before its finish reason fails with.
+const streamEndedEarly = "Stream ended before a finish_reason was received"
 
-// rbResponsesStream translates one Anthropic Messages stream into Responses API events.
-type rbResponsesStream struct {
+// responsesStream translates one Anthropic Messages stream into Responses API events.
+type responsesStream struct {
 	req          map[string]any
 	requestModel string
 	servedModel  string
-	parser       *rbChunkParser
+	parser       *chunkParser
 	responseID   string
 	createdAt    int64
 	sequence     int
@@ -55,7 +55,7 @@ type rbResponsesStream struct {
 	nextOutputIndex      int
 	pendingResponse      []map[string]any
 	pendingTool          []map[string]any
-	heldToolCalls        []*rbToolCallDelta
+	heldToolCalls        []*toolCallDelta
 	toolOutputIndexes    map[string]int
 	toolArguments        map[string]string
 	toolItemIDs          map[string]string
@@ -70,16 +70,16 @@ type rbResponsesStream struct {
 	queuedWebSearchCalls map[string]bool
 	arrivedWebSearchIDs  []string
 	customToolNames      map[string]bool
-	returnedToolNames    map[string]rbReturnedTool
-	collected            []*rbChatChunk
+	returnedToolNames    map[string]returnedTool
+	collected            []*chatChunk
 }
 
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
 // client's Responses request; requestModel the model name the client asked for; upstreamModel the model the
 // request was sent to) into the Responses API's events.
 func NewResponsesStream(body map[string]any, requestModel, upstreamModel string) translate.Stream {
-	req := pyvalue.CloneObject(body)
-	s := &rbResponsesStream{
+	req := jsonvalue.CloneObject(body)
+	s := &responsesStream{
 		req:                  req,
 		requestModel:         requestModel,
 		messageIndex:         -1,
@@ -91,26 +91,26 @@ func NewResponsesStream(body map[string]any, requestModel, upstreamModel string)
 		ambiguousIndexes:     map[int]bool{},
 		webSearchCalls:       map[string]map[string]any{},
 		queuedWebSearchCalls: map[string]bool{},
-		customToolNames:      rbCustomToolNamesOf(rbToolObjects(req["tools"])),
-		returnedToolNames:    rbReturnedToolNames(req),
+		customToolNames:      customToolNamesOf(toolObjects(req["tools"])),
+		returnedToolNames:    returnedToolNames(req),
 	}
-	s.parser = rbNewChunkParser(s.responseContext(upstreamModel))
-	s.responseID = "chatcmpl-" + rbNewUUID()
+	s.parser = newChunkParser(s.responseContext(upstreamModel))
+	s.responseID = "chatcmpl-" + newUUID()
 	return s
 }
 
 // responseContext is what the request built for the upstream model tells the parser (tool-name
 // reverse mapping, JSON mode); empty when the request cannot be built.
-func (s *rbResponsesStream) responseContext(model string) rbResponseContext {
-	if built, err := rbBuildRequest(s.req, model, rbAnsweredRequest); err == nil {
-		return built.rbResponseContext
+func (s *responsesStream) responseContext(model string) responseContext {
+	if built, err := buildRequest(s.req, model, answeredRequest); err == nil {
+		return built.responseContext
 	}
-	return rbResponseContext{}
+	return responseContext{}
 }
 
-// rbDecodeStreamChunk is _loads_stream_chunk: nil for data that is not a JSON object (skipped),
+// decodeStreamChunk is _loads_stream_chunk: nil for data that is not a JSON object (skipped),
 // an error for data that is not JSON.
-func rbDecodeStreamChunk(data []byte) (map[string]any, error) {
+func decodeStreamChunk(data []byte) (map[string]any, error) {
 	if !bytes.HasPrefix(bytes.TrimLeftFunc(data, unicode.IsSpace), []byte("{")) {
 		return nil, nil
 	}
@@ -130,11 +130,11 @@ func rbDecodeStreamChunk(data []byte) (map[string]any, error) {
 }
 
 // Event translates one Anthropic stream event.
-func (s *rbResponsesStream) Event(name string, data []byte, emit translate.Emit) error {
+func (s *responsesStream) Event(name string, data []byte, emit translate.Emit) error {
 	if s.ended {
 		return nil
 	}
-	chunk, err := rbDecodeStreamChunk(data)
+	chunk, err := decodeStreamChunk(data)
 	if err != nil || chunk == nil {
 		return err
 	}
@@ -142,8 +142,8 @@ func (s *rbResponsesStream) Event(name string, data []byte, emit translate.Emit)
 		chunk["type"] = name
 	}
 	if chunk["type"] == "message_start" {
-		message, _ := pyvalue.Object(chunk["message"])
-		if model, ok := pyvalue.Text(message["model"]); ok && model != "" {
+		message, _ := jsonvalue.Object(chunk["message"])
+		if model, ok := jsonvalue.Text(message["model"]); ok && model != "" {
 			s.servedModel = model
 			s.parser.ctx = s.responseContext(model)
 		}
@@ -160,7 +160,7 @@ func (s *rbResponsesStream) Event(name string, data []byte, emit translate.Emit)
 
 // Close ends the stream: the text the parser still holds, then the finish LiteLLM's stream wrapper
 // sends at the end of the stream, or response.failed when no finish reason came.
-func (s *rbResponsesStream) Close(emit translate.Emit) error {
+func (s *responsesStream) Close(emit translate.Emit) error {
 	if s.ended {
 		return nil
 	}
@@ -171,17 +171,17 @@ func (s *rbResponsesStream) Close(emit translate.Emit) error {
 		return nil
 	}
 	if s.receivedFinish == "" {
-		s.fail(emit, "server_error", rbStreamEndedEarly)
+		s.fail(emit, "server_error", streamEndedEarly)
 		return nil
 	}
-	s.process(&rbChatChunk{finishReason: s.receivedFinish}, emit)
+	s.process(&chatChunk{finishReason: s.receivedFinish}, emit)
 	s.complete(emit)
 	return nil
 }
 
 // feed is CustomStreamWrapper's filter: empty chunks are dropped; the finish reason is kept back
 // and sent on the first empty chunk after it, which ends the stream.
-func (s *rbResponsesStream) feed(c *rbChatChunk, emit translate.Emit) {
+func (s *responsesStream) feed(c *chatChunk, emit translate.Emit) {
 	if c.finishReason != "" {
 		s.receivedFinish = c.finishReason
 		c.finishReason = ""
@@ -197,7 +197,7 @@ func (s *rbResponsesStream) feed(c *rbChatChunk, emit translate.Emit) {
 	}
 }
 
-func (s *rbResponsesStream) send(emit translate.Emit, event map[string]any) {
+func (s *responsesStream) send(emit translate.Emit, event map[string]any) {
 	event["sequence_number"] = s.sequence
 	s.sequence++
 	data, err := translate.Marshal(event)
@@ -205,10 +205,10 @@ func (s *rbResponsesStream) send(emit translate.Emit, event map[string]any) {
 		// Every value comes from decoded JSON or from this package.
 		panic(fmt.Sprintf("responsesbridge: encoding a stream event: %v", err))
 	}
-	emit(pyvalue.TextOr(event["type"], ""), data)
+	emit(jsonvalue.TextOr(event["type"], ""), data)
 }
 
-func (s *rbResponsesStream) flush(emit translate.Emit) {
+func (s *responsesStream) flush(emit translate.Emit) {
 	for len(s.pendingResponse) > 0 {
 		s.send(emit, s.popResponseEvent())
 	}
@@ -217,29 +217,29 @@ func (s *rbResponsesStream) flush(emit translate.Emit) {
 	}
 }
 
-func (s *rbResponsesStream) popResponseEvent() map[string]any {
+func (s *responsesStream) popResponseEvent() map[string]any {
 	event := s.pendingResponse[0]
 	s.pendingResponse = s.pendingResponse[1:]
 	return event
 }
 
-func (s *rbResponsesStream) popToolEvent() map[string]any {
+func (s *responsesStream) popToolEvent() map[string]any {
 	event := s.pendingTool[0]
 	s.pendingTool = s.pendingTool[1:]
 	return event
 }
 
 // inProgressResponse is _default_response_created_event_data.
-func (s *rbResponsesStream) inProgressResponse() map[string]any {
+func (s *responsesStream) inProgressResponse() map[string]any {
 	reasoning := map[string]any{"effort": nil, "summary": nil}
-	if requested, ok := rbEchoedParams(s.req)["reasoning"].(map[string]any); ok {
+	if requested, ok := echoedParams(s.req)["reasoning"].(map[string]any); ok {
 		maps.Copy(reasoning, requested)
 	}
 	response := map[string]any{
 		"id": s.responseID, "object": "response", "created_at": s.createdAt, "status": "in_progress",
 		"error": nil, "incomplete_details": nil, "instructions": s.req["instructions"], "max_output_tokens": nil,
 		"model": s.requestModel, "output": []any{}, "parallel_tool_calls": true, "previous_response_id": nil,
-		"reasoning": reasoning, "store": true, "tool_choice": rbResponsesToolChoice(s.req["tool_choice"]),
+		"reasoning": reasoning, "store": true, "tool_choice": responsesToolChoice(s.req["tool_choice"]),
 		"tools": []any{}, "top_p": json.Number("1.0"),
 	}
 	for _, key := range []string{"temperature", "text", "tools", "top_p", "truncation", "user", "metadata"} {
@@ -251,20 +251,20 @@ func (s *rbResponsesStream) inProgressResponse() map[string]any {
 }
 
 // process is the iterator's handling of one chunk the stream wrapper let through.
-func (s *rbResponsesStream) process(c *rbChatChunk, emit translate.Emit) {
+func (s *responsesStream) process(c *chatChunk, emit translate.Emit) {
 	if !s.started {
 		s.started = true
-		s.createdAt = rbNow().Unix()
+		s.createdAt = now().Unix()
 		s.send(emit, map[string]any{"type": "response.created", "response": s.inProgressResponse()})
 		s.send(emit, map[string]any{"type": "response.in_progress", "response": s.inProgressResponse()})
 	}
-	if !s.sentOutputItemAdded && rbOpensReasoning(c) {
+	if !s.sentOutputItemAdded && opensReasoning(c) {
 		s.reasoningOutputIndex()
 	}
 	if c.fields != nil {
 		s.reserveWebSearchIndexes(c.fields)
 	}
-	if !s.sentOutputItemAdded && !rbOpensReasoning(c) {
+	if !s.sentOutputItemAdded && !opensReasoning(c) {
 		s.queueArrivedWebSearchCalls(c)
 	}
 	s.ensureOutputItem(c)
@@ -277,7 +277,7 @@ func (s *rbResponsesStream) process(c *rbChatChunk, emit translate.Emit) {
 
 // complete is common_done_event_logic: the closing events of every item, then the terminal
 // response.completed or response.incomplete.
-func (s *rbResponsesStream) complete(emit translate.Emit) {
+func (s *responsesStream) complete(emit translate.Emit) {
 	result := s.chatResult()
 	for {
 		if len(s.pendingResponse) > 0 {
@@ -299,7 +299,7 @@ func (s *rbResponsesStream) complete(emit translate.Emit) {
 	if model == "" {
 		model = s.servedModel
 	}
-	response := rbResponseBody(result, s.req, model)
+	response := responseBody(result, s.req, model)
 	output, _ := response["output"].([]any)
 	response["output"] = s.outputWithStreamedItemIDs(output)
 	eventType := "response.completed"
@@ -311,7 +311,7 @@ func (s *rbResponsesStream) complete(emit translate.Emit) {
 }
 
 // Fail ends the stream with response.failed: reading the upstream stream failed.
-func (s *rbResponsesStream) Fail(emit translate.Emit, status int, message string) error {
+func (s *responsesStream) Fail(emit translate.Emit, status int, message string) error {
 	if !s.ended {
 		s.fail(emit, FailureCode(status), message)
 	}
@@ -319,10 +319,10 @@ func (s *rbResponsesStream) Fail(emit translate.Emit, status int, message string
 }
 
 // fail is format_failure: response.failed for a stream that raised.
-func (s *rbResponsesStream) fail(emit translate.Emit, code, message string) {
+func (s *responsesStream) fail(emit translate.Emit, code, message string) {
 	createdAt := s.createdAt
 	if !s.started {
-		createdAt = rbNow().Unix()
+		createdAt = now().Unix()
 	}
 	response := map[string]any{
 		"id": s.responseID, "object": "response", "created_at": createdAt, "status": "failed", "output": []any{},
@@ -335,27 +335,27 @@ func (s *rbResponsesStream) fail(emit translate.Emit, code, message string) {
 	s.ended = true
 }
 
-func (s *rbResponsesStream) allocateOutputIndex() int {
+func (s *responsesStream) allocateOutputIndex() int {
 	index := s.nextOutputIndex
 	s.nextOutputIndex++
 	return index
 }
 
-func (s *rbResponsesStream) messageOutputIndex() int {
+func (s *responsesStream) messageOutputIndex() int {
 	if s.messageIndex < 0 {
 		s.messageIndex = s.allocateOutputIndex()
 	}
 	return s.messageIndex
 }
 
-func (s *rbResponsesStream) reasoningOutputIndex() int {
+func (s *responsesStream) reasoningOutputIndex() int {
 	if s.reasoningIndex < 0 {
 		s.reasoningIndex = s.allocateOutputIndex()
 	}
 	return s.reasoningIndex
 }
 
-func (s *rbResponsesStream) toolOutputIndex(callID string) int {
+func (s *responsesStream) toolOutputIndex(callID string) int {
 	if index, ok := s.toolOutputIndexes[callID]; ok {
 		return index
 	}
@@ -365,61 +365,61 @@ func (s *rbResponsesStream) toolOutputIndex(callID string) int {
 }
 
 // messageID is _message_item_id.
-func (s *rbResponsesStream) messageID() string {
+func (s *responsesStream) messageID() string {
 	if s.messageItemID == "" {
-		s.messageItemID = "msg_" + rbNewUUID()
+		s.messageItemID = "msg_" + newUUID()
 	}
 	return s.messageItemID
 }
 
-func rbVisibleReasoning(c *rbChatChunk) bool {
+func visibleReasoning(c *chatChunk) bool {
 	return c.reasoningContent != nil && *c.reasoningContent != ""
 }
 
-func rbHasSignedThinkingBlock(c *rbChatChunk) bool {
+func hasSignedThinkingBlock(c *chatChunk) bool {
 	for _, block := range c.thinkingBlocks {
-		if pyvalue.Truthy(block["signature"]) || pyvalue.Truthy(block["data"]) {
+		if jsonvalue.Truthy(block["signature"]) || jsonvalue.Truthy(block["data"]) {
 			return true
 		}
 	}
 	return false
 }
 
-// rbOpensReasoning is _delta_opens_reasoning.
-func rbOpensReasoning(c *rbChatChunk) bool {
-	return rbVisibleReasoning(c) || rbHasSignedThinkingBlock(c)
+// opensReasoning is _delta_opens_reasoning.
+func opensReasoning(c *chatChunk) bool {
+	return visibleReasoning(c) || hasSignedThinkingBlock(c)
 }
 
-// rbCarriesServerCalls is anthropic_server_call_fields being non-empty.
-func rbCarriesServerCalls(c *rbChatChunk) bool {
+// carriesServerCalls is anthropic_server_call_fields being non-empty.
+func carriesServerCalls(c *chatChunk) bool {
 	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
 	searches, _ := c.fields["web_search_calls"].([]map[string]any)
 	return len(serverCalls) > 0 || len(searches) > 0
 }
 
-// rbCarriesOutput is _delta_carries_output.
-func rbCarriesOutput(c *rbChatChunk) bool {
-	return c.content != "" || rbVisibleReasoning(c) || c.toolCall != nil || c.refusal != "" ||
-		rbCarriesServerCalls(c) || rbHasSignedThinkingBlock(c)
+// carriesOutput is _delta_carries_output.
+func carriesOutput(c *chatChunk) bool {
+	return c.content != "" || visibleReasoning(c) || c.toolCall != nil || c.refusal != "" ||
+		carriesServerCalls(c) || hasSignedThinkingBlock(c)
 }
 
 // ensureOutputItem is _ensure_output_item_for_chunk: the first item opens with the first output.
-func (s *rbResponsesStream) ensureOutputItem(c *rbChatChunk) {
-	if s.sentOutputItemAdded || (c.finishReason == "" && !rbCarriesOutput(c)) {
+func (s *responsesStream) ensureOutputItem(c *chatChunk) {
+	if s.sentOutputItemAdded || (c.finishReason == "" && !carriesOutput(c)) {
 		return
 	}
 	s.sentOutputItemAdded = true
 	switch {
-	case rbOpensReasoning(c):
+	case opensReasoning(c):
 		s.reasoningActive = true
 		if s.reasoningItemID == "" {
-			s.reasoningItemID = rbReasoningItemPrefix + rbNewUUID()
+			s.reasoningItemID = reasoningItemPrefix + newUUID()
 		}
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.output_item.added", "output_index": s.reasoningOutputIndex(),
 			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress", "summary": nil},
 		})
-	case c.toolCall != nil || rbCarriesServerCalls(c):
+	case c.toolCall != nil || carriesServerCalls(c):
 	case c.refusal != "" && c.content == "":
 		s.queueMessageItemAdded()
 	default:
@@ -428,11 +428,11 @@ func (s *rbResponsesStream) ensureOutputItem(c *rbChatChunk) {
 }
 
 // queueReasoningDoneOnReasoningEnd is _queue_reasoning_done_events_on_reasoning_end.
-func (s *rbResponsesStream) queueReasoningDoneOnReasoningEnd(c *rbChatChunk) {
+func (s *responsesStream) queueReasoningDoneOnReasoningEnd(c *chatChunk) {
 	if !s.reasoningActive || s.reasoningDone {
 		return
 	}
-	if rbVisibleReasoning(c) {
+	if visibleReasoning(c) {
 		s.reasoningParts = append(s.reasoningParts, *c.reasoningContent)
 		return
 	}
@@ -442,13 +442,13 @@ func (s *rbResponsesStream) queueReasoningDoneOnReasoningEnd(c *rbChatChunk) {
 }
 
 // queueReasoningDone is _queue_reasoning_done_events.
-func (s *rbResponsesStream) queueReasoningDone() {
+func (s *responsesStream) queueReasoningDone() {
 	if !s.reasoningActive || s.reasoningDone {
 		return
 	}
 	text := strings.Join(s.reasoningParts, "")
 	if s.reasoningItemID == "" {
-		s.reasoningItemID = rbReasoningItemPrefix + rbNewUUID()
+		s.reasoningItemID = reasoningItemPrefix + newUUID()
 	}
 	index := s.reasoningOutputIndex()
 	s.pendingResponse = append(s.pendingResponse,
@@ -467,14 +467,14 @@ func (s *rbResponsesStream) queueReasoningDone() {
 
 // reserveWebSearchIndexes is _reserve_web_search_indexes: a search gets its output index when it
 // first appears; one that arrives finished is queued to stream.
-func (s *rbResponsesStream) reserveWebSearchIndexes(fields map[string]any) {
+func (s *responsesStream) reserveWebSearchIndexes(fields map[string]any) {
 	calls, _ := fields["web_search_calls"].([]map[string]any)
 	for _, item := range calls {
-		callID := strings.TrimPrefix(pyvalue.TextOr(item["id"], ""), "ws_")
+		callID := strings.TrimPrefix(jsonvalue.TextOr(item["id"], ""), "ws_")
 		if callID == "" {
 			continue
 		}
-		status, _ := pyvalue.Text(item["status"])
+		status, _ := jsonvalue.Text(item["status"])
 		index := s.toolOutputIndex(callID)
 		if _, seen := s.webSearchCalls[callID]; !seen && status != "in_progress" {
 			s.arrivedWebSearchIDs = append(s.arrivedWebSearchIDs, callID)
@@ -487,7 +487,7 @@ func (s *rbResponsesStream) reserveWebSearchIndexes(fields map[string]any) {
 }
 
 // queueArrivedWebSearchCalls is _queue_arrived_web_search_calls.
-func (s *rbResponsesStream) queueArrivedWebSearchCalls(c *rbChatChunk) {
+func (s *responsesStream) queueArrivedWebSearchCalls(c *chatChunk) {
 	if s.reasoningActive && !s.reasoningDone {
 		return
 	}
@@ -499,7 +499,7 @@ func (s *rbResponsesStream) queueArrivedWebSearchCalls(c *rbChatChunk) {
 	}
 	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
 	for _, call := range serverCalls {
-		claimed[pyvalue.TextOr(call["id"], "")] = true
+		claimed[jsonvalue.TextOr(call["id"], "")] = true
 	}
 	if c.toolCall != nil {
 		claimed[c.toolCall.id] = true
@@ -514,7 +514,7 @@ func (s *rbResponsesStream) queueArrivedWebSearchCalls(c *rbChatChunk) {
 }
 
 // webSearchEvents is _web_search_events.
-func (s *rbResponsesStream) webSearchEvents(callID string, item map[string]any) []map[string]any {
+func (s *responsesStream) webSearchEvents(callID string, item map[string]any) []map[string]any {
 	index := s.toolOutputIndex(callID)
 	events := []map[string]any{{
 		"type": "response.output_item.added", "output_index": index,
@@ -531,19 +531,19 @@ func (s *rbResponsesStream) webSearchEvents(callID string, item map[string]any) 
 }
 
 // queueMessageItemAndPartAdded is _queue_message_item_added_events.
-func (s *rbResponsesStream) queueMessageItemAndPartAdded() {
+func (s *responsesStream) queueMessageItemAndPartAdded() {
 	if !s.sentMessageItemAdded {
 		s.queueMessageItemAdded()
 	}
 	s.sentContentPartAdded = true
 	s.pendingResponse = append(s.pendingResponse, map[string]any{
 		"type": "response.content_part.added", "item_id": s.messageID(), "output_index": s.messageOutputIndex(),
-		"content_index": 0, "part": rbOutputText(""),
+		"content_index": 0, "part": outputText(""),
 	})
 }
 
 // queueMessageItemAdded is _queue_message_item_added_event.
-func (s *rbResponsesStream) queueMessageItemAdded() {
+func (s *responsesStream) queueMessageItemAdded() {
 	id := s.messageID()
 	s.sentMessageItemAdded = true
 	s.pendingResponse = append(s.pendingResponse, map[string]any{
@@ -554,12 +554,12 @@ func (s *rbResponsesStream) queueMessageItemAdded() {
 
 // queueChunkEvents is _queue_chunk_events with _transform_chat_completion_chunk_to_response_api_chunk:
 // reasoning, else text, else tool-call deltas.
-func (s *rbResponsesStream) queueChunkEvents(c *rbChatChunk) {
+func (s *responsesStream) queueChunkEvents(c *chatChunk) {
 	itemID := s.messageID()
 	switch {
-	case rbVisibleReasoning(c):
+	case visibleReasoning(c):
 		if s.reasoningItemID == "" {
-			s.reasoningItemID = rbReasoningItemPrefix + rbNewUUID()
+			s.reasoningItemID = reasoningItemPrefix + newUUID()
 		}
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.reasoning_summary_text.delta", "item_id": s.reasoningItemID,
@@ -590,7 +590,7 @@ func (s *rbResponsesStream) queueChunkEvents(c *rbChatChunk) {
 
 // toolCallID is _tool_call_id: a fragment without an id belongs to the call last opened at its
 // index, unless two calls opened there.
-func (s *rbResponsesStream) toolCallID(call *rbToolCallDelta) string {
+func (s *responsesStream) toolCallID(call *toolCallDelta) string {
 	if call.id != "" {
 		if existing, ok := s.toolCallIDByIndex[call.index]; ok && existing != call.id {
 			s.ambiguousIndexes[call.index] = true
@@ -606,16 +606,16 @@ func (s *rbResponsesStream) toolCallID(call *rbToolCallDelta) string {
 
 // toolItem is _tool_call_item_kwargs: a function_call (with the client's name and namespace) or a
 // custom_tool_call item.
-func (s *rbResponsesStream) toolItem(callID, name, arguments, status string) map[string]any {
+func (s *responsesStream) toolItem(callID, name, arguments, status string) map[string]any {
 	if s.customToolNames[name] {
 		input := ""
 		if status == "completed" {
-			input = rbUnwrapCustomToolArguments(arguments)
+			input = unwrapCustomToolArguments(arguments)
 		}
-		return map[string]any{"type": "custom_tool_call", "id": rbToolCallItemID("ctc", callID), "call_id": callID,
+		return map[string]any{"type": "custom_tool_call", "id": toolCallItemID("ctc", callID), "call_id": callID,
 			"name": name, "status": status, "input": input}
 	}
-	item := map[string]any{"type": "function_call", "id": rbToolCallItemID("fc", callID), "call_id": callID,
+	item := map[string]any{"type": "function_call", "id": toolCallItemID("fc", callID), "call_id": callID,
 		"name": name, "status": status, "arguments": arguments}
 	if tool, ok := s.returnedToolNames[name]; ok {
 		item["name"] = tool.name
@@ -626,11 +626,11 @@ func (s *rbResponsesStream) toolItem(callID, name, arguments, status string) map
 	return item
 }
 
-// queueArgumentDeltas splits arguments into deltas of rbArgumentDeltaSize characters.
-func (s *rbResponsesStream) queueArgumentDeltas(callID string, index int, arguments string) {
+// queueArgumentDeltas splits arguments into deltas of argumentDeltaSize characters.
+func (s *responsesStream) queueArgumentDeltas(callID string, index int, arguments string) {
 	runes := []rune(arguments)
-	for start := 0; start < len(runes); start += rbArgumentDeltaSize {
-		end := min(start+rbArgumentDeltaSize, len(runes))
+	for start := 0; start < len(runes); start += argumentDeltaSize {
+		end := min(start+argumentDeltaSize, len(runes))
 		s.pendingTool = append(s.pendingTool, map[string]any{
 			"type": "response.function_call_arguments.delta", "item_id": s.toolItemIDOf(callID),
 			"output_index": index, "delta": string(runes[start:end]),
@@ -638,7 +638,7 @@ func (s *rbResponsesStream) queueArgumentDeltas(callID string, index int, argume
 	}
 }
 
-func (s *rbResponsesStream) toolItemIDOf(callID string) string {
+func (s *responsesStream) toolItemIDOf(callID string) string {
 	if id, ok := s.toolItemIDs[callID]; ok {
 		return id
 	}
@@ -646,7 +646,7 @@ func (s *rbResponsesStream) toolItemIDOf(callID string) string {
 }
 
 // queueToolCallDeltaEvents is _queue_tool_call_delta_events.
-func (s *rbResponsesStream) queueToolCallDeltaEvents(calls []*rbToolCallDelta) {
+func (s *responsesStream) queueToolCallDeltaEvents(calls []*toolCallDelta) {
 	for _, call := range calls {
 		callID := s.toolCallID(call)
 		if callID == "" {
@@ -659,7 +659,7 @@ func (s *rbResponsesStream) queueToolCallDeltaEvents(calls []*rbToolCallDelta) {
 		if _, open := s.toolArguments[callID]; !open {
 			s.toolArguments[callID] = ""
 			item := s.toolItem(callID, call.name, "", "in_progress")
-			s.toolItemIDs[callID] = pyvalue.TextOr(item["id"], "")
+			s.toolItemIDs[callID] = jsonvalue.TextOr(item["id"], "")
 			s.pendingTool = append(s.pendingTool, map[string]any{"type": "response.output_item.added", "output_index": index, "item": item})
 		}
 		if call.arguments != "" {
@@ -671,24 +671,24 @@ func (s *rbResponsesStream) queueToolCallDeltaEvents(calls []*rbToolCallDelta) {
 
 // queueFinalToolCallDoneEvents is _queue_final_tool_call_done_events: every tool call and web
 // search of the finished message closes (or opens and closes) before the terminal event.
-func (s *rbResponsesStream) queueFinalToolCallDoneEvents(result *rbChatResult) {
+func (s *responsesStream) queueFinalToolCallDoneEvents(result *chatResult) {
 	if s.finalToolEventsDone {
 		return
 	}
 	s.finalToolEventsDone = true
 	serverIDs := map[string]bool{}
 	for _, call := range result.serverToolCalls {
-		serverIDs[pyvalue.TextOr(call["id"], "")] = true
+		serverIDs[jsonvalue.TextOr(call["id"], "")] = true
 	}
 	for _, call := range slices.Concat(result.serverToolCalls, result.toolCalls) {
-		callID := pyvalue.TextOr(call["id"], "")
+		callID := jsonvalue.TextOr(call["id"], "")
 		if callID == "" {
 			continue
 		}
 		index := s.toolOutputIndex(callID)
-		function, _ := pyvalue.Object(call["function"])
-		name := pyvalue.TextOr(function["name"], "")
-		arguments := rbSerializeToolArguments(function["arguments"])
+		function, _ := jsonvalue.Object(call["function"])
+		name := jsonvalue.TextOr(function["name"], "")
+		arguments := serializeToolArguments(function["arguments"])
 		if search, ok := s.webSearchCalls[callID]; ok {
 			if !s.queuedWebSearchCalls[callID] {
 				s.pendingTool = append(s.pendingTool, s.webSearchEvents(callID, search)...)
@@ -702,7 +702,7 @@ func (s *rbResponsesStream) queueFinalToolCallDoneEvents(result *rbChatResult) {
 		if _, streamed := s.toolItemIDs[callID]; !streamed {
 			s.toolArguments[callID] = ""
 			item := s.toolItem(callID, name, "", "in_progress")
-			s.toolItemIDs[callID] = pyvalue.TextOr(item["id"], "")
+			s.toolItemIDs[callID] = jsonvalue.TextOr(item["id"], "")
 			s.pendingTool = append(s.pendingTool, map[string]any{"type": "response.output_item.added", "output_index": index, "item": item})
 		}
 		final := arguments
@@ -724,7 +724,7 @@ func (s *rbResponsesStream) queueFinalToolCallDoneEvents(result *rbChatResult) {
 
 // defaultDoneEvent is return_default_done_events: the message item's closing events, one at a
 // time; nil once there are none left.
-func (s *rbResponsesStream) defaultDoneEvent(result *rbChatResult) map[string]any {
+func (s *responsesStream) defaultDoneEvent(result *chatResult) map[string]any {
 	text := ""
 	if result.content != nil {
 		text = *result.content
@@ -759,7 +759,7 @@ func (s *rbResponsesStream) defaultDoneEvent(result *rbChatResult) map[string]an
 		s.sentTextDone, s.sentContentPartDone, s.sentItemDone = true, true, true
 		content := []any{}
 		if s.sentContentPartAdded {
-			content = append(content, rbOutputText(text))
+			content = append(content, outputText(text))
 		}
 		if refusal != "" {
 			content = append(content, map[string]any{"type": "refusal", "refusal": refusal})
@@ -771,7 +771,7 @@ func (s *rbResponsesStream) defaultDoneEvent(result *rbChatResult) map[string]an
 }
 
 // queueRefusalEvents is _queue_refusal_events: the refusal streams as its own content part.
-func (s *rbResponsesStream) queueRefusalEvents(refusal string) {
+func (s *responsesStream) queueRefusalEvents(refusal string) {
 	id, index := s.messageID(), s.messageOutputIndex()
 	contentIndex := 0
 	if s.sentContentPartAdded {
@@ -788,20 +788,20 @@ func (s *rbResponsesStream) queueRefusalEvents(refusal string) {
 	)
 }
 
-// rbCombinedToolCall is _ToolCallAccumulator.
-type rbCombinedToolCall struct {
+// combinedToolCall is _ToolCallAccumulator.
+type combinedToolCall struct {
 	id        string
 	names     []string
 	arguments strings.Builder
 }
 
 // chatResult is stream_chunk_builder: the chunks the iterator received as one chat message.
-func (s *rbResponsesStream) chatResult() *rbChatResult {
+func (s *responsesStream) chatResult() *chatResult {
 	var content, reasoning, refusal strings.Builder
 	hasReasoning := false
 	fields := map[string]any{}
 	finish := ""
-	calls := map[int]*rbCombinedToolCall{}
+	calls := map[int]*combinedToolCall{}
 	var thinking []any
 	var thinkingParts []string
 	signature := ""
@@ -825,7 +825,7 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 		if tc := c.toolCall; tc != nil {
 			call := calls[tc.index]
 			if call == nil {
-				call = &rbCombinedToolCall{}
+				call = &combinedToolCall{}
 				calls[tc.index] = call
 			}
 			if tc.name != "" && tc.id != "" && call.id != "" && call.id != tc.id {
@@ -842,15 +842,15 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 		for _, block := range c.thinkingBlocks {
 			if block["type"] == "redacted_thinking" {
 				flushThinking()
-				if pyvalue.Truthy(block["data"]) {
+				if jsonvalue.Truthy(block["data"]) {
 					thinking = append(thinking, map[string]any{"type": "redacted_thinking", "data": block["data"]})
 				}
 				continue
 			}
-			if text, _ := pyvalue.Text(block["thinking"]); text != "" {
+			if text, _ := jsonvalue.Text(block["thinking"]); text != "" {
 				thinkingParts = append(thinkingParts, text)
 			}
-			if sig, _ := pyvalue.Text(block["signature"]); sig != "" {
+			if sig, _ := jsonvalue.Text(block["signature"]); sig != "" {
 				signature = sig
 				flushThinking()
 			}
@@ -859,7 +859,7 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 	flushThinking()
 
 	text := content.String()
-	result := &rbChatResult{
+	result := &chatResult{
 		id: s.responseID, content: &text, refusal: refusal.String(), thinkingBlocks: thinking,
 		finishReason: finish, usage: s.parser.usage,
 	}
@@ -883,21 +883,21 @@ func (s *rbResponsesStream) chatResult() *rbChatResult {
 	}
 	result.serverToolCalls, _ = fields["server_tool_calls"].([]map[string]any)
 	result.webSearchCalls, _ = fields["web_search_calls"].([]map[string]any)
-	result.stopReason, _ = pyvalue.Text(fields["stop_reason"])
+	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
 	return result
 }
 
 // streamedOutputIndex is _streamed_output_index; ok is false for an item that never streamed.
-func (s *rbResponsesStream) streamedOutputIndex(item map[string]any) (int, bool) {
+func (s *responsesStream) streamedOutputIndex(item map[string]any) (int, bool) {
 	switch item["type"] {
 	case "message":
 		return s.messageIndex, s.messageIndex >= 0
 	case "reasoning":
 		return s.reasoningIndex, s.reasoningIndex >= 0
 	}
-	callID := pyvalue.TextOr(item["call_id"], "")
+	callID := jsonvalue.TextOr(item["call_id"], "")
 	if callID == "" {
-		callID = strings.TrimPrefix(pyvalue.TextOr(item["id"], ""), "ws_")
+		callID = strings.TrimPrefix(jsonvalue.TextOr(item["id"], ""), "ws_")
 	}
 	index, ok := s.toolOutputIndexes[callID]
 	return index, ok
@@ -906,18 +906,18 @@ func (s *rbResponsesStream) streamedOutputIndex(item map[string]any) (int, bool)
 // outputWithStreamedItemIDs is _output_with_streamed_item_ids: the completed output carries the
 // ids the events announced, leaves out a message that never streamed and had no text, and lists
 // the items in the order they streamed.
-func (s *rbResponsesStream) outputWithStreamedItemIDs(output []any) []any {
+func (s *responsesStream) outputWithStreamedItemIDs(output []any) []any {
 	replaced := map[string]bool{}
 	var items []map[string]any
 	for _, o := range output {
-		item, _ := pyvalue.Object(o)
-		itemType, _ := pyvalue.Text(item["type"])
+		item, _ := jsonvalue.Object(o)
+		itemType, _ := jsonvalue.Text(item["type"])
 		streamedID := map[string]string{"message": s.messageItemID, "reasoning": s.reasoningItemID}[itemType]
 		if streamedID != "" && !replaced[itemType] {
 			replaced[itemType] = true
 			item["id"] = streamedID
 		}
-		if itemType == "message" && s.messageIndex < 0 && !rbHasVisiblePart(item) {
+		if itemType == "message" && s.messageIndex < 0 && !hasVisiblePart(item) {
 			continue
 		}
 		items = append(items, item)
@@ -942,12 +942,12 @@ func (s *rbResponsesStream) outputWithStreamedItemIDs(output []any) []any {
 	return aligned
 }
 
-// rbHasVisiblePart is whether any content part of a message has text or annotations.
-func rbHasVisiblePart(item map[string]any) bool {
-	parts, _ := pyvalue.Array(item["content"])
+// hasVisiblePart is whether any content part of a message has text or annotations.
+func hasVisiblePart(item map[string]any) bool {
+	parts, _ := jsonvalue.Array(item["content"])
 	for _, p := range parts {
-		part, _ := pyvalue.Object(p)
-		if pyvalue.Truthy(part["text"]) || pyvalue.Truthy(part["annotations"]) {
+		part, _ := jsonvalue.Object(p)
+		if jsonvalue.Truthy(part["text"]) || jsonvalue.Truthy(part["annotations"]) {
 			return true
 		}
 	}

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// mbToolResultTurnWith is LiteLLM's _tool_result_turn_with: a tool result whose second text block is textBlock.
-func mbToolResultTurnWith(textBlock string) string {
+// toolResultTurnWith is LiteLLM's _tool_result_turn_with: a tool result whose second text block is textBlock.
+func toolResultTurnWith(textBlock string) string {
 	return `[{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_log",
 	  "content": [{"type": "text", "text": "build ok"}, ` + textBlock + `, {"type": "text", "text": "done"}]}]}]`
 }
@@ -16,13 +16,13 @@ func mbToolResultTurnWith(textBlock string) string {
 func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
 	for name, block := range map[string]string{"null": `{"type": "text", "text": null}`, "number": `{"type": "text", "text": 7}`} {
 		t.Run("tool_result/"+name, func(t *testing.T) {
-			msg := mbRejected(t, mbRequest(t, `{"messages": `+mbToolResultTurnWith(block)+`}`))
+			msg := rejected(t, request(t, `{"messages": `+toolResultTurnWith(block)+`}`))
 			if want := "tool_result toolu_log: content[1].text must be a string, got " + name; msg != want {
 				t.Errorf("got %q, want %q", msg, want)
 			}
 		})
 		t.Run("user_text/"+name, func(t *testing.T) {
-			msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": "run the build"}, {"role": "assistant", "content": "on it"},
+			msg := rejected(t, request(t, `{"messages": [{"role": "user", "content": "run the build"}, {"role": "assistant", "content": "on it"},
 			  {"role": "user", "content": [{"type": "text", "text": "and test"}, `+block+`]}]}`))
 			if want := "messages[2].content[1].text must be a string, got " + name; msg != want {
 				t.Errorf("got %q, want %q", msg, want)
@@ -30,11 +30,11 @@ func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
 		})
 	}
 	t.Run("tool_result_without_id", func(t *testing.T) {
-		msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "content": [{"type": "text", "text": 1}]}]}]}`))
-		mbContains(t, msg, "tool_result: content[0].text must be a string, got number")
+		msg := rejected(t, request(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "content": [{"type": "text", "text": 1}]}]}]}`))
+		contains(t, msg, "tool_result: content[0].text must be a string, got number")
 	})
 	t.Run("assistant_text_is_not_checked", func(t *testing.T) {
-		mbTranslate(t, mbRequest(t, `{"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": [{"type": "text", "text": "a"}]}]}`))
+		mustTranslate(t, request(t, `{"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": [{"type": "text", "text": "a"}]}]}`))
 	})
 }
 
@@ -42,9 +42,9 @@ func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
 func TestMessagesBridgeManyMalformedTextsAnswerOneBoundedError(t *testing.T) {
 	toolUseID := "toolu_" + strings.Repeat("x", 4096)
 	blocks := strings.Repeat(`{"type": "text", "text": null}, `, 2047) + `{"type": "text", "text": null}`
-	msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "`+toolUseID+`",
+	msg := rejected(t, request(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "`+toolUseID+`",
 	  "content": [`+blocks+`]}]}]}`))
-	mbContains(t, msg, "tool_result "+toolUseID+": content[0].text must be a string, got null")
+	contains(t, msg, "tool_result "+toolUseID+": content[0].text must be a string, got null")
 	if n := strings.Count(msg, toolUseID); n != 1 {
 		t.Errorf("the id appears %d times", n)
 	}
@@ -52,7 +52,7 @@ func TestMessagesBridgeManyMalformedTextsAnswerOneBoundedError(t *testing.T) {
 
 // Ported from test_tool_result_text_block_without_text_still_reaches_the_model_as_empty_text.
 func TestMessagesBridgeToolResultTextWithoutTextIsEmpty(t *testing.T) {
-	mbSameJSON(t, mbInput(t, mbToolResultTurnWith(`{"type": "text"}`)),
+	sameJSON(t, input(t, toolResultTurnWith(`{"type": "text"}`)),
 		`[{"type": "function_call_output", "call_id": "toolu_log", "output": "build ok\n\ndone"}]`)
 }
 
@@ -68,7 +68,7 @@ func TestMessagesBridgeRoleValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if msg := mbRejected(t, mbRequest(t, `{"messages": `+tc.messages+`}`)); msg != tc.want {
+			if msg := rejected(t, request(t, `{"messages": `+tc.messages+`}`)); msg != tc.want {
 				t.Errorf("got  %q\nwant %q", msg, tc.want)
 			}
 		})
@@ -83,10 +83,10 @@ func TestMessagesBridgeMalformedRequestAnswers400(t *testing.T) {
 		"tool_choice_not_object": `{"tool_choice": "auto"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			mbRejected(t, mbRequest(t, fields))
+			rejected(t, request(t, fields))
 		})
 	}
 	t.Run("nil_body", func(t *testing.T) {
-		mbRejected(t, nil)
+		rejected(t, nil)
 	})
 }

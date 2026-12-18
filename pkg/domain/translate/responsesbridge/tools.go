@@ -6,27 +6,27 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Responses API tools and tool_choice into their Chat Completions form (LiteLLM's
 // transform_responses_api_tools_to_chat_completion_tools, custom_tools.py and _transform_tool_choice).
 
 const (
-	rbNamespaceDescriptionSeparator = "\n\n"
-	rbMaxToolNameLength             = 64
-	rbToolNameHashLength            = 8
+	namespaceDescriptionSeparator = "\n\n"
+	maxToolNameLength             = 64
+	toolNameHashLength            = 8
 )
 
-// rbNamespaceMember is a function tool that a namespace tool holds.
-type rbNamespaceMember struct {
+// namespaceMember is a function tool that a namespace tool holds.
+type namespaceMember struct {
 	namespace string
 	name      string
 }
 
-// rbToolPlan is the Chat Completions form of a request's tools, with the name maps the history and
+// toolPlan is the Chat Completions form of a request's tools, with the name maps the history and
 // the response need.
-type rbToolPlan struct {
+type toolPlan struct {
 	chatTools        []map[string]any
 	webSearchOptions map[string]any
 	customNames      map[string]bool
@@ -35,61 +35,61 @@ type rbToolPlan struct {
 	// selfNamedMembers holds namespaces that contain a function of their own name.
 	selfNamedMembers map[string]bool
 	// returnedMembers maps a name the model may call back to the namespace member it stands for.
-	returnedMembers map[string]rbNamespaceMember
+	returnedMembers map[string]namespaceMember
 }
 
-func rbQualifiedMemberName(namespace, name string) string {
+func qualifiedMemberName(namespace, name string) string {
 	return namespace + "__" + name
 }
 
-// rbTruncateToolName is truncate_tool_name: names over 64 characters keep a 55-character prefix and
+// truncateToolName is truncate_tool_name: names over 64 characters keep a 55-character prefix and
 // an 8-character hash of the whole name.
-func rbTruncateToolName(name string) string {
-	if len(name) <= rbMaxToolNameLength {
+func truncateToolName(name string) string {
+	if len(name) <= maxToolNameLength {
 		return name
 	}
 	sum := sha256.Sum256([]byte(name))
-	prefix := rbMaxToolNameLength - rbToolNameHashLength - 1
-	return name[:prefix] + "_" + hex.EncodeToString(sum[:])[:rbToolNameHashLength]
+	prefix := maxToolNameLength - toolNameHashLength - 1
+	return name[:prefix] + "_" + hex.EncodeToString(sum[:])[:toolNameHashLength]
 }
 
-func rbChatMemberName(namespace, name string) string {
-	return rbTruncateToolName(rbQualifiedMemberName(namespace, name))
+func chatMemberName(namespace, name string) string {
+	return truncateToolName(qualifiedMemberName(namespace, name))
 }
 
-func rbToolObjects(v any) []map[string]any {
-	list, _ := pyvalue.Array(v)
+func toolObjects(v any) []map[string]any {
+	list, _ := jsonvalue.Array(v)
 	var out []map[string]any
 	for _, t := range list {
-		if m, ok := pyvalue.Object(t); ok {
+		if m, ok := jsonvalue.Object(t); ok {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// rbNamespaceEntries lists (namespace, member) for every function tool inside a namespace tool.
-func rbNamespaceEntries(tools []map[string]any) []rbNamespaceMember {
-	var out []rbNamespaceMember
+// namespaceEntries lists (namespace, member) for every function tool inside a namespace tool.
+func namespaceEntries(tools []map[string]any) []namespaceMember {
+	var out []namespaceMember
 	for _, tool := range tools {
 		if tool["type"] != "namespace" {
 			continue
 		}
-		ns := pyvalue.TextOr(tool["name"], "")
-		for _, member := range rbToolObjects(tool["tools"]) {
+		ns := jsonvalue.TextOr(tool["name"], "")
+		for _, member := range toolObjects(tool["tools"]) {
 			if member["type"] == "function" {
-				out = append(out, rbNamespaceMember{ns, pyvalue.TextOr(member["name"], "")})
+				out = append(out, namespaceMember{ns, jsonvalue.TextOr(member["name"], "")})
 			}
 		}
 	}
 	return out
 }
 
-func rbValidatedAllowedCallers(v any) ([]any, error) {
+func validatedAllowedCallers(v any) ([]any, error) {
 	if v == nil {
 		return nil, nil
 	}
-	list, ok := pyvalue.Array(v)
+	list, ok := jsonvalue.Array(v)
 	if ok {
 		for _, e := range list {
 			if _, isStr := e.(string); !isStr {
@@ -99,23 +99,23 @@ func rbValidatedAllowedCallers(v any) ([]any, error) {
 		}
 	}
 	if !ok {
-		return nil, rbInvalidRequest("allowed_callers must be a list of strings", "")
+		return nil, invalidRequest("allowed_callers must be a list of strings", "")
 	}
 	return list, nil
 }
 
-func rbValidatedDeferLoading(v any) (bool, error) {
+func validatedDeferLoading(v any) (bool, error) {
 	if v == nil {
 		return false, nil
 	}
 	b, ok := v.(bool)
 	if !ok {
-		return false, rbInvalidRequest("defer_loading must be a boolean", "")
+		return false, invalidRequest("defer_loading must be a boolean", "")
 	}
 	return b, nil
 }
 
-func rbFunctionChatTool(function map[string]any, allowedCallers []any, deferred bool) map[string]any {
+func functionChatTool(function map[string]any, allowedCallers []any, deferred bool) map[string]any {
 	tool := map[string]any{"type": "function", "function": function}
 	if allowedCallers != nil {
 		tool["allowed_callers"] = allowedCallers
@@ -126,30 +126,30 @@ func rbFunctionChatTool(function map[string]any, allowedCallers []any, deferred 
 	return tool
 }
 
-func rbCustomToolGrammarSuffix(format any) string {
-	f, ok := pyvalue.Object(format)
+func customToolGrammarSuffix(format any) string {
+	f, ok := jsonvalue.Object(format)
 	if !ok {
 		return ""
 	}
-	definition, _ := pyvalue.Text(f["definition"])
+	definition, _ := jsonvalue.Text(f["definition"])
 	if definition == "" {
 		return ""
 	}
-	syntax, _ := pyvalue.Text(f["syntax"])
+	syntax, _ := jsonvalue.Text(f["syntax"])
 	return "\n\nFormat:\n```" + syntax + "\n" + definition + "\n```"
 }
 
-// rbCustomToFunctionTool is convert_custom_tool_to_function_tool: the model fills a single
+// customToFunctionTool is convert_custom_tool_to_function_tool: the model fills a single
 // "content" string, and the grammar is written into the description.
-func rbCustomToFunctionTool(tool map[string]any) (map[string]any, error) {
-	name, _ := pyvalue.Text(tool["name"])
-	description, _ := pyvalue.Text(tool["description"])
-	description += rbCustomToolGrammarSuffix(tool["format"])
-	callers, err := rbValidatedAllowedCallers(tool["allowed_callers"])
+func customToFunctionTool(tool map[string]any) (map[string]any, error) {
+	name, _ := jsonvalue.Text(tool["name"])
+	description, _ := jsonvalue.Text(tool["description"])
+	description += customToolGrammarSuffix(tool["format"])
+	callers, err := validatedAllowedCallers(tool["allowed_callers"])
 	if err != nil {
 		return nil, err
 	}
-	deferred, err := rbValidatedDeferLoading(tool["defer_loading"])
+	deferred, err := validatedDeferLoading(tool["defer_loading"])
 	if err != nil {
 		return nil, err
 	}
@@ -167,11 +167,11 @@ func rbCustomToFunctionTool(tool map[string]any) (map[string]any, error) {
 			"required": []any{"content"},
 		},
 	}
-	return rbFunctionChatTool(function, callers, deferred), nil
+	return functionChatTool(function, callers, deferred), nil
 }
 
-func rbObjectParameters(v any) map[string]any {
-	params, _ := pyvalue.Object(pyvalue.Clone(v))
+func objectParameters(v any) map[string]any {
+	params, _ := jsonvalue.Object(jsonvalue.Clone(v))
 	if params == nil {
 		params = map[string]any{}
 	}
@@ -181,35 +181,35 @@ func rbObjectParameters(v any) map[string]any {
 	return params
 }
 
-func rbFunctionToolToChat(tool map[string]any) (map[string]any, error) {
+func functionToolToChat(tool map[string]any) (map[string]any, error) {
 	chat := map[string]any{
 		"type": "function",
 		"function": map[string]any{
-			"name":        pyvalue.TextOr(tool["name"], ""),
-			"description": pyvalue.TextOr(tool["description"], ""),
-			"parameters":  rbObjectParameters(tool["parameters"]),
-			"strict":      pyvalue.Truthy(tool["strict"]),
+			"name":        jsonvalue.TextOr(tool["name"], ""),
+			"description": jsonvalue.TextOr(tool["description"], ""),
+			"parameters":  objectParameters(tool["parameters"]),
+			"strict":      jsonvalue.Truthy(tool["strict"]),
 		},
 	}
-	if pyvalue.Truthy(tool["cache_control"]) {
-		chat["cache_control"] = pyvalue.Clone(tool["cache_control"])
+	if jsonvalue.Truthy(tool["cache_control"]) {
+		chat["cache_control"] = jsonvalue.Clone(tool["cache_control"])
 	}
-	deferred, err := rbValidatedDeferLoading(tool["defer_loading"])
+	deferred, err := validatedDeferLoading(tool["defer_loading"])
 	if err != nil {
 		return nil, err
 	}
 	if deferred {
 		chat["defer_loading"] = true
 	}
-	callers, err := rbValidatedAllowedCallers(tool["allowed_callers"])
+	callers, err := validatedAllowedCallers(tool["allowed_callers"])
 	if err != nil {
 		return nil, err
 	}
 	if len(callers) > 0 {
 		chat["allowed_callers"] = callers
 	}
-	if pyvalue.Truthy(tool["input_examples"]) {
-		chat["input_examples"] = pyvalue.Clone(tool["input_examples"])
+	if jsonvalue.Truthy(tool["input_examples"]) {
+		chat["input_examples"] = jsonvalue.Clone(tool["input_examples"])
 	}
 	if v, ok := tool["eager_input_streaming"]; ok && v != nil {
 		chat["eager_input_streaming"] = v
@@ -217,27 +217,27 @@ func rbFunctionToolToChat(tool map[string]any) (map[string]any, error) {
 	return chat, nil
 }
 
-func rbNamespaceToChat(tool map[string]any) ([]map[string]any, error) {
-	ns := pyvalue.TextOr(tool["name"], "")
-	nsDescription := pyvalue.TextOr(tool["description"], "")
+func namespaceToChat(tool map[string]any) ([]map[string]any, error) {
+	ns := jsonvalue.TextOr(tool["name"], "")
+	nsDescription := jsonvalue.TextOr(tool["description"], "")
 	var out []map[string]any
-	for _, member := range rbToolObjects(tool["tools"]) {
+	for _, member := range toolObjects(tool["tools"]) {
 		memberType := member["type"]
 		if memberType != "function" && memberType != "custom" {
 			continue
 		}
-		raw := pyvalue.TextOr(member["description"], "")
+		raw := jsonvalue.TextOr(member["description"], "")
 		description := raw
 		switch {
 		case nsDescription != "" && raw != "":
-			description = nsDescription + rbNamespaceDescriptionSeparator + raw
+			description = nsDescription + namespaceDescriptionSeparator + raw
 		case nsDescription != "":
 			description = nsDescription
 		}
 		if memberType == "custom" {
-			custom := pyvalue.CloneObject(member)
+			custom := jsonvalue.CloneObject(member)
 			custom["description"] = description
-			chat, err := rbCustomToFunctionTool(custom)
+			chat, err := customToFunctionTool(custom)
 			if err != nil {
 				return nil, err
 			}
@@ -245,48 +245,48 @@ func rbNamespaceToChat(tool map[string]any) ([]map[string]any, error) {
 			continue
 		}
 		function := map[string]any{
-			"name":        rbChatMemberName(ns, pyvalue.TextOr(member["name"], "")),
+			"name":        chatMemberName(ns, jsonvalue.TextOr(member["name"], "")),
 			"description": description,
-			"parameters":  rbObjectParameters(member["parameters"]),
-			"strict":      pyvalue.Truthy(member["strict"]),
+			"parameters":  objectParameters(member["parameters"]),
+			"strict":      jsonvalue.Truthy(member["strict"]),
 		}
-		callers, err := rbValidatedAllowedCallers(member["allowed_callers"])
+		callers, err := validatedAllowedCallers(member["allowed_callers"])
 		if err != nil {
 			return nil, err
 		}
-		deferred, err := rbValidatedDeferLoading(member["defer_loading"])
+		deferred, err := validatedDeferLoading(member["defer_loading"])
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, rbFunctionChatTool(function, callers, deferred))
+		out = append(out, functionChatTool(function, callers, deferred))
 	}
 	return out, nil
 }
 
-// rbPlanTools converts the request's tools. tool_search and MCP tools are left out of this port and
+// planTools converts the request's tools. tool_search and MCP tools are left out of this port and
 // rejected.
-func rbPlanTools(raw any) (*rbToolPlan, error) {
-	tools := rbToolObjects(raw)
-	plan := &rbToolPlan{
+func planTools(raw any) (*toolPlan, error) {
+	tools := toolObjects(raw)
+	plan := &toolPlan{
 		customNames:      map[string]bool{},
 		memberChatNames:  map[string]string{},
 		selfNamedMembers: map[string]bool{},
-		returnedMembers:  map[string]rbNamespaceMember{},
+		returnedMembers:  map[string]namespaceMember{},
 	}
-	entries := rbNamespaceEntries(tools)
+	entries := namespaceEntries(tools)
 	for _, e := range entries {
-		plan.memberChatNames[rbQualifiedMemberName(e.namespace, e.name)] = rbChatMemberName(e.namespace, e.name)
+		plan.memberChatNames[qualifiedMemberName(e.namespace, e.name)] = chatMemberName(e.namespace, e.name)
 		if e.namespace == e.name {
 			plan.selfNamedMembers[e.namespace] = true
 		}
 	}
-	if err := rbValidateNamespaceCollisions(tools, plan.memberChatNames); err != nil {
+	if err := validateNamespaceCollisions(tools, plan.memberChatNames); err != nil {
 		return nil, err
 	}
 	topLevel := map[string]bool{}
 	for _, tool := range tools {
 		if tool["type"] == "function" {
-			topLevel[pyvalue.TextOr(tool["name"], "")] = true
+			topLevel[jsonvalue.TextOr(tool["name"], "")] = true
 		}
 	}
 	unqualified := map[string]int{}
@@ -294,7 +294,7 @@ func rbPlanTools(raw any) (*rbToolPlan, error) {
 		unqualified[e.name]++
 	}
 	for _, e := range entries {
-		plan.returnedMembers[rbChatMemberName(e.namespace, e.name)] = e
+		plan.returnedMembers[chatMemberName(e.namespace, e.name)] = e
 		if unqualified[e.name] == 1 && !topLevel[e.name] {
 			if _, taken := plan.returnedMembers[e.name]; !taken {
 				plan.returnedMembers[e.name] = e
@@ -304,25 +304,25 @@ func rbPlanTools(raw any) (*rbToolPlan, error) {
 	for _, tool := range tools {
 		switch tool["type"] {
 		case "function":
-			chat, err := rbFunctionToolToChat(tool)
+			chat, err := functionToolToChat(tool)
 			if err != nil {
 				return nil, err
 			}
 			plan.chatTools = append(plan.chatTools, chat)
 		case "custom":
-			plan.customNames[pyvalue.TextOr(tool["name"], "")] = true
-			chat, err := rbCustomToFunctionTool(tool)
+			plan.customNames[jsonvalue.TextOr(tool["name"], "")] = true
+			chat, err := customToFunctionTool(tool)
 			if err != nil {
 				return nil, err
 			}
 			plan.chatTools = append(plan.chatTools, chat)
 		case "namespace":
-			for _, member := range rbToolObjects(tool["tools"]) {
+			for _, member := range toolObjects(tool["tools"]) {
 				if member["type"] == "custom" {
-					plan.customNames[pyvalue.TextOr(member["name"], "")] = true
+					plan.customNames[jsonvalue.TextOr(member["name"], "")] = true
 				}
 			}
-			chats, err := rbNamespaceToChat(tool)
+			chats, err := namespaceToChat(tool)
 			if err != nil {
 				return nil, err
 			}
@@ -330,29 +330,29 @@ func rbPlanTools(raw any) (*rbToolPlan, error) {
 		case "web_search", "web_search_preview":
 			plan.webSearchOptions = map[string]any{
 				"search_context_size": tool["search_context_size"],
-				"user_location":       rbTruthyOrNil(tool["user_location"]),
+				"user_location":       truthyOrNil(tool["user_location"]),
 			}
 		case "computer_use", "image_generation", "local_shell", "shell":
 			// No Chat Completions form: LiteLLM drops them.
 		case "mcp":
-			return nil, rbExcluded("The mcp tool", "tools")
+			return nil, excluded("The mcp tool", "tools")
 		case "tool_search":
-			return nil, rbExcluded("The tool_search tool", "tools")
+			return nil, excluded("The tool_search tool", "tools")
 		default:
-			plan.chatTools = append(plan.chatTools, pyvalue.CloneObject(tool))
+			plan.chatTools = append(plan.chatTools, jsonvalue.CloneObject(tool))
 		}
 	}
 	return plan, nil
 }
 
-func rbTruthyOrNil(v any) any {
-	if pyvalue.Truthy(v) {
-		return pyvalue.Clone(v)
+func truthyOrNil(v any) any {
+	if jsonvalue.Truthy(v) {
+		return jsonvalue.Clone(v)
 	}
 	return nil
 }
 
-func rbValidateNamespaceCollisions(tools []map[string]any, memberChatNames map[string]string) error {
+func validateNamespaceCollisions(tools []map[string]any, memberChatNames map[string]string) error {
 	flattened := map[string]bool{}
 	counts := map[string]int{}
 	for qualified, chat := range memberChatNames {
@@ -365,13 +365,13 @@ func rbValidateNamespaceCollisions(tools []map[string]any, memberChatNames map[s
 		if tool["type"] != "function" {
 			continue
 		}
-		if name := pyvalue.TextOr(tool["name"], ""); flattened[name] && !slices.Contains(conflicting, name) {
+		if name := jsonvalue.TextOr(tool["name"], ""); flattened[name] && !slices.Contains(conflicting, name) {
 			conflicting = append(conflicting, name)
 		}
 	}
 	if len(conflicting) > 0 {
 		slices.Sort(conflicting)
-		return rbInvalidRequest("Top-level function names conflict with flattened namespace tools: "+
+		return invalidRequest("Top-level function names conflict with flattened namespace tools: "+
 			strings.Join(conflicting, ", "), "tools")
 	}
 	var shared []string
@@ -382,20 +382,20 @@ func rbValidateNamespaceCollisions(tools []map[string]any, memberChatNames map[s
 	}
 	if len(shared) > 0 {
 		slices.Sort(shared)
-		return rbInvalidRequest("Flattened namespace tools share a name: "+strings.Join(shared, ", "), "tools")
+		return invalidRequest("Flattened namespace tools share a name: "+strings.Join(shared, ", "), "tools")
 	}
 	return nil
 }
 
-// rbTransformToolChoice is _transform_tool_choice: a Responses tool_choice in Chat Completions form.
-func rbTransformToolChoice(choice any) any {
+// transformToolChoice is _transform_tool_choice: a Responses tool_choice in Chat Completions form.
+func transformToolChoice(choice any) any {
 	switch c := choice.(type) {
 	case string:
 		return c
 	case map[string]any:
-		if fn, ok := pyvalue.Object(c["function"]); ok {
-			if _, named := pyvalue.Text(fn["name"]); named {
-				return pyvalue.Clone(c)
+		if fn, ok := jsonvalue.Object(c["function"]); ok {
+			if _, named := jsonvalue.Text(fn["name"]); named {
+				return jsonvalue.Clone(c)
 			}
 		}
 		switch c["type"] {
@@ -404,15 +404,15 @@ func rbTransformToolChoice(choice any) any {
 		case "required", "tool", "any":
 			return "required"
 		case "function":
-			if name, ok := pyvalue.Text(c["name"]); ok && name != "" {
+			if name, ok := jsonvalue.Text(c["name"]); ok && name != "" {
 				return map[string]any{"type": "function", "function": map[string]any{"name": name}}
 			}
 			return "required"
 		case "custom":
-			name, _ := pyvalue.Text(c["name"])
+			name, _ := jsonvalue.Text(c["name"])
 			if name == "" {
-				if custom, ok := pyvalue.Object(c["custom"]); ok {
-					name, _ = pyvalue.Text(custom["name"])
+				if custom, ok := jsonvalue.Object(c["custom"]); ok {
+					name, _ = jsonvalue.Text(custom["name"])
 				}
 			}
 			if name != "" {
@@ -420,17 +420,17 @@ func rbTransformToolChoice(choice any) any {
 			}
 			return "required"
 		}
-		return pyvalue.Clone(c)
+		return jsonvalue.Clone(c)
 	}
 	return choice
 }
 
-// rbChatToolChoice maps a forced namespace member to the name the model sees.
-func (p *rbToolPlan) rbChatToolChoice(choice any) any {
-	chat := rbTransformToolChoice(choice)
-	if m, ok := pyvalue.Object(chat); ok && m["type"] == "function" {
-		if fn, ok := pyvalue.Object(m["function"]); ok {
-			if name, ok := pyvalue.Text(fn["name"]); ok {
+// chatToolChoice maps a forced namespace member to the name the model sees.
+func (p *toolPlan) chatToolChoice(choice any) any {
+	chat := transformToolChoice(choice)
+	if m, ok := jsonvalue.Object(chat); ok && m["type"] == "function" {
+		if fn, ok := jsonvalue.Object(m["function"]); ok {
+			if name, ok := jsonvalue.Text(fn["name"]); ok {
 				if mapped, ok := p.memberChatNames[name]; ok {
 					name = mapped
 				}

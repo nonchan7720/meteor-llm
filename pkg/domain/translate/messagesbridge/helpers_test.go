@@ -14,14 +14,14 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
-// mbModel is the upstream model of the requests LiteLLM's tests build with _make_request.
-const mbModel = "openai.gpt-5.1-codex"
+// model is the upstream model of the requests LiteLLM's tests build with _make_request.
+const model = "openai.gpt-5.1-codex"
 
-// mbAbsent is the expected value of a field the translation must leave out.
-const mbAbsent = "<absent>"
+// absent is the expected value of a field the translation must leave out.
+const absent = "<absent>"
 
-// mbDecode decodes s as the proxy does, numbers as json.Number.
-func mbDecode(t *testing.T, s string) any {
+// decode decodes s as the proxy does, numbers as json.Number.
+func decode(t *testing.T, s string) any {
 	t.Helper()
 	d := json.NewDecoder(strings.NewReader(s))
 	d.UseNumber()
@@ -32,17 +32,17 @@ func mbDecode(t *testing.T, s string) any {
 	return v
 }
 
-func mbObject(t *testing.T, s string) map[string]any {
+func object(t *testing.T, s string) map[string]any {
 	t.Helper()
-	m, ok := mbDecode(t, s).(map[string]any)
+	m, ok := decode(t, s).(map[string]any)
 	if !ok {
 		t.Fatalf("not a JSON object: %s", s)
 	}
 	return m
 }
 
-// mbCanon is v as compact JSON with sorted keys and plain numbers, so values compare as JSON.
-func mbCanon(t *testing.T, v any) string {
+// canon is v as compact JSON with sorted keys and plain numbers, so values compare as JSON.
+func canon(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -59,41 +59,41 @@ func mbCanon(t *testing.T, v any) string {
 	return string(b)
 }
 
-// mbSameJSON fails the test unless got equals the JSON want.
-func mbSameJSON(t *testing.T, got any, want string) {
+// sameJSON fails the test unless got equals the JSON want.
+func sameJSON(t *testing.T, got any, want string) {
 	t.Helper()
-	if g, w := mbCanon(t, got), mbCanon(t, mbDecode(t, want)); g != w {
+	if g, w := canon(t, got), canon(t, decode(t, want)); g != w {
 		t.Errorf("got  %s\nwant %s", g, w)
 	}
 }
 
-// mbRequest is LiteLLM's _make_request: a one-turn request with the given top-level fields.
-func mbRequest(t *testing.T, fields string) map[string]any {
+// request is LiteLLM's _make_request: a one-turn request with the given top-level fields.
+func request(t *testing.T, fields string) map[string]any {
 	t.Helper()
-	body := mbObject(t, `{"model": "openai.gpt-5.1-codex", "messages": [{"role": "user", "content": "hello"}], "max_tokens": 1024}`)
+	body := object(t, `{"model": "openai.gpt-5.1-codex", "messages": [{"role": "user", "content": "hello"}], "max_tokens": 1024}`)
 	if fields != "" {
-		maps.Copy(body, mbObject(t, fields))
+		maps.Copy(body, object(t, fields))
 	}
 	return body
 }
 
-// mbTranslate translates body and fails the test on an error.
-func mbTranslate(t *testing.T, body map[string]any) map[string]any {
+// mustTranslate translates body and fails the test on an error.
+func mustTranslate(t *testing.T, body map[string]any) map[string]any {
 	t.Helper()
-	out, err := messagesbridge.ToResponsesRequest(body, mbModel, translate.RequestOptions{})
+	out, err := messagesbridge.ToResponsesRequest(body, model, translate.RequestOptions{})
 	if err != nil {
 		t.Fatalf("ToResponsesRequest: %v", err)
 	}
 	return out
 }
 
-// mbField checks out[key] against want, or that it is left out when want is mbAbsent.
-func mbField(t *testing.T, out map[string]any, key, want string) {
+// field checks out[key] against want, or that it is left out when want is absent.
+func field(t *testing.T, out map[string]any, key, want string) {
 	t.Helper()
 	got, ok := out[key]
-	if want == mbAbsent {
+	if want == absent {
 		if ok {
-			t.Errorf("%s: got %s, want it left out", key, mbCanon(t, got))
+			t.Errorf("%s: got %s, want it left out", key, canon(t, got))
 		}
 		return
 	}
@@ -101,19 +101,19 @@ func mbField(t *testing.T, out map[string]any, key, want string) {
 		t.Errorf("%s: left out, want %s", key, want)
 		return
 	}
-	mbSameJSON(t, got, want)
+	sameJSON(t, got, want)
 }
 
-// mbInput is the Responses input the messages (a JSON list) translate to.
-func mbInput(t *testing.T, messages string) any {
+// input is the Responses input the messages (a JSON list) translate to.
+func input(t *testing.T, messages string) any {
 	t.Helper()
-	return mbTranslate(t, mbRequest(t, `{"messages": `+messages+`}`))["input"]
+	return mustTranslate(t, request(t, `{"messages": `+messages+`}`))["input"]
 }
 
-// mbRejected translates body, expects a 400 HTTPError and returns its message.
-func mbRejected(t *testing.T, body map[string]any) string {
+// rejected translates body, expects a 400 HTTPError and returns its message.
+func rejected(t *testing.T, body map[string]any) string {
 	t.Helper()
-	_, err := messagesbridge.ToResponsesRequest(body, mbModel, translate.RequestOptions{})
+	_, err := messagesbridge.ToResponsesRequest(body, model, translate.RequestOptions{})
 	httpErr, ok := errors.AsType[*hook.HTTPError](err)
 	if !ok {
 		t.Fatalf("want a *hook.HTTPError, got %v", err)
@@ -128,8 +128,8 @@ func mbRejected(t *testing.T, body map[string]any) string {
 	return msg
 }
 
-// mbContains fails the test unless s contains every part.
-func mbContains(t *testing.T, s string, parts ...string) {
+// contains fails the test unless s contains every part.
+func contains(t *testing.T, s string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
 		if !strings.Contains(s, p) {
@@ -138,37 +138,37 @@ func mbContains(t *testing.T, s string, parts ...string) {
 	}
 }
 
-// mbItems is the input items of one JSON list as objects.
-func mbItems(t *testing.T, v any) []map[string]any {
+// items is the input items of one JSON list as objects.
+func items(t *testing.T, v any) []map[string]any {
 	t.Helper()
 	list, ok := v.([]any)
 	if !ok {
-		t.Fatalf("not a list: %s", mbCanon(t, v))
+		t.Fatalf("not a list: %s", canon(t, v))
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok {
-			t.Fatalf("not an object: %s", mbCanon(t, item))
+			t.Fatalf("not an object: %s", canon(t, item))
 		}
 		out = append(out, m)
 	}
 	return out
 }
 
-// mbTypes is the "type" of each item.
-func mbTypes(t *testing.T, v any) []string {
+// types is the "type" of each item.
+func types(t *testing.T, v any) []string {
 	t.Helper()
 	var out []string
-	for _, item := range mbItems(t, v) {
+	for _, item := range items(t, v) {
 		s, _ := item["type"].(string)
 		out = append(out, s)
 	}
 	return out
 }
 
-// mbSortRequired sorts every "required" list in v, the order Go maps cannot keep.
-func mbSortRequired(v any) any {
+// sortRequired sorts every "required" list in v, the order Go maps cannot keep.
+func sortRequired(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -187,13 +187,13 @@ func mbSortRequired(v any) any {
 				out[k] = sorted
 				continue
 			}
-			out[k] = mbSortRequired(val)
+			out[k] = sortRequired(val)
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = mbSortRequired(val)
+			out[i] = sortRequired(val)
 		}
 		return out
 	default:

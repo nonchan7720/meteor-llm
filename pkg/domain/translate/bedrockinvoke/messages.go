@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // billingHeaderPrefix starts the system block Claude Code bills by, which Bedrock refuses.
@@ -27,8 +27,8 @@ func withoutBillingHeader(system any) any {
 		var kept []any
 		for _, b := range s {
 			if m, ok := b.(map[string]any); ok {
-				text, _ := pyvalue.Get(m, "text", "").(string)
-				if pyvalue.Get(m, "type", "") == "text" && strings.HasPrefix(text, billingHeaderPrefix) {
+				text, _ := jsonvalue.Get(m, "text", "").(string)
+				if jsonvalue.Get(m, "type", "") == "text" && strings.HasPrefix(text, billingHeaderPrefix) {
 					continue
 				}
 			}
@@ -55,7 +55,7 @@ func systemBlocks(v any) []any {
 	return []any{v}
 }
 
-func isSystemMessage(m any) bool { return pyvalue.Map(m)["role"] == "system" }
+func isSystemMessage(m any) bool { return jsonvalue.Map(m)["role"] == "system" }
 
 // normalizeSystemMessages moves the leading system messages into the system prompt and, on a model that
 // takes no system message mid-conversation, turns the others into user turns, placed after the tool
@@ -76,7 +76,7 @@ func normalizeSystemMessages(c capabilities, req map[string]any) {
 	req["messages"] = remaining
 	system := systemBlocks(req["system"])
 	for _, m := range messages[:leading] {
-		system = append(system, systemBlocks(pyvalue.Map(m)["content"])...)
+		system = append(system, systemBlocks(jsonvalue.Map(m)["content"])...)
 	}
 	if filtered, ok := withoutBillingHeader(system).([]any); ok && len(filtered) > 0 {
 		req["system"] = filtered
@@ -119,7 +119,7 @@ func convertSystemTurns(messages []any) []any {
 	for i, m := range ordered {
 		if isSystemMessage(m) {
 			content := []any{map[string]any{"type": "text", "text": convertedSystemNote}}
-			m = map[string]any{"role": "user", "content": append(content, systemBlocks(pyvalue.Map(m)["content"])...)}
+			m = map[string]any{"role": "user", "content": append(content, systemBlocks(jsonvalue.Map(m)["content"])...)}
 		}
 		out[i] = m
 	}
@@ -127,9 +127,9 @@ func convertSystemTurns(messages []any) []any {
 }
 
 func opensWithToolResults(m any) bool {
-	msg := pyvalue.Map(m)
-	content := pyvalue.List(msg["content"])
-	return msg["role"] == "user" && len(content) > 0 && pyvalue.Map(content[0])["type"] == "tool_result"
+	msg := jsonvalue.Map(m)
+	content := jsonvalue.List(msg["content"])
+	return msg["role"] == "user" && len(content) > 0 && jsonvalue.Map(content[0])["type"] == "tool_result"
 }
 
 // withContent is messages with the content blocks of each message rewritten by blocks, which returns the
@@ -161,7 +161,7 @@ func withContent(messages []any, blocks func(msg map[string]any, content []any) 
 func withoutAdvisorExchanges(messages []any) []any {
 	return withContent(messages, func(msg map[string]any, content []any) ([]any, bool) {
 		ids := map[string]bool{}
-		for _, b := range pyvalue.Maps(content) {
+		for _, b := range jsonvalue.Maps(content) {
 			if id, ok := b["id"].(string); ok && b["type"] == "server_tool_use" && b["name"] == "advisor" {
 				ids[id] = true
 			}
@@ -171,7 +171,7 @@ func withoutAdvisorExchanges(messages []any) []any {
 		}
 		var kept []any
 		for _, b := range content {
-			m := pyvalue.Map(b)
+			m := jsonvalue.Map(b)
 			id, _ := m["id"].(string)
 			useID, _ := m["tool_use_id"].(string)
 			if m["type"] == "server_tool_use" && m["name"] == "advisor" && ids[id] || m["type"] == "advisor_tool_result" && ids[useID] {
@@ -261,13 +261,13 @@ func anthropicContextManagement(cm any) any {
 		}
 	}
 	var edits []any
-	for _, entry := range pyvalue.Maps(cm) {
+	for _, entry := range jsonvalue.Maps(cm) {
 		if entry["type"] != "compaction" {
 			continue
 		}
 		edit := map[string]any{"type": "compact_20260112"}
 		if threshold := entry["compact_threshold"]; threshold != nil {
-			if n, ok := pyvalue.Trunc(threshold); ok {
+			if n, ok := jsonvalue.Trunc(threshold); ok {
 				edit["trigger"] = map[string]any{"type": "input_tokens", "value": n}
 			}
 		}

@@ -14,7 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
@@ -152,7 +152,7 @@ func converseUndecodable(name string, data []byte) string {
 	if dec.More() {
 		return fmt.Sprintf("the Bedrock stream event %q is not valid JSON: it holds more than one value", name)
 	}
-	return fmt.Sprintf("the Bedrock stream event %q is a JSON %s, not an object", name, pyvalue.JSONType(v))
+	return fmt.Sprintf("the Bedrock stream event %q is a JSON %s, not an object", name, jsonvalue.JSONType(v))
 }
 
 // converseUpstreamError is LiteLLM's mapping of Bedrock's error response on a Converse call

@@ -6,7 +6,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // MessagesEvent is one server-sent event of the Messages API stream the client receives.
@@ -32,14 +32,14 @@ func NewInvokeStream() *InvokeStream { return &InvokeStream{} }
 func (s *InvokeStream) Chunk(chunk map[string]any) []MessagesEvent {
 	if metrics, ok := chunk["amazon-bedrock-invocationMetrics"]; ok {
 		delete(chunk, "amazon-bedrock-invocationMetrics")
-		if pyvalue.Truthy(metrics) {
-			chunk["usage"] = metricsUsage(pyvalue.Map(metrics), pyvalue.Map(chunk["usage"]))
+		if jsonvalue.Truthy(metrics) {
+			chunk["usage"] = metricsUsage(jsonvalue.Map(metrics), jsonvalue.Map(chunk["usage"]))
 		}
 	}
 	var out []MessagesEvent
 	switch chunk["type"] {
 	case "message_start":
-		s.startUsage = pyvalue.Map(pyvalue.Map(chunk["message"])["usage"])
+		s.startUsage = jsonvalue.Map(jsonvalue.Map(chunk["message"])["usage"])
 		out = s.flush(nil)
 	case "message_delta":
 		out = s.flush(nil)
@@ -47,7 +47,7 @@ func (s *InvokeStream) Chunk(chunk map[string]any) []MessagesEvent {
 		return out
 	case "message_stop":
 		s.ended = true
-		out = s.flush(pyvalue.Map(chunk["usage"]))
+		out = s.flush(jsonvalue.Map(chunk["usage"]))
 	case "error":
 		s.ended = true
 		out = s.flush(nil)
@@ -78,7 +78,7 @@ func (s *InvokeStream) flush(stop map[string]any) []MessagesEvent {
 	}
 	delta := s.pending
 	s.pending = nil
-	usage := pyvalue.Map(delta["usage"])
+	usage := jsonvalue.Map(delta["usage"])
 	if usage == nil {
 		usage = map[string]any{}
 		delta["usage"] = usage
@@ -89,7 +89,7 @@ func (s *InvokeStream) flush(stop map[string]any) []MessagesEvent {
 		}
 	}
 	if v, ok := stop["input_tokens"]; ok {
-		if !pyvalue.IsInt(v) {
+		if !jsonvalue.IsInt(v) {
 			v = 0
 		}
 		usage["input_tokens"] = v

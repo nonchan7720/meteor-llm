@@ -9,12 +9,13 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
-// mcHandlerParams are the request fields LiteLLM's /v1/messages handlers take as named parameters, so they never
+// handlerParams are the request fields LiteLLM's /v1/messages handlers take as named parameters, so they never
 // reach Chat Completions as extra fields, and the fields LiteLLM's own plumbing passes alongside the body.
-var mcHandlerParams = map[string]bool{
+var handlerParams = map[string]bool{
 	"max_tokens": true, "messages": true, "model": true, "metadata": true, "stop_sequences": true, "stream": true,
 	"system": true, "temperature": true, "thinking": true, "tool_choice": true, "tools": true, "top_k": true,
 	"top_p": true, "container": true, "output_format": true, "context_management": true,
@@ -22,9 +23,9 @@ var mcHandlerParams = map[string]bool{
 	"litellm_logging_obj": true, "cache": true, "model_info": true,
 }
 
-// mcExcludedExtraKeys are the extra fields _prepare_completion_kwargs never forwards: ANTHROPIC_ONLY_REQUEST_KEYS,
+// excludedExtraKeys are the extra fields _prepare_completion_kwargs never forwards: ANTHROPIC_ONLY_REQUEST_KEYS,
 // and mcp_servers on Bedrock, which strips it.
-var mcExcludedExtraKeys = map[string]bool{"output_config": true, "safeguards": true, "anthropic_messages": true, "mcp_servers": true}
+var excludedExtraKeys = map[string]bool{"output_config": true, "safeguards": true, "anthropic_messages": true, "mcp_servers": true}
 
 // RequestToChat translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
 // (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions): the messages and the
@@ -32,40 +33,40 @@ var mcExcludedExtraKeys = map[string]bool{"output_config": true, "safeguards": t
 // A request LiteLLM refuses answers *hook.HTTPError with the status LiteLLM's proxy answers.
 // With opts.DropParams, what the model cannot serve is left out instead.
 func RequestToChat(body map[string]any, model string, opts translate.RequestOptions) (messages []any, params map[string]any, err error) {
-	body, _ = pyvalue.Clone(body).(map[string]any)
+	body, _ = jsonvalue.Clone(body).(map[string]any)
 	if body == nil {
 		body = map[string]any{}
 	}
-	if err := mcRequiredArguments(body); err != nil {
+	if err := requiredArguments(body); err != nil {
 		return nil, nil, err
 	}
 	// function_setup reads metadata.get before anything else.
-	if md := body["metadata"]; pyvalue.Truthy(md) {
+	if md := body["metadata"]; jsonvalue.Truthy(md) {
 		if _, ok := md.(map[string]any); !ok {
-			return nil, nil, mcNotObject("metadata", md)
+			return nil, nil, notObject("metadata", md)
 		}
 	}
-	msgs, system, err := mcPrepareNativeMessages(body["messages"], body["system"])
+	msgs, system, err := prepareNativeMessages(body["messages"], body["system"])
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := mcRefuseUnportedTools(body["tools"]); err != nil {
+	if err := refuseUnportedTools(body["tools"]); err != nil {
 		return nil, nil, err
 	}
-	metadata, err := mcValidateMetadata(body["metadata"])
+	metadata, err := validateMetadata(body["metadata"])
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := mcRefuseThread(body["thread"], opts.DropParams); err != nil {
+	if err := refuseThread(body["thread"], opts.DropParams); err != nil {
 		return nil, nil, err
 	}
 	delete(body, "thread")
 	if opts.DropParams {
-		mcDropAudioOutput(body)
-	} else if err := mcRefuseAudioOutput(body, model); err != nil {
+		dropAudioOutput(body)
+	} else if err := refuseAudioOutput(body, model); err != nil {
 		return nil, nil, err
 	}
-	chat, err := mcPrepareCompletion(body, msgs, system, metadata, model, opts.DropParams)
+	chat, err := prepareCompletion(body, msgs, system, metadata, model, opts.DropParams)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -76,8 +77,8 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 	return messages, chat, nil
 }
 
-// mcRequiredArguments is acreate's signature: max_tokens and messages are required (500 when missing).
-func mcRequiredArguments(body map[string]any) error {
+// requiredArguments is acreate's signature: max_tokens and messages are required (500 when missing).
+func requiredArguments(body map[string]any) error {
 	var missing []string
 	for _, k := range []string{"max_tokens", "messages"} {
 		if _, ok := body[k]; !ok {
@@ -93,71 +94,71 @@ func mcRequiredArguments(body map[string]any) error {
 	return translate.ServerError(strings.Join(missing, " and ") + " are required")
 }
 
-// mcPrepareNativeMessages is prepare_native_messages with drop_params off: LiteLLM's 400s for non-string texts, then
+// prepareNativeMessages is prepare_native_messages with drop_params off: LiteLLM's 400s for non-string texts, then
 // empty text and unsigned thinking blocks stripped, tool_use ids renamed for Anthropic's pattern and replayed web
 // search results LiteLLM synthesized flattened into text.
-func mcPrepareNativeMessages(rawMessages, system any) ([]any, any, error) {
-	messages, err := mcItems("messages", rawMessages)
+func prepareNativeMessages(rawMessages, system any) ([]any, any, error) {
+	messages, err := items("messages", rawMessages)
 	if err != nil {
 		return nil, nil, err
 	}
-	if msg := mcNonStringUserText(messages); msg != "" {
+	if msg := nonStringUserText(messages); msg != "" {
 		return nil, nil, translate.BadRequest(msg)
 	}
-	cleaned := mcFlattenWebSearchResults(mcSanitizeToolUseIDs(mcStripEmptyContentBlocks(messages)))
-	if len(cleaned) == 0 && mcMalformedText(messages) != "" {
+	cleaned := flattenWebSearchResults(sanitizeToolUseIDs(stripEmptyContentBlocks(messages)))
+	if len(cleaned) == 0 && malformedText(messages) != "" {
 		return nil, nil, translate.BadRequest("messages: no message has content left after dropping empty or non-string text blocks")
 	}
-	if msg := mcNonStringSystemText(system); msg != "" {
+	if msg := nonStringSystemText(system); msg != "" {
 		return nil, nil, translate.BadRequest(msg)
 	}
 	return cleaned, system, nil
 }
 
-// mcAdvisorToolType is ANTHROPIC_ADVISOR_TOOL_TYPE.
-const mcAdvisorToolType = "advisor_20260301"
+// advisorToolType is ANTHROPIC_ADVISOR_TOOL_TYPE.
+const advisorToolType = "advisor_20260301"
 
-var mcProxyMCPPath = regexp.MustCompile(`^https?://.+/mcp/([^/]+)$`)
+var proxyMCPPath = regexp.MustCompile(`^https?://.+/mcp/([^/]+)$`)
 
-// mcRefuseUnportedTools reads the tools the way LiteLLM's advisor interceptor does (every tool must be an object)
+// refuseUnportedTools reads the tools the way LiteLLM's advisor interceptor does (every tool must be an object)
 // and refuses the tools LiteLLM serves with machinery this package does not port: the advisor tool, which LiteLLM
 // runs as an orchestration loop, and MCP tools naming LiteLLM's MCP gateway.
-func mcRefuseUnportedTools(tools any) error {
-	if !pyvalue.Truthy(tools) {
+func refuseUnportedTools(tools any) error {
+	if !jsonvalue.Truthy(tools) {
 		return nil
 	}
-	items, err := mcItems("tools", tools)
+	items, err := items("tools", tools)
 	if err != nil {
 		return err
 	}
 	for _, tool := range items {
 		if _, ok := tool.(map[string]any); !ok {
-			return mcNotObjects("tools", tools, tool)
+			return notObjects("tools", tools, tool)
 		}
 	}
 	for _, tool := range items {
 		t := tool.(map[string]any)
-		if t["type"] == mcAdvisorToolType {
-			return translate.BadRequest("the advisor tool (" + mcAdvisorToolType +
+		if t["type"] == advisorToolType {
+			return translate.BadRequest("the advisor tool (" + advisorToolType +
 				") is not supported when a /v1/messages request is served through Chat Completions")
 		}
 		url, isStr := t["server_url"].(string)
-		if t["type"] == "mcp" && isStr && (strings.HasPrefix(url, "litellm_proxy") || mcProxyMCPPath.MatchString(url)) {
-			return translate.BadRequest("MCP tools served by an MCP gateway of the proxy (server_url " + mcJSON(url) +
+		if t["type"] == "mcp" && isStr && (strings.HasPrefix(url, "litellm_proxy") || proxyMCPPath.MatchString(url)) {
+			return translate.BadRequest("MCP tools served by an MCP gateway of the proxy (server_url " + jsonText(url) +
 				") are not supported when a /v1/messages request is served through Chat Completions")
 		}
 	}
 	return nil
 }
 
-// mcValidateMetadata is validate_anthropic_api_metadata: AnthropicMetadata(**metadata).model_dump(exclude_none=True).
-func mcValidateMetadata(metadata any) (map[string]any, error) {
+// validateMetadata is validate_anthropic_api_metadata: AnthropicMetadata(**metadata).model_dump(exclude_none=True).
+func validateMetadata(metadata any) (map[string]any, error) {
 	if metadata == nil {
 		return nil, nil
 	}
 	m, ok := metadata.(map[string]any)
 	if !ok {
-		return nil, mcInvalid("metadata", "an object", metadata)
+		return nil, invalid("metadata", "an object", metadata)
 	}
 	out := map[string]any{}
 	switch userID := m["user_id"].(type) {
@@ -165,30 +166,22 @@ func mcValidateMetadata(metadata any) (map[string]any, error) {
 	case string:
 		out["user_id"] = userID
 	default:
-		return nil, mcInvalid("metadata.user_id", "a string", userID)
+		return nil, invalid("metadata.user_id", "a string", userID)
 	}
 	return out, nil
 }
 
-// mcRefuseThread is the message-thread refusal for a provider without server-side threads (Bedrock).
+// refuseThread is the message-thread refusal for a provider without server-side threads (Bedrock).
 // With drop a new thread is served without one; a thread to continue is always refused.
-func mcRefuseThread(thread any, drop bool) error {
+func refuseThread(thread any, drop bool) error {
 	if thread == nil {
 		return nil
 	}
-	if mcContinuesThread(thread) {
-		return mcNotFound("thread: message threads are not supported on Bedrock, so this thread cannot be continued. " +
-			"Send the full conversation to start over.")
-	}
-	if drop {
-		return nil
-	}
-	return translate.BadRequest("thread: message threads are not supported on Bedrock. Send the request without thread. " +
-		translate.DropParamsHint)
+	return translate.RefuseThread("Bedrock", continuesThread(thread), drop)
 }
 
-// mcContinuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
-func mcContinuesThread(thread any) bool {
+// continuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
+func continuesThread(thread any) bool {
 	m, ok := thread.(map[string]any)
 	if !ok || m["type"] != "continue" {
 		return false
@@ -201,8 +194,8 @@ func mcContinuesThread(thread any) bool {
 	return true
 }
 
-// mcStrings is pydantic's tuple[str, ...] of a value: a list of strings, else nothing.
-func mcStrings(value any) []string {
+// stringList is pydantic's tuple[str, ...] of a value: a list of strings, else nothing.
+func stringList(value any) []string {
 	list, ok := value.([]any)
 	if !ok {
 		return nil
@@ -218,13 +211,13 @@ func mcStrings(value any) []string {
 	return out
 }
 
-// mcRefuseAudioOutput is bridged_audio_output_request with drop_params off: /v1/messages cannot carry audio.
-func mcRefuseAudioOutput(body map[string]any, model string) error {
+// refuseAudioOutput is bridged_audio_output_request with drop_params off: /v1/messages cannot carry audio.
+func refuseAudioOutput(body map[string]any, model string) error {
 	var params []string
 	if body["audio"] != nil {
 		params = append(params, "audio")
 	}
-	if slices.Contains(mcStrings(body["modalities"]), "audio") {
+	if slices.Contains(stringList(body["modalities"]), "audio") {
 		params = append(params, "modalities")
 	}
 	if len(params) == 0 {
@@ -236,8 +229,8 @@ func mcRefuseAudioOutput(body map[string]any, model string) error {
 		"If %s can return audio, call /v1/chat/completions to get it.", model, named, named, model))
 }
 
-// mcDropAudioOutput takes the audio output a request asks for out of it.
-func mcDropAudioOutput(body map[string]any) {
+// dropAudioOutput takes the audio output a request asks for out of it.
+func dropAudioOutput(body map[string]any) {
 	delete(body, "audio")
 	modalities, ok := body["modalities"].([]any)
 	if !ok {
@@ -251,10 +244,10 @@ func mcDropAudioOutput(body map[string]any) {
 	body["modalities"] = kept
 }
 
-// mcMCPServerNames is _mcp_server_names: the names of the MCP servers a request asks for, "" for a server without
+// mcpServerNames is _mcp_server_names: the names of the MCP servers a request asks for, "" for a server without
 // one (or for all of them when mcp_servers is no array).
-func mcMCPServerNames(servers any) []string {
-	if !pyvalue.Truthy(servers) {
+func mcpServerNames(servers any) []string {
+	if !jsonvalue.Truthy(servers) {
 		return nil
 	}
 	list, ok := servers.([]any)
@@ -273,19 +266,19 @@ func mcMCPServerNames(servers any) []string {
 	return names
 }
 
-// mcPrepareCompletion is the chat handler (async_anthropic_messages_handler and _prepare_completion_kwargs): the
+// prepareCompletion is the chat handler (async_anthropic_messages_handler and _prepare_completion_kwargs): the
 // client's compaction history applied, then the request translated and the extra fields forwarded.
-func mcPrepareCompletion(body map[string]any, messages []any, system any, metadata map[string]any, model string, drop bool) (map[string]any, error) {
-	if msg := mcMalformedText(messages); msg != "" {
+func prepareCompletion(body map[string]any, messages []any, system any, metadata map[string]any, model string, drop bool) (map[string]any, error) {
+	if msg := malformedText(messages); msg != "" {
 		return nil, translate.BadRequest(msg)
 	}
-	messages, system, err := mcApplyClientCompaction(messages, body["messages"], system)
+	messages, system, err := applyClientCompaction(messages, body["messages"], system)
 	if err != nil {
 		return nil, err
 	}
 
 	tools := body["tools"]
-	if names := mcMCPServerNames(body["mcp_servers"]); len(names) > 0 && !drop {
+	if names := mcpServerNames(body["mcp_servers"]); len(names) > 0 && !drop {
 		quoted := make([]string, len(names))
 		for i, n := range names {
 			quoted[i] = "(unnamed)"
@@ -299,10 +292,10 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 
 	request := map[string]any{
 		"model":      model,
-		"messages":   mcStripUnsignableThinkingForClaude(messages, model),
+		"messages":   stripUnsignableThinkingForClaude(messages, model),
 		"max_tokens": body["max_tokens"],
 	}
-	if pyvalue.Truthy(metadata) {
+	if jsonvalue.Truthy(metadata) {
 		request["metadata"] = metadata
 	}
 	for _, k := range []string{"stop_sequences", "system", "thinking", "output_format"} {
@@ -310,7 +303,7 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 		if k == "system" {
 			v = system
 		}
-		if pyvalue.Truthy(v) {
+		if jsonvalue.Truthy(v) {
 			request[k] = v
 		}
 	}
@@ -319,68 +312,68 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 			request[k] = v
 		}
 	}
-	if pyvalue.Truthy(body["tool_choice"]) {
+	if jsonvalue.Truthy(body["tool_choice"]) {
 		request["tool_choice"] = body["tool_choice"]
 	}
-	if pyvalue.Truthy(tools) {
+	if jsonvalue.Truthy(tools) {
 		request["tools"] = tools
 	}
 	if v, ok := body["output_config"]; ok {
 		request["output_config"] = v
 	}
 
-	chat, err := mcTranslateRequest(request, drop)
+	chat, err := translateRequest(request, drop)
 	if err != nil {
 		return nil, err
 	}
-	if pyvalue.Truthy(body["stream"]) {
+	if jsonvalue.Truthy(body["stream"]) {
 		chat["stream"] = body["stream"]
 		chat["stream_options"] = map[string]any{"include_usage": true}
 	}
-	for _, k := range pyvalue.SortedKeys(body) {
+	for _, k := range jsonvalue.SortedKeys(body) {
 		v := body[k]
-		if mcHandlerParams[k] || mcExcludedExtraKeys[k] || v == nil || strings.HasSuffix(k, "_converted_stream") {
+		if handlerParams[k] || excludedExtraKeys[k] || v == nil || strings.HasSuffix(k, "_converted_stream") {
 			continue
 		}
 		if _, present := chat[k]; !present {
 			chat[k] = v
 		}
 	}
-	mcNormalizeReasoningEffort(chat)
-	mcChatTargetReasoning(chat, body["thinking"])
+	normalizeReasoningEffort(chat)
+	chatTargetReasoning(chat, body["thinking"])
 	return chat, nil
 }
 
-// mcEffortDegradationChain is _EFFORT_DEGRADATION_CHAIN.
-var mcEffortDegradationChain = map[string]string{"max": "high", "xhigh": "high", "minimal": "low"}
+// effortDegradationChain is _EFFORT_DEGRADATION_CHAIN.
+var effortDegradationChain = map[string]string{"max": "high", "xhigh": "high", "minimal": "low"}
 
-// mcNormalizeReasoningEffortValue is normalize_reasoning_effort_value for a model whose cost-map entry names no
+// normalizeReasoningEffortValue is normalize_reasoning_effort_value for a model whose cost-map entry names no
 // reasoning levels: an effort the chain lowers ends at the chain's floor.
-func mcNormalizeReasoningEffortValue(effort string) string {
-	if floor, ok := mcEffortDegradationChain[effort]; ok {
+func normalizeReasoningEffortValue(effort string) string {
+	if floor, ok := effortDegradationChain[effort]; ok {
 		return floor
 	}
 	return effort
 }
 
-// mcNormalizeReasoningEffort is _normalize_reasoning_effort.
-func mcNormalizeReasoningEffort(chat map[string]any) {
+// normalizeReasoningEffort is _normalize_reasoning_effort.
+func normalizeReasoningEffort(chat map[string]any) {
 	switch effort := chat["reasoning_effort"].(type) {
 	case string:
-		chat["reasoning_effort"] = mcNormalizeReasoningEffortValue(effort)
+		chat["reasoning_effort"] = normalizeReasoningEffortValue(effort)
 	case map[string]any:
 		if s, ok := effort["effort"].(string); ok {
-			if normalized := mcNormalizeReasoningEffortValue(s); normalized != s {
-				chat["reasoning_effort"] = mcWith(effort, "effort", normalized)
+			if normalized := normalizeReasoningEffortValue(s); normalized != s {
+				chat["reasoning_effort"] = with(effort, "effort", normalized)
 			}
 		}
 	}
 }
 
-// mcChatTargetReasoning is _chat_target_reasoning for Bedrock, which takes no reasoning summary: an effort wrapped
+// chatTargetReasoning is _chat_target_reasoning for Bedrock, which takes no reasoning summary: an effort wrapped
 // with a summary is sent as the bare effort.
-func mcChatTargetReasoning(chat map[string]any, thinking any) {
-	if !pyvalue.Truthy(thinking) || chat["reasoning_effort"] == "none" {
+func chatTargetReasoning(chat map[string]any, thinking any) {
+	if !jsonvalue.Truthy(thinking) || chat["reasoning_effort"] == "none" {
 		return
 	}
 	wrapped, isMap := chat["reasoning_effort"].(map[string]any)
@@ -395,8 +388,8 @@ func mcChatTargetReasoning(chat map[string]any, thinking any) {
 	}
 }
 
-// mcTranslateRequest is translate_completion_input_params_with_tool_mapping and translate_anthropic_to_openai.
-func mcTranslateRequest(request map[string]any, drop bool) (map[string]any, error) {
+// translateRequest is translate_completion_input_params_with_tool_mapping and translate_anthropic_to_openai.
+func translateRequest(request map[string]any, drop bool) (map[string]any, error) {
 	model, _ := request["model"].(string)
 	messages, _ := request["messages"].([]any)
 	if len(messages) == 0 {
@@ -408,33 +401,33 @@ func mcTranslateRequest(request map[string]any, drop bool) (map[string]any, erro
 			chat["user"] = userID
 		}
 	}
-	if tc := request["tool_choice"]; pyvalue.Truthy(tc) {
-		choice, err := mcTranslateToolChoice(tc)
+	if tc := request["tool_choice"]; jsonvalue.Truthy(tc) {
+		choice, err := translateToolChoice(tc)
 		if err != nil {
 			return nil, err
 		}
 		chat["tool_choice"] = choice
 	}
-	if tools := request["tools"]; pyvalue.Truthy(tools) {
-		if err := mcTranslateTools(tools, model, chat); err != nil {
+	if tools := request["tools"]; jsonvalue.Truthy(tools) {
+		if err := translateTools(tools, model, chat); err != nil {
 			return nil, err
 		}
 	}
-	if err := mcTranslateThinking(request, chat, model, drop); err != nil {
+	if err := translateThinking(request, chat, model, drop); err != nil {
 		return nil, err
 	}
-	translated, err := mcTranslateMessages(messages, model, request["thinking"])
+	translated, err := translateMessages(messages, model, request["thinking"])
 	if err != nil {
 		return nil, err
 	}
-	if system := mcTranslateSystem(request["system"], model); system != nil {
+	if system := translateSystem(request["system"], model); system != nil {
 		translated = append([]any{system}, translated...)
 	}
 	chat["messages"] = translated
-	if stop := request["stop_sequences"]; pyvalue.Truthy(stop) {
+	if stop := request["stop_sequences"]; jsonvalue.Truthy(stop) {
 		chat["stop"] = stop
 	}
-	mcTranslateOutputFormat(request, chat)
+	translateOutputFormat(request, chat)
 	for _, k := range []string{"model", "max_tokens", "temperature", "top_k", "top_p"} {
 		if v, ok := request[k]; ok {
 			chat[k] = v
@@ -445,46 +438,46 @@ func mcTranslateRequest(request map[string]any, drop bool) (map[string]any, erro
 
 // OpenAI's tool name limit and the shape of a truncated name (truncate_tool_name).
 const (
-	mcMaxToolNameLength    = 64
-	mcToolNamePrefixLength = 55
-	mcToolNameHashLength   = 8
+	maxToolNameLength    = 64
+	toolNamePrefixLength = 55
+	toolNameHashLength   = 8
 )
 
-// mcTruncateToolName is truncate_tool_name for a name that is a string.
-func mcTruncateToolName(name string) string {
+// truncateToolName is truncate_tool_name for a name that is a string.
+func truncateToolName(name string) string {
 	runes := []rune(name)
-	if len(runes) <= mcMaxToolNameLength {
+	if len(runes) <= maxToolNameLength {
 		return name
 	}
 	sum := sha256.Sum256([]byte(name))
-	return string(runes[:mcToolNamePrefixLength]) + "_" + hex.EncodeToString(sum[:])[:mcToolNameHashLength]
+	return string(runes[:toolNamePrefixLength]) + "_" + hex.EncodeToString(sum[:])[:toolNameHashLength]
 }
 
-// mcTruncateAnyToolName is truncate_tool_name for whatever value the client sent as field: LiteLLM passes an
+// truncateAnyToolName is truncate_tool_name for whatever value the client sent as field: LiteLLM passes an
 // array or object of at most 64 items through, answers 400 for a longer one and 500 for a value without a length.
-func mcTruncateAnyToolName(field string, name any) (any, error) {
+func truncateAnyToolName(field string, name any) (any, error) {
 	switch n := name.(type) {
 	case string:
-		return mcTruncateToolName(n), nil
+		return truncateToolName(n), nil
 	case []any:
-		if len(n) <= mcMaxToolNameLength {
+		if len(n) <= maxToolNameLength {
 			return n, nil
 		}
-		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, pyvalue.JSONType(name)))
+		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, jsonvalue.JSONType(name)))
 	case map[string]any:
-		if len(n) <= mcMaxToolNameLength {
+		if len(n) <= maxToolNameLength {
 			return n, nil
 		}
-		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, pyvalue.JSONType(name)))
+		return nil, translate.BadRequest(fmt.Sprintf("%s: expected a string, got %s", field, jsonvalue.JSONType(name)))
 	}
-	return nil, mcInvalid(field, "a string", name)
+	return nil, invalid(field, "a string", name)
 }
 
-// mcTranslateToolChoice is translate_anthropic_tool_choice_to_openai.
-func mcTranslateToolChoice(toolChoice any) (any, error) {
+// translateToolChoice is translate_anthropic_tool_choice_to_openai.
+func translateToolChoice(toolChoice any) (any, error) {
 	m, ok := toolChoice.(map[string]any)
 	if !ok {
-		return nil, mcInvalid("tool_choice", "an object", toolChoice)
+		return nil, invalid("tool_choice", "an object", toolChoice)
 	}
 	choiceType, present := m["type"]
 	if !present {
@@ -496,7 +489,7 @@ func mcTranslateToolChoice(toolChoice any) (any, error) {
 	case "auto":
 		return "auto", nil
 	case "tool":
-		name, err := mcTruncateAnyToolName("tool_choice.name", mcGet(m, "name", ""))
+		name, err := truncateAnyToolName("tool_choice.name", get(m, "name", ""))
 		if err != nil {
 			return nil, err
 		}
@@ -504,45 +497,45 @@ func mcTranslateToolChoice(toolChoice any) (any, error) {
 	case "none":
 		return "none", nil
 	}
-	return nil, translate.ServerError("tool_choice.type: expected auto, any, tool or none, got " + mcJSON(choiceType))
+	return nil, translate.ServerError("tool_choice.type: expected auto, any, tool or none, got " + jsonText(choiceType))
 }
 
-// mcHostedToolPrefixes are ANTHROPIC_HOSTED_TOOLS: tool types kept in Anthropic's own shape.
-var mcHostedToolPrefixes = []string{"web_search", "bash", "text_editor", "code_execution", "web_fetch", "memory", "tool_search_tool"}
+// hostedToolPrefixes are ANTHROPIC_HOSTED_TOOLS: tool types kept in Anthropic's own shape.
+var hostedToolPrefixes = []string{"web_search", "bash", "text_editor", "code_execution", "web_fetch", "memory", "tool_search_tool"}
 
-// mcAnthropicToolSchemaKeys are _ANTHROPIC_TOOL_SCHEMA_KEYS.
-var mcAnthropicToolSchemaKeys = map[string]bool{"name": true, "type": true, "input_schema": true, "description": true, "cache_control": true, "strict": true}
+// anthropicToolSchemaKeys are _ANTHROPIC_TOOL_SCHEMA_KEYS.
+var anthropicToolSchemaKeys = map[string]bool{"name": true, "type": true, "input_schema": true, "description": true, "cache_control": true, "strict": true}
 
-// mcMappedToolParams are the tool fields translate_anthropic_tools_to_openai does not merge into the parameters.
-var mcMappedToolParams = map[string]bool{
+// mappedToolParams are the tool fields translate_anthropic_tools_to_openai does not merge into the parameters.
+var mappedToolParams = map[string]bool{
 	"name": true, "input_schema": true, "description": true, "custom": true, "cache_control": true, "strict": true,
 	"type": true, "eager_input_streaming": true, "defer_loading": true,
 }
 
-// mcIsWebSearchTool is is_anthropic_web_search_tool.
-func mcIsWebSearchTool(tool map[string]any) bool {
-	if t, ok := mcGet(tool, "type", "").(string); ok && strings.HasPrefix(t, "web_search") {
+// isWebSearchTool is is_anthropic_web_search_tool.
+func isWebSearchTool(tool map[string]any) bool {
+	if t, ok := get(tool, "type", "").(string); ok && strings.HasPrefix(t, "web_search") {
 		return true
 	}
 	_, hasSchema := tool["input_schema"]
-	return mcEqual(mcGet(tool, "name", ""), "web_search") && !hasSchema
+	return equal(get(tool, "name", ""), "web_search") && !hasSchema
 }
 
-// mcIsProviderNativeTool is is_provider_native_tool_dict.
-func mcIsProviderNativeTool(tool map[string]any) bool {
+// isProviderNativeTool is is_provider_native_tool_dict.
+func isProviderNativeTool(tool map[string]any) bool {
 	if len(tool) != 1 {
 		return false
 	}
 	for k, v := range tool {
 		_, isMap := v.(map[string]any)
-		return !mcAnthropicToolSchemaKeys[k] && isMap
+		return !anthropicToolSchemaKeys[k] && isMap
 	}
 	return false
 }
 
-// mcTranslateTools is _translate_tools_to_openai: web search tools become web_search_options, the rest OpenAI tools.
-func mcTranslateTools(tools any, model string, chat map[string]any) error {
-	items, err := mcItems("tools", tools)
+// translateTools is _translate_tools_to_openai: web search tools become web_search_options, the rest OpenAI tools.
+func translateTools(tools any, model string, chat map[string]any) error {
+	items, err := items("tools", tools)
 	if err != nil {
 		return err
 	}
@@ -551,9 +544,9 @@ func mcTranslateTools(tools any, model string, chat map[string]any) error {
 	for _, tool := range items {
 		t, ok := tool.(map[string]any)
 		if !ok {
-			return mcNotObjects("tools", tools, tool)
+			return notObjects("tools", tools, tool)
 		}
-		if mcIsWebSearchTool(t) {
+		if isWebSearchTool(t) {
 			webSearch = true
 		} else {
 			regular = append(regular, t)
@@ -565,7 +558,7 @@ func mcTranslateTools(tools any, model string, chat map[string]any) error {
 	if len(regular) == 0 {
 		return nil
 	}
-	translated, _, err := mcTranslateAnthropicTools(regular, model)
+	translated, _, err := translateAnthropicTools(regular, model)
 	if err != nil {
 		return err
 	}
@@ -573,9 +566,9 @@ func mcTranslateTools(tools any, model string, chat map[string]any) error {
 	return nil
 }
 
-// mcToolNameMapping is the tool name mapping translate_anthropic_tools_to_openai builds (truncated name to the
+// toolNameMapping is the tool name mapping translate_anthropic_tools_to_openai builds (truncated name to the
 // client's name), read from a request body's tools; tools LiteLLM would refuse map nothing.
-func mcToolNameMapping(tools any) map[string]string {
+func toolNameMapping(tools any) map[string]string {
 	items, ok := tools.([]any)
 	if !ok {
 		return nil
@@ -586,44 +579,44 @@ func mcToolNameMapping(tools any) map[string]string {
 		if !isMap {
 			return nil
 		}
-		if !mcIsWebSearchTool(t) {
+		if !isWebSearchTool(t) {
 			regular = append(regular, t)
 		}
 	}
-	_, mapping, err := mcTranslateAnthropicTools(regular, "")
+	_, mapping, err := translateAnthropicTools(regular, "")
 	if err != nil {
 		return nil
 	}
 	return mapping
 }
 
-// mcTranslateAnthropicTools is translate_anthropic_tools_to_openai.
-func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]string, error) {
+// translateAnthropicTools is translate_anthropic_tools_to_openai.
+func translateAnthropicTools(tools []any, model string) ([]any, map[string]string, error) {
 	out := make([]any, 0, len(tools))
 	mapping := map[string]string{}
 	for idx, raw := range tools {
-		tool := pyvalue.Clone(raw).(map[string]any)
-		toolType := mcGet(tool, "type", "")
+		tool := jsonvalue.Clone(raw).(map[string]any)
+		toolType := get(tool, "type", "")
 		typeStr, isStr := toolType.(string)
 		if !isStr {
-			return nil, nil, translate.BadRequest("tools: a tool's type must be a string, got " + pyvalue.JSONType(toolType))
+			return nil, nil, translate.BadRequest("tools: a tool's type must be a string, got " + jsonvalue.JSONType(toolType))
 		}
-		if slices.ContainsFunc(mcHostedToolPrefixes, func(p string) bool { return strings.HasPrefix(typeStr, p) }) {
+		if slices.ContainsFunc(hostedToolPrefixes, func(p string) bool { return strings.HasPrefix(typeStr, p) }) {
 			out = append(out, tool)
 			continue
 		}
-		if _, hasFunction := tool["function"]; (typeStr == "function" && hasFunction) || mcIsProviderNativeTool(tool) {
+		if _, hasFunction := tool["function"]; (typeStr == "function" && hasFunction) || isProviderNativeTool(tool) {
 			out = append(out, tool)
 			continue
 		}
 		rawName := tool["name"]
 		var original string
-		if s, isStr := rawName.(string); rawName == nil || (isStr && pyvalue.PyStrip(s) == "") {
+		if s, isStr := rawName.(string); rawName == nil || (isStr && pytext.Strip(s) == "") {
 			original = fmt.Sprintf("litellm_unnamed_tool_%d", idx)
 		} else {
-			original = pyvalue.PyStr(rawName)
+			original = pytext.Str(rawName)
 		}
-		truncated := mcTruncateToolName(original)
+		truncated := truncateToolName(original)
 		if truncated != original {
 			mapping[truncated] = original
 		}
@@ -635,10 +628,10 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 			function["description"] = v
 		}
 		if v, ok := tool["strict"]; ok {
-			function["strict"] = pyvalue.Truthy(v)
+			function["strict"] = jsonvalue.Truthy(v)
 		}
-		for _, k := range pyvalue.SortedKeys(tool) {
-			if mcMappedToolParams[k] {
+		for _, k := range jsonvalue.SortedKeys(tool) {
+			if mappedToolParams[k] {
 				continue
 			}
 			params, present := function["parameters"]
@@ -648,11 +641,11 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 			}
 			p, isMap := params.(map[string]any)
 			if !isMap {
-				return nil, nil, mcNotObject(fmt.Sprintf("the input_schema of tool %q", original), params)
+				return nil, nil, notObject(fmt.Sprintf("the input_schema of tool %q", original), params)
 			}
 			p[k] = tool[k]
 		}
-		eager, err := mcEagerInputStreamingFlag(tool)
+		eager, err := eagerInputStreamingFlag(tool)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -660,15 +653,15 @@ func mcTranslateAnthropicTools(tools []any, model string) ([]any, map[string]str
 		if eager != nil {
 			param["eager_input_streaming"] = *eager
 		}
-		mcAddCacheControl(tool, param, model)
+		addCacheControl(tool, param, model)
 		out = append(out, param)
 	}
 	return out, mapping, nil
 }
 
-// mcEagerInputStreamingFlag is eager_input_streaming_flag: the tool's (or its function's) eager_input_streaming,
+// eagerInputStreamingFlag is eager_input_streaming_flag: the tool's (or its function's) eager_input_streaming,
 // which must be a boolean.
-func mcEagerInputStreamingFlag(tool map[string]any) (*bool, error) {
+func eagerInputStreamingFlag(tool map[string]any) (*bool, error) {
 	refuse := translate.UnsupportedParams("eager_input_streaming must be a boolean")
 	flag := func(m map[string]any) (*bool, error) {
 		v, present := m["eager_input_streaming"]
@@ -701,37 +694,37 @@ func mcEagerInputStreamingFlag(tool map[string]any) (*bool, error) {
 	return nested, nil
 }
 
-// mcIsClaudeTarget is is_anthropic_claude_model or is_bedrock_arn_model.
-func mcIsClaudeTarget(model string) bool {
+// isClaudeTarget is is_anthropic_claude_model or is_bedrock_arn_model.
+func isClaudeTarget(model string) bool {
 	lower := strings.ToLower(model)
 	return strings.Contains(lower, "anthropic") || strings.Contains(lower, "claude") ||
 		(strings.Contains(lower, "arn:") && strings.Contains(lower, ":bedrock:"))
 }
 
-// mcConsumesCacheControl is target_consumes_cache_control.
-func mcConsumesCacheControl(model string) bool {
-	return mcIsClaudeTarget(model) || strings.Contains(strings.ToLower(model), "gemini")
+// consumesCacheControl is target_consumes_cache_control.
+func consumesCacheControl(model string) bool {
+	return isClaudeTarget(model) || strings.Contains(strings.ToLower(model), "gemini")
 }
 
-// mcAddCacheControl is _add_cache_control_if_applicable: a target that reads cache_control keeps it.
-func mcAddCacheControl(source map[string]any, target map[string]any, model string) {
-	if cc := source["cache_control"]; pyvalue.Truthy(cc) && model != "" && mcConsumesCacheControl(model) {
+// addCacheControl is _add_cache_control_if_applicable: a target that reads cache_control keeps it.
+func addCacheControl(source map[string]any, target map[string]any, model string) {
+	if cc := source["cache_control"]; jsonvalue.Truthy(cc) && model != "" && consumesCacheControl(model) {
 		target["cache_control"] = cc
 	}
 }
 
-// mcAddPromptCacheBreakpoint is _add_prompt_cache_breakpoint_if_present.
-func mcAddPromptCacheBreakpoint(source map[string]any, target map[string]any) {
+// addPromptCacheBreakpoint is _add_prompt_cache_breakpoint_if_present.
+func addPromptCacheBreakpoint(source map[string]any, target map[string]any) {
 	if marker, present := source["prompt_cache_breakpoint"]; present && marker != nil && target["prompt_cache_breakpoint"] == nil {
 		target["prompt_cache_breakpoint"] = marker
 	}
 }
 
 // Reasoning effort strengths (REASONING_EFFORT_STRENGTH_ORDER) and the budget thresholds.
-var mcEffortRank = map[string]int{"minimal": 0, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5}
+var effortRank = map[string]int{"minimal": 0, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5}
 
-// mcEffortFromBudget is reasoning_effort_from_thinking_budget.
-func mcEffortFromBudget(budget float64) string {
+// effortFromBudget is reasoning_effort_from_thinking_budget.
+func effortFromBudget(budget float64) string {
 	switch {
 	case budget >= 4096:
 		return "high"
@@ -743,64 +736,64 @@ func mcEffortFromBudget(budget float64) string {
 	return "minimal"
 }
 
-// mcThinkingToReasoningEffort is translate_anthropic_thinking_to_reasoning_effort with drop_params off.
-func mcThinkingToReasoningEffort(thinking any) (string, error) {
+// thinkingToReasoningEffort is translate_anthropic_thinking_to_reasoning_effort with drop_params off.
+func thinkingToReasoningEffort(thinking any) (string, error) {
 	t, ok := thinking.(map[string]any)
 	if !ok {
 		return "", nil
 	}
-	switch mcGet(t, "type", "disabled") {
+	switch get(t, "type", "disabled") {
 	case "disabled":
 		return "none", nil
 	case "enabled":
-		budget := mcGet(t, "budget_tokens", 0)
-		f, isNumber := pyvalue.Float(budget)
+		budget := get(t, "budget_tokens", 0)
+		f, isNumber := jsonvalue.Float(budget)
 		if _, isBool := budget.(bool); !isNumber || isBool {
-			return "", translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + pyvalue.JSONType(budget) +
+			return "", translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + jsonvalue.JSONType(budget) +
 				". " + translate.DropParamsHint)
 		}
-		return mcEffortFromBudget(f), nil
+		return effortFromBudget(f), nil
 	case "adaptive":
 		return "medium", nil
 	}
 	return "", nil
 }
 
-// mcEffortWithinBudget is reasoning_effort_within_thinking_budget ("" for None).
-func mcEffortWithinBudget(requested any, budget string) string {
-	budgetRank, known := mcEffortRank[budget]
+// effortWithinBudget is reasoning_effort_within_thinking_budget ("" for None).
+func effortWithinBudget(requested any, budget string) string {
+	budgetRank, known := effortRank[budget]
 	req, isStr := requested.(string)
 	if budget == "" || !known || !isStr || req == "" || req == "default" {
 		return budget
 	}
-	if rank, ok := mcEffortRank[req]; ok && rank > budgetRank {
+	if rank, ok := effortRank[req]; ok && rank > budgetRank {
 		return budget
 	}
 	return req
 }
 
-// mcEffortWithinThinkingBudget is _effort_within_thinking_budget with drop_params off.
-func mcEffortWithinThinkingBudget(outputEffort any, budget string) string {
-	effort := mcEffortWithinBudget(outputEffort, budget)
+// effortWithinThinkingBudget is _effort_within_thinking_budget with drop_params off.
+func effortWithinThinkingBudget(outputEffort any, budget string) string {
+	effort := effortWithinBudget(outputEffort, budget)
 	if effort == "" || effort == budget {
 		return effort
 	}
-	if mcEffortWithinBudget(mcNormalizeReasoningEffortValue(effort), budget) == budget {
+	if effortWithinBudget(normalizeReasoningEffortValue(effort), budget) == budget {
 		return budget
 	}
 	return effort
 }
 
-// mcTranslateThinking is _translate_thinking_to_openai for a Bedrock target.
-func mcTranslateThinking(request, chat map[string]any, model string, drop bool) error {
+// translateThinking is _translate_thinking_to_openai for a Bedrock target.
+func translateThinking(request, chat map[string]any, model string, drop bool) error {
 	outputConfig, _ := request["output_config"].(map[string]any)
 	var outputEffort any
 	if outputConfig != nil {
 		outputEffort = outputConfig["effort"]
 	}
 	thinking := request["thinking"]
-	claude := mcIsClaudeTarget(model)
-	if pyvalue.Truthy(thinking) && claude {
+	claude := isClaudeTarget(model)
+	if jsonvalue.Truthy(thinking) && claude {
 		chat["thinking"] = thinking
 		if outputConfig != nil {
 			effortConfig := map[string]any{}
@@ -821,28 +814,28 @@ func mcTranslateThinking(request, chat map[string]any, model string, drop bool) 
 		thinkingType = t["type"]
 	}
 	var declared any
-	if thinkingType == "adaptive" && pyvalue.Truthy(outputEffort) {
+	if thinkingType == "adaptive" && jsonvalue.Truthy(outputEffort) {
 		declared = outputEffort
 	}
 	if claude && declared == nil {
 		return nil
 	}
 	reasoningEffort := declared
-	if reasoningEffort == nil && pyvalue.Truthy(thinking) {
-		budget, err := mcThinkingToReasoningEffort(thinking)
+	if reasoningEffort == nil && jsonvalue.Truthy(thinking) {
+		budget, err := thinkingToReasoningEffort(thinking)
 		if err != nil && !drop {
 			return err
 		}
-		if effort := mcEffortWithinThinkingBudget(outputEffort, budget); effort != "" {
+		if effort := effortWithinThinkingBudget(outputEffort, budget); effort != "" {
 			reasoningEffort = effort
 		}
 	}
-	if !pyvalue.Truthy(reasoningEffort) {
+	if !jsonvalue.Truthy(reasoningEffort) {
 		return nil
 	}
 	sent := reasoningEffort
-	if !claude && pyvalue.Truthy(thinking) && thinkingType != "disabled" && reasoningEffort != "none" {
-		if summary := t["summary"]; pyvalue.Truthy(summary) {
+	if !claude && jsonvalue.Truthy(thinking) && thinkingType != "disabled" && reasoningEffort != "none" {
+		if summary := t["summary"]; jsonvalue.Truthy(summary) {
 			sent = map[string]any{"effort": reasoningEffort, "summary": summary}
 		}
 	}
@@ -850,40 +843,40 @@ func mcTranslateThinking(request, chat map[string]any, model string, drop bool) 
 	return nil
 }
 
-// mcTranslateOutputFormat is _translate_output_format_to_openai.
-func mcTranslateOutputFormat(request, chat map[string]any) {
+// translateOutputFormat is _translate_output_format_to_openai.
+func translateOutputFormat(request, chat map[string]any) {
 	format := request["output_format"]
-	if !pyvalue.Truthy(format) {
+	if !jsonvalue.Truthy(format) {
 		if oc, ok := request["output_config"].(map[string]any); ok {
 			format = oc["format"]
 		}
 	}
-	if !pyvalue.Truthy(format) {
+	if !jsonvalue.Truthy(format) {
 		return
 	}
 	f, ok := format.(map[string]any)
-	if !ok || f["type"] != "json_schema" || !pyvalue.Truthy(f["schema"]) {
+	if !ok || f["type"] != "json_schema" || !jsonvalue.Truthy(f["schema"]) {
 		return
 	}
 	chat["response_format"] = map[string]any{
 		"type": "json_schema",
 		"json_schema": map[string]any{
 			"name":   "structured_output",
-			"schema": mcStrictJSONSchema(f["schema"]),
+			"schema": strictJSONSchema(f["schema"]),
 			"strict": true,
 		},
 	}
 }
 
-// mcStrictJSONSchema is openai_strict_json_schema: every object with properties closed and all of them required.
-func mcStrictJSONSchema(schema any) any {
+// strictJSONSchema is openai_strict_json_schema: every object with properties closed and all of them required.
+func strictJSONSchema(schema any) any {
 	source, ok := schema.(map[string]any)
 	if !ok {
-		return pyvalue.Clone(schema)
+		return jsonvalue.Clone(schema)
 	}
 	out := make(map[string]any, len(source)+2)
 	for k, v := range source {
-		out[k] = mcStrictSubschema(k, v)
+		out[k] = strictSubschema(k, v)
 	}
 	properties, hasProperties := source["properties"].(map[string]any)
 	isObject := source["type"] == "object"
@@ -892,7 +885,7 @@ func mcStrictJSONSchema(schema any) any {
 	}
 	if hasProperties && isObject {
 		required := make([]any, 0, len(properties))
-		for _, k := range pyvalue.SortedKeys(properties) {
+		for _, k := range jsonvalue.SortedKeys(properties) {
 			required = append(required, k)
 		}
 		out["required"] = required
@@ -901,30 +894,30 @@ func mcStrictJSONSchema(schema any) any {
 	return out
 }
 
-func mcStrictSubschema(key string, value any) any {
+func strictSubschema(key string, value any) any {
 	switch key {
 	case "items":
-		return mcStrictJSONSchema(value)
+		return strictJSONSchema(value)
 	case "properties", "$defs", "definitions":
 		named, ok := value.(map[string]any)
 		if !ok {
-			return pyvalue.Clone(value)
+			return jsonvalue.Clone(value)
 		}
 		out := make(map[string]any, len(named))
 		for k, v := range named {
-			out[k] = mcStrictJSONSchema(v)
+			out[k] = strictJSONSchema(v)
 		}
 		return out
 	case "anyOf", "oneOf", "allOf":
 		variants, ok := value.([]any)
 		if !ok {
-			return pyvalue.Clone(value)
+			return jsonvalue.Clone(value)
 		}
 		out := make([]any, len(variants))
 		for i, v := range variants {
-			out[i] = mcStrictJSONSchema(v)
+			out[i] = strictJSONSchema(v)
 		}
 		return out
 	}
-	return pyvalue.Clone(value)
+	return jsonvalue.Clone(value)
 }

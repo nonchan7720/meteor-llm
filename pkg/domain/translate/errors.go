@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -33,4 +34,27 @@ func Internal(message string) error {
 // unexpected JSON type, for one): it answers 500.
 func ServerError(message string) error {
 	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Detail: message}
+}
+
+// InvalidReasoningEffort refuses a reasoning_effort that is none of OpenAI's levels (400).
+func InvalidReasoningEffort(effort any) error {
+	shown, err := json.Marshal(effort)
+	if err != nil {
+		shown = []byte("a value that is not JSON")
+	}
+	return BadRequest("reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got " + string(shown))
+}
+
+// RefuseThread refuses a message thread on a provider that keeps none. A thread to continue cannot
+// be served (404, as LiteLLM answers it); a new one is served without the thread only with drop, so
+// RefuseThread is nil then.
+func RefuseThread(provider string, continues, drop bool) error {
+	if continues {
+		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError",
+			Detail: provider + " does not support message threads, so this thread cannot be continued. Send the full conversation instead."}
+	}
+	if drop {
+		return nil
+	}
+	return BadRequest(provider + " does not support message threads. Send the request without thread. " + DropParamsHint)
 }

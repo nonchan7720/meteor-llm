@@ -8,18 +8,19 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
-// mbIncludeEncryptedReasoning asks the Responses API for each reasoning item's encrypted content, so a later turn
+// includeEncryptedReasoning asks the Responses API for each reasoning item's encrypted content, so a later turn
 // can replay it intact.
-const mbIncludeEncryptedReasoning = "reasoning.encrypted_content"
+const includeEncryptedReasoning = "reasoning.encrypted_content"
 
-// mbMaxPromptCacheKeyLength is the longest prompt_cache_key and user OpenAI accepts.
-const mbMaxPromptCacheKeyLength = 64
+// maxPromptCacheKeyLength is the longest prompt_cache_key and user OpenAI accepts.
+const maxPromptCacheKeyLength = 64
 
-// mbFieldsWithoutEquivalent are Messages API fields the Responses API has nothing for.
-var mbFieldsWithoutEquivalent = []string{"top_k", "inference_geo", "container"}
+// fieldsWithoutEquivalent are Messages API fields the Responses API has nothing for.
+var fieldsWithoutEquivalent = []string{"top_k", "inference_geo", "container"}
 
 // ToResponsesRequest translates an Anthropic Messages request body into an OpenAI Responses API
 // request body for the upstream model `model`. `stream` is left out: the caller
@@ -29,53 +30,53 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 		return nil, translate.BadRequest("missing required parameter: messages")
 	}
 	// Work on a copy, so neither the translation nor the caller's later changes to the output reach the input.
-	body = pyvalue.Clone(body).(map[string]any)
+	body = jsonvalue.Clone(body).(map[string]any)
 	rawMessages, present := body["messages"]
 	if !present {
 		return nil, translate.BadRequest("missing required parameter: messages")
 	}
 	messages, ok := rawMessages.([]any)
 	if !ok {
-		return nil, translate.BadRequest("messages must be an array, got " + pyvalue.JSONType(rawMessages))
+		return nil, translate.BadRequest("messages must be an array, got " + jsonvalue.JSONType(rawMessages))
 	}
-	if err := mbMalformedMessage(messages); err != nil {
+	if err := malformedMessage(messages); err != nil {
 		return nil, err
 	}
 	if body["previous_response_id"] != nil {
-		return nil, translate.UnsupportedParams(mbPreviousResponseIDUnsupported)
+		return nil, translate.UnsupportedParams(previousResponseIDUnsupported)
 	}
-	if err := mbMalformedText(messages); err != nil {
+	if err := malformedText(messages); err != nil {
 		return nil, err
 	}
-	tools, err := mbRequestTools(body["tools"])
+	tools, err := requestTools(body["tools"])
 	if err != nil {
 		return nil, err
 	}
 	var toolChoice map[string]any
-	if pyvalue.Truthy(body["tool_choice"]) {
+	if jsonvalue.Truthy(body["tool_choice"]) {
 		if toolChoice, ok = body["tool_choice"].(map[string]any); !ok {
-			return nil, translate.BadRequest("tool_choice must be an object, got " + pyvalue.JSONType(body["tool_choice"]))
+			return nil, translate.BadRequest("tool_choice must be an object, got " + jsonvalue.JSONType(body["tool_choice"]))
 		}
 	}
 
 	out := map[string]any{"model": model}
-	input := mbMessagesToInput(messages)
-	system := mbSystemWithoutBillingHeader(body["system"])
-	developerParts := mbMidturnSystemParts(system)
+	input := messagesToInput(messages)
+	system := systemWithoutBillingHeader(body["system"])
+	developerParts := midturnSystemParts(system)
 	if len(developerParts) > 0 {
 		input = append([]any{map[string]any{"type": "message", "role": "developer", "content": developerParts}}, input...)
 	}
 	out["input"] = input
-	out["include"] = []any{mbIncludeEncryptedReasoning}
-	if pyvalue.Truthy(system) && len(developerParts) == 0 {
+	out["include"] = []any{includeEncryptedReasoning}
+	if jsonvalue.Truthy(system) && len(developerParts) == 0 {
 		switch x := system.(type) {
 		case string:
 			out["instructions"] = x
 		case []any:
-			out["instructions"] = mbSystemInstructions(x)
+			out["instructions"] = systemInstructions(x)
 		}
 	}
-	if maxTokens := body["max_tokens"]; pyvalue.Truthy(maxTokens) {
+	if maxTokens := body["max_tokens"]; jsonvalue.Truthy(maxTokens) {
 		out["max_output_tokens"] = maxTokens
 	}
 	for _, key := range []string{"temperature", "top_p"} {
@@ -84,23 +85,23 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 		}
 	}
 	if toolChoice != nil {
-		out["tool_choice"] = mbToolChoice(toolChoice)
+		out["tool_choice"] = responsesToolChoice(toolChoice)
 	}
 
-	translations := []mbTranslation{
-		mbTranslateTools(body, tools),
-		mbParallelToolCalls(pyvalue.Map(body["tool_choice"])),
-		mbServiceTier(body["speed"]),
-		{fields: mbTextFormatFields(body)},
+	translations := []translation{
+		translateTools(body, tools),
+		parallelToolCalls(jsonvalue.Map(body["tool_choice"])),
+		serviceTier(body["speed"]),
+		{fields: textFormatFields(body)},
 	}
-	if pyvalue.Truthy(body["stop_sequences"]) {
+	if jsonvalue.Truthy(body["stop_sequences"]) {
 		// LiteLLM sends these to Chat Completions instead; the proxy has no such route. Dropping them
 		// would change the answer, so they are refused whatever the call asks.
-		return nil, mbUnsupportedParamsError(model, []string{"stop_sequences"})
+		return nil, unsupportedParamsError(model, []string{"stop_sequences"})
 	}
-	for _, field := range mbFieldsWithoutEquivalent {
+	for _, field := range fieldsWithoutEquivalent {
 		if body[field] != nil {
-			translations = append(translations, mbTranslation{unsupported: []string{field}})
+			translations = append(translations, translation{unsupported: []string{field}})
 		}
 	}
 	var unsupported []string
@@ -108,20 +109,20 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 		unsupported = append(unsupported, translation.unsupported...)
 	}
 	if len(unsupported) > 0 && !opts.DropParams {
-		return nil, mbUnsupportedParamsError(model, unsupported)
+		return nil, unsupportedParamsError(model, unsupported)
 	}
 	for _, translation := range translations {
 		maps.Copy(out, translation.fields)
 	}
 
-	reasoning, err := mbReasoning(body, opts.DropParams)
+	reasoning, err := reasoning(body, opts.DropParams)
 	if err != nil {
 		return nil, err
 	}
 	if reasoning != nil {
 		out["reasoning"] = reasoning
 	}
-	contextManagement, err := mbContextManagement(body["context_management"])
+	contextManagement, err := contextManagement(body["context_management"])
 	if err != nil {
 		return nil, err
 	}
@@ -130,8 +131,8 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 	}
 	if metadata, ok := body["metadata"].(map[string]any); ok {
 		if userID, present := metadata["user_id"]; present {
-			out["user"] = pyvalue.FirstRunes(pyvalue.PyStr(userID), mbMaxPromptCacheKeyLength)
-			if key := mbPromptCacheKey(userID); key != "" {
+			out["user"] = jsonvalue.FirstRunes(pytext.Str(userID), maxPromptCacheKeyLength)
+			if key := promptCacheKey(userID); key != "" {
 				out["prompt_cache_key"] = key
 			}
 		}
@@ -144,63 +145,63 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 	return out, nil
 }
 
-// mbRequestTools is the request's tools, each an object.
-func mbRequestTools(raw any) ([]map[string]any, error) {
-	if !pyvalue.Truthy(raw) {
+// requestTools is the request's tools, each an object.
+func requestTools(raw any) ([]map[string]any, error) {
+	if !jsonvalue.Truthy(raw) {
 		return nil, nil
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		return nil, translate.BadRequest("tools must be an array, got " + pyvalue.JSONType(raw))
+		return nil, translate.BadRequest("tools must be an array, got " + jsonvalue.JSONType(raw))
 	}
 	tools := make([]map[string]any, 0, len(list))
 	for i, item := range list {
 		tool, ok := item.(map[string]any)
 		if !ok {
-			return nil, translate.BadRequest(fmt.Sprintf("tools[%d] must be an object, got %s", i, pyvalue.JSONType(item)))
+			return nil, translate.BadRequest(fmt.Sprintf("tools[%d] must be an object, got %s", i, jsonvalue.JSONType(item)))
 		}
 		tools = append(tools, tool)
 	}
 	return tools, nil
 }
 
-func mbTextFormatFields(body map[string]any) map[string]any {
-	text := mbTextFormat(mbRequestedOutputFormat(body))
+func textFormatFields(body map[string]any) map[string]any {
+	text := textFormat(requestedOutputFormat(body))
 	if text == nil {
 		return nil
 	}
 	return map[string]any{"text": text}
 }
 
-// mbUnsupportedParamsError is LiteLLM's _unsupported_params_error: one 400 naming everything the Responses API
+// unsupportedParamsError is LiteLLM's _unsupported_params_error: one 400 naming everything the Responses API
 // has no equivalent for.
-func mbUnsupportedParamsError(model string, unsupported []string) error {
+func unsupportedParamsError(model string, unsupported []string) error {
 	return translate.UnsupportedParams(model + " is served through the OpenAI Responses API, which has no equivalent for " +
 		strings.Join(unsupported, "; ") + ". " + translate.DropParamsHint)
 }
 
-// mbContextManagement is LiteLLM's translate_context_management_to_responses_api: the compaction edit the
+// contextManagement is LiteLLM's translate_context_management_to_responses_api: the compaction edit the
 // Responses API runs natively. Other edits are not applied.
-func mbContextManagement(raw any) ([]any, error) {
+func contextManagement(raw any) ([]any, error) {
 	cm, ok := raw.(map[string]any)
 	if !ok {
 		return nil, nil
 	}
-	edits, ok := pyvalue.Get(cm, "edits", []any{}).([]any)
+	edits, ok := jsonvalue.Get(cm, "edits", []any{}).([]any)
 	if !ok {
 		return nil, nil
 	}
 	var result []any
-	for _, edit := range pyvalue.Maps(edits) {
+	for _, edit := range jsonvalue.Maps(edits) {
 		if edit["type"] != "compact_20260112" {
 			continue
 		}
 		entry := map[string]any{"type": "compaction"}
 		if trigger, ok := edit["trigger"].(map[string]any); ok && trigger["value"] != nil {
-			threshold, ok := mbPyInt(trigger["value"])
+			threshold, ok := pyInt(trigger["value"])
 			if !ok {
 				return nil, translate.BadRequest("context_management: the compact_20260112 trigger value " +
-					mbDescribe(trigger["value"]) + " is not an integer")
+					describe(trigger["value"]) + " is not an integer")
 			}
 			entry["compact_threshold"] = threshold
 		}
@@ -212,8 +213,8 @@ func mbContextManagement(raw any) ([]any, error) {
 	return result, nil
 }
 
-// mbPyInt is Python's int(v) for a JSON value, false where Python raises.
-func mbPyInt(v any) (int64, bool) {
+// pyInt is Python's int(v) for a JSON value, false where Python raises.
+func pyInt(v any) (int64, bool) {
 	switch x := v.(type) {
 	case bool:
 		if x {
@@ -224,12 +225,12 @@ func mbPyInt(v any) (int64, bool) {
 		i, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSpace(x), "_", ""), 10, 64)
 		return i, err == nil
 	}
-	return pyvalue.Trunc(v)
+	return jsonvalue.Trunc(v)
 }
 
-// mbPromptCacheKey is LiteLLM's prompt_cache_key_from_user_id: the session id Claude Code packs into
+// promptCacheKey is LiteLLM's prompt_cache_key_from_user_id: the session id Claude Code packs into
 // metadata.user_id as JSON, or "" for any other user id.
-func mbPromptCacheKey(userID any) string {
+func promptCacheKey(userID any) string {
 	s, ok := userID.(string)
 	if !ok {
 		return ""
@@ -242,5 +243,5 @@ func mbPromptCacheKey(userID any) string {
 	if !ok {
 		return ""
 	}
-	return pyvalue.FirstRunes(sessionID, mbMaxPromptCacheKeyLength)
+	return jsonvalue.FirstRunes(sessionID, maxPromptCacheKeyLength)
 }

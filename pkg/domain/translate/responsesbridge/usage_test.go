@@ -3,7 +3,7 @@ package responsesbridge
 import (
 	"testing"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // Ported from LiteLLM tests/unit/llms/anthropic/chat/test_anthropic_chat_transformation.py
@@ -94,20 +94,20 @@ func TestRbCalculateUsage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			wrapper := rbTestDecode(t, `{"usage": `+tt.usage+`, "content": `+tt.content+`}`)
-			usage, _ := pyvalue.Object(wrapper["usage"])
-			content, _ := pyvalue.Array(wrapper["content"])
-			got := rbCalculateUsage(usage, tt.reasoning, content)
+			wrapper := testDecode(t, `{"usage": `+tt.usage+`, "content": `+tt.content+`}`)
+			usage, _ := jsonvalue.Object(wrapper["usage"])
+			content, _ := jsonvalue.Array(wrapper["content"])
+			got := calculateUsage(usage, tt.reasoning, content)
 			if got.promptTokens != tt.wantPrompt || got.completionTokens != tt.wantComplete {
 				t.Errorf("prompt/completion = %d/%d, want %d/%d", got.promptTokens, got.completionTokens, tt.wantPrompt, tt.wantComplete)
 			}
-			rbTestEqualPtr(t, "reasoning_tokens", got.reasoningTokens, tt.wantReasoning)
-			rbTestEqualPtr(t, "text_tokens", got.textTokens, tt.wantText)
+			testEqualPtr(t, "reasoning_tokens", got.reasoningTokens, tt.wantReasoning)
+			testEqualPtr(t, "text_tokens", got.textTokens, tt.wantText)
 		})
 	}
 }
 
-func rbTestEqualPtr(t *testing.T, name string, got, want *int64) {
+func testEqualPtr(t *testing.T, name string, got, want *int64) {
 	t.Helper()
 	switch {
 	case got == nil && want == nil:
@@ -121,19 +121,19 @@ func rbTestEqualPtr(t *testing.T, name string, got, want *int64) {
 // The Responses usage of a chat usage (transform_chat_completion_usage_to_responses_usage): an
 // unknown thinking/text split reports zero reasoning tokens and no text tokens.
 func TestRbResponsesUsage(t *testing.T) {
-	known := rbCalculateUsage(map[string]any{
+	known := calculateUsage(map[string]any{
 		"input_tokens": int64(3), "output_tokens": int64(10), "cache_creation_input_tokens": int64(5),
 		"cache_read_input_tokens": int64(7),
 	}, nil, nil)
-	rbTestEqualJSON(t, rbResponsesUsage(&known), `{"input_tokens": 15, "output_tokens": 10, "total_tokens": 25,
+	testEqualJSON(t, responsesUsage(&known), `{"input_tokens": 15, "output_tokens": 10, "total_tokens": 25,
 		"input_tokens_details": {"cached_tokens": 7, "text_tokens": 3, "cache_write_tokens": 5},
 		"output_tokens_details": {"reasoning_tokens": 0, "text_tokens": 10}}`)
 
-	unknown := rbCalculateUsage(map[string]any{"input_tokens": int64(32), "output_tokens": int64(580)}, nil,
+	unknown := calculateUsage(map[string]any{"input_tokens": int64(32), "output_tokens": int64(580)}, nil,
 		[]any{map[string]any{"type": "redacted_thinking", "data": "x"}})
-	rbTestEqualJSON(t, rbResponsesUsage(&unknown), `{"input_tokens": 32, "output_tokens": 580, "total_tokens": 612,
+	testEqualJSON(t, responsesUsage(&unknown), `{"input_tokens": 32, "output_tokens": 580, "total_tokens": 612,
 		"input_tokens_details": {"cached_tokens": 0, "text_tokens": 32, "cache_write_tokens": 0},
 		"output_tokens_details": {"reasoning_tokens": 0}}`)
 
-	rbTestEqualJSON(t, rbResponsesUsage(nil), `{"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}`)
+	testEqualJSON(t, responsesUsage(nil), `{"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}`)
 }

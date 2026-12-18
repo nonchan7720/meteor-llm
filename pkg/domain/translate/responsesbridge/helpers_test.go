@@ -14,8 +14,8 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
-// rbTestDecode decodes a JSON object the way the proxy does (json.Number for numbers).
-func rbTestDecode(t *testing.T, s string) map[string]any {
+// testDecode decodes a JSON object the way the proxy does (json.Number for numbers).
+func testDecode(t *testing.T, s string) map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(s))
 	dec.UseNumber()
@@ -26,9 +26,9 @@ func rbTestDecode(t *testing.T, s string) map[string]any {
 	return m
 }
 
-// rbTestCanonical renders a value as JSON with sorted keys, so that json.Number, int64 and float64
+// testCanonical renders a value as JSON with sorted keys, so that json.Number, int64 and float64
 // holding the same number compare equal.
-func rbTestCanonical(t *testing.T, v any) string {
+func testCanonical(t *testing.T, v any) string {
 	t.Helper()
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -47,8 +47,8 @@ func rbTestCanonical(t *testing.T, v any) string {
 	return string(out)
 }
 
-// rbTestEqualJSON fails unless got equals the JSON document want.
-func rbTestEqualJSON(t *testing.T, got any, want string) {
+// testEqualJSON fails unless got equals the JSON document want.
+func testEqualJSON(t *testing.T, got any, want string) {
 	t.Helper()
 	var w any
 	dec := json.NewDecoder(strings.NewReader(want))
@@ -56,26 +56,26 @@ func rbTestEqualJSON(t *testing.T, got any, want string) {
 	if err := dec.Decode(&w); err != nil {
 		t.Fatalf("decode want %q: %v", want, err)
 	}
-	if g, e := rbTestCanonical(t, got), rbTestCanonical(t, w); g != e {
+	if g, e := testCanonical(t, got), testCanonical(t, w); g != e {
 		t.Errorf("got  %s\nwant %s", g, e)
 	}
 }
 
-// rbTestFixIDs makes ids and created_at deterministic: uuids are "uuid-1", "uuid-2", ...
-func rbTestFixIDs(t *testing.T) {
+// testFixIDs makes ids and created_at deterministic: uuids are "uuid-1", "uuid-2", ...
+func testFixIDs(t *testing.T) {
 	t.Helper()
-	oldUUID, oldNow := rbNewUUID, rbNow
+	oldUUID, oldNow := newUUID, now
 	n := 0
-	rbNewUUID = func() string {
+	newUUID = func() string {
 		n++
 		return fmt.Sprintf("uuid-%d", n)
 	}
-	rbNow = func() time.Time { return time.Unix(1700000000, 0) }
-	t.Cleanup(func() { rbNewUUID, rbNow = oldUUID, oldNow })
+	now = func() time.Time { return time.Unix(1700000000, 0) }
+	t.Cleanup(func() { newUUID, now = oldUUID, oldNow })
 }
 
-// rbTestBadRequest fails unless err is a 400 *hook.HTTPError whose body mentions every fragment.
-func rbTestBadRequest(t *testing.T, err error, fragments ...string) {
+// testBadRequest fails unless err is a 400 *hook.HTTPError whose body mentions every fragment.
+func testBadRequest(t *testing.T, err error, fragments ...string) {
 	t.Helper()
 	httpErr, ok := errors.AsType[*hook.HTTPError](err)
 	if !ok {
@@ -98,10 +98,10 @@ func rbTestBadRequest(t *testing.T, err error, fragments ...string) {
 	}
 }
 
-// rbTestRequest translates a Responses request given as JSON.
-func rbTestRequest(t *testing.T, body, model string) map[string]any {
+// testRequest translates a Responses request given as JSON.
+func testRequest(t *testing.T, body, model string) map[string]any {
 	t.Helper()
-	out, err := ToAnthropicRequest(rbTestDecode(t, body), model, translate.RequestOptions{})
+	out, err := ToAnthropicRequest(testDecode(t, body), model, translate.RequestOptions{})
 	if err != nil {
 		t.Fatalf("ToAnthropicRequest: %v", err)
 	}

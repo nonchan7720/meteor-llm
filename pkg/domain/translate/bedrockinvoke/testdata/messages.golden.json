@@ -3,7 +3,7 @@
   "requests/field_diagnostics": "diagnostics is not supported for provider bedrock. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
   "requests/field_speed": "us.anthropic.claude-sonnet-4-5-20250929-v1:0 does not support speed=\"fast\". Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
   "requests/field_thread_continue": "Bedrock does not support message threads, so this thread cannot be continued. Send the full conversation instead.",
-  "requests/field_thread_new": "Bedrock does not support message threads. Send the request without thread, or set `drop_params: true` to serve it without one.",
+  "requests/field_thread_new": "Bedrock does not support message threads. Send the request without thread. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
   "requests/output_config_invalid_effort_on_sonnet_4_5": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",
   "requests/reasoning_effort_invalid": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",
   "requests/reasoning_effort_invalid_on_opus_4_7": "reasoning_effort must be one of minimal, low, medium, high, xhigh, max or none, got \"extreme\"",

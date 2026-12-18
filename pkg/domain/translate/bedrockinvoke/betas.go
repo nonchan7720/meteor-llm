@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // computerToolBetas are the betas of the computer tool versions.
@@ -35,7 +35,7 @@ const (
 // need, as Bedrock names them, without those Bedrock does not take. It filters req's context_management
 // to the edits InvokeModel takes. params are the request's parameters, req the body being made.
 func betas(model string, c capabilities, params, req map[string]any, header http.Header) ([]string, error) {
-	tools := pyvalue.Maps(params["tools"])
+	tools := jsonvalue.Maps(params["tools"])
 	var user []string
 	if h := strings.Join(header.Values("Anthropic-Beta"), ","); h != "" {
 		for b := range strings.SplitSeq(h, ",") {
@@ -57,14 +57,14 @@ func betas(model string, c capabilities, params, req map[string]any, header http
 			break
 		}
 	}
-	outgoing := pyvalue.Maps(req["messages"])
+	outgoing := jsonvalue.Maps(req["messages"])
 	if slices.ContainsFunc(outgoing, func(m map[string]any) bool { _, ok := m["output_config"]; return ok }) {
 		set["mid-conversation-output-config-2026-07-01"] = true
 	}
 	if slices.ContainsFunc(outgoing, toolChange) {
 		set["mid-conversation-tool-changes-2026-07-01"] = true
 	}
-	if th := pyvalue.Map(req["thinking"]); th != nil {
+	if th := jsonvalue.Map(req["thinking"]); th != nil {
 		if (th["type"] == "adaptive" || th["type"] == "enabled") && th["display"] == "updates" {
 			set["thinking-display-updates-2026-08-18"] = true
 		}
@@ -72,7 +72,7 @@ func betas(model string, c capabilities, params, req map[string]any, header http
 			set["thinking-binding-controls-2026-08-01"] = true
 		}
 	}
-	for _, t := range pyvalue.List(params["tools"]) {
+	for _, t := range jsonvalue.List(params["tools"]) {
 		eager, err := eagerInputStreaming(t)
 		if err != nil {
 			return nil, err
@@ -119,7 +119,7 @@ func effortUsed(model string, params map[string]any) bool {
 			return true
 		}
 	}
-	e, ok := pyvalue.Map(params["output_config"])["effort"].(string)
+	e, ok := jsonvalue.Map(params["output_config"])["effort"].(string)
 	return ok && e != ""
 }
 
@@ -128,15 +128,15 @@ func toolChange(m map[string]any) bool {
 	if m["role"] != "system" {
 		return false
 	}
-	return slices.ContainsFunc(pyvalue.Maps(m["content"]), func(b map[string]any) bool {
+	return slices.ContainsFunc(jsonvalue.Maps(m["content"]), func(b map[string]any) bool {
 		return (b["type"] == "tool_addition" || b["type"] == "tool_removal") &&
-			pyvalue.Map(b["tool"])["type"] == "tool_reference"
+			jsonvalue.Map(b["tool"])["type"] == "tool_reference"
 	})
 }
 
 // signedCompaction is whether a message carries a signed compaction block.
 func signedCompaction(m map[string]any) bool {
-	return slices.ContainsFunc(pyvalue.Maps(m["content"]), func(b map[string]any) bool {
+	return slices.ContainsFunc(jsonvalue.Maps(m["content"]), func(b map[string]any) bool {
 		s, ok := b["signature"].(string)
 		return b["type"] == "compaction" && ok && s != ""
 	})
@@ -156,7 +156,7 @@ func eagerInputStreaming(tool any) (bool, error) {
 	var fn map[string]any
 	if f := t["function"]; f != nil {
 		if fn, ok = f.(map[string]any); !ok {
-			return false, translate.BadRequest("a tool's function must be an object, got " + pyvalue.JSONType(f))
+			return false, translate.BadRequest("a tool's function must be an object, got " + jsonvalue.JSONType(f))
 		}
 		if v, isBool := fn["eager_input_streaming"].(bool); fn["eager_input_streaming"] != nil && !isBool {
 			return false, refused
@@ -179,7 +179,7 @@ func filterContextManagement(req map[string]any, set map[string]bool) {
 		return
 	}
 	var retained []any
-	for _, e := range pyvalue.Maps(edits) {
+	for _, e := range jsonvalue.Maps(edits) {
 		if typ, ok := e["type"].(string); ok && contextManagementEditBetas[typ] != "" {
 			set[contextManagementEditBetas[typ]] = true
 			retained = append(retained, e)
@@ -203,15 +203,15 @@ func toolSearchUsed(tools []map[string]any) bool {
 // programmaticToolCalling is whether a tool (or its function) may be called from code execution.
 func programmaticToolCalling(tools []map[string]any) bool {
 	return slices.ContainsFunc(tools, func(t map[string]any) bool {
-		return slices.Contains(pyvalue.List(t["allowed_callers"]), any("code_execution_20250825")) ||
-			slices.Contains(pyvalue.List(pyvalue.Map(t["function"])["allowed_callers"]), any("code_execution_20250825"))
+		return slices.Contains(jsonvalue.List(t["allowed_callers"]), any("code_execution_20250825")) ||
+			slices.Contains(jsonvalue.List(jsonvalue.Map(t["function"])["allowed_callers"]), any("code_execution_20250825"))
 	})
 }
 
 // inputExamples is whether a tool (or its function) carries input examples.
 func inputExamples(tools []map[string]any) bool {
 	return slices.ContainsFunc(tools, func(t map[string]any) bool {
-		return len(pyvalue.List(t["input_examples"])) > 0 || len(pyvalue.List(pyvalue.Map(t["function"])["input_examples"])) > 0
+		return len(jsonvalue.List(t["input_examples"])) > 0 || len(jsonvalue.List(jsonvalue.Map(t["function"])["input_examples"])) > 0
 	})
 }
 

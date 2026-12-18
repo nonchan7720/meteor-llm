@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // Native structured output takes no schema past these (NATIVE_OUTPUT_MAX_*), nor, on a model the map does
@@ -25,11 +26,11 @@ var nativeOutputFormats = []string{"date-time", "time", "date", "duration", "ema
 // on a model that enforces the schema natively, the schema cleaned of what Anthropic's grammar cannot
 // enforce; on another model the schema is appended to the last user turn as text.
 func structuredOutput(c capabilities, req map[string]any) {
-	legacy := pyvalue.Map(req["output_format"])
+	legacy := jsonvalue.Map(req["output_format"])
 	delete(req, "output_format")
 	var configured map[string]any
 	if oc, ok := req["output_config"].(map[string]any); ok {
-		configured = pyvalue.Map(oc["format"])
+		configured = jsonvalue.Map(oc["format"])
 		delete(oc, "format")
 		if len(oc) == 0 {
 			delete(req, "output_config")
@@ -85,17 +86,17 @@ func nativeOutputFormat(c capabilities, format map[string]any) map[string]any {
 // inlineSchema appends the schema, as JSON text, to the last user turn.
 func inlineSchema(req map[string]any, schema any) {
 	messages, _ := req["messages"].([]any)
-	if !pyvalue.Truthy(schema) {
+	if !jsonvalue.Truthy(schema) {
 		return
 	}
 	for i := len(messages) - 1; i >= 0; i-- {
-		msg := pyvalue.Map(messages[i])
+		msg := jsonvalue.Map(messages[i])
 		if msg["role"] != "user" {
 			continue
 		}
-		block := map[string]any{"type": "text", "text": pyvalue.PyDumps(schema)}
+		block := map[string]any{"type": "text", "text": pytext.Dumps(schema)}
 		var content []any
-		switch x := pyvalue.Get(msg, "content", []any{}).(type) {
+		switch x := jsonvalue.Get(msg, "content", []any{}).(type) {
 		case string:
 			content = []any{map[string]any{"type": "text", "text": x}, block}
 		case []any:
@@ -140,7 +141,7 @@ func nativeOutputSchema(schema map[string]any) map[string]any {
 			return nil
 		}
 		props, _ := n["properties"].(map[string]any)
-		for _, p := range pyvalue.Maps(slices.Collect(maps.Values(props))) {
+		for _, p := range jsonvalue.Maps(slices.Collect(maps.Values(props))) {
 			if isUnion(p) {
 				unions++
 			}
@@ -186,8 +187,8 @@ func schemaNodes(schema map[string]any) []map[string]any {
 							}
 						}
 					}
-				case slices.Contains(subschemaListKeywords, k) && pyvalue.List(v) != nil:
-					next = append(next, pyvalue.Maps(v)...)
+				case slices.Contains(subschemaListKeywords, k) && jsonvalue.List(v) != nil:
+					next = append(next, jsonvalue.Maps(v)...)
 				case slices.Contains(subschemaKeywords, k):
 					if sub, ok := v.(map[string]any); ok {
 						next = append(next, sub)
@@ -201,12 +202,12 @@ func schemaNodes(schema map[string]any) []map[string]any {
 }
 
 func isObjectSchema(n map[string]any) bool {
-	return n["type"] == "object" || slices.Contains(pyvalue.List(n["type"]), "object")
+	return n["type"] == "object" || slices.Contains(jsonvalue.List(n["type"]), "object")
 }
 
 func openObject(n map[string]any) bool {
 	ap, hasAP := n["additionalProperties"]
-	if ap == true || pyvalue.Map(ap) != nil {
+	if ap == true || jsonvalue.Map(ap) != nil {
 		return true
 	}
 	if _, ok := n["patternProperties"]; ok {
@@ -226,18 +227,18 @@ func lookaround(n map[string]any) bool {
 func unsupportedFormat(n map[string]any) bool {
 	format, ok := n["format"].(string)
 	t, hasType := n["type"]
-	mayBeString := !hasType || t == nil || t == "string" || slices.Contains(pyvalue.List(t), "string")
+	mayBeString := !hasType || t == nil || t == "string" || slices.Contains(jsonvalue.List(t), "string")
 	return ok && mayBeString && !slices.Contains(nativeOutputFormats, format)
 }
 
 func isUnion(n map[string]any) bool {
-	return pyvalue.List(n["anyOf"]) != nil || pyvalue.List(n["oneOf"]) != nil || len(pyvalue.List(n["type"])) > 1
+	return jsonvalue.List(n["anyOf"]) != nil || jsonvalue.List(n["oneOf"]) != nil || len(jsonvalue.List(n["type"])) > 1
 }
 
 func optionalProperties(n, props map[string]any) []string {
 	var optional []string
 	for name := range props {
-		if !slices.Contains(pyvalue.List(n["required"]), any(name)) {
+		if !slices.Contains(jsonvalue.List(n["required"]), any(name)) {
 			optional = append(optional, name)
 		}
 	}
@@ -247,7 +248,7 @@ func optionalProperties(n, props map[string]any) []string {
 func schemaPropertyCount(schema map[string]any) int {
 	count := 0
 	for _, n := range schemaNodes(schema) {
-		count += len(pyvalue.Map(n["properties"]))
+		count += len(jsonvalue.Map(n["properties"]))
 	}
 	return count
 }
@@ -274,7 +275,7 @@ func unresolvableRef(schema map[string]any) bool {
 	}
 	defs := map[string]map[string]any{}
 	for _, key := range []string{"$defs", "definitions"} {
-		for name, body := range pyvalue.Map(schema[key]) {
+		for name, body := range jsonvalue.Map(schema[key]) {
 			if b, ok := body.(map[string]any); ok {
 				defs["#/"+key+"/"+name] = b
 			}
@@ -346,8 +347,8 @@ var constraintLabels = []struct{ keyword, label string }{
 var enumTypes = map[string]func(any) bool{
 	"null":    func(v any) bool { return v == nil },
 	"boolean": func(v any) bool { _, ok := v.(bool); return ok },
-	"integer": pyvalue.IsInt,
-	"number":  func(v any) bool { _, ok := pyvalue.Float(v); return ok },
+	"integer": jsonvalue.IsInt,
+	"number":  func(v any) bool { _, ok := jsonvalue.Float(v); return ok },
 	"string":  func(v any) bool { _, ok := v.(string); return ok },
 	"array":   func(v any) bool { _, ok := v.([]any); return ok },
 	"object":  func(v any) bool { _, ok := v.(map[string]any); return ok },
@@ -357,7 +358,7 @@ var enumTypes = map[string]func(any) bool{
 // the description instead, oneOf as anyOf, and objects closed (filter_anthropic_output_schema).
 func filterOutputSchema(schema map[string]any) map[string]any {
 	minItems, hasMin := schema["minItems"]
-	keepMinItems := hasMin && pyvalue.IsInt(minItems) && (pyvalue.PyStr(minItems) == "0" || pyvalue.PyStr(minItems) == "1")
+	keepMinItems := hasMin && jsonvalue.IsInt(minItems) && (pytext.Str(minItems) == "0" || pytext.Str(minItems) == "1")
 	unsupported := func(k string) bool {
 		return (k != "minItems" || !keepMinItems) && slices.ContainsFunc(constraintLabels, func(l struct{ keyword, label string }) bool {
 			return l.keyword == k
@@ -369,23 +370,23 @@ func filterOutputSchema(schema map[string]any) map[string]any {
 		if !ok || !unsupported(l.keyword) || v == false {
 			continue
 		}
-		value := pyvalue.PyStr(v)
-		if _, isMap := v.(map[string]any); isMap || pyvalue.List(v) != nil {
-			value = pyvalue.PyDumps(v)
+		value := pytext.Str(v)
+		if _, isMap := v.(map[string]any); isMap || jsonvalue.List(v) != nil {
+			value = pytext.Dumps(v)
 		}
 		notes = append(notes, strings.ReplaceAll(l.label, "%s", value))
 	}
 	result := map[string]any{}
 	if len(notes) > 0 {
 		note := "Note: " + strings.Join(notes, ", ") + "."
-		if d := schema["description"]; pyvalue.Truthy(d) {
-			note = pyvalue.PyStr(d) + " " + note
+		if d := schema["description"]; jsonvalue.Truthy(d) {
+			note = pytext.Str(d) + " " + note
 		}
 		result["description"] = note
 	}
 	dropType := false
 	if enum, ok := schema["enum"].([]any); ok && schema["type"] != nil {
-		if pyvalue.List(schema["type"]) != nil {
+		if jsonvalue.List(schema["type"]) != nil {
 			dropType = true
 		} else if t, ok := schema["type"].(string); ok && enumTypes[t] != nil {
 			dropType = slices.ContainsFunc(enum, func(v any) bool { return !enumTypes[t](v) })
@@ -406,9 +407,9 @@ func filterOutputSchema(schema map[string]any) map[string]any {
 			result[k] = v
 		case k == "items":
 			result[k] = filteredSubschema(v)
-		case (k == "anyOf" || k == "oneOf") && pyvalue.List(v) != nil:
-			result["anyOf"] = append(pyvalue.List(result["anyOf"]), filteredBranches(v)...)
-		case k == "allOf" && pyvalue.List(v) != nil:
+		case (k == "anyOf" || k == "oneOf") && jsonvalue.List(v) != nil:
+			result["anyOf"] = append(jsonvalue.List(result["anyOf"]), filteredBranches(v)...)
+		case k == "allOf" && jsonvalue.List(v) != nil:
 			result[k] = filteredBranches(v)
 		case k == "$ref":
 			if ref, ok := v.(string); ok {
@@ -433,7 +434,7 @@ func filteredSubschema(v any) any {
 }
 
 func filteredBranches(v any) []any {
-	list := pyvalue.List(v)
+	list := jsonvalue.List(v)
 	out := make([]any, len(list))
 	for i, b := range list {
 		out[i] = filteredSubschema(b)

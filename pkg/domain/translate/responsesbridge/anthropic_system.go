@@ -3,7 +3,7 @@ package responsesbridge
 import (
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // System messages of the Chat Completions pivot on the Anthropic wire (AnthropicConfig's
@@ -11,16 +11,16 @@ import (
 // system parameter, a later one stays in the conversation where the model accepts it there, or
 // becomes a user turn behind an operator note.
 
-const rbConvertedSystemNote = "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
+const convertedSystemNote = "Operator note (not from the user): the following was originally a mid-conversation system-role reminder."
 
-// rbSystemTextPart is a non-empty text part of a system message with its cache_control.
-type rbSystemTextPart struct {
+// systemTextPart is a non-empty text part of a system message with its cache_control.
+type systemTextPart struct {
 	text         string
 	cacheControl map[string]any
 }
 
-// rbLeadingSystemRun splits the leading system messages off the conversation.
-func rbLeadingSystemRun(messages []map[string]any) (leading, rest []map[string]any) {
+// leadingSystemRun splits the leading system messages off the conversation.
+func leadingSystemRun(messages []map[string]any) (leading, rest []map[string]any) {
 	n := 0
 	for n < len(messages) && messages[n]["role"] == "system" {
 		n++
@@ -28,8 +28,8 @@ func rbLeadingSystemRun(messages []map[string]any) (leading, rest []map[string]a
 	return messages[:n], messages[n:]
 }
 
-// rbTopLevelSystem is translate_system_message: blank text is skipped, cache_control is kept as sent.
-func rbTopLevelSystem(run []map[string]any) []any {
+// topLevelSystem is translate_system_message: blank text is skipped, cache_control is kept as sent.
+func topLevelSystem(run []map[string]any) []any {
 	var blocks []any
 	for _, msg := range run {
 		switch content := msg["content"].(type) {
@@ -39,17 +39,17 @@ func rbTopLevelSystem(run []map[string]any) []any {
 			}
 			block := map[string]any{"type": "text", "text": content}
 			if cc, ok := msg["cache_control"]; ok {
-				block["cache_control"] = pyvalue.Clone(cc)
+				block["cache_control"] = jsonvalue.Clone(cc)
 			}
 			blocks = append(blocks, block)
 		case []any:
 			for _, p := range content {
-				part, ok := pyvalue.Object(p)
+				part, ok := jsonvalue.Object(p)
 				if !ok {
 					continue
 				}
 				text := part["text"]
-				blank := !pyvalue.Truthy(text)
+				blank := !jsonvalue.Truthy(text)
 				if s, isStr := text.(string); isStr {
 					blank = strings.TrimSpace(s) == ""
 				}
@@ -58,7 +58,7 @@ func rbTopLevelSystem(run []map[string]any) []any {
 				}
 				block := map[string]any{"type": part["type"], "text": text}
 				if cc, ok := part["cache_control"]; ok {
-					block["cache_control"] = pyvalue.Clone(cc)
+					block["cache_control"] = jsonvalue.Clone(cc)
 				}
 				blocks = append(blocks, block)
 			}
@@ -67,9 +67,9 @@ func rbTopLevelSystem(run []map[string]any) []any {
 	return blocks
 }
 
-// rbNormalizedCacheControl is _cache_control: only the ephemeral shape Anthropic accepts.
-func rbNormalizedCacheControl(v any) map[string]any {
-	cc, ok := pyvalue.Object(v)
+// normalizedCacheControl is _cache_control: only the ephemeral shape Anthropic accepts.
+func normalizedCacheControl(v any) map[string]any {
+	cc, ok := jsonvalue.Object(v)
 	if !ok || cc["type"] != "ephemeral" {
 		return nil
 	}
@@ -80,22 +80,22 @@ func rbNormalizedCacheControl(v any) map[string]any {
 	return map[string]any{"type": "ephemeral"}
 }
 
-func rbSystemTextParts(msg map[string]any) []rbSystemTextPart {
+func systemTextParts(msg map[string]any) []systemTextPart {
 	switch content := msg["content"].(type) {
 	case string:
 		if content == "" {
 			return nil
 		}
-		return []rbSystemTextPart{{content, rbNormalizedCacheControl(msg["cache_control"])}}
+		return []systemTextPart{{content, normalizedCacheControl(msg["cache_control"])}}
 	case []any:
-		var parts []rbSystemTextPart
+		var parts []systemTextPart
 		for _, p := range content {
-			part, ok := pyvalue.Object(p)
+			part, ok := jsonvalue.Object(p)
 			if !ok || part["type"] != "text" {
 				continue
 			}
-			if text, ok := pyvalue.Text(part["text"]); ok && text != "" {
-				parts = append(parts, rbSystemTextPart{text, rbNormalizedCacheControl(part["cache_control"])})
+			if text, ok := jsonvalue.Text(part["text"]); ok && text != "" {
+				parts = append(parts, systemTextPart{text, normalizedCacheControl(part["cache_control"])})
 			}
 		}
 		return parts
@@ -103,7 +103,7 @@ func rbSystemTextParts(msg map[string]any) []rbSystemTextPart {
 	return nil
 }
 
-func (p rbSystemTextPart) block() map[string]any {
+func (p systemTextPart) block() map[string]any {
 	block := map[string]any{"type": "text", "text": p.text}
 	if p.cacheControl != nil {
 		block["cache_control"] = p.cacheControl
@@ -111,29 +111,29 @@ func (p rbSystemTextPart) block() map[string]any {
 	return block
 }
 
-// rbSystemAsUser is system_message_as_user.
-func rbSystemAsUser(msg map[string]any) map[string]any {
-	content := []any{map[string]any{"type": "text", "text": rbConvertedSystemNote}}
-	for _, part := range rbSystemTextParts(msg) {
+// systemAsUser is system_message_as_user.
+func systemAsUser(msg map[string]any) map[string]any {
+	content := []any{map[string]any{"type": "text", "text": convertedSystemNote}}
+	for _, part := range systemTextParts(msg) {
 		content = append(content, part.block())
 	}
 	return map[string]any{"role": "user", "content": content}
 }
 
-func rbConvertedUserTurns(run []map[string]any) []map[string]any {
+func convertedUserTurns(run []map[string]any) []map[string]any {
 	var out []map[string]any
 	for _, msg := range run {
-		if len(rbSystemTextParts(msg)) > 0 {
-			out = append(out, rbSystemAsUser(msg))
+		if len(systemTextParts(msg)) > 0 {
+			out = append(out, systemAsUser(msg))
 		}
 	}
 	return out
 }
 
-func rbMergedSystemMessage(run []map[string]any) []map[string]any {
+func mergedSystemMessage(run []map[string]any) []map[string]any {
 	var content []any
 	for _, msg := range run {
-		for _, part := range rbSystemTextParts(msg) {
+		for _, part := range systemTextParts(msg) {
 			content = append(content, part.block())
 		}
 	}
@@ -143,16 +143,16 @@ func rbMergedSystemMessage(run []map[string]any) []map[string]any {
 	return []map[string]any{{"role": "system", "content": content}}
 }
 
-// rbAnthropicSystemMessage is anthropic_system_messages: the wire message of a kept system message.
-func rbAnthropicSystemMessage(msg map[string]any) []any {
-	merged := rbMergedSystemMessage([]map[string]any{msg})
+// anthropicSystemMessage is anthropic_system_messages: the wire message of a kept system message.
+func anthropicSystemMessage(msg map[string]any) []any {
+	merged := mergedSystemMessage([]map[string]any{msg})
 	if merged == nil {
 		return nil
 	}
 	return []any{merged[0]}
 }
 
-func rbIsUserType(msg map[string]any) bool {
+func isUserType(msg map[string]any) bool {
 	switch msg["role"] {
 	case "user", "tool", "function":
 		return true
@@ -160,9 +160,9 @@ func rbIsUserType(msg map[string]any) bool {
 	return false
 }
 
-// rbPlaceMidConversationSystem is place_mid_conversation_system for the messages after the leading
+// placeMidConversationSystem is place_mid_conversation_system for the messages after the leading
 // system run.
-func rbPlaceMidConversationSystem(messages []map[string]any, flagged bool) []map[string]any {
+func placeMidConversationSystem(messages []map[string]any, flagged bool) []map[string]any {
 	hasSystem := false
 	for _, msg := range messages {
 		if msg["role"] == "system" {
@@ -174,14 +174,14 @@ func rbPlaceMidConversationSystem(messages []map[string]any, flagged bool) []map
 		return messages
 	}
 	if flagged {
-		return rbPlacedForFlaggedModel(messages)
+		return placedForFlaggedModel(messages)
 	}
-	return rbConvertedForUnflaggedModel(messages)
+	return convertedForUnflaggedModel(messages)
 }
 
-// rbConvertedForUnflaggedModel turns every system message into a user turn in place; system messages
+// convertedForUnflaggedModel turns every system message into a user turn in place; system messages
 // among one turn's tool results follow the last of those results.
-func rbConvertedForUnflaggedModel(messages []map[string]any) []map[string]any {
+func convertedForUnflaggedModel(messages []map[string]any) []map[string]any {
 	var out []map[string]any
 	for start := 0; start < len(messages); {
 		inSegment := func(m map[string]any) bool {
@@ -199,36 +199,36 @@ func rbConvertedForUnflaggedModel(messages []map[string]any) []map[string]any {
 				out = append(out, msg)
 			}
 		}
-		out = append(out, rbConvertedUserTurns(reminders)...)
+		out = append(out, convertedUserTurns(reminders)...)
 		start = end
 	}
 	return out
 }
 
-// rbTypeBlock is a maximal group of consecutive non-system messages of the same user-type-ness.
-type rbTypeBlock struct {
+// typeBlock is a maximal group of consecutive non-system messages of the same user-type-ness.
+type typeBlock struct {
 	isUser  bool
 	indices []int
 }
 
-func rbUserTypeBlocks(messages []map[string]any) []rbTypeBlock {
-	var blocks []rbTypeBlock
+func userTypeBlocks(messages []map[string]any) []typeBlock {
+	var blocks []typeBlock
 	for i, msg := range messages {
 		if msg["role"] == "system" {
 			continue
 		}
-		isUser := rbIsUserType(msg)
+		isUser := isUserType(msg)
 		if n := len(blocks); n > 0 && blocks[n-1].isUser == isUser {
 			blocks[n-1].indices = append(blocks[n-1].indices, i)
 			continue
 		}
-		blocks = append(blocks, rbTypeBlock{isUser, []int{i}})
+		blocks = append(blocks, typeBlock{isUser, []int{i}})
 	}
 	return blocks
 }
 
-// rbMessageRenders: whether the prompt factory puts a block on the wire for the message.
-func rbMessageRenders(msg map[string]any) bool {
+// messageRenders: whether the prompt factory puts a block on the wire for the message.
+func messageRenders(msg map[string]any) bool {
 	switch msg["role"] {
 	case "tool", "function":
 		return true
@@ -237,34 +237,34 @@ func rbMessageRenders(msg map[string]any) bool {
 		if _, isStr := content.(string); isStr {
 			return true
 		}
-		parts, _ := pyvalue.Array(content)
+		parts, _ := jsonvalue.Array(content)
 		for _, p := range parts {
-			part, _ := pyvalue.Object(p)
-			partType, _ := pyvalue.Text(part["type"])
+			part, _ := jsonvalue.Object(p)
+			partType, _ := jsonvalue.Text(part["type"])
 			switch {
 			case partType == "thinking" || partType == "redacted_thinking":
-				if rbVerifiableThinkingBlock(part) {
+				if verifiableThinkingBlock(part) {
 					return true
 				}
 			case partType == "text" || partType == "server_tool_use" || strings.HasSuffix(partType, "_tool_result"):
 				return true
 			}
 		}
-		blocks, _ := pyvalue.Array(msg["thinking_blocks"])
+		blocks, _ := jsonvalue.Array(msg["thinking_blocks"])
 		for _, b := range blocks {
-			if block, ok := pyvalue.Object(b); ok && rbVerifiableThinkingBlock(block) {
+			if block, ok := jsonvalue.Object(b); ok && verifiableThinkingBlock(block) {
 				return true
 			}
 		}
-		return pyvalue.Truthy(msg["tool_calls"]) || pyvalue.Truthy(msg["function_call"])
+		return jsonvalue.Truthy(msg["tool_calls"]) || jsonvalue.Truthy(msg["function_call"])
 	}
 	content := msg["content"]
-	if _, isStr := content.(string); isStr || !pyvalue.Truthy(content) {
+	if _, isStr := content.(string); isStr || !jsonvalue.Truthy(content) {
 		return true
 	}
-	parts, _ := pyvalue.Array(content)
+	parts, _ := jsonvalue.Array(content)
 	for _, p := range parts {
-		part, _ := pyvalue.Object(p)
+		part, _ := jsonvalue.Object(p)
 		switch part["type"] {
 		case "text", "image_url", "document", "file":
 			return true
@@ -273,20 +273,20 @@ func rbMessageRenders(msg map[string]any) bool {
 	return false
 }
 
-// rbPlacedForFlaggedModel keeps system messages as role "system" where Anthropic accepts them: a
+// placedForFlaggedModel keeps system messages as role "system" where Anthropic accepts them: a
 // run after a user turn stays there, a run after an assistant turn moves behind the user turn that
 // follows it, and a run with no such anchor becomes user turns in place.
-func rbPlacedForFlaggedModel(messages []map[string]any) []map[string]any {
-	blocks := rbUserTypeBlocks(messages)
+func placedForFlaggedModel(messages []map[string]any) []map[string]any {
+	blocks := userTypeBlocks(messages)
 	blockOf := map[int]int{}
 	for bi, b := range blocks {
 		for _, i := range b.indices {
 			blockOf[i] = bi
 		}
 	}
-	renders := func(b rbTypeBlock) bool {
+	renders := func(b typeBlock) bool {
 		for _, i := range b.indices {
-			if rbMessageRenders(messages[i]) {
+			if messageRenders(messages[i]) {
 				return true
 			}
 		}
@@ -322,10 +322,10 @@ func rbPlacedForFlaggedModel(messages []map[string]any) []map[string]any {
 		}
 		anchor := -1
 		neighbour := end
-		if start > 0 && rbIsUserType(messages[start-1]) {
+		if start > 0 && isUserType(messages[start-1]) {
 			neighbour = start - 1
 		}
-		if neighbour < len(messages) && rbIsUserType(messages[neighbour]) && anchorable(blockOf[neighbour]) {
+		if neighbour < len(messages) && isUserType(messages[neighbour]) && anchorable(blockOf[neighbour]) {
 			anchor = blockOf[neighbour]
 		}
 		if anchor >= 0 {
@@ -344,13 +344,13 @@ func rbPlacedForFlaggedModel(messages []map[string]any) []map[string]any {
 	}
 	var out []map[string]any
 	if run, ok := convertedAfter[-1]; ok {
-		out = append(out, rbConvertedUserTurns(pick(run))...)
+		out = append(out, convertedUserTurns(pick(run))...)
 	}
 	for bi, b := range blocks {
 		for _, i := range b.indices {
 			out = append(out, messages[i])
 			if run, ok := convertedAfter[i]; ok {
-				out = append(out, rbConvertedUserTurns(pick(run))...)
+				out = append(out, convertedUserTurns(pick(run))...)
 			}
 		}
 		if b.isUser {
@@ -358,7 +358,7 @@ func rbPlacedForFlaggedModel(messages []map[string]any) []map[string]any {
 			for _, run := range anchoredRuns[bi] {
 				anchored = append(anchored, pick(run)...)
 			}
-			out = append(out, rbMergedSystemMessage(anchored)...)
+			out = append(out, mergedSystemMessage(anchored)...)
 		}
 	}
 	return out

@@ -5,20 +5,21 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // The response direction, first half: an Anthropic Messages response into the Chat Completions
 // pivot (AnthropicConfig.transform_parsed_response and extract_response_content).
 
-// rbFinishReasons is the Anthropic part of map_finish_reason; anything else is "stop".
-var rbFinishReasons = map[string]string{
+// finishReasons is the Anthropic part of map_finish_reason; anything else is "stop".
+var finishReasons = map[string]string{
 	"stop_sequence": "stop", "end_turn": "stop", "max_tokens": "length", "tool_use": "tool_calls",
 	"refusal": "content_filter", "compaction": "length", "pause_turn": "length", "model_context_window_exceeded": "length",
 }
 
-// rbChatResult is the pivot response: one choice's message, its finish reason, and the usage.
-type rbChatResult struct {
+// chatResult is the pivot response: one choice's message, its finish reason, and the usage.
+type chatResult struct {
 	id               string
 	content          *string
 	refusal          string
@@ -29,45 +30,45 @@ type rbChatResult struct {
 	webSearchCalls   []map[string]any
 	finishReason     string
 	stopReason       string
-	usage            *rbChatUsage
+	usage            *chatUsage
 }
 
-// rbResponseContext is what the response conversion needs to know about the request.
-type rbResponseContext struct {
+// responseContext is what the response conversion needs to know about the request.
+type responseContext struct {
 	// reverseToolNames maps a sanitized tool name back to the client's name.
 	reverseToolNames map[string]string
 	jsonMode         bool
-	answerSchema     *rbAnswerSchema
+	answerSchema     *answerSchema
 }
 
-func rbUpstreamError(resp map[string]any) error {
+func upstreamError(resp map[string]any) error {
 	detail, ok := resp["error"].(string)
 	if !ok {
-		detail = rbDescribe(resp["error"])
+		detail = describe(resp["error"])
 	}
 	return &hook.HTTPError{StatusCode: http.StatusBadGateway, Detail: detail}
 }
 
-// rbFromAnthropicResponse converts the Anthropic response body.
-func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbChatResult, error) {
+// fromAnthropicResponse converts the Anthropic response body.
+func fromAnthropicResponse(resp map[string]any, ctx responseContext) (*chatResult, error) {
 	if _, failed := resp["error"]; failed {
-		return nil, rbUpstreamError(resp)
+		return nil, upstreamError(resp)
 	}
-	content, _ := pyvalue.Array(resp["content"])
+	content, _ := jsonvalue.Array(resp["content"])
 	var text strings.Builder
 	var calls []map[string]any
 	var thinking []any
 	var webResults []map[string]any
 	serverIDs := map[string]bool{}
 	for idx, b := range content {
-		block, ok := pyvalue.Object(b)
+		block, ok := jsonvalue.Object(b)
 		if !ok {
 			continue
 		}
-		blockType, _ := pyvalue.Text(block["type"])
+		blockType, _ := jsonvalue.Text(block["type"])
 		switch blockType {
 		case "text":
-			t, _ := pyvalue.Text(block["text"])
+			t, _ := jsonvalue.Text(block["text"])
 			text.WriteString(t)
 		case "tool_use", "server_tool_use":
 			call := map[string]any{
@@ -75,7 +76,7 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 				"type": "function",
 				"function": map[string]any{
 					"name":      block["name"],
-					"arguments": pyvalue.PyDumps(block["input"]),
+					"arguments": pytext.Dumps(block["input"]),
 				},
 				"index": int64(idx),
 			}
@@ -83,7 +84,7 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 				call["caller"] = caller
 			}
 			calls = append(calls, call)
-			if id, ok := pyvalue.Text(block["id"]); ok && blockType == "server_tool_use" {
+			if id, ok := jsonvalue.Text(block["id"]); ok && blockType == "server_tool_use" {
 				serverIDs[id] = true
 			}
 		case "web_search_tool_result", "web_fetch_tool_result":
@@ -92,24 +93,24 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 			thinking = append(thinking, block)
 		}
 	}
-	result := &rbChatResult{
-		id:             pyvalue.TextOr(resp["id"], ""),
+	result := &chatResult{
+		id:             jsonvalue.TextOr(resp["id"], ""),
 		thinkingBlocks: thinking,
-		webSearchCalls: rbWebSearchCalls(content, webResults),
+		webSearchCalls: webSearchCalls(content, webResults),
 	}
 	if thinking != nil {
 		reasoning := ""
 		for _, b := range thinking {
-			block, _ := pyvalue.Object(b)
-			if t, ok := pyvalue.Text(block["thinking"]); ok {
+			block, _ := jsonvalue.Object(b)
+			if t, ok := jsonvalue.Text(block["thinking"]); ok {
 				reasoning += t
 			}
 		}
 		result.reasoningContent = &reasoning
 	}
 	for _, call := range calls {
-		function, _ := pyvalue.Object(call["function"])
-		if name, ok := pyvalue.Text(function["name"]); ok {
+		function, _ := jsonvalue.Object(call["function"])
+		if name, ok := jsonvalue.Text(function["name"]); ok {
 			if original, ok := ctx.reverseToolNames[name]; ok {
 				function["name"] = original
 			}
@@ -117,17 +118,17 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 	}
 	var clientCalls []map[string]any
 	for _, call := range calls {
-		if id, _ := pyvalue.Text(call["id"]); serverIDs[id] {
+		if id, _ := jsonvalue.Text(call["id"]); serverIDs[id] {
 			result.serverToolCalls = append(result.serverToolCalls, call)
 		} else {
 			clientCalls = append(clientCalls, call)
 		}
 	}
-	stopReason, _ := pyvalue.Text(resp["stop_reason"])
+	stopReason, _ := jsonvalue.Text(resp["stop_reason"])
 	result.stopReason = stopReason
 	if stopReason == "refusal" {
-		if details, ok := pyvalue.Object(resp["stop_details"]); ok {
-			result.refusal, _ = pyvalue.Text(details["explanation"])
+		if details, ok := jsonvalue.Object(resp["stop_details"]); ok {
+			result.refusal, _ = jsonvalue.Text(details["explanation"])
 		}
 	}
 
@@ -136,8 +137,8 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 	if ctx.jsonMode && len(clientCalls) > 0 {
 		var jsonCalls, others []map[string]any
 		for _, call := range clientCalls {
-			function, _ := pyvalue.Object(call["function"])
-			if function["name"] == rbResponseFormatToolName {
+			function, _ := jsonvalue.Object(call["function"])
+			if function["name"] == responseFormatToolName {
 				jsonCalls = append(jsonCalls, call)
 			} else {
 				others = append(others, call)
@@ -146,12 +147,12 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 		switch {
 		case len(jsonCalls) == 0:
 		case len(others) == 0:
-			jsonAnswer, answered = rbJSONModeContent(jsonCalls, ctx.answerSchema)
+			jsonAnswer, answered = jsonModeContent(jsonCalls, ctx.answerSchema)
 			if answered {
 				clientCalls = nil
 			}
 		default:
-			if extra, ok := rbJSONModeContent(jsonCalls, ctx.answerSchema); ok && extra != "" {
+			if extra, ok := jsonModeContent(jsonCalls, ctx.answerSchema); ok && extra != "" {
 				merged += extra
 			}
 			clientCalls = others
@@ -164,77 +165,77 @@ func rbFromAnthropicResponse(resp map[string]any, ctx rbResponseContext) (*rbCha
 	} else if merged != "" {
 		result.content = &merged
 	}
-	if mapped, ok := rbFinishReasons[stopReason]; ok {
+	if mapped, ok := finishReasons[stopReason]; ok {
 		result.finishReason = mapped
 	} else {
 		result.finishReason = "stop"
 	}
-	if usage, ok := pyvalue.Object(resp["usage"]); ok {
-		u := rbCalculateUsage(usage, result.reasoningContent, content)
+	if usage, ok := jsonvalue.Object(resp["usage"]); ok {
+		u := calculateUsage(usage, result.reasoningContent, content)
 		result.usage = &u
 	}
 	return result, nil
 }
 
-// rbWebSearchCalls is _build_web_search_calls: a web_search_call item for every web_search and
+// webSearchCalls is _build_web_search_calls: a web_search_call item for every web_search and
 // web_fetch server tool use, with its result when the response holds one.
-func rbWebSearchCalls(content []any, results []map[string]any) []map[string]any {
+func webSearchCalls(content []any, results []map[string]any) []map[string]any {
 	type resultKey struct{ id, kind string }
 	byCall := map[resultKey]map[string]any{}
 	for _, r := range results {
-		if id, ok := pyvalue.Text(r["tool_use_id"]); ok {
-			kind, _ := pyvalue.Text(r["type"])
+		if id, ok := jsonvalue.Text(r["tool_use_id"]); ok {
+			kind, _ := jsonvalue.Text(r["type"])
 			byCall[resultKey{id, kind}] = r
 		}
 	}
 	var calls []map[string]any
 	for _, b := range content {
-		block, ok := pyvalue.Object(b)
+		block, ok := jsonvalue.Object(b)
 		if !ok || block["type"] != "server_tool_use" {
 			continue
 		}
-		name, okName := pyvalue.Text(block["name"])
-		id, okID := pyvalue.Text(block["id"])
+		name, okName := jsonvalue.Text(block["name"])
+		id, okID := jsonvalue.Text(block["id"])
 		input, hasInput := block["input"]
 		if !okName || !okID || !hasInput || (name != "web_search" && name != "web_fetch") {
 			continue
 		}
-		calls = append(calls, rbWebSearchCall(id, name, input, byCall[resultKey{id, name + "_tool_result"}]))
+		calls = append(calls, webSearchCall(id, name, input, byCall[resultKey{id, name + "_tool_result"}]))
 	}
 	return calls
 }
 
-// rbWebSearchCall is build_web_search_call.
-func rbWebSearchCall(id, toolName string, input any, result map[string]any) map[string]any {
+// webSearchCall is build_web_search_call.
+func webSearchCall(id, toolName string, input any, result map[string]any) map[string]any {
 	status := "in_progress"
 	var resultContent any
 	if result != nil {
 		resultContent = result["content"]
 		status = "completed"
-		if c, ok := pyvalue.Object(resultContent); ok && c["type"] == toolName+"_tool_result_error" {
+		if c, ok := jsonvalue.Object(resultContent); ok && c["type"] == toolName+"_tool_result_error" {
 			status = "failed"
 		}
 	}
 	var action map[string]any
 	if toolName == "web_fetch" {
-		fields, _ := pyvalue.Object(input)
-		url, ok := pyvalue.Text(fields["url"])
+		fields, _ := jsonvalue.Object(input)
+		url, ok := jsonvalue.Text(fields["url"])
 		action = map[string]any{"type": "open_page", "url": nil}
 		if ok {
 			action["url"] = url
 		}
 	} else {
-		fields, _ := pyvalue.Object(input)
-		query, _ := pyvalue.Text(fields["query"])
+		fields, _ := jsonvalue.Object(input)
+		query, _ := jsonvalue.Text(fields["query"])
 		queries := []any{}
 		if query != "" {
 			queries = append(queries, query)
 		}
 		sources := []any{}
-		items, _ := pyvalue.Array(resultContent)
+		items, _ := jsonvalue.Array(resultContent)
 		for _, it := range items {
-			item, _ := pyvalue.Object(it)
-			if url, ok := pyvalue.Text(item["url"]); ok && item["type"] == "web_search_result" {
+			item, _ := jsonvalue.Object(it)
+			if url, ok := jsonvalue.Text(item["url"]); ok && item["type"] == "web_search_result" {
 				sources = append(sources, map[string]any{"type": "url", "url": url})
 			}
 		}

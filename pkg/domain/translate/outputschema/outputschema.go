@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 type constraintLabel struct {
@@ -60,7 +61,7 @@ func IsObject(node map[string]any) bool {
 // Filter is filter_anthropic_output_schema: unsupported constraints move into the
 // description as a note, oneOf becomes anyOf, and object schemas get additionalProperties false.
 func Filter(schema map[string]any) map[string]any {
-	minItems, isInt := pyvalue.Integer(schema["minItems"])
+	minItems, isInt := jsonvalue.Integer(schema["minItems"])
 	_, isBool := schema["minItems"].(bool)
 	enforcedMinItems := isInt && !isBool && (minItems == 0 || minItems == 1)
 	unsupported := map[string]bool{}
@@ -82,23 +83,23 @@ func Filter(schema map[string]any) map[string]any {
 		var noteValue string
 		switch v := value.(type) {
 		case map[string]any, []any:
-			noteValue = pyvalue.PyDumps(v)
+			noteValue = pytext.Dumps(v)
 		default:
-			noteValue = pyvalue.PyStr(v)
+			noteValue = pytext.Str(v)
 		}
 		notes = append(notes, strings.Replace(c.label, "%v", noteValue, 1))
 	}
 	result := map[string]any{}
 	if len(notes) > 0 {
 		note := "Note: " + strings.Join(notes, ", ") + "."
-		if d := schema["description"]; pyvalue.Truthy(d) {
-			result["description"] = pyvalue.PyStr(d) + " " + note
+		if d := schema["description"]; jsonvalue.Truthy(d) {
+			result["description"] = pytext.Str(d) + " " + note
 		} else {
 			result["description"] = note
 		}
 	}
 	dropsType := enumConflictsWithType(schema)
-	for _, key := range pyvalue.SortedKeys(schema) {
+	for _, key := range jsonvalue.SortedKeys(schema) {
 		value := schema[key]
 		if unsupported[key] || (key == "type" && dropsType) {
 			continue
@@ -108,10 +109,10 @@ func Filter(schema map[string]any) map[string]any {
 				continue
 			}
 		}
-		branches, isList := pyvalue.Array(value)
+		branches, isList := jsonvalue.Array(value)
 		switch {
 		case key == "properties" || key == "$defs" || key == "definitions":
-			if sub, ok := pyvalue.Object(value); ok {
+			if sub, ok := jsonvalue.Object(value); ok {
 				filtered := make(map[string]any, len(sub))
 				for name, s := range sub {
 					filtered[name] = filteredSubschema(s)
@@ -123,12 +124,12 @@ func Filter(schema map[string]any) map[string]any {
 		case key == "items":
 			result[key] = filteredSubschema(value)
 		case (key == "anyOf" || key == "oneOf") && isList:
-			existing, _ := pyvalue.Array(result["anyOf"])
+			existing, _ := jsonvalue.Array(result["anyOf"])
 			result["anyOf"] = append(existing, filteredBranches(branches)...)
 		case key == "allOf" && isList:
 			result[key] = filteredBranches(branches)
 		case key == "$ref":
-			if ref, ok := pyvalue.Text(value); ok && (strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/")) {
+			if ref, ok := jsonvalue.Text(value); ok && (strings.HasPrefix(ref, "/$defs/") || strings.HasPrefix(ref, "/definitions/")) {
 				result[key] = "#" + ref
 			} else {
 				result[key] = value
@@ -144,7 +145,7 @@ func Filter(schema map[string]any) map[string]any {
 }
 
 func filteredSubschema(v any) any {
-	if m, ok := pyvalue.Object(v); ok {
+	if m, ok := jsonvalue.Object(v); ok {
 		return Filter(m)
 	}
 	return v
@@ -159,7 +160,7 @@ func filteredBranches(branches []any) []any {
 }
 
 func enumConflictsWithType(schema map[string]any) bool {
-	enum, isList := pyvalue.Array(schema["enum"])
+	enum, isList := jsonvalue.Array(schema["enum"])
 	declared := schema["type"]
 	if !isList || declared == nil {
 		return false
@@ -170,12 +171,12 @@ func enumConflictsWithType(schema map[string]any) bool {
 	check := map[string]func(any) bool{
 		"null":    func(v any) bool { return v == nil },
 		"boolean": func(v any) bool { _, ok := v.(bool); return ok },
-		"integer": func(v any) bool { _, ok := pyvalue.Integer(v); return ok && pyvalue.IsInt(v) },
-		"number":  func(v any) bool { _, isB := v.(bool); return pyvalue.IsNumber(v) && !isB },
+		"integer": func(v any) bool { _, ok := jsonvalue.Integer(v); return ok && jsonvalue.IsInt(v) },
+		"number":  func(v any) bool { _, isB := v.(bool); return jsonvalue.IsNumber(v) && !isB },
 		"string":  func(v any) bool { _, ok := v.(string); return ok },
 		"array":   func(v any) bool { _, ok := v.([]any); return ok },
 		"object":  func(v any) bool { _, ok := v.(map[string]any); return ok },
-	}[pyvalue.TextOr(declared, "")]
+	}[jsonvalue.TextOr(declared, "")]
 	if check == nil {
 		return false
 	}
@@ -189,7 +190,7 @@ func enumConflictsWithType(schema map[string]any) bool {
 
 // HasOpenObject: some node admits arbitrary properties.
 func HasOpenObject(v any) bool {
-	node, ok := pyvalue.Object(v)
+	node, ok := jsonvalue.Object(v)
 	if !ok {
 		return false
 	}
@@ -209,7 +210,7 @@ func HasOpenObject(v any) bool {
 	for key, value := range node {
 		switch key {
 		case "properties", "$defs", "definitions", "patternProperties", "dependentSchemas":
-			if sub, ok := pyvalue.Object(value); ok {
+			if sub, ok := jsonvalue.Object(value); ok {
 				for _, s := range sub {
 					if HasOpenObject(s) {
 						return true
@@ -217,7 +218,7 @@ func HasOpenObject(v any) bool {
 				}
 			}
 		case "allOf", "anyOf", "items", "oneOf", "prefixItems":
-			if list, ok := pyvalue.Array(value); ok {
+			if list, ok := jsonvalue.Array(value); ok {
 				if slices.ContainsFunc(list, HasOpenObject) {
 					return true
 				}

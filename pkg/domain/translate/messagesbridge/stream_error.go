@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
-// mbErrorCodeStatus is LiteLLM's _ERROR_CODE_HTTP_STATUS: the HTTP status of a Responses API error code or type.
-var mbErrorCodeStatus = map[string]int{
+// errorCodeStatus is LiteLLM's _ERROR_CODE_HTTP_STATUS: the HTTP status of a Responses API error code or type.
+var errorCodeStatus = map[string]int{
 	"server_error":                   500,
 	"rate_limit_exceeded":            429,
 	"insufficient_quota":             429,
@@ -41,8 +41,8 @@ var mbErrorCodeStatus = map[string]int{
 	"model_not_found":                400,
 }
 
-// mbAnthropicErrorTypes is LiteLLM's ANTHROPIC_ERROR_TYPE_MAP: the Anthropic error type of an HTTP status.
-var mbAnthropicErrorTypes = map[int]string{
+// anthropicErrorTypes is LiteLLM's ANTHROPIC_ERROR_TYPE_MAP: the Anthropic error type of an HTTP status.
+var anthropicErrorTypes = map[int]string{
 	400: "invalid_request_error",
 	401: "authentication_error",
 	403: "permission_error",
@@ -53,43 +53,43 @@ var mbAnthropicErrorTypes = map[int]string{
 	529: "overloaded_error",
 }
 
-// mbErrorEventError is LiteLLM's _error_event_error_object: the error of a Responses API error event, nested or
+// errorEventError is LiteLLM's _error_event_error_object: the error of a Responses API error event, nested or
 // its own message, code and param.
-func mbErrorEventError(event map[string]any) any {
+func errorEventError(event map[string]any) any {
 	if nested := event["error"]; nested != nil {
 		return nested
 	}
 	out := map[string]any{}
 	for _, field := range []string{"message", "code", "param"} {
-		if v, ok := mbErrorFieldValue(event[field]); ok {
+		if v, ok := errorFieldValue(event[field]); ok {
 			out[field] = v
 		}
 	}
 	return out
 }
 
-// mbErrorFieldValue is v when Python would take it as an error field: a str or an int, never a bool.
-func mbErrorFieldValue(v any) (any, bool) {
+// errorFieldValue is v when Python would take it as an error field: a str or an int, never a bool.
+func errorFieldValue(v any) (any, bool) {
 	switch v.(type) {
 	case string:
 		return v, true
 	case bool, nil:
 		return nil, false
 	}
-	return v, pyvalue.IsInt(v)
+	return v, jsonvalue.IsInt(v)
 }
 
-// mbStreamErrorStatusAndMessage is LiteLLM's stream_error_status_and_message: the HTTP status and message of a
+// streamErrorStatusAndMessage is LiteLLM's stream_error_status_and_message: the HTTP status and message of a
 // Responses API error object.
-func mbStreamErrorStatusAndMessage(errObj any) (int, string) {
-	fields := pyvalue.Map(errObj)
+func streamErrorStatusAndMessage(errObj any) (int, string) {
+	fields := jsonvalue.Map(errObj)
 	message := "Response API in-stream error"
 	if raw := fields["message"]; raw != nil {
-		message = mbName(raw)
+		message = name(raw)
 	}
 	var candidates []string
-	if code, ok := mbErrorFieldValue(fields["code"]); ok {
-		candidates = append(candidates, mbName(code))
+	if code, ok := errorFieldValue(fields["code"]); ok {
+		candidates = append(candidates, name(code))
 	}
 	if errType, ok := fields["type"].(string); ok {
 		candidates = append(candidates, errType)
@@ -100,22 +100,22 @@ func mbStreamErrorStatusAndMessage(errObj any) (int, string) {
 		}
 	}
 	for _, field := range candidates {
-		if status, ok := mbErrorFieldStatus(field); ok {
+		if status, ok := errorFieldStatus(field); ok {
 			return status, message
 		}
 	}
 	return 500, message
 }
 
-// mbErrorFieldStatus is LiteLLM's _status_code_for_error_field: an HTTP error status written as digits, or the
+// errorFieldStatus is LiteLLM's _status_code_for_error_field: an HTTP error status written as digits, or the
 // status of a known code.
-func mbErrorFieldStatus(field string) (int, bool) {
+func errorFieldStatus(field string) (int, bool) {
 	if field != "" && strings.Trim(field, "0123456789") == "" {
 		if status, err := strconv.Atoi(field); err == nil && status >= 400 && status <= 599 {
 			return status, true
 		}
 	}
-	status, ok := mbErrorCodeStatus[field]
+	status, ok := errorCodeStatus[field]
 	return status, ok
 }
 
@@ -123,27 +123,27 @@ func mbErrorFieldStatus(field string) (int, bool) {
 // for a failure's status and message. A message that is an Anthropic error already passes through; a JSON message
 // gives its own message; the details of an Anthropic error quoted inside the message are kept.
 func AnthropicError(status int, rawMessage string) map[string]any {
-	parsed, isObject := mbLoadJSON(rawMessage).(map[string]any)
-	if isObject && mbIsAnthropicError(parsed) {
+	parsed, isObject := loadJSON(rawMessage).(map[string]any)
+	if isObject && isAnthropicError(parsed) {
 		return parsed
 	}
 	var message any = rawMessage
 	if isObject {
-		message = mbErrorBodyMessage(parsed, rawMessage)
+		message = errorBodyMessage(parsed, rawMessage)
 	}
-	errType, ok := mbAnthropicErrorTypes[status]
+	errType, ok := anthropicErrorTypes[status]
 	if !ok {
 		errType = "api_error"
 	}
 	detail := map[string]any{"type": errType, "message": message}
-	if details := mbEmbeddedErrorDetails(rawMessage); details != nil {
+	if details := embeddedErrorDetails(rawMessage); details != nil {
 		detail["details"] = details
 	}
 	return map[string]any{"type": "error", "error": detail}
 }
 
-// mbLoadJSON is LiteLLM's safe_json_loads: s decoded, or nil when it is not JSON.
-func mbLoadJSON(s string) any {
+// loadJSON is LiteLLM's safe_json_loads: s decoded, or nil when it is not JSON.
+func loadJSON(s string) any {
 	d := json.NewDecoder(strings.NewReader(s))
 	d.UseNumber()
 	var v any
@@ -156,8 +156,8 @@ func mbLoadJSON(s string) any {
 	return v
 }
 
-// mbIsAnthropicError is whether an error body is in Anthropic's shape.
-func mbIsAnthropicError(body map[string]any) bool {
+// isAnthropicError is whether an error body is in Anthropic's shape.
+func isAnthropicError(body map[string]any) bool {
 	if body["type"] != "error" {
 		return false
 	}
@@ -170,17 +170,17 @@ func mbIsAnthropicError(body map[string]any) bool {
 	return hasType && hasMessage
 }
 
-// mbErrorBodyMessage is LiteLLM's _extract_message_from_dict: the message of a provider's JSON error body.
-func mbErrorBodyMessage(body map[string]any, rawMessage string) any {
+// errorBodyMessage is LiteLLM's _extract_message_from_dict: the message of a provider's JSON error body.
+func errorBodyMessage(body map[string]any, rawMessage string) any {
 	if detail, ok := body["detail"].(map[string]any); ok {
-		return pyvalue.Get(detail, "message", rawMessage)
+		return jsonvalue.Get(detail, "message", rawMessage)
 	}
-	return mbOr(mbOr(body["Message"], body["message"]), rawMessage)
+	return or(or(body["Message"], body["message"]), rawMessage)
 }
 
-// mbEmbeddedErrorDetails is LiteLLM's embedded_error_details: the error.details of the Anthropic error body quoted
+// embeddedErrorDetails is LiteLLM's embedded_error_details: the error.details of the Anthropic error body quoted
 // inside a message, or nil.
-func mbEmbeddedErrorDetails(rawMessage string) map[string]any {
+func embeddedErrorDetails(rawMessage string) map[string]any {
 	start := strings.IndexByte(rawMessage, '{')
 	if start < 0 {
 		return nil
@@ -191,6 +191,6 @@ func mbEmbeddedErrorDetails(rawMessage string) map[string]any {
 	if err := d.Decode(&envelope); err != nil || envelope["type"] != "error" {
 		return nil
 	}
-	details, _ := pyvalue.Map(envelope["error"])["details"].(map[string]any)
+	details, _ := jsonvalue.Map(envelope["error"])["details"].(map[string]any)
 	return details
 }
