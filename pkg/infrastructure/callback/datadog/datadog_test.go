@@ -197,3 +197,28 @@ func TestEndpoints(t *testing.T) {
 		t.Error("no DD_API_KEY accepted")
 	}
 }
+
+// TestMessageDepthCapped checks the message is encoded as LiteLLM's safe_dumps(payload): a value
+// more than 100 levels below the payload is "MaxDepthExceeded".
+func TestMessageDepthCapped(t *testing.T) {
+	srv := &intake{}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	setEnv(t, ts.URL)
+	l, err := datadog.New(nil, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := payload("a", callback.StatusSuccess)
+	var v any = 1
+	for range 100 { // model_parameters is at depth 1, so the leaf is at 101
+		v = map[string]any{"a": v}
+	}
+	p.ModelParameters = v.(map[string]any)
+	_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: p})
+	_ = l.Close(t.Context())
+	batches, _ := srv.got()
+	if !strings.Contains(batches[0][0].Message, `"a":"MaxDepthExceeded"`) {
+		t.Errorf("message not capped: %s", batches[0][0].Message[len(batches[0][0].Message)-80:])
+	}
+}

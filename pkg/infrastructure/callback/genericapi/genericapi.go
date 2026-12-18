@@ -10,7 +10,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
 )
 
 // Name is the callback name, and the callback_type of a named generic_api callback.
@@ -157,7 +157,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 		var wg sync.WaitGroup
 		for i, p := range items {
 			wg.Go(func() {
-				b, err := json.Marshal(p)
+				b, err := safejson.Dump(p)
 				if err == nil {
 					err = l.post(ctx, b)
 				}
@@ -174,7 +174,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 	if l.format == FormatNDJSON {
 		lines := make([][]byte, 0, len(items))
 		for _, p := range items {
-			b, merr := json.Marshal(p)
+			b, merr := safejson.Dump(p)
 			if merr != nil {
 				err = merr
 				break
@@ -183,7 +183,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 		}
 		body = bytes.Join(lines, []byte("\n"))
 	} else {
-		body, err = json.Marshal(items)
+		body, err = safejson.Dump(items)
 	}
 	if err == nil {
 		err = l.post(ctx, body)

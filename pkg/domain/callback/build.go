@@ -35,9 +35,18 @@ type PayloadInput struct {
 	// ModelID identifies the deployment.
 	ModelID     string
 	RequesterIP string
+	// NoModel says the call names no model the proxy knows: LiteLLM's log of it names no model group
+	// and has no model parameters, as no deployment was asked.
+	NoModel bool
+	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
+	// message and none of the requester's details, which it had not read yet.
+	Unreadable bool
 	// Counted is the usage of a stream cut short, which has no response to read it from: what the
 	// proxy counted of it. It is logged in place of the response's.
 	Counted *CountedUsage
+	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
+	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
+	ReportedTotal int
 }
 
 // CountedUsage is the usage the proxy counted of a stream cut short.
@@ -45,11 +54,24 @@ type CountedUsage struct {
 	// Prompt is the prompt's tokens, of which CacheRead were read from the cache and CacheWrite
 	// written to it; Completion the tokens the stream generated.
 	Prompt, CacheRead, CacheWrite, Completion int
-	// Read says the prompt's tokens are the provider's (from the start of its stream), and the
-	// usage has the token details LiteLLM reads from a stream's chunks; else the usage is LiteLLM's
-	// estimate of a Responses stream, without details.
-	Read bool
+	// Details is where the counts come from, which says the token details LiteLLM logs with them.
+	Details UsageDetails
 }
+
+// UsageDetails is where the usage of a stream cut short comes from, as LiteLLM tells by the token
+// details it logs.
+type UsageDetails int
+
+const (
+	// NoDetails: LiteLLM's estimate of a Responses stream, without details.
+	NoDetails UsageDetails = iota
+	// ReadDetails: the prompt's tokens are the provider's (from the start of its stream), with the
+	// details LiteLLM reads from a stream's chunks.
+	ReadDetails
+	// ChatDetails: LiteLLM's estimate of a chat stream (its chunks and the prompt of its messages),
+	// with a chat usage's details, which have no text count for the prompt.
+	ChatDetails
+)
 
 // usageObject is the usage_object of u.
 func (u *CountedUsage) usageObject() map[string]any {
@@ -58,16 +80,24 @@ func (u *CountedUsage) usageObject() map[string]any {
 		"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": total,
 		"prompt_tokens_details": nil, "completion_tokens_details": nil,
 	}
-	if u.Read {
+	switch u.Details {
+	case ReadDetails:
 		out["prompt_tokens_details"] = map[string]any{
 			"audio_tokens": nil, "cache_creation_tokens": u.CacheWrite, "cache_write_tokens": u.CacheWrite,
 			"cached_tokens": u.CacheRead, "image_tokens": nil, "initial_prompt_tokens": nil,
 			"text_tokens": u.Prompt - u.CacheRead - u.CacheWrite, "video_tokens": nil,
 		}
-		out["completion_tokens_details"] = map[string]any{
-			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
-			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
+	case ChatDetails:
+		out["prompt_tokens_details"] = map[string]any{
+			"audio_tokens": nil, "cached_tokens": u.CacheRead, "image_tokens": nil,
+			"initial_prompt_tokens": nil, "text_tokens": nil, "video_tokens": nil,
 		}
+	default:
+		return out
+	}
+	out["completion_tokens_details"] = map[string]any{
+		"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+		"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
 	}
 	return out
 }
@@ -89,7 +119,15 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if req == nil {
 		req = &hook.Request{}
 	}
-	userAgent := req.Headers.Get("User-Agent")
+	// the exception names the deployment's provider, even where the log names none
+	refused, provider := hook.RefusalOf(in.Err), in.Provider
+	if refused >= hook.RefusedBeforeParams {
+		in.APIBase = ""
+	}
+	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
+	if in.Unreadable {
+		userAgent, requesterIP = "", ""
+	}
 	model := in.UpstreamModel
 	if model == "" {
 		model = req.Model
@@ -121,12 +159,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		APIBase:            in.APIBase,
 		RequestTags:        requestTags(req, userAgent),
 		EndUser:            OptionalString(endUser),
-		RequesterIPAddress: in.RequesterIP,
-		UserAgent:          userAgent,
+		RequesterIPAddress: OptionalString(requesterIP),
+		UserAgent:          OptionalString(userAgent),
 		Messages:           messages(req),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
-		ErrorInformation:   &ErrorInformation{},
+		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
 		Metadata: Metadata{
 			UserAPIKeyHash:         OptionalString(keyHash),
 			UserAPIKeyAlias:        OptionalString(req.Auth.KeyAlias),
@@ -134,8 +172,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			UserAPIKeyTeamID:       OptionalString(req.Auth.TeamID),
 			UserAPIKeyEndUserID:    OptionalString(endUser),
 			UserAPIKeyRequestRoute: req.Route,
-			RequesterIPAddress:     in.RequesterIP,
-			UserAgent:              userAgent,
+			RequesterIPAddress:     OptionalString(requesterIP),
+			UserAgent:              OptionalString(userAgent),
 			RequesterMetadata:      requesterMetadata,
 			RequesterCustomHeaders: map[string]string{},
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
@@ -146,6 +184,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		// a call no deployment was picked for has no model of LiteLLM's
 		p.HiddenParams.LiteLLMModelName = OptionalString(model)
 	}
+	if refused == hook.RefusedBeforeProvider {
+		// the model is named with its provider all the same
+		p.CustomLLMProvider = ""
+	}
 	if !in.StartTime.IsZero() && !in.EndTime.IsZero() {
 		p.ResponseTime = in.EndTime.Sub(in.StartTime).Seconds()
 	}
@@ -153,13 +195,22 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if !in.CompletionStartTime.IsZero() {
 		p.CompletionStartTime = seconds(in.CompletionStartTime)
 	}
-	for k, v := range req.Body {
-		if !contentKeys[k] {
-			p.ModelParameters[k] = v
+	switch {
+	case in.NoModel:
+		p.ModelGroup = ""
+	case refused >= hook.RefusedBeforeParams:
+	case in.Unreadable:
+		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+		p.Metadata.RequesterCustomHeaders = nil
+	default:
+		for k, v := range req.Body {
+			if !contentKeys[k] {
+				p.ModelParameters[k] = v
+			}
 		}
-	}
-	if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages {
-		p.ModelParameters["stream"] = false
+		if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages && refused == hook.RefusedLate {
+			p.ModelParameters["stream"] = false
+		}
 	}
 	if req.Stream || in.Err != nil {
 		// LiteLLM leaves it unset only on a successful call that was not streamed
@@ -173,6 +224,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			u := usageObject(req.CallType, usage)
 			p.PromptTokens = intOf(u["prompt_tokens"])
 			p.CompletionTokens = intOf(u["completion_tokens"])
+			if in.ReportedTotal != 0 {
+				u["total_tokens"] = in.ReportedTotal
+			}
 			p.TotalTokens = intOf(u["total_tokens"])
 			p.Metadata.UsageObject = u
 		}
@@ -203,18 +257,25 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.ErrorInformation = &ErrorInformation{
 			ErrorCode:       cmp.Or(code, strconv.Itoa(status)),
 			ErrorClass:      errClass,
-			LLMProvider:     in.Provider,
+			LLMProvider:     new(provider),
 			ErrorMessage:    message,
 			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
 		if errClass == "ReadError" || errClass == "ReadTimeout" {
 			// httpx's, reading a provider's stream: LiteLLM does not map it to a provider's failure
-			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", ""
+			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", new("")
+		}
+		switch {
+		case errClass == "BedrockError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
+			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
+			p.ErrorInformation.LLMProvider = new("")
+		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
+			p.ErrorInformation.LLMProvider = nil
 		}
 		if pe, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
 			// the proxy refused the call itself: no provider was involved
 			p.ErrorInformation.ErrorClass = cmp.Or(pe.Class, "ProxyException")
-			p.ErrorInformation.LLMProvider = ""
+			p.ErrorInformation.LLMProvider = new("")
 		}
 	}
 	return p
@@ -367,6 +428,12 @@ func errorCode(err error) (status int, class, message string) {
 	return http.StatusInternalServerError, "", err.Error()
 }
 
+// namesProvider is whether err is an UnsupportedParamsError that names its provider.
+func namesProvider(err error) bool {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	return ok && he.NamesProvider
+}
+
 // codeless are the exceptions LiteLLM raises anew for a provider's failure, without the provider's
 // error code: their error_code is the status.
 var codeless = map[string]bool{"RateLimitError": true, "ContextWindowExceededError": true}
@@ -405,7 +472,8 @@ var (
 	}
 )
 
-// normalizedByClass are the stable codes of the LiteLLM exception classes that have their own.
+// normalizedByClass are the stable codes of the LiteLLM exception classes whose messages are the
+// proxy's own wording, not LiteLLM's: they go by the class alone.
 var normalizedByClass = map[string]string{
 	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
 	"ReadError":                  "500_PROVIDER_CONNECTION_ERROR",
@@ -414,8 +482,24 @@ var normalizedByClass = map[string]string{
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",
 }
 
-// NormalizedError is the failure's stable code, for dashboards to group failures by: by the LiteLLM
-// exception class it names (if any), else by what the message says, else by its status.
+// classTable is LiteLLM's table of classes, for the others: what their message says comes first.
+var classTable = map[string]string{
+	"AuthenticationError":         "401_AUTHENTICATION_FAILED",
+	"PermissionDeniedError":       "403_PERMISSION_DENIED",
+	"ContentPolicyViolationError": "400_CONTENT_POLICY_VIOLATION",
+	"UnsupportedParamsError":      "400_INVALID_PARAMETER_VALUE",
+	"RateLimitError":              "429_RATE_LIMIT_EXCEEDED",
+	"NotFoundError":               "404_RESOURCE_NOT_FOUND",
+	"ServiceUnavailableError":     "503_PROVIDER_OVERLOADED",
+	"InternalServerError":         "500_PROVIDER_INTERNAL_ERROR",
+	"BadGatewayError":             "500_PROVIDER_INTERNAL_ERROR",
+	"BadRequestError":             "400_INVALID_REQUEST",
+	"UnprocessableEntityError":    "400_INVALID_REQUEST",
+}
+
+// NormalizedError is the failure's stable code, for dashboards to group failures by, as LiteLLM's
+// normalize_error: what the message says, then an overloaded status, then the LiteLLM exception
+// class it names, then its status. A class whose message is the proxy's own wording goes first.
 func NormalizedError(status int, class, message string) string {
 	if code, ok := normalizedByClass[class]; ok {
 		return code
@@ -425,23 +509,19 @@ func NormalizedError(status int, class, message string) string {
 			return n.code
 		}
 	}
+	if status == 529 {
+		return "503_PROVIDER_OVERLOADED"
+	}
+	if code, ok := classTable[class]; ok {
+		return code
+	}
 	return cmp.Or(normalizedByStatus[status], "UNCLASSIFIED")
 }
 
-// providerErrorCode is the code of the provider's own error body ({"error": {"code": ...}}), if any.
+// providerErrorCode is the provider's own error code, if any.
 func providerErrorCode(err error) string {
-	e, ok := errors.AsType[*hook.ServiceError](err)
-	if !ok || len(e.Body) == 0 {
-		return ""
+	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
+		return e.ProviderCode()
 	}
-	var body struct {
-		Error struct {
-			Code any `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(e.Body, &body) != nil {
-		return ""
-	}
-	code, _ := body.Error.Code.(string)
-	return code
+	return ""
 }

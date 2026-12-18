@@ -3,6 +3,7 @@ package upstream
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 func responseError(status int, code string) error {
@@ -59,5 +61,31 @@ func TestBedrockExceptionPayload(t *testing.T) {
 		if err := json.Unmarshal(anthropicError(e.StatusCode, msg), &body); err != nil || body.Error.Type != tt.etype {
 			t.Errorf("%T: error type %q, want %q", tt.err, body.Error.Type, tt.etype)
 		}
+	}
+}
+
+// TestRelayedBodyFailure: a relayed stream reports how reading the provider's body failed once
+// the event that says so was read, not before: a stream cut at an earlier event did not end with it.
+func TestRelayedBodyFailure(t *testing.T) {
+	b := newRelayedBody(func() {})
+	re := &llm.ReadError{Kind: llm.ReadIncomplete}
+	go func() {
+		_, _ = b.Write([]byte("event: a\ndata: {}\n\n"))
+		b.fail(re)
+		_, _ = b.Write([]byte("event: error\ndata: {}\n\n"))
+		b.end(nil)
+	}()
+	buf := make([]byte, 64)
+	if n, err := b.Read(buf); err != nil || string(buf[:n]) != "event: a\ndata: {}\n\n" {
+		t.Fatalf("read %q, %v", buf[:n], err)
+	}
+	if got := b.Failure(); got != nil {
+		t.Errorf("before the event that reports it: %v", got)
+	}
+	if _, err := io.ReadAll(b); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Failure(); got != error(re) {
+		t.Errorf("once read: %v, want %v", got, re)
 	}
 }

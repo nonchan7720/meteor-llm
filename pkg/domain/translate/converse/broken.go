@@ -44,8 +44,8 @@ type BrokenStream struct {
 }
 
 // Failure is the error the broken body fails the call with: the status and exception class LiteLLM
-// answers it with (through its exception mapping: a BedrockError(502) for a body that does not
-// decode, a connection error or a timeout for one that does not arrive) and meteor-llm's message.
+// answers it with (a BedrockError(502) for a body that does not decode, a connection error or a
+// timeout for one that does not arrive) and meteor-llm's message.
 func (b BrokenStream) Failure() error {
 	detail := fmt.Sprintf("content-type %s, x-amzn-requestid %s, %d bytes received", optionalHeader(b.ContentType), optionalHeader(b.RequestID), b.Received)
 	var message string
@@ -66,7 +66,9 @@ func (b BrokenStream) Failure() error {
 	default:
 		return failure(500, "APIConnectionError", "Bedrock: connection error: "+b.Error)
 	}
-	return failure(MapError(502, message))
+	// the BedrockError(502) reaches LiteLLM's logs and router unmapped, its message mapped
+	status, _, message := MapError(502, message)
+	return failure(status, "BedrockError", message)
 }
 
 // failure is the error of a status, LiteLLM exception class and message.

@@ -250,7 +250,13 @@ func TestBedrockStreamException(t *testing.T) {
 	defer srv.Close()
 	d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
 	body := `{"max_tokens":10,"stream":true,"messages":[{"role":"user","content":"hi"}]}`
-	_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	// the logs report it as the BedrockError LiteLLM raises, of the exception's status
+	if rb, ok := resp.Body.(llm.RelayedBody); !ok {
+		t.Errorf("the stream's body %T does not report the exception", resp.Body)
+	} else if he, ok := errors.AsType[*hook.HTTPError](rb.Failure()); !ok || he.StatusCode != http.StatusTooManyRequests || he.Class != "BedrockError" {
+		t.Errorf("failure %v, want the BedrockError of a 429", rb.Failure())
+	}
 	want := "event: message_start\ndata: " + start + "\n\n" +
 		`event: error` + "\n" + `data: {"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}` + "\n\n"
 	if !sameEvents(t, out, want) {
@@ -265,9 +271,9 @@ func TestBedrockStreamException(t *testing.T) {
 
 	// an exception before the first chunk is answered, as LiteLLM does, as a JSON error with its status
 	f.events, f.exception = nil, [2]string{"throttlingException", "Too many requests"}
-	resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+	resp, out = sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 	wantErr := `{"type":"error","error":{"type":"rate_limit_error","message":"Bedrock ended the stream with throttlingException: {\"message\":\"Too many requests\"}"}}`
-	if resp.StatusCode != http.StatusTooManyRequests || !resp.StreamFailed || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
+	if resp.StatusCode != http.StatusTooManyRequests || !resp.StreamFailed || resp.Class != "BedrockError" || resp.Header.Get("Content-Type") != "application/json" || string(out) != wantErr {
 		t.Errorf("exception first: %d %v %s", resp.StatusCode, resp.Header, out)
 	}
 }
@@ -536,18 +542,21 @@ func TestBedrockBrokenStream(t *testing.T) {
 		name    string
 		f       *fakeBedrock
 		message string
+		// read is how reading Bedrock's body failed, as the stream's body reports it
+		read llm.ReadKind
 	}{
-		{"slow", &fakeBedrock{events: events, pause: 60 * time.Millisecond}, ""},
-		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, "reading the provider's response: nothing came for 150ms"},
+		{"slow", &fakeBedrock{events: events, pause: 60 * time.Millisecond}, "", 0},
+		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, "reading the provider's response: nothing came for 150ms", llm.ReadTimeout},
 		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"},
-			"reading the provider's response: the connection closed before the response was complete"},
+			"reading the provider's response: the connection closed before the response was complete", llm.ReadIncomplete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := httptest.NewServer(tt.f)
 			defer srv.Close()
 			d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
 			d.Timeout = 150 * time.Millisecond
-			_, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+			resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
+			checkReadFailure(t, resp, tt.message != "", tt.read)
 			if tt.message == "" {
 				if !strings.Contains(string(out), "event: message_stop") || strings.Contains(string(out), "event: error") {
 					t.Errorf("stream\n%s", out)
@@ -566,5 +575,22 @@ func TestBedrockBrokenStream(t *testing.T) {
 				t.Errorf("stream\n%s\nwant it to end with the api_error %q", out, tt.message)
 			}
 		})
+	}
+}
+
+// checkReadFailure checks the failure reading the provider's body that a relayed stream's body
+// reports once read: one of kind if failed, else none.
+func checkReadFailure(t *testing.T, resp *llm.UpstreamResponse, failed bool, kind llm.ReadKind) {
+	t.Helper()
+	body, ok := resp.Body.(llm.RelayedBody)
+	if !ok {
+		t.Fatalf("the stream's body %T does not report how reading the provider's failed", resp.Body)
+	}
+	re, _ := errors.AsType[*llm.ReadError](body.Failure())
+	switch {
+	case !failed && body.Failure() != nil:
+		t.Errorf("failure %#v, want none", body.Failure())
+	case failed && (re == nil || re.Kind != kind):
+		t.Errorf("read failure %+v, want one of kind %v", re, kind)
 	}
 }

@@ -353,7 +353,16 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 			defer srv.Close()
 			d := bedrockDeployment(srv.URL, "amazon.nova-lite-v1:0")
 			d.Timeout = tt.timeout
-			_, out := sendConverse(t, upstream.New(srv.Client()), d, `{"stream":true,"messages":[]}`)
+			resp, out := sendConverse(t, upstream.New(srv.Client()), d, `{"stream":true,"messages":[]}`)
+			// a connection that broke or timed out is a failure reading the body; the rest are not
+			switch tt.want.Reason {
+			case converse.BrokenIncomplete:
+				checkReadFailure(t, resp, true, llm.ReadIncomplete)
+			case converse.BrokenTimeout:
+				checkReadFailure(t, resp, true, llm.ReadTimeout)
+			default:
+				checkReadFailure(t, resp, false, 0)
+			}
 			events := strings.Split(strings.TrimSpace(string(out)), "\n\n")
 			last, ok := strings.CutPrefix(events[len(events)-1], "event: broken\ndata: ")
 			if !ok {

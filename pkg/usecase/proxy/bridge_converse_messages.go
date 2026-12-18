@@ -15,6 +15,7 @@ import (
 var messagesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
+	reportedTotal: converse.ReportedTotal,
 	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
 		messages, optional, err := converseMessagesCall(body, upstream, opts)
 		if err != nil {
@@ -32,6 +33,10 @@ var messagesConverse = &bridge{
 			return nil, err
 		}
 		return messageschat.ResponseFromChat(chat, req, model)
+	},
+	chat: func(body map[string]any, upstream string) []any {
+		messages, _, _ := converseMessagesCall(body, upstream, answeredRequest)
+		return messages
 	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
 		_, optional, err := converseMessagesCall(req, upstream, answeredRequest)

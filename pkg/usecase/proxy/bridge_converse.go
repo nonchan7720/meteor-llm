@@ -41,6 +41,10 @@ var responsesConverse = &bridge{
 		}
 		return responsesbridge.FromChatResponse(chat, req, model), nil
 	},
+	chat: func(body map[string]any, upstream string) []any {
+		messages, _, _ := converseCall(body, upstream, answeredRequest)
+		return messages
+	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
 		_, optional, err := converseCall(req, upstream, answeredRequest)
 		if err != nil {
@@ -134,8 +138,9 @@ func converseEvent(name string, data []byte) (map[string]any, error) {
 	if name == "exception" {
 		typ, _ := payload["exceptionType"].(string)
 		body, _ := payload["body"].(string)
-		status, class, message := converse.MapError(converse.StreamException(typ, body))
-		return nil, &hook.HTTPError{StatusCode: status, Class: class, Detail: message}
+		// LiteLLM raises a BedrockError, which reaches its logs and router unmapped
+		status, _, message := converse.MapError(converse.StreamException(typ, body))
+		return nil, &hook.HTTPError{StatusCode: status, Class: "BedrockError", Detail: message}
 	}
 	return payload, nil
 }

@@ -76,7 +76,8 @@ func CheckSupportedParams(provider, model string, chat map[string]any, supported
 		return nil
 	}
 	if msg := chatparams.Unsupported(provider, model, chat, supported); msg != "" {
-		return invalidRequest(msg, "")
+		// get_optional_params raises it, before the provider's parameters are prepared
+		return translate.UnsupportedParams(msg)
 	}
 	return nil
 }

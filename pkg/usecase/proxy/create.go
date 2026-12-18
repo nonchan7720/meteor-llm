@@ -78,6 +78,13 @@ type call struct {
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
 	failureLogged, attemptLogged, ended, served bool
+	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
+	// proxy's: the call is refused before a deployment is asked
+	unreadable, unknownModel bool
+	// counted is the usage logged with the call's failure, when its stream counted it
+	counted *callback.CountedUsage
+	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
+	reportedTotal int
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -349,7 +356,9 @@ func (c *call) parse() error {
 	dec.UseNumber()
 	var body map[string]any
 	if err := dec.Decode(&body); err != nil || body == nil {
-		return badRequest("invalid JSON body: the request body must be a JSON object")
+		c.unreadable = true
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException",
+			Detail: "invalid JSON body: the request body must be a JSON object"}
 	}
 	c.req.Body = body
 	model, _ := body["model"].(string)
@@ -368,7 +377,9 @@ func (c *call) parse() error {
 
 	dep, ok := c.s.deployments.Find(model)
 	if !ok {
-		return badRequest(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model))
+		c.unknownModel = true
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError",
+			Detail: fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model)}
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
 		// the response id names the deployment that holds the conversation: the call stays on it
@@ -522,6 +533,15 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
+// Failure is the failure of the provider's stream that the body reports when it is a relayed
+// stream's (llm.RelayedBody), nil else.
+func (b *cancelOnClose) Failure() error {
+	if r, ok := b.ReadCloser.(llm.RelayedBody); ok {
+		return r.Failure()
+	}
+	return nil
+}
+
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
 	var out []func(context.Context) error
@@ -541,7 +561,11 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	if err == nil {
 		return resp, nil
 	}
-	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if hook.ProxyClass(he.Class) {
+			// the proxy's own check, which LiteLLM makes before it routes: no deployment takes it
+			return nil, router.Final(err)
+		}
 		// refused before it was sent: no failure of the deployment
 		return nil, router.Unsent(err)
 	}
@@ -608,7 +632,11 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		if c.bridge.upstreamError != nil {
 			svc.StatusCode, svc.Class, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
 		}
-		svc.Body = nil
+		svc.Code, svc.Body = svc.ProviderCode(), nil
+	}
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && resp.Class != "" {
+		// a stream that failed before its first event: the exception LiteLLM raises is unmapped
+		svc.Class = resp.Class
 	}
 	return err
 }
@@ -647,6 +675,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	}
 	changed := false
 	if c.bridge != nil {
+		if c.bridge.reportedTotal != nil {
+			c.reportedTotal = c.bridge.reportedTotal(body)
+		}
 		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return err
 		}
@@ -775,6 +806,10 @@ func (c *call) logSuccess(ctx context.Context) {
 func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	in.Response = c.response
+	in.ReportedTotal = c.reportedTotal
+	if err != nil {
+		in.Counted = c.counted
+	}
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
@@ -875,6 +910,10 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 		c.logFailure(ctx, in, p, failedStream)
 		return
 	}
+	if err != nil && (h.chat != nil || h.exception() != nil) {
+		// LiteLLM logs the usage of a Bedrock stream that failed as it counted it so far
+		c.counted = h.counted()
+	}
 	c.log(ctx, err)
 }
 
@@ -923,6 +962,8 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		UpstreamModel:       c.deployment.UpstreamModel,
 		ModelID:             c.deployment.ID,
 		RequesterIP:         c.in.RequesterIP,
+		NoModel:             c.unknownModel,
+		Unreadable:          c.unreadable,
 	}
 }
 

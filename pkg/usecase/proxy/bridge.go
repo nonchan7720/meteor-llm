@@ -21,12 +21,19 @@ type bridge struct {
 	// stream translates the upstream event stream for the client; req is the client's body, model the
 	// model it names and upstream the deployment's.
 	stream func(req map[string]any, model, upstream string) translate.Stream
+	// chat, if set, is the chat messages LiteLLM sends a chat call of the client's body as: the
+	// prompt its chat stream estimates the usage of a failed stream from (nil if it cannot translate
+	// the body).
+	chat func(body map[string]any, upstream string) []any
 	// betas, if set, are the beta headers the translated request needs (anthropic-beta).
 	betas func(body map[string]any) []string
 	// upstreamError, if set, is the status, LiteLLM exception class and message of the upstream's
 	// error response with status and body (LiteLLM's exception mapping of the provider); else they
 	// are the upstream's.
 	upstreamError func(status int, body string) (int, string, string)
+	// reportedTotal, if set, is the total of tokens the upstream's response reports, which LiteLLM
+	// logs and the client's response does not carry.
+	reportedTotal func(resp map[string]any) int
 }
 
 // answeredRequest are the options a request that was answered is translated again with, to read its

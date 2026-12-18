@@ -325,6 +325,9 @@ type UpstreamResponse struct {
 	// StreamFailed is an error response that stands for a stream the provider failed before its
 	// first event (as LiteLLM answers one).
 	StreamFailed bool
+	// Class is the LiteLLM exception class of the failure a StreamFailed response stands for (the
+	// BedrockError of an exception in Bedrock's event stream); empty, it goes by the status.
+	Class string
 }
 
 // Gateway sends requests to providers.

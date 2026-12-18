@@ -13,6 +13,11 @@ func invalidRequest(message, param string) error {
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Detail: message, Param: param}
 }
 
+// unsupportedOfProvider is an UnsupportedParamsError that names the provider it was raised for.
+func unsupportedOfProvider(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "UnsupportedParamsError", NamesProvider: true, Detail: message}
+}
+
 // describe is a request value as a message quotes it: its JSON text.
 func describe(v any) string {
 	b, err := json.Marshal(v)

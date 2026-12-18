@@ -22,7 +22,7 @@ type compatCase struct {
 	name    string
 	req     clientRequest
 	replies []reply
-	// logs is how many generic_api payloads the call logs (0: none are compared).
+	// logs is how many generic_api payloads the call logs (0: none are compared, outside a survey).
 	logs int
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
@@ -105,6 +105,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
+		if len(logs) != c.logs {
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), c.logs)
+		}
 	} else if c.logs > 0 {
 		var logs []any
 		for _, l := range p.logs.wait(c.logs, 15*time.Second) {
@@ -191,6 +194,7 @@ func TestNative(t *testing.T) {
 		},
 		{
 			name:    "responses/function-call",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Weather in Tokyo?","tools":[` + weatherToolOpenAI + `],"tool_choice":"auto"}`},
 			replies: []reply{jsonReply(openAIFunctionCall)},
 		},
@@ -214,6 +218,7 @@ func TestNative(t *testing.T) {
 		},
 		{
 			name: "messages/tool-use",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "fine-grained-tool-streaming-2025-05-14"},
 				Body: `{"model":"claude-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
 			replies: []reply{jsonReply(anthropicToolUse)},
@@ -255,11 +260,13 @@ func TestNative(t *testing.T) {
 		},
 		{
 			name:    "responses/stream-slow",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(slowStream(openAIStream, 600*time.Millisecond))},
 		},
 		{
 			name:    "messages/stream-slow",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(slowStream(anthropicStream, 400*time.Millisecond))},
 			// LiteLLM's stream wrapper holds content_block_start back until the first content delta
@@ -286,6 +293,7 @@ func TestCrossFormat(t *testing.T) {
 		},
 		{
 			name: "messages-to-openai/tool-round-trip",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"tool_choice":{"type":"auto"},"messages":[` +
 				`{"role":"user","content":"Weather in Tokyo?"},` +
 				`{"role":"assistant","content":[{"type":"text","text":"Let me check."},{"type":"tool_use","id":"toolu_prev","name":"get_weather","input":{"city":"Osaka"}}]},` +
@@ -294,11 +302,13 @@ func TestCrossFormat(t *testing.T) {
 		},
 		{
 			name:    "messages-to-openai/stream-tool",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"messages":[{"role":"user","content":"Weather in Tokyo?"}],"stream":true}`},
 			replies: []reply{streamReply(openAIStreamFunctionCall)},
 		},
 		{
 			name:    "messages-to-openai/upstream-400",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
 		},
@@ -316,6 +326,7 @@ func TestCrossFormat(t *testing.T) {
 		},
 		{
 			name: "responses-to-anthropic/tool-round-trip",
+			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":[` +
 				`{"role":"user","content":"Weather in Tokyo?"},` +
 				`{"type":"function_call","call_id":"call_prev","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},` +
@@ -325,12 +336,14 @@ func TestCrossFormat(t *testing.T) {
 		},
 		{
 			name:    "responses-to-anthropic/stream-tool",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":"Weather in Tokyo?","stream":true}`},
 			replies: []reply{streamReply(anthropicStreamToolUse)},
 		},
 		{
 			// a model with native structured output gets output_format and the beta it needs
 			name: "responses-to-anthropic/json-schema",
+			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-sonnet","input":"Say hello","text":{"format":{"type":"json_schema",` +
 				`"name":"greeting","schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}}}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -383,9 +396,9 @@ func TestProxyEdges(t *testing.T) {
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
-		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}},
-		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
-		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}},
+		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}, logs: 1},
+		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}, logs: 1},
+		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}, logs: 1},
 		{
 			name:    "messages/upstream-429",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
@@ -420,12 +433,14 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/tool-use",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": `["advanced-tool-use-2025-11-20"]`},
 				Body: `{"model":"claude-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"tool_choice":{"type":"auto"},"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
 			replies: []reply{jsonReply(anthropicToolUse)},
 		},
 		{
 			name: "messages/cache-ttl",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":[{"type":"text","text":"Say hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -439,6 +454,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/context-management",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"},` +
 					`{"type":"clear_tool_uses_20250919","trigger":{"type":"input_tokens","value":30000}}]},"messages":[{"role":"user","content":"Say hello"}]}`},
@@ -446,6 +462,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/compaction",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"compaction":{"trigger":{"type":"input_tokens","value":100000}},"messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -461,22 +478,26 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/refused-speed",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
 		},
 		{
 			name: "messages/upstream-503",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
 			replies: []reply{errorReply(http.StatusServiceUnavailable, `{"message":"Bedrock is unavailable"}`, bedrockErrorType("ServiceUnavailableException"))},
 		},
 		{
 			name: "messages/refused-thread-continue",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"continue","previous_message_id":"m"},"messages":[{"role":"user","content":"hi"}]}`},
 		},
 		{
 			name: "messages/refused-thread-new",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"new"},"messages":[{"role":"user","content":"hi"}]}`},
 		},
@@ -506,6 +527,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-exception",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamException}},
@@ -513,24 +535,28 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-model-error",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamModelError}},
 		},
 		{
 			name: "messages/stream-exception-first",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamExceptionFirst}},
 		},
 		{
 			name: "messages/metadata-without-user",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{"session":"s-1"},"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
 		},
 		{
 			name: "messages/metadata-empty",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{},"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -538,17 +564,20 @@ func TestBedrockClaude(t *testing.T) {
 		{
 			// a deployment on the invoke/ route with extra_headers
 			name: "messages/invoke-route-extra-headers",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
 		},
 		{
 			name: "messages/invoke-route-refused-speed",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
 		},
 		{
 			name: "messages/stream-undecodable-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamUndecodable}},
@@ -556,6 +585,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-truncated-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"content_block_delta", "index":0,`)}},
@@ -563,6 +593,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-array-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`[1]`)}},
@@ -570,6 +601,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-nan-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping","x":NaN}`)}},
@@ -577,6 +609,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-latin1-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream("{\"type\":\"ping\",\"x\":\"\xff\"}")}},
@@ -584,6 +617,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-extra-data-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping"} {"a":"é"}`)}},
@@ -591,6 +625,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-string-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`"x"`)}},
@@ -598,6 +633,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-number-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`1.5`)}},
@@ -605,6 +641,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-null-chunk",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`null`)}},
@@ -612,12 +649,14 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/stream-undecodable-first",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: sse(`chunk`, `not json`, `message_stop`, `{"type":"message_stop"}`)}},
 		},
 		{
 			name: "messages/deep-tool-schema",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"tools":[{"name":"deep","input_schema":` + deepSchema(1100) + `}],"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -625,6 +664,7 @@ func TestBedrockClaude(t *testing.T) {
 		{
 			// the schema inlined into the last user turn is nested deeper than LiteLLM's walk goes (1024 levels)
 			name: "messages/deep-output-schema",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + deepSchema(1100) + `},"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
@@ -634,6 +674,7 @@ func TestBedrockClaude(t *testing.T) {
 		},
 		{
 			name: "messages/no-max-tokens",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
 		},
@@ -665,6 +706,7 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name: "responses-claude/tool-round-trip",
+			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"tool_choice":"auto","input":[` +
 				`{"role":"user","content":"Weather in Tokyo?"},` +
 				`{"type":"function_call","call_id":"call_prev","name":"get_weather","arguments":"{\"city\":\"Osaka\"}"},` +
@@ -674,6 +716,7 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name:    "responses-nova/stream-tool",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","tools":[` + weatherToolOpenAI + `],"input":"Weather in Tokyo?","stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
 		},
@@ -685,77 +728,92 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name:    "responses-nova/stream-exception",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
 		},
 		{
 			name:    "responses-nova/stream-error-frame",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
 		},
 		{
 			// a deployment with extra_headers (and an api_base ending in an OpenAI route)
 			name:    "responses-nova/extra-headers",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock-timeout","input":"Say hello"}`},
 			replies: []reply{jsonReply(converseText)},
 		},
 		{
 			name:    "messages-nova/extra-headers",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock-timeout","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(converseText)},
 		},
 		{
 			name:    "responses-nova/stream-undecodable-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
 		},
 		{
 			name:    "messages-nova/stream-undecodable-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`not json`)}},
 		},
 		{
 			name:    "responses-nova/stream-array-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
 		},
 		{
 			name:    "messages-nova/stream-array-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`[1]`)}},
 		},
 		{
 			name:    "messages-nova/stream-string-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`"x"`)}},
 		},
 		{
 			name:    "messages-nova/stream-null-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`null`)}},
 		},
 		{
 			name:    "messages-nova/stream-number-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`1.5`)}},
 		},
 		{
 			name:    "messages-nova/stream-bool-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith(`true`)}},
 		},
 		{
 			name:    "messages-nova/stream-broken-event",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":10,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamWith("{\"contentBlockIndex\":0,\n \"delta\": {\"text\" \"lo\"}}")}},
 		},
 		{
 			name:    "responses-nova/stream-truncated",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
 		},
 		{
 			name:    "responses-nova/stream-corrupt",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
 		},
@@ -781,11 +839,13 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name:    "responses-nova/untranslatable",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","max_tool_calls":3,"moderation":null}`},
 			replies: []reply{jsonReply(converseText)},
 		},
 		{
 			name:    "responses-nova/unsupported-chat-param",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","seed":1}`},
 			replies: []reply{jsonReply(converseText)},
 		},
@@ -804,6 +864,7 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name: "messages-nova/tool-round-trip",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
 				`"tool_choice":{"type":"auto"},"messages":[` +
 				`{"role":"user","content":"Weather in Osaka?"},` +
@@ -813,27 +874,32 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name: "messages-nova/stream-tool",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],` +
 				`"messages":[{"role":"user","content":"Weather in Tokyo?"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}},
 		},
 		{
 			name:    "messages-nova/stream-exception",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamThrottled}},
 		},
 		{
 			name:    "messages-nova/stream-error-frame",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamErrorFrame}},
 		},
 		{
 			name:    "messages-nova/stream-truncated",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTruncated}},
 		},
 		{
 			name:    "messages-nova/stream-corrupt",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamCorrupt}},
 		},
@@ -858,21 +924,25 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name:    "messages-nova/upstream-500",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
 		},
 		{
 			name:    "messages-nova/upstream-429",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
 			replies: []reply{errorReply(http.StatusTooManyRequests, `{"message":"Too many requests"}`, bedrockErrorType("ThrottlingException"))},
 		},
 		{
 			name:    "responses-nova/upstream-500",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, `{"message":"Internal error"}`, bedrockErrorType("InternalServerException"))},
 		},
 		{
 			name:    "responses-nova/upstream-504",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusGatewayTimeout, `{"message":"timed out"}`, bedrockErrorType("ModelTimeoutException"))},
 		},
@@ -885,6 +955,7 @@ func TestBedrockConverse(t *testing.T) {
 		},
 		{
 			name:    "messages-nova/unsupported-param",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"top_p":0.5,"output_config":{"effort":"low"}}`},
 			replies: []reply{jsonReply(converseText)},
 		},
@@ -901,42 +972,50 @@ func TestDropParams(t *testing.T) {
 	runCases(t, []compatCase{
 		{
 			name: "messages-to-openai/top-k",
+			logs: 1,
 			req:  clientRequest{Path: "/v1/messages", Body: messages("gpt-native", `"top_k":5,`)},
 		},
 		{
 			name:    "messages-to-openai/top-k-asked-to-drop",
+			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: messages("gpt-native", `"top_k":5,"drop_params":true,`)},
 			replies: []reply{jsonReply(openAIText)},
 		},
 		{
 			name: "messages-to-openai/top-k-claude-code",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
 				Body: messages("gpt-native", `"top_k":5,`)},
 			replies: []reply{jsonReply(openAIText)},
 		},
 		{
 			name: "messages-to-openai/top-k-claude-code-keeps-them",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
 				Body: messages("gpt-native", `"top_k":5,"drop_params":false,`)},
 		},
 		{
 			name: "responses-to-anthropic/verbosity",
+			logs: 1,
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","text":{"verbosity":"low"}}`},
 		},
 		{
 			name: "responses-to-anthropic/verbosity-codex",
+			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Header: map[string]string{"User-Agent": codex},
 				Body: `{"model":"claude-native","input":"Say hello","text":{"verbosity":"low"}}`},
 			replies: []reply{jsonReply(anthropicText)},
 		},
 		{
 			name: "responses-nova/tool-choice-none-codex",
+			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Header: map[string]string{"User-Agent": codex},
 				Body: `{"model":"nova-bedrock","tools":[` + weatherToolOpenAI + `],"tool_choice":"none","input":"Say hello"}`},
 			replies: []reply{jsonReply(converseText)},
 		},
 		{
 			name: "messages-bedrock-invoke/speed-claude-code",
+			logs: 1,
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"User-Agent": claudeCode},
 				Body: messages("claude-bedrock-invoke", `"speed":"fast",`)},
 			replies: []reply{jsonReply(anthropicText)},

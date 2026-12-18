@@ -2,6 +2,7 @@ package llm
 
 import (
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -43,4 +44,14 @@ func (e *ReadError) Status() int {
 		return 408
 	}
 	return 500
+}
+
+// RelayedBody is the body of a provider's stream that the proxy relays as server-sent events of its
+// own making (Bedrock's event streams): a failure of the provider's stream ends those events with one
+// that says so, which tells only part of it. Failure is that failure once the event that reports it
+// was read (nil before, or if the stream did not fail): a *ReadError when reading the provider's body
+// failed, else the exception the provider ended its stream with.
+type RelayedBody interface {
+	io.ReadCloser
+	Failure() error
 }

@@ -46,8 +46,8 @@ type StandardLoggingPayload struct {
 	SavedCacheCost      float64                     `json:"saved_cache_cost"`
 	RequestTags         []string                    `json:"request_tags"`
 	EndUser             OptionalString              `json:"end_user"`
-	RequesterIPAddress  string                      `json:"requester_ip_address"`
-	UserAgent           string                      `json:"user_agent"`
+	RequesterIPAddress  OptionalString              `json:"requester_ip_address"`
+	UserAgent           OptionalString              `json:"user_agent"`
 	Messages            any                         `json:"messages"`
 	Response            any                         `json:"response"`
 	ErrorStr            *string                     `json:"error_str"`
@@ -102,8 +102,8 @@ type Metadata struct {
 	UserAPIKeyTeamID       OptionalString    `json:"user_api_key_team_id"`
 	UserAPIKeyEndUserID    OptionalString    `json:"user_api_key_end_user_id"`
 	UserAPIKeyRequestRoute string            `json:"user_api_key_request_route"`
-	RequesterIPAddress     string            `json:"requester_ip_address"`
-	UserAgent              string            `json:"user_agent"`
+	RequesterIPAddress     OptionalString    `json:"requester_ip_address"`
+	UserAgent              OptionalString    `json:"user_agent"`
 	RequesterMetadata      map[string]any    `json:"requester_metadata"`
 	RequesterCustomHeaders map[string]string `json:"requester_custom_headers"`
 	AppliedGuardrails      []string          `json:"applied_guardrails"`
@@ -113,13 +113,22 @@ type Metadata struct {
 // ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation); it is there,
 // empty, on a success too.
 type ErrorInformation struct {
-	ErrorCode    string `json:"error_code"`
-	ErrorClass   string `json:"error_class"`
-	LLMProvider  string `json:"llm_provider"`
-	Traceback    string `json:"traceback"`
-	ErrorMessage string `json:"error_message"`
+	ErrorCode  string `json:"error_code"`
+	ErrorClass string `json:"error_class"`
+	// LLMProvider is nil for an exception that names no provider at all (null in LiteLLM's).
+	LLMProvider  *string `json:"llm_provider"`
+	Traceback    string  `json:"traceback"`
+	ErrorMessage string  `json:"error_message"`
 	// NormalizedError is the status and kind of the failure, e.g. 400_INVALID_REQUEST.
 	NormalizedError OptionalString `json:"normalized_error"`
+}
+
+// Provider is the provider the exception names, "" when it names none.
+func (e *ErrorInformation) Provider() string {
+	if e.LLMProvider == nil {
+		return ""
+	}
+	return *e.LLMProvider
 }
 
 // HiddenParams are StandardLoggingHiddenParams.

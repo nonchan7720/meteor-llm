@@ -149,5 +149,5 @@ func InvokeStreamException(exceptionType string, payload []byte) *hook.HTTPError
 	if !ok {
 		status = http.StatusBadRequest
 	}
-	return &hook.HTTPError{StatusCode: status, Detail: "Bedrock ended the stream with " + exceptionType + ": " + string(payload)}
+	return &hook.HTTPError{StatusCode: status, Class: "BedrockError", Detail: "Bedrock ended the stream with " + exceptionType + ": " + string(payload)}
 }

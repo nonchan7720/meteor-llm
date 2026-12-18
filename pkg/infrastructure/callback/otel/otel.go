@@ -559,8 +559,8 @@ func errorAttributes(p *callback.StandardLoggingPayload) ([]attribute.KeyValue, 
 	if info.ErrorMessage != "" {
 		set(&a, "error.message", info.ErrorMessage)
 	}
-	if info.LLMProvider != "" {
-		set(&a, "error.llm_provider", info.LLMProvider)
+	if info.Provider() != "" {
+		set(&a, "error.llm_provider", info.Provider())
 	}
 	if info.Traceback != "" {
 		set(&a, "error.stack_trace", info.Traceback)

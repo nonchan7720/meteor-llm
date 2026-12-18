@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // HTTPError is an error with the HTTP status and detail the client receives (FastAPI's HTTPException,
@@ -17,6 +18,43 @@ type HTTPError struct {
 	// Class is the LiteLLM exception class the error stands for (UnsupportedParamsError,
 	// APIConnectionError, ...), which the logs report it as; empty, the logs go by the status.
 	Class string
+	// Refused is how far LiteLLM gets with a call it refuses so, which its logs show.
+	Refused Refusal
+	// NamesProvider is an UnsupportedParamsError LiteLLM raises naming the provider (most name none).
+	NamesProvider bool
+}
+
+// Refusal is how far LiteLLM gets with a call before it refuses it.
+type Refusal int
+
+const (
+	// RefusedLate: once it prepared the provider's request, or by the provider (the zero value).
+	RefusedLate Refusal = iota
+	// RefusedBeforeDefaults: by the proxy's own checks, before it filled in the defaults of the
+	// parameters (a Messages request's stream).
+	RefusedBeforeDefaults
+	// RefusedBeforeParams: before it prepared the provider's parameters; its log has none, nor an
+	// api_base.
+	RefusedBeforeParams
+	// RefusedBeforeProvider: before it named the provider either; its log names none. An
+	// UnsupportedParamsError is refused so.
+	RefusedBeforeProvider
+)
+
+// ProxyClass is whether class is one of LiteLLM's ProxyException family: a refusal of the proxy's
+// own checks (a missing required parameter, ...), which LiteLLM raises before it routes the call.
+func ProxyClass(class string) bool { return strings.HasPrefix(class, "Proxy") }
+
+// RefusalOf is how far LiteLLM gets with a call it refuses with err.
+func RefusalOf(err error) Refusal {
+	he, ok := errors.AsType[*HTTPError](err)
+	switch {
+	case !ok:
+		return RefusedLate
+	case he.Refused == RefusedLate && he.Class == "UnsupportedParamsError":
+		return RefusedBeforeProvider
+	}
+	return he.Refused
 }
 
 func (e *HTTPError) Error() string {
@@ -95,10 +133,30 @@ type ServiceError struct {
 	// instead of the proxy's error envelope.
 	Body   []byte
 	Header http.Header
+	// Code is the provider's own error code, kept for the logs when its body is not passed on.
+	Code string
 }
 
 func (e *ServiceError) Error() string {
 	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
+}
+
+// ProviderCode is the provider's own error code: Code, else the code of its error body
+// ({"error": {"code": ...}}); empty if it has none.
+func (e *ServiceError) ProviderCode() string {
+	if e.Code != "" || len(e.Body) == 0 {
+		return e.Code
+	}
+	var body struct {
+		Error struct {
+			Code any `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Body, &body) != nil {
+		return ""
+	}
+	code, _ := body.Error.Code.(string)
+	return code
 }
 
 // ProxyError is an error the proxy raises with its own error type and param (LiteLLM's

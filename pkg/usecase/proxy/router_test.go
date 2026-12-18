@@ -400,3 +400,24 @@ func TestRouterLogsTheFirstFailureWhenAllFail(t *testing.T) {
 		t.Errorf("logged %s on %s", p.ErrorInformation.ErrorCode, p.ModelID)
 	}
 }
+
+// A request the proxy's own checks refuse (LiteLLM's ProxyException family, raised before it routes)
+// ends the call: no other deployment is tried, whatever the fallbacks.
+func TestRouterProxyRefusalIsFinal(t *testing.T) {
+	s := router.DefaultSettings()
+	var err error
+	if s.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"claude": []any{"gpt-b"}}}); err != nil {
+		t.Fatal(err)
+	}
+	e := routedEnv(t, s)
+	refusal := &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
+		Refused: hook.RefusedBeforeDefaults, Detail: "missing required parameter: max_tokens"}
+	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) { return nil, refusal }
+	_, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`)
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.Class != "ProxyMissingRequiredParamError" {
+		t.Fatalf("%#v, want the refusal", err)
+	}
+	if len(e.gw.reqs) != 1 {
+		t.Errorf("tried %d deployments, want 1", len(e.gw.reqs))
+	}
+}

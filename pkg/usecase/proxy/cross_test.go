@@ -76,6 +76,23 @@ func TestCrossFormatUpstreamError(t *testing.T) {
 	}
 }
 
+// A provider's error code reaches the log through the bridge, as LiteLLM logs the code of the
+// provider's exception, though the client's error does not carry it.
+func TestCrossFormatUpstreamErrorCodeLogged(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(400, "application/json", `{"error":{"message":"bad value","type":"invalid_request_error","code":"invalid_value","param":"input"}}`)
+	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+		t.Fatal("no error")
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Fatalf("%d failures logged", len(e.rec.failures))
+	}
+	if code := e.rec.failures[0].Payload.ErrorInformation.ErrorCode; code != "invalid_value" {
+		t.Errorf("logged code %q", code)
+	}
+}
+
 func TestCrossFormatRejects(t *testing.T) {
 	e := newEnv(t)
 	for _, tt := range []struct {

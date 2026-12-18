@@ -55,7 +55,7 @@ func TestConverseStreamFailure(t *testing.T) {
 		// class is the LiteLLM exception class the failure is logged as
 		class string
 	}{
-		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "Bedrock: rate limited: throttlingException", "RateLimitError"},
+		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "Bedrock: rate limited: throttlingException", "BedrockError"},
 		{"not json", "event: contentBlockDelta\ndata: nope\n\n", `contentBlockDelta\" is not valid JSON: invalid character 'o' in literal null (expecting 'u')`, "APIConnectionError"},
 		{"NaN", "event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":NaN}}\n\n", "is not valid JSON: invalid character 'N' looking for beginning of value", "APIConnectionError"},
 		{"not an object", "event: contentBlockDelta\ndata: [1]\n\n", `contentBlockDelta\" is a JSON array, not an object`, "APIConnectionError"},
@@ -63,7 +63,7 @@ func TestConverseStreamFailure(t *testing.T) {
 		{"bad index", "event: contentBlockDelta\ndata: {\"contentBlockIndex\":\"x\",\"delta\":{\"text\":\"a\"}}\n\n",
 			`the Bedrock stream sent an unreadable event (contentBlockIndex \"x\" is not an integer)`, "APIConnectionError"},
 		{"broken body", "event: broken\ndata: {\"reason\":\"undecoded\",\"events\":2,\"received\":336,\"undecoded\":69,\"contentType\":\"application/vnd.amazon.eventstream\"}\n\n",
-			`Bedrock: the stream ended with 69 undecoded bytes after 2 events (content-type \"application/vnd.amazon.eventstream\", x-amzn-requestid absent, 336 bytes received)`, "BadGatewayError"},
+			`Bedrock: the stream ended with 69 undecoded bytes after 2 events (content-type \"application/vnd.amazon.eventstream\", x-amzn-requestid absent, 336 bytes received)`, "BedrockError"},
 		{"stalled body", "event: broken\ndata: {\"reason\":\"timeout\",\"events\":2}\n\n",
 			"Bedrock: timed out waiting for the stream's next event", "Timeout"},
 	} {
