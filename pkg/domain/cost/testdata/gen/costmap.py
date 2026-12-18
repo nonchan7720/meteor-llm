@@ -17,10 +17,17 @@ PROVIDERS = {"openai", "anthropic", "bedrock", "bedrock_converse"}
 # the token meters package cost prices, as the flat keys of the cost map spell them
 PRICE_PREFIXES = (
     "input_cost_per_token",
+    "input_cost_per_audio_token",
+    "input_cost_per_image_token",
+    "input_cost_per_video_token",
     "output_cost_per_token",
-    "output_cost_per_reasoning_token",
+    "output_cost_per_audio_token",
     "output_cost_per_image_token",
+    "output_cost_per_video_token",
+    "output_cost_per_reasoning_token",
     "cache_read_input_token_cost",
+    "cache_read_input_audio_token_cost",
+    "cache_read_input_image_token_cost",
     "explicit_cache_read_input_token_cost",
     "cache_creation_input_token_cost",
 )

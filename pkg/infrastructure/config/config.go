@@ -138,9 +138,13 @@ type LiteLLMSettings struct {
 	Fallbacks        []any    `yaml:"fallbacks"`
 	DefaultFallbacks []string `yaml:"default_fallbacks"`
 
-	ContextWindowFallbacks []any          `yaml:"context_window_fallbacks"`
-	ContentPolicyFallbacks []any          `yaml:"content_policy_fallbacks"`
-	Unsupported            map[string]any `yaml:",inline"`
+	ContextWindowFallbacks []any `yaml:"context_window_fallbacks"`
+	ContentPolicyFallbacks []any `yaml:"content_policy_fallbacks"`
+	// CostDiscountConfig and CostMarginConfig discount and mark up the cost of a call (see
+	// Config.CostAdjustments).
+	CostDiscountConfig yaml.Node      `yaml:"cost_discount_config"`
+	CostMarginConfig   yaml.Node      `yaml:"cost_margin_config"`
+	Unsupported        map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
