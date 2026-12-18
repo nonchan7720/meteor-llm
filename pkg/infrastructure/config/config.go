@@ -164,10 +164,11 @@ type GeneralSettings struct {
 // CostQueue types.
 const (
 	CostQueueRedis = "redis"
+	CostQueueSQS   = "sqs"
 )
 
 // CostQueueTypes are the types of cost_queue.
-var CostQueueTypes = []string{CostQueueRedis}
+var CostQueueTypes = []string{CostQueueRedis, CostQueueSQS}
 
 // CostQueue is the queue the spends go through (general_settings.cost_queue): the proxy publishes
 // them, and the processes that consume the queue (the proxy too, unless consume is false, or
@@ -181,6 +182,18 @@ type CostQueue struct {
 	// redis: a stream read by a consumer group
 	RedisURL string `yaml:"redis_url"`
 	Stream   string `yaml:"stream"`
+
+	// sqs: the queue
+	QueueURL           string `yaml:"queue_url"`
+	EndpointURL        string `yaml:"endpoint_url"`
+	AWSRegionName      string `yaml:"aws_region_name"`
+	AWSAccessKeyID     string `yaml:"aws_access_key_id"`
+	AWSSecretAccessKey string `yaml:"aws_secret_access_key"`
+	AWSSessionToken    string `yaml:"aws_session_token"`
+	AWSProfileName     string `yaml:"aws_profile_name"`
+	AWSRoleName        string `yaml:"aws_role_name"`
+	AWSSessionName     string `yaml:"aws_session_name"`
+	AWSExternalID      string `yaml:"aws_external_id"`
 
 	// Group is the consumer group of redis (meteor-llm when empty).
 	Group string `yaml:"group"`
@@ -198,6 +211,10 @@ func (q *CostQueue) validate(database string) []error {
 	case CostQueueRedis:
 		if q.RedisURL == "" {
 			missing("redis_url")
+		}
+	case CostQueueSQS:
+		if q.QueueURL == "" {
+			missing("queue_url")
 		}
 	default:
 		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type %q: not one of %s", q.Type, strings.Join(CostQueueTypes, ", ")))

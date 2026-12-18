@@ -117,7 +117,7 @@ x-meteor-cost-session: s-123
 
 上限は master key で `/cost/*` から設定します。`database_url` があれば DB（テーブル `cost_limits` / `cost_spends`）に、なければプロセスのメモリに保存します（再起動で消えます）。
 
-- 集計の書き込みはレスポンスを待たせません。コストはプロセスのメモリに積み、バックグラウンドで約 1 秒ごとに 1 つのバッチにまとめて DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。`general_settings.cost_queue` を設定すると、バッチを DB に直接書かずに Redis に送ります（「集計のキュー」）。書けない（送れない）ときはバッチを残して次回に同じ ID で書き、シャットダウン時にも書き出します。
+- 集計の書き込みはレスポンスを待たせません。コストはプロセスのメモリに積み、バックグラウンドで約 1 秒ごとに 1 つのバッチにまとめて DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。`general_settings.cost_queue` を設定すると、バッチを DB に直接書かずに Redis・SQS に送ります（「集計のキュー」）。書けない（送れない）ときはバッチを残して次回に同じ ID で書き、シャットダウン時にも書き出します。
 - 呼び出しの前に、各単位の「DB の集計 + まだ書いていない分」が `max_budget` に達していないか確かめます。上限と集計は単位ごとに 5 秒キャッシュします（上限の変更はそのプロセスにはすぐ反映）。DB を読めないときは呼び出しを止めずにエラーを記録します。
 - 上限に達した単位の呼び出しは、LiteLLM の `BudgetExceededError` と同じく 400（Responses API では `type: budget_exceeded`、Messages API では `invalid_request_error`。メッセージは `Budget has been exceeded! ...`）で断り、失敗としてログに記録します。上流には送りません。
 - `budget_duration`（`30d`、`1mo`、`daily` など）を付けると、その単位の最初の支出から期間ごとに集計を 0 に戻します。
@@ -145,7 +145,7 @@ general_settings:
   master_key: os.environ/MASTER_KEYS
   database_url: os.environ/DATABASE_URL
   cost_queue:
-    type: redis
+    type: redis                 # redis / sqs
     redis_url: os.environ/REDIS_URL
     # consume: false            # このプロキシはキューに送るだけにし、meteor-llm cost-worker が書く
 ```
@@ -153,6 +153,7 @@ general_settings:
 | `type` | 送り方と読み方 | 設定 |
 | --- | --- | --- |
 | `redis` | Redis Stream に `XADD`（`MAXLEN ~ 1000000`）し、コンシューマグループで読む。書いたエントリは `XACK` して `XDEL` する。1 分以上 ACK されないエントリ（止まったプロセスが読んだもの）は `XAUTOCLAIM` で引き取る | `redis_url`（`redis://` / `rediss://`）、`stream`（既定 `meteor-llm-cost-spends`）、`group`（既定 `meteor-llm`） |
+| `sqs` | SQS のメッセージ。書いたら削除し、書けなければ可視性タイムアウトの後にもう一度届く。FIFO キュー（`.fifo`）ではバッチ ID をメッセージグループと重複排除 ID にする | `queue_url`、`endpoint_url`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name` / `aws_session_name` / `aws_external_id`（省略時は AWS SDK の既定の認証情報） |
 
 - **読むプロセス**: `consume` を省くか `true` にすると、プロキシ自身もキューを読んで DB に書きます。`consume: false` のプロキシは送るだけです。そのときは `meteor-llm cost-worker` を同じ設定で動かします（プロキシと一緒に動かしても構いません）。ワーカーは `--port` で `/health/liveliness` と `/health/readiness` を提供します。
 - **一度だけ数える**: どのキューも「少なくとも 1 回」届けるので、同じバッチが 2 回届くことがあります。DB にはバッチ ID を記録し（テーブル `cost_batches`）、加算と同じトランザクションで書くので、何回届いても 1 回だけ数えます。ID は 14 日（SQS がメッセージを保持する最長期間）残して消します。
@@ -329,7 +330,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 | --- | --- | --- |
 | domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
 | usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
-| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis）、Bedrock、各コールバック |
+| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis / SQS）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
 | shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |
@@ -343,7 +344,7 @@ mise install          # ツールチェーン
 mise run ci           # tidy / vet / lint / test / test:bedrock / test:scripts / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
 mise run test:bedrock # MiniStack（AWS エミュレータ）上の Bedrock への実通信テスト（Docker が必要）
 mise run test:db      # 仮想キーとコストの DB のテストを PostgreSQL と MySQL でも実行（Docker が必要）
-mise run test:queue   # 集計のキューのテストを Redis でも実行（Docker が必要）
+mise run test:queue   # 集計のキューのテストを Redis・MiniStack（SQS）でも実行（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
 ```

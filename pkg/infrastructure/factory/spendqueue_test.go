@@ -16,6 +16,7 @@ func TestSpendQueue(t *testing.T) {
 		want string
 	}{
 		{config.CostQueue{Type: "redis", RedisURL: "redis://127.0.0.1:1"}, "*spendqueue.Redis"},
+		{config.CostQueue{Type: "sqs", QueueURL: "https://sqs/1/q", AWSRegionName: "us-east-1", AWSAccessKeyID: "a", AWSSecretAccessKey: "s"}, "*spendqueue.SQS"},
 	} {
 		q, err := factory.SpendQueue(t.Context(), &c.q, logger)
 		if err != nil {
