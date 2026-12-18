@@ -1,0 +1,13 @@
+[project]
+name = "meteor-llm-live-pool"
+version = "0"
+description = "freellmpool: free LLM providers behind one OpenAI-compatible endpoint, no API key (driven by test/live)."
+requires-python = "==3.13.*"
+dependencies = [
+  "freellmpool==0.13.0",
+]
+
+[tool.uv]
+package = false
+# the same rule as the Go and Actions dependencies: releases at least a week old
+exclude-newer = "2026-12-09T00:00:00Z"

@@ -1,9 +1,10 @@
 version: "2"
 
 run:
-  # lint the LiteLLM comparison tests (test/compat) too
+  # lint the LiteLLM comparison tests (test/compat) and the live tests (test/live) too
   build-tags:
     - compat
+    - live
 
 linters:
   # the defaults (errcheck, govet, ineffassign, staticcheck, unused) plus

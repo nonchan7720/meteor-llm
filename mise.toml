@@ -3,6 +3,8 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 # the SDK tests (test/sdk) and their Python
 uv = "0.13.13"
+# the Codex CLI in the live tests (test/live/codex)
+node = "26.15.0"
 # coding-agent tooling: dependency-graph debt (Neo4j) and the quality-gate hooks
 "github:nonchan7720/depgraph" = "0.1.17"
 "github:nonchan7720/claude-hook-gate" = { version = "0.23.1", bin = "feedback-gate" }
@@ -44,6 +46,14 @@ env = { METEOR_TEST_DATABASE_URLS = "postgresql://postgres:meteor@127.0.0.1:5543
 [tasks."test:compat"]
 description = "Compare meteor-llm with LiteLLM's container image and run the official SDKs against both (needs Docker)"
 run = "go test -tags compat -count=1 -timeout 20m ./test/compat/"
+
+[tasks."test:live"]
+description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI (needs the internet)"
+run = [
+  "uv sync --frozen --project test/live/pool",
+  "cd test/live/codex && npm ci --no-audit --no-fund",
+  "go test -tags live -count=1 -timeout 30m -v ./test/live/",
+]
 
 [tasks.vet]
 description = "go vet"

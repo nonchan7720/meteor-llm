@@ -19,5 +19,9 @@ forbidden:
   presentation: [infrastructure, composition]
 rules:
   layer-violation: {severity: error}
+  unused-dependency:
+    # test/live/codex_test.go runs the CLI as codex/node_modules/.bin/codex, from outside the package's
+    # directory, which depgraph does not count as a use (it only counts files the manifest governs)
+    ignore: ["npm:test/live/codex/package\\.json:@openai/codex"]
 # Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
 ignore: ["pkg/infrastructure/keystore/ent/**"]

@@ -4,12 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # the live tests depend on free providers: run them daily too, to notice when one goes away (only
+  # the live job runs then, and a test the upstream fails is a failure, not a skip)
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # the scheduled run is on main too: it must neither cancel a push's run nor be cancelled by one
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +56,7 @@ jobs:
           echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
 
   ci:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -68,7 +75,7 @@ jobs:
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -104,7 +111,8 @@ jobs:
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
   compat:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
+    # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -117,11 +125,23 @@ jobs:
           cache: true
       - run: mise run test:compat
 
-  # Placeholder for the required check live, whose real job (test/live) arrives with a stacked pull
-  # request and replaces this. Until then, it reports the check so that pull requests into main are
-  # not left waiting for it.
+  # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI (test/live).
+  # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down
+  # (in the scheduled run it fails instead).
   live:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # past go test's own -timeout 30m, so a hung upstream ends with go test's report
+    timeout-minutes: 45
     steps:
-      - run: echo "placeholder until the live tests land on main"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          cache: true
+      - run: mise run test:live
+        env:
+          METEOR_LIVE_STRICT: ${{ github.event_name == 'schedule' }}
