@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Release build (release-please tag vX.Y.Z). .goreleaser.prerelease.yaml is the same except
+# release.prerelease: true and the image tags (no latest); keep the two in sync.
+version: 2
+
+project_name: meteor-llm
+
+before:
+  hooks:
+    # fail instead of rewriting go.mod / go.sum mid-release: the binaries must be built from
+    # exactly what is committed at the tag
+    - go mod tidy -diff
+    # the notices shipped with the binaries and the image must be those of what is built
+    - scripts/third-party-notices.sh --check
+
+builds:
+  - id: meteor-llm
+    main: ./cmd/meteor-llm
+    binary: meteor-llm
+    env:
+      - CGO_ENABLED=0 # pure Go (modernc.org/sqlite): plain cross builds
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/nonchan7720/meteor-llm/pkg/shared/version.Version={{ .Version }}
+      - -X github.com/nonchan7720/meteor-llm/pkg/shared/version.Commit={{ .ShortCommit }}
+      - -X github.com/nonchan7720/meteor-llm/pkg/shared/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
+      - README.md
+      - config.example.yaml
+
+# a multi-arch image of the linux binaries (Dockerfile), pushed to GHCR
+dockers_v2:
+  - id: meteor-llm
+    ids: [meteor-llm]
+    dockerfile: Dockerfile
+    images: ["ghcr.io/nonchan7720/meteor-llm"]
+    tags: ["{{ .Version }}", "{{ .Major }}.{{ .Minor }}", "latest"]
+    platforms: [linux/amd64, linux/arm64]
+    extra_files: [LICENSE, THIRD_PARTY_NOTICES.md]
+    labels:
+      org.opencontainers.image.title: meteor-llm
+      org.opencontainers.image.description: An LLM proxy with guardrails and callbacks, compatible with LiteLLM's config
+      org.opencontainers.image.source: https://github.com/nonchan7720/meteor-llm
+      org.opencontainers.image.licenses: MIT
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# release notes come from release-please (CHANGELOG.md and the GitHub release body)
+changelog:
+  disable: true
+
+release:
+  # release-please already created the tag and the release; goreleaser adds the assets.
+  # Pinning the target keeps it correct on release/v* branches too.
+  target_commitish: "{{ .Commit }}"
