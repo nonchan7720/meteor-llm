@@ -29,11 +29,7 @@ type app struct {
 	// spend counts the calls' cost against the scopes their headers name: in the database, else in
 	// the process
 	spend *spend.Tracker
-	// queue carries the spends to the database (general_settings.cost_queue), nil for none
-	queue spend.Queue
-	// stopConsuming ends the writing of the queue's spends, if this process writes them
-	stopConsuming func(context.Context) error
-	mux           *http.ServeMux
+	mux   *http.ServeMux
 }
 
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
@@ -63,21 +59,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	} else {
 		logger.Info("no database: cost limits and spends are kept in this process (lost on restart)")
 	}
-	trackerOpts := []spend.TrackerOption{spend.WithLogger(logger)}
-	if q := cfg.GeneralSettings.CostQueue; q != nil {
-		if a.keys == nil {
-			return nil, errors.Join(errors.New("general_settings.cost_queue needs a database_url"), callbacks.Close(ctx))
-		}
-		if a.queue, err = factory.SpendQueue(ctx, q, logger); err != nil {
-			return nil, errors.Join(err, callbacks.Close(ctx), a.keys.Close())
-		}
-		trackerOpts = append(trackerOpts, spend.WithQueue(a.queue))
-		if q.Consumes() {
-			a.stopConsuming = consume(a.queue, a.keys, logger)
-		}
-		logger.Info("spends go through a queue", "type", q.Type, "consumed here", q.Consumes())
-	}
-	a.spend = spend.NewTracker(spends, trackerOpts...)
+	a.spend = spend.NewTracker(spends, spend.WithLogger(logger))
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
 	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks)).Register(a.mux)
 	handler.Health(a.mux)
@@ -88,39 +70,9 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 // store.
 func (a *app) close(ctx context.Context) error {
 	err := a.callbacks.Close(ctx)
-	// the last spends are published (or written) before the queue's consumption stops: what it has
-	// not written yet stays in the queue, for the next process that consumes it
 	err = errors.Join(err, a.spend.Close(ctx))
-	if a.stopConsuming != nil {
-		err = errors.Join(err, a.stopConsuming(ctx))
-	}
-	if a.queue != nil {
-		err = errors.Join(err, a.queue.Close())
-	}
 	if a.keys != nil {
 		err = errors.Join(err, a.keys.Close())
 	}
 	return err
-}
-
-// consume writes the spends of q to repo until the returned function is called, which returns
-// once the consumption has stopped (or its context is done).
-func consume(q spend.Queue, repo spend.Repository, logger *slog.Logger) func(context.Context) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := spend.Consume(ctx, q, repo, logger); err != nil {
-			logger.Error("the spend queue's consumption stopped: spends are not written to the database", "error", err)
-		}
-	}()
-	return func(ctx context.Context) error {
-		cancel()
-		select {
-		case <-done:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 }

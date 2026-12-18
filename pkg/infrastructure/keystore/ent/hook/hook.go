@@ -21,18 +21,6 @@ func (f APIKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, erro
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.APIKeyMutation", m)
 }
 
-// The CostBatchFunc type is an adapter to allow the use of ordinary
-// function as CostBatch mutator.
-type CostBatchFunc func(context.Context, *ent.CostBatchMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f CostBatchFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.CostBatchMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CostBatchMutation", m)
-}
-
 // The CostLimitFunc type is an adapter to allow the use of ordinary
 // function as CostLimit mutator.
 type CostLimitFunc func(context.Context, *ent.CostLimitMutation) (ent.Value, error)

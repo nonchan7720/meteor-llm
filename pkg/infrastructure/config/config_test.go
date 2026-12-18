@@ -150,51 +150,6 @@ func TestDatabaseURL(t *testing.T) {
 	}
 }
 
-func TestCostQueue(t *testing.T) {
-	const db = "general_settings:\n  master_key: sk-1\n  database_url: sqlite://keys.db\n  cost_queue:\n"
-	for _, c := range []struct {
-		name, queue, err string
-		consumes         bool
-	}{
-		{name: "redis", queue: "    type: redis\n    redis_url: redis://r:6379\n", consumes: true},
-		{name: "redis without a URL", queue: "    type: redis\n", err: "redis_url"},
-		{name: "sqs", queue: "    type: sqs\n    queue_url: https://sqs/1/q\n    consume: false\n"},
-		{name: "sqs without a queue", queue: "    type: sqs\n", err: "queue_url"},
-		{name: "sns", queue: "    type: sns\n    topic_arn: arn:t\n    queue_url: https://sqs/1/q\n", consumes: true},
-		{name: "sns publishing only", queue: "    type: sns\n    topic_arn: arn:t\n    consume: \"false\"\n"},
-		{name: "sns consumed without a queue", queue: "    type: sns\n    topic_arn: arn:t\n", err: "queue_url"},
-		{name: "kafka", queue: "    type: kafka\n    brokers: a:9092,b:9092\n    tls: true\n", consumes: true},
-		{name: "kafka without brokers", queue: "    type: kafka\n", err: "brokers"},
-		{name: "unknown type", queue: "    type: rabbitmq\n", err: "rabbitmq"},
-		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "strem"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			cfg, err := config.Load(write(t, db+c.queue))
-			if c.err != "" {
-				if err == nil || !strings.Contains(err.Error(), c.err) {
-					t.Fatalf("err = %v, want %q", err, c.err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := cfg.GeneralSettings.CostQueue.Consumes(); got != c.consumes {
-				t.Errorf("consumes %v", got)
-			}
-		})
-	}
-	t.Setenv("DATABASE_URL", "")
-	// the queue carries the spends to the database
-	if _, err := config.Load(write(t, "general_settings:\n  master_key: sk-1\n  cost_queue: {type: redis, redis_url: redis://r}\n")); err == nil || !strings.Contains(err.Error(), "database_url") {
-		t.Errorf("no database: %v", err)
-	}
-	cfg, err := config.Load(write(t, db+"    type: kafka\n    brokers: [a:9092]\n"))
-	if err != nil || !reflect.DeepEqual([]string(cfg.GeneralSettings.CostQueue.Brokers), []string{"a:9092"}) {
-		t.Errorf("brokers: %v %v", cfg, err)
-	}
-}
-
 func TestMissingEnvIsAnError(t *testing.T) {
 	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))
 	if err == nil || !strings.Contains(err.Error(), "METEOR_TEST_UNSET") {

@@ -3,7 +3,6 @@ package spend
 import (
 	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -15,15 +14,13 @@ type Memory struct {
 	mu     sync.Mutex
 	limits map[Scope]Limit
 	spends map[Scope]Spend
-	// applied are the batches applied, by ID, and when
-	applied map[string]time.Time
 }
 
 var _ Repository = (*Memory)(nil)
 
 // NewMemory returns an empty Memory.
 func NewMemory() *Memory {
-	return &Memory{limits: map[Scope]Limit{}, spends: map[Scope]Spend{}, applied: map[string]time.Time{}}
+	return &Memory{limits: map[Scope]Limit{}, spends: map[Scope]Spend{}}
 }
 
 func (m *Memory) SetLimit(_ context.Context, l Limit) (Limit, error) {
@@ -91,26 +88,6 @@ func (m *Memory) ListLimits(_ context.Context, f Filter) ([]Limit, int, error) {
 func (m *Memory) AddSpend(_ context.Context, s Scope, amount float64, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.add(s, amount, now)
-	return nil
-}
-
-func (m *Memory) ApplyBatch(_ context.Context, b Batch) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := time.Now()
-	maps.DeleteFunc(m.applied, func(_ string, at time.Time) bool { return now.Sub(at) > MaxDelivered })
-	if _, ok := m.applied[b.ID]; ok {
-		return nil
-	}
-	m.applied[b.ID] = now
-	for _, a := range b.Amounts {
-		m.add(a.Scope(), a.Amount, b.At)
-	}
-	return nil
-}
-
-func (m *Memory) add(s Scope, amount float64, now time.Time) {
 	now = now.UTC()
 	l, _ := Effective(m.limitsOf([]Scope{s}), s)
 	sp, ok := m.spends[s]
@@ -125,6 +102,7 @@ func (m *Memory) add(s Scope, amount float64, now time.Time) {
 	}
 	sp.UpdatedAt = now
 	m.spends[s] = sp
+	return nil
 }
 
 func (m *Memory) Spends(_ context.Context, scopes []Scope) ([]Spend, error) {

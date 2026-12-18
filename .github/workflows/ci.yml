@@ -107,56 +107,6 @@ jobs:
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
 
-  # the spend queues on the brokers they support (miniredis, kfake and fakes of SQS and SNS run in
-  # the ci job)
-  queues:
-    needs: changes
-    # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      redis:
-        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-        ports: ["56379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 30
-      kafka:
-        image: apache/kafka:3.9.1@sha256:4ceccc577f03f51f6af8dbfda55194d0d892f4fa7913ffbded567ce3895622ed
-        env:
-          KAFKA_NODE_ID: "1"
-          KAFKA_PROCESS_ROLES: broker,controller
-          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:59092
-          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
-          KAFKA_NUM_PARTITIONS: "3"
-        ports: ["59092:9092"]
-        options: >-
-          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
-          --health-interval 3s --health-timeout 10s --health-retries 40
-      ministack:
-        image: ministackorg/ministack:1.6.0@sha256:002b85c32d9a2ef07d3ee647c04268efdf38dd8967cba6c93d64d78a81de22d5
-        ports: ["54566:4566"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install: true
-          cache: true
-      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/spendqueue/...
-        env:
-          METEOR_TEST_REDIS_URL: redis://127.0.0.1:56379
-          METEOR_TEST_KAFKA_BROKERS: 127.0.0.1:59092
-          METEOR_TEST_AWS_ENDPOINT: http://127.0.0.1:54566
-
   # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
   compat:

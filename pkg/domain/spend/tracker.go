@@ -1,48 +1,33 @@
 package spend
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"maps"
-	"slices"
 	"sync"
 	"time"
-
-	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // Tracker records the spend of calls in the background and checks calls against their budgets.
 //
-// Record never waits: amounts are queued in memory (summed by scope), and a worker sends them every
-// FlushInterval as one Batch: to the Repository, or with WithQueue to a queue whose consumers write
-// it to the Repository. A batch that cannot be sent is sent again, with the same ID, at the next
-// flush (a consumer counts it once).
-//
-// A check counts the stored spend and the amounts this process has not written yet, so a budget is
-// held in this process at once; other processes see the amounts once written. Through a queue, an
-// amount sent after the stored spend was read is counted until the spend is read again (Limits and
-// stored spends are read at most every CacheTTL per scope); a consumer that lags longer than that
-// lets a scope overspend by what it has not written. When the Repository cannot be read, checks let
-// calls through (the failure is logged).
+// Record never waits for the database: amounts are queued in memory (summed by scope) and a worker
+// writes them every FlushInterval. A check counts the amounts not written yet, so a budget is held in
+// this process at once; other processes see them once written. Limits and stored spends are read at
+// most every CacheTTL per scope. When the database fails, the amounts stay queued for the next flush
+// and checks let calls through (the failure is logged).
 type Tracker struct {
 	repo   Repository
-	queue  Queue
 	logger *slog.Logger
 	now    func() time.Time
 	ttl    time.Duration
 	every  time.Duration
 
 	mu sync.Mutex
-	// queued are the amounts of no batch yet; unsent the batches to send again; unconfirmed the
-	// amounts of the batches not sent yet (unsent, or being sent)
-	queued      map[Scope]float64
-	unsent      []Batch
-	unconfirmed map[Scope]float64
-	// published are the amounts sent to the queue lately, by when
-	published map[Scope][]sent
-	cache     map[Scope]cached
+	// queued are amounts not written yet, writing those being written
+	queued  map[Scope]float64
+	writing map[Scope]float64
+	cache   map[Scope]cached
 	// gen counts the writes of each scope: a spend read before a write is not cached after it
 	gen map[Scope]uint64
 
@@ -58,15 +43,10 @@ type cached struct {
 	stored Spend
 }
 
-type sent struct {
-	at     time.Time
-	amount float64
-}
-
 // TrackerOption sets up a Tracker.
 type TrackerOption func(*Tracker)
 
-// WithFlushInterval sets how often queued amounts are sent (default 1s).
+// WithFlushInterval sets how often queued amounts are written (default 1s).
 func WithFlushInterval(d time.Duration) TrackerOption { return func(t *Tracker) { t.every = d } }
 
 // WithCacheTTL sets how long a scope's limit and stored spend are used before they are read again
@@ -79,16 +59,11 @@ func WithClock(now func() time.Time) TrackerOption { return func(t *Tracker) { t
 // WithLogger sets the logger.
 func WithLogger(l *slog.Logger) TrackerOption { return func(t *Tracker) { t.logger = l } }
 
-// WithQueue sends the batches to q instead of writing them to the Repository: q's consumers write
-// them (see Consume).
-func WithQueue(q Queue) TrackerOption { return func(t *Tracker) { t.queue = q } }
-
 // NewTracker starts a tracker over repo; Close stops it.
 func NewTracker(repo Repository, opts ...TrackerOption) *Tracker {
 	t := &Tracker{
 		repo: repo, logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
-		queued: map[Scope]float64{}, unconfirmed: map[Scope]float64{}, published: map[Scope][]sent{},
-		cache: map[Scope]cached{}, gen: map[Scope]uint64{},
+		queued: map[Scope]float64{}, writing: map[Scope]float64{}, cache: map[Scope]cached{}, gen: map[Scope]uint64{},
 		flush: make(chan chan struct{}), stop: make(chan struct{}), stopped: make(chan struct{}),
 	}
 	for _, o := range opts {
@@ -130,13 +105,7 @@ func (t *Tracker) Check(ctx context.Context, scopes []Scope) error {
 		if st.limit == nil {
 			continue
 		}
-		spent := st.stored.Current(now) + t.queued[s] + t.unconfirmed[s]
-		for _, p := range t.published[s] {
-			if p.at.After(st.at) {
-				// sent after the stored spend was read: not in it
-				spent += p.amount
-			}
-		}
+		spent := st.stored.Current(now) + t.queued[s] + t.writing[s]
 		if spent >= st.limit.MaxBudget {
 			return &ExceededError{Scope: s, Spend: spent, MaxBudget: st.limit.MaxBudget}
 		}
@@ -163,8 +132,6 @@ func (t *Tracker) states(ctx context.Context, scopes []Scope, now time.Time) (ma
 	if len(missing) == 0 {
 		return out, nil
 	}
-	// read before the reads: an amount sent from now on may not be in what they return
-	read := t.now()
 	limits, err := t.repo.Limits(ctx, missing)
 	if err != nil {
 		return nil, err
@@ -176,7 +143,7 @@ func (t *Tracker) states(ctx context.Context, scopes []Scope, now time.Time) (ma
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, s := range missing {
-		c := cached{at: read, stored: Spend{Scope: s}}
+		c := cached{at: now, stored: Spend{Scope: s}}
 		if l, ok := Effective(limits, s); ok {
 			c.limit = &l
 		}
@@ -233,8 +200,8 @@ func (t *Tracker) run() {
 	}
 }
 
-// writeTimeout bounds a write of the worker: a database or queue that hangs delays the spend, not
-// the worker for good.
+// writeTimeout bounds a write of the worker: a database that hangs delays the spend, not the worker
+// for good.
 const writeTimeout = 30 * time.Second
 
 func (t *Tracker) writeFor(d time.Duration) {
@@ -243,7 +210,7 @@ func (t *Tracker) writeFor(d time.Duration) {
 	_ = t.write(ctx)
 }
 
-// Flush sends the queued amounts now and waits for them, until ctx is done.
+// Flush writes the queued amounts now and waits for them, until ctx is done.
 func (t *Tracker) Flush(ctx context.Context) error {
 	done := make(chan struct{})
 	select {
@@ -261,61 +228,33 @@ func (t *Tracker) Flush(ctx context.Context) error {
 	}
 }
 
-// publishedTTL is how long an amount sent to the queue is remembered for the checks: longer than a
-// stored spend is cached.
-func (t *Tracker) publishedTTL() time.Duration { return max(2*t.ttl, time.Minute) }
-
-// write sends the batches not sent yet and a batch of the queued amounts; those it cannot send are
-// kept for the next write.
+// write writes the queued amounts; those it cannot write are queued again.
 func (t *Tracker) write(ctx context.Context) error {
-	now := t.now()
 	t.mu.Lock()
-	batches := t.unsent
-	t.unsent = nil
-	if len(t.queued) > 0 {
-		b := Batch{ID: ids.UUID(), At: now.UTC()}
-		for s, a := range t.queued {
-			b.Amounts = append(b.Amounts, Amount{Key: s.Key, Value: s.Value, Amount: a})
-			t.unconfirmed[s] += a
-		}
-		slices.SortFunc(b.Amounts, func(x, y Amount) int {
-			return cmp.Or(cmp.Compare(x.Key, y.Key), cmp.Compare(x.Value, y.Value))
-		})
-		t.queued = map[Scope]float64{}
-		batches = append(batches, b)
+	if len(t.queued) == 0 {
+		t.mu.Unlock()
+		return nil
 	}
-	if t.queue != nil {
-		for s, ps := range t.published {
-			ps = slices.DeleteFunc(ps, func(p sent) bool { return now.Sub(p.at) > t.publishedTTL() })
-			if len(ps) == 0 {
-				delete(t.published, s)
-			} else {
-				t.published[s] = ps
-			}
-		}
+	batch := t.queued
+	t.queued = map[Scope]float64{}
+	for s, a := range batch {
+		t.writing[s] += a
 	}
 	t.mu.Unlock()
 
+	now := t.now()
 	var errs []error
-	for _, b := range batches {
-		err := t.send(ctx, b)
+	for s, amount := range batch {
+		err := t.repo.AddSpend(ctx, s, amount, now)
 		t.mu.Lock()
-		if err != nil {
-			t.unsent = append(t.unsent, b)
-			errs = append(errs, err)
-			t.mu.Unlock()
-			continue
+		t.writing[s] -= amount
+		if t.writing[s] <= 0 {
+			delete(t.writing, s)
 		}
-		at := t.now()
-		for _, a := range b.Amounts {
-			s := a.Scope()
-			if t.unconfirmed[s] -= a.Amount; t.unconfirmed[s] <= 1e-12 {
-				delete(t.unconfirmed, s)
-			}
-			if t.queue != nil {
-				t.published[s] = append(t.published[s], sent{at: at, amount: a.Amount})
-				continue
-			}
+		if err != nil {
+			t.queued[s] += amount
+			errs = append(errs, err)
+		} else {
 			// the stored spend has it now
 			delete(t.cache, s)
 			t.gen[s]++
@@ -323,20 +262,13 @@ func (t *Tracker) write(ctx context.Context) error {
 		t.mu.Unlock()
 	}
 	if err := errors.Join(errs...); err != nil {
-		t.logger.ErrorContext(ctx, "spend: sending the spend failed; it is kept for the next flush", "error", err)
+		t.logger.ErrorContext(ctx, "spend: writing the spend failed; it is kept for the next write", "error", err)
 		return err
 	}
 	return nil
 }
 
-func (t *Tracker) send(ctx context.Context, b Batch) error {
-	if t.queue != nil {
-		return t.queue.Publish(ctx, b)
-	}
-	return t.repo.ApplyBatch(ctx, b)
-}
-
-// Close stops the worker and sends what is queued, until ctx is done.
+// Close stops the worker and writes what is queued, until ctx is done.
 func (t *Tracker) Close(ctx context.Context) error {
 	t.closing.Do(func() { close(t.stop) })
 	select {
