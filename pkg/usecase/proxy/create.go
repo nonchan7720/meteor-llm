@@ -122,7 +122,10 @@ func (c *call) parse() error {
 			body["previous_response_id"] = d.ResponseID
 		}
 	}
-	b, ok := bridgeFor(c.in.CallType, dep.Provider)
+	if !dep.Serves(c.in.CallType) {
+		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: this proxy sends Bedrock only the Messages API of Claude (InvokeModel), not what LiteLLM sends through Converse", model, dep.Provider, dep.UpstreamModel))
+	}
+	b, ok := bridgeFor(c.in.CallType, dep.API())
 	if !ok {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, dep.Provider, c.in.Route))
 	}
@@ -178,15 +181,16 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
-		Header:     forwardHeaders(c.deployment.Provider, c.in.Header),
+		Header:     forwardHeaders(c.deployment.API(), c.in.Header),
 		Body:       body,
 	}
 	moderations := c.moderations()
 	if len(moderations) == 0 {
 		return c.gatewaySend(ctx, upstreamReq)
 	}
+	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
+	// read to its end after the checks are done.
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	done := make(chan upstreamResult, 1)
 	go func() {
 		resp, err := c.gatewaySend(ctx, upstreamReq)
@@ -202,7 +206,24 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		}
 	}
 	r := <-done
-	return r.resp, r.err
+	if r.err != nil {
+		cancel()
+		return nil, r.err
+	}
+	r.resp.Body = &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	return r.resp, nil
+}
+
+// cancelOnClose is a response body that cancels its call once closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // moderations are the during_call checks.
@@ -227,8 +248,12 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	return nil, unreachable(ctx, c.deployment.Provider, err)
 }
 
-// unreachable is the error of a provider that did not answer.
+// unreachable is the error of a provider that did not answer; a request the gateway refused to send
+// (a *hook.HTTPError) reaches the client as it is.
 func unreachable(ctx context.Context, p llm.Provider, err error) error {
+	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+		return err
+	}
 	switch {
 	case contextCanceled(ctx) && !errors.Is(err, context.DeadlineExceeded):
 		return err

@@ -20,7 +20,8 @@ const (
 
 // Gateway sends requests with an HTTP client.
 type Gateway struct {
-	client *http.Client
+	client  *http.Client
+	bedrock bedrockClients
 }
 
 var _ llm.Gateway = (*Gateway)(nil)
@@ -33,6 +34,9 @@ func New(client *http.Client) *Gateway {
 // Send sends req. A provider's error status is a response, not an error; an error is a failure to
 // reach the provider (a context.DeadlineExceeded one when the deployment's timeout passed).
 func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	if req.Deployment.Provider == llm.ProviderBedrock {
+		return g.sendBedrock(ctx, req)
+	}
 	cancel := func() {}
 	if t := req.Deployment.Timeout; t > 0 {
 		ctx, cancel = context.WithTimeout(ctx, t)

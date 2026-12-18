@@ -49,6 +49,14 @@ const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","m
 
 const anthropicError400 = `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 100000 > 64000, which is the maximum allowed number of output tokens for claude-upstream"}}`
 
+// bedrockError400 is Bedrock's refusal of a field it does not take.
+const bedrockError400 = `{"message":"Malformed input request: #: extraneous key [speed] is not permitted, please reformat your input and try again."}`
+
+// bedrockErrorType is the header Bedrock names its error in.
+func bedrockErrorType(code string) map[string]string {
+	return map[string]string{"x-amzn-ErrorType": code + ":http://internal.amazon.com/coral/com.amazon.bedrock/"}
+}
+
 // anthropicStream is a streamed text answer.
 var anthropicStream = sse(
 	`message_start`, `{"type":"message_start","message":{"id":"msg_up_3","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1,"service_tier":"standard"}}}`,
@@ -59,6 +67,17 @@ var anthropicStream = sse(
 	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
 	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
 	`message_stop`, `{"type":"message_stop"}`,
+)
+
+// bedrockStreamInvocationMetrics is a streamed text answer from Bedrock, whose last chunk carries
+// Bedrock's invocation metrics.
+var bedrockStreamInvocationMetrics = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_5","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":4,"cache_read_input_tokens":8,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+	`message_stop`, `{"type":"message_stop","amazon-bedrock-invocationMetrics":{"inputTokenCount":12,"outputTokenCount":5,"invocationLatency":420,"firstByteLatency":180,"cacheReadInputTokenCount":8,"cacheWriteInputTokenCount":4}}`,
 )
 
 // anthropicStreamToolUse is a streamed tool call.
@@ -99,3 +118,50 @@ func errorReply(status int, body string, header map[string]string) reply {
 const weatherToolOpenAI = `{"type":"function","name":"get_weather","description":"Get the weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
 
 const weatherToolAnthropic = `{"name":"get_weather","description":"Get the weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}`
+
+// bedrockStreamException is a stream Bedrock breaks off with an exception after the text, and
+// bedrockStreamExceptionFirst one that fails before its first chunk.
+var (
+	bedrockStreamException = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_6","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`exception:serviceUnavailableException`, `{"message":"Bedrock is unavailable"}`,
+	)
+	bedrockStreamModelError = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_7","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`exception:modelStreamErrorException`, `{"message":"x","originalStatusCode":500,"originalMessage":"boom"}`,
+	)
+	bedrockStreamUndecodable = sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_8","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`garbage`, `not json`,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`message_stop`, `{"type":"message_stop"}`,
+	)
+	bedrockStreamExceptionFirst = sse(
+		`exception:throttlingException`, `{"message":"Too many requests"}`,
+	)
+)
+
+// deepSchema is an object schema nested depth levels deep.
+func deepSchema(depth int) string {
+	return strings.Repeat(`{"type":"object","properties":{"a":`, depth) + `{"type":"string"}` + strings.Repeat(`}}`, depth)
+}
+
+// undecodableStream is a stream with a chunk of the given bytes after the first text delta.
+func undecodableStream(chunk string) string {
+	return sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_8","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`chunk`, chunk,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`message_stop`, `{"type":"message_stop"}`,
+	)
+}

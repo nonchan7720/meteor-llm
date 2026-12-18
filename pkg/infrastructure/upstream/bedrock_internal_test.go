@@ -1,0 +1,63 @@
+package upstream
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+)
+
+func responseError(status int, code string) error {
+	return &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
+		Err:      &smithy.GenericAPIError{Code: code, Message: code + " message"},
+	}}
+}
+
+// TestAPIErrorResponse: Bedrock's own answer is the provider's response; a failure to get
+// credentials (an STS answer, say) is not Bedrock's and stays an error.
+func TestAPIErrorResponse(t *testing.T) {
+	bedrock := &smithy.OperationError{ServiceID: "Bedrock Runtime", OperationName: "InvokeModel", Err: responseError(http.StatusBadRequest, "ValidationException")}
+	resp, err := apiErrorResponse(bedrock)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("Bedrock's error: %v, %v", resp, err)
+	}
+	sts := &smithy.OperationError{ServiceID: "Bedrock Runtime", OperationName: "InvokeModel", Err: fmt.Errorf("get identity: %w",
+		fmt.Errorf("failed to refresh cached credentials, %w", &smithy.OperationError{ServiceID: "STS", OperationName: "AssumeRole", Err: responseError(http.StatusForbidden, "AccessDenied")}))}
+	if resp, err := apiErrorResponse(sts); resp != nil || err == nil {
+		t.Errorf("STS's error as Bedrock's: %v", resp)
+	}
+}
+
+// TestBedrockExceptionPayload: an exception of the event stream is answered with every field of its
+// payload, as LiteLLM quotes the raw payload, and LiteLLM's error type of the mapped status.
+func TestBedrockExceptionPayload(t *testing.T) {
+	for _, tt := range []struct {
+		err        smithy.APIError
+		status     int
+		msg, etype string
+	}{
+		{&types.ModelStreamErrorException{Message: aws.String("x"), OriginalStatusCode: aws.Int32(500), OriginalMessage: aws.String("boom")},
+			424, `modelStreamErrorException {"message":"x","originalStatusCode":500,"originalMessage":"boom"}`, "api_error"},
+		{&types.ServiceUnavailableException{Message: aws.String("down")}, 503, `serviceUnavailableException {"message":"down"}`, "api_error"},
+		{&types.ThrottlingException{Message: aws.String("slow")}, 429, `throttlingException {"message":"slow"}`, "rate_limit_error"},
+	} {
+		e := bedrockStreamException(tt.err)
+		msg, _ := e.MessageAndFields()
+		if e.StatusCode != tt.status || msg != tt.msg {
+			t.Errorf("%T: %d %q, want %d %q", tt.err, e.StatusCode, msg, tt.status, tt.msg)
+		}
+		var body struct {
+			Error struct{ Type string } `json:"error"`
+		}
+		if err := json.Unmarshal(anthropicError(e.StatusCode, msg), &body); err != nil || body.Error.Type != tt.etype {
+			t.Errorf("%T: error type %q, want %q", tt.err, body.Error.Type, tt.etype)
+		}
+	}
+}

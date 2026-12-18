@@ -237,3 +237,42 @@ func TestExampleConfig(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A Bedrock deployment takes LiteLLM's aws_* parameters; its api_key is a Bedrock API key.
+func TestBedrockDeployment(t *testing.T) {
+	t.Setenv("BEDROCK_SECRET", "s3cret")
+	cfg, err := config.Parse([]byte(`model_list:
+  - model_name: claude
+    litellm_params:
+      model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIA0
+      aws_secret_access_key: os.environ/BEDROCK_SECRET
+      aws_session_token: tok
+      aws_profile_name: dev
+      aws_role_name: arn:aws:iam::123456789012:role/r
+      aws_session_name: s
+      aws_external_id: ext
+      aws_bedrock_runtime_endpoint: http://127.0.0.1:4566
+  - model_name: bedrock-key
+    litellm_params: {model: bedrock/anthropic.claude-3-haiku-20240307-v1:0, api_key: bedrock-api-key}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := llm.AWS{Region: "us-east-1", AccessKeyID: "AKIA0", SecretAccessKey: "s3cret", SessionToken: "tok", ProfileName: "dev",
+		RoleName: "arn:aws:iam::123456789012:role/r", SessionName: "s", ExternalID: "ext", RuntimeEndpoint: "http://127.0.0.1:4566"}
+	if len(ds) != 2 || ds[0].Provider != llm.ProviderBedrock || ds[0].UpstreamModel != "us.anthropic.claude-sonnet-4-5-20250929-v1:0" || !reflect.DeepEqual(ds[0].AWS, want) {
+		t.Errorf("deployments: %+v", ds)
+	}
+	if ds[1].APIKey != "bedrock-api-key" || ds[1].AWS != (llm.AWS{}) {
+		t.Errorf("deployment with an API key: %+v", ds[1])
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+}

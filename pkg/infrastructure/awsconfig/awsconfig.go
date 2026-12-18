@@ -28,20 +28,20 @@ type Credentials struct {
 	ExternalID  string
 }
 
-// Region follows LiteLLM: the explicit region, else AWS_REGION_NAME, else AWS_REGION, else
-// us-west-2.
-func Region(explicit string) string {
-	for _, v := range []string{explicit, os.Getenv("AWS_REGION_NAME"), os.Getenv("AWS_REGION")} {
+// defaultRegion is LiteLLM's region when nothing names one.
+const defaultRegion = "us-west-2"
+
+// FromCredentials builds the AWS configuration. The region follows LiteLLM: the explicit region,
+// else AWS_REGION_NAME, else AWS_REGION, else the shared configuration's (the profile's region,
+// AWS_DEFAULT_REGION), else us-west-2.
+func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
+	var opts []func(*config.LoadOptions) error
+	for _, v := range []string{c.Region, os.Getenv("AWS_REGION_NAME"), os.Getenv("AWS_REGION")} {
 		if v != "" {
-			return v
+			opts = append(opts, config.WithRegion(v))
+			break
 		}
 	}
-	return "us-west-2"
-}
-
-// FromCredentials builds the AWS configuration.
-func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
-	opts := []func(*config.LoadOptions) error{config.WithRegion(Region(c.Region))}
 	if c.ProfileName != "" {
 		opts = append(opts, config.WithSharedConfigProfile(c.ProfileName))
 	}
@@ -52,6 +52,9 @@ func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
 	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return aws.Config{}, err
+	}
+	if cfg.Region == "" {
+		cfg.Region = defaultRegion
 	}
 	cfg.HTTPClient = HTTPClient(cfg.HTTPClient)
 	if c.RoleName != "" {

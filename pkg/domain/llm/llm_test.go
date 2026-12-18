@@ -2,9 +2,11 @@ package llm_test
 
 import (
 	"encoding/base64"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
@@ -55,5 +57,40 @@ func TestDeployments(t *testing.T) {
 func TestProviderFor(t *testing.T) {
 	if llm.ProviderOf("aresponses") != llm.ProviderOpenAI || llm.ProviderOf("anthropic_messages") != llm.ProviderAnthropic || llm.ProviderOf("x") != "" {
 		t.Error("ProviderOf")
+	}
+}
+
+// TestDeploymentAPI: the API a deployment's requests are written in. LiteLLM sends a Bedrock model
+// whose id names Claude to InvokeModel in the Messages API's format, and the others (and the
+// converse/ route) to Converse, which this proxy does not speak yet.
+func TestDeploymentAPI(t *testing.T) {
+	for _, tt := range []struct {
+		provider llm.Provider
+		model    string
+		api      llm.Provider
+		serves   []hook.CallType
+	}{
+		{llm.ProviderOpenAI, "gpt-5", llm.ProviderOpenAI, []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens}},
+		{llm.ProviderAnthropic, "claude-sonnet-4-5", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens, hook.CallTypeResponses}},
+		{llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
+		{llm.ProviderBedrock, "us.anthropic.claude-sonnet-4-5-20250929-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
+		{llm.ProviderBedrock, "invoke/anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
+		{llm.ProviderBedrock, "us-west-2/anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
+		{llm.ProviderBedrock, "converse/anthropic.claude-3-haiku-20240307-v1:0", "", nil},
+		{llm.ProviderBedrock, "amazon.nova-pro-v1:0", "", nil},
+		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", "", nil},
+		{llm.ProviderBedrock, "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-3-haiku-20240307-v1:0", llm.ProviderAnthropic, []hook.CallType{hook.CallTypeAnthropicMessages}},
+		{llm.ProviderBedrock, "mantle/anthropic.claude-3-haiku-20240307-v1:0", "", nil},
+		{llm.ProviderBedrock, "claude_platform/claude-sonnet-4-5", "", nil},
+	} {
+		d := llm.Deployment{Provider: tt.provider, UpstreamModel: tt.model}
+		if got := d.API(); got != tt.api {
+			t.Errorf("%s/%s: API() = %q, want %q", tt.provider, tt.model, got, tt.api)
+		}
+		for _, ct := range []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens} {
+			if got, want := d.Serves(ct), slices.Contains(tt.serves, ct); got != want {
+				t.Errorf("%s/%s: Serves(%s) = %v, want %v", tt.provider, tt.model, ct, got, want)
+			}
+		}
 	}
 }

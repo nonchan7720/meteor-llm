@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,6 +118,8 @@ var deployments = llm.NewDeployments([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+	{ModelName: "bedrock-claude", ID: "bedrock-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
+	{ModelName: "bedrock-nova", ID: "nova-dep", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
 })
 
 type env struct {
@@ -490,6 +493,44 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 	}
 }
 
+// ctxBody is a response body that fails once its call's context is canceled, as an HTTP response
+// body does.
+type ctxBody struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (b *ctxBody) Read(p []byte) (int, error) {
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return b.r.Read(p)
+}
+
+func (b *ctxBody) Close() error { return nil }
+
+// TestDuringCallPassKeepsStream: once the during_call guardrails let a call through, its stream is
+// read to the end: the upstream call is not canceled when the guardrails are done.
+func TestDuringCallPassKeepsStream(t *testing.T) {
+	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: upper}
+	e := newEnv(t, g)
+	stream := sseBody(
+		`{"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}`,
+		`{"type":"response.completed","response":{"id":"resp_1","status":"completed"}}`,
+	)
+	e.gw.reply = func(ctx context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(&ctxBody{ctx: ctx, r: strings.NewReader(stream)})}, nil
+	}
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","stream":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(w.Body.String(), "response.completed") {
+		t.Errorf("stream cut short:\n%s", w.Body.String())
+	}
+}
+
 func TestPreviousResponseIDRoutes(t *testing.T) {
 	e := newEnv(t)
 	prev := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_prev")
@@ -552,7 +593,50 @@ func TestCountTokens(t *testing.T) {
 func TestModels(t *testing.T) {
 	e := newEnv(t)
 	got := e.svc.Models()
-	if len(got) != 3 || got[0] != "gpt" {
+	if len(got) != 5 || got[0] != "gpt" || got[3] != "bedrock-claude" {
 		t.Errorf("models %v", got)
+	}
+}
+
+// TestBedrock: Claude on Bedrock takes the Messages API as it is (the gateway sends it with
+// InvokeModel); what LiteLLM sends through Converse is refused.
+func TestBedrock(t *testing.T) {
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":3,"output_tokens":1}}`)
+	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-claude","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := e.gw.last(t)
+	if req.Deployment.ID != "bedrock-dep" || req.Path != "/v1/messages" || req.Header.Get("Anthropic-Beta") != "b1" || body["model"] != "anthropic.claude-3-haiku-20240307-v1:0" {
+		t.Errorf("upstream %+v %v", req, body)
+	}
+	if got := decode(t, w.Body.Bytes()); got["id"] != "msg_1" {
+		t.Errorf("response %v", got)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 || e.rec.successes[0].Payload.CustomLLMProvider != "bedrock" {
+		t.Errorf("logged %+v", e.rec.successes)
+	}
+
+	n := len(e.gw.reqs)
+	for _, tt := range []struct {
+		ct   hook.CallType
+		body string
+	}{
+		{hook.CallTypeResponses, `{"model":"bedrock-claude","input":"hi"}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
+	} {
+		_, err := e.create(t, tt.ct, tt.body)
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || !strings.Contains(fmt.Sprint(he.Detail), "Converse") {
+			t.Errorf("%s %s: %v", tt.ct, tt.body, err)
+		}
+	}
+	err = e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"bedrock-claude","messages":[]}`)}, httptest.NewRecorder())
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+		t.Errorf("count_tokens: %v", err)
+	}
+	if len(e.gw.reqs) != n {
+		t.Errorf("a refused call reached the provider: %+v", e.gw.reqs[n:])
 	}
 }

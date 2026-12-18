@@ -70,7 +70,7 @@ def test_responses_unknown_model(oai):
 
 def test_models_list(oai):
     ids = [m.id for m in oai.models.list()]
-    assert set(ids) == {"gpt-native", "claude-native"}
+    assert set(ids) == {"gpt-native", "claude-native", "claude-bedrock", "claude-bedrock-invoke"}
 
 
 def test_wrong_key(target):
@@ -154,6 +154,56 @@ def test_messages_wrong_key(target):
     client = anthropic.Anthropic(base_url=target.url, api_key="sk-wrong-key-0123456789", max_retries=0)
     with pytest.raises(anthropic.AuthenticationError):
         client.messages.create(model="claude-native", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
+
+
+# --- Anthropic SDK, Messages API on Bedrock (InvokeModel) ------------------------------------------
+
+
+def test_bedrock_text(ant, script):
+    script("anthropic_text")
+    msg = ant.messages.create(
+        model="claude-bedrock", max_tokens=256, system="Be brief", messages=[{"role": "user", "content": "Say hello"}]
+    )
+    assert msg.content[0].text == TEXT
+    assert msg.stop_reason == "end_turn" and msg.usage.output_tokens == 5
+
+
+def test_bedrock_stream(ant, script):
+    script("bedrock_stream")
+    with ant.messages.stream(
+        model="claude-bedrock", max_tokens=256, messages=[{"role": "user", "content": "Say hello"}]
+    ) as stream:
+        text = "".join(stream.text_stream)
+        final = stream.get_final_message()
+    assert text == TEXT
+    assert final.stop_reason == "end_turn" and final.usage.output_tokens == 5
+
+
+def test_bedrock_stream_tool_use(ant, script):
+    script("bedrock_stream_tool_use")
+    with ant.messages.stream(
+        model="claude-bedrock",
+        max_tokens=256,
+        tools=[WEATHER_ANTHROPIC],
+        messages=[{"role": "user", "content": "Weather in Tokyo?"}],
+    ) as stream:
+        final = stream.get_final_message()
+    tool = final.content[0]
+    assert tool.type == "tool_use" and tool.input == {"city": "Tokyo"}
+
+
+def test_bedrock_upstream_400(ant, script):
+    script("bedrock_error_400")
+    with pytest.raises(anthropic.BadRequestError) as e:
+        ant.messages.create(model="claude-bedrock", max_tokens=256, messages=[{"role": "user", "content": "hi"}])
+    assert "extraneous key [speed]" in str(e.value)
+
+
+def test_bedrock_upstream_429(ant, script):
+    # LiteLLM retries a rate limit twice before giving up
+    script("bedrock_error_429", "bedrock_error_429", "bedrock_error_429")
+    with pytest.raises(anthropic.RateLimitError):
+        ant.messages.create(model="claude-bedrock", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
 
 
 # --- Translated: Anthropic SDK on an OpenAI deployment, OpenAI SDK on an Anthropic one -----------

@@ -20,7 +20,7 @@ type knownDiff struct {
 }
 
 // proxyTests are the tests of the LLM routes.
-var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/"}
+var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/"}
 
 var known = []knownDiff{
 	{
@@ -115,6 +115,18 @@ var known = []knownDiff{
 			"user_model_max_budget", "user_role", "user_rpm_limit", "user_spend", "user_tpm_limit",
 		},
 		tests: []string{"TestKeys/"},
+	},
+	{
+		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +
+			"(Claude 4.5 and later); meteor-llm sends the ttl the client asked for and lets Bedrock answer",
+		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl"},
+		tests: []string{"TestBedrockClaude/"},
+	},
+	{
+		reason: "Bedrock: a chunk with NaN or Infinity, which Python's json reads and JSON cannot hold, is relayed " +
+			"by LiteLLM (as Python writes it back); meteor-llm ends the stream with an error",
+		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*"},
+		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
 	},
 	{
 		reason: "the StandardLoggingPayload differs from LiteLLM's (fields, usage shape, messages, ids, tags)",

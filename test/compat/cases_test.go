@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +29,15 @@ type compatCase struct {
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
-var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type"}
+var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team"}
+
+// sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
+// credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs
+// choose (botocore signs fewer than the Go SDK; both are valid signatures).
+var (
+	sigV4Volatile      = regexp.MustCompile(`(Credential=[^/]+/|Signature=)[0-9a-f]+`)
+	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
+)
 
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
@@ -67,6 +76,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			if v := r.Header.Get(k); v != "" {
 				if k == "content-type" {
 					v, _, _ = strings.Cut(v, ";")
+				}
+				if k == "authorization" {
+					v = sigV4Volatile.ReplaceAllString(v, "$1<volatile>")
+					v = sigV4SignedHeaders.ReplaceAllString(v, "SignedHeaders=<by SDK>")
 				}
 				h[k] = v
 			}
@@ -250,6 +263,226 @@ func TestProxyEdges(t *testing.T) {
 			name:    "messages/upstream-429",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+		},
+	})
+}
+
+// TestBedrockClaude compares the Messages API sent to Bedrock's InvokeModel for Claude.
+func TestBedrockClaude(t *testing.T) {
+	runCases(t, []compatCase{
+		{
+			name: "messages/text",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "context-1m-2025-08-07,files-api-2025-04-14"},
+				Body: `{"model":"claude-bedrock","max_tokens":256,"temperature":0.2,"metadata":{"user_id":"u-1"},` +
+					`"system":[{"type":"text","text":"Be brief","cache_control":{"type":"ephemeral","scope":"global"}}],` +
+					`"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
+		{
+			name: "messages/stream",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: anthropicStream}},
+			logs:    1,
+			// LiteLLM's mid-stream fallback wrapper holds lifecycle events back until the first
+			// content delta but sends a ping at once, so the ping overtakes content_block_start
+			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/tool-use",
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": `["advanced-tool-use-2025-11-20"]`},
+				Body: `{"model":"claude-bedrock","max_tokens":256,"tools":[` + weatherToolAnthropic + `],"tool_choice":{"type":"auto"},"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
+			replies: []reply{jsonReply(anthropicToolUse)},
+		},
+		{
+			name: "messages/cache-ttl",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":[{"type":"text","text":"Say hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/upstream-400",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, bedrockError400, bedrockErrorType("ValidationException"))},
+			logs:    1,
+		},
+		{
+			name: "messages/context-management",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"},` +
+					`{"type":"clear_tool_uses_20250919","trigger":{"type":"input_tokens","value":30000}}]},"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/compaction",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"compaction":{"trigger":{"type":"input_tokens","value":100000}},"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/stream-invocation-metrics",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamInvocationMetrics}},
+			logs:    1,
+			// as messages/stream: the ping overtakes content_block_start
+			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/refused-speed",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/upstream-503",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusServiceUnavailable, `{"message":"Bedrock is unavailable"}`, bedrockErrorType("ServiceUnavailableException"))},
+		},
+		{
+			name: "messages/refused-thread-continue",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"continue","previous_message_id":"m"},"messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/refused-thread-new",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"new"},"messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/stream-exception",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamException}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-model-error",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamModelError}},
+		},
+		{
+			name: "messages/stream-exception-first",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamExceptionFirst}},
+		},
+		{
+			name: "messages/metadata-without-user",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{"session":"s-1"},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/metadata-empty",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"metadata":{},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			// a deployment on the invoke/ route with extra_headers
+			name: "messages/invoke-route-extra-headers",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/invoke-route-refused-speed",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-invoke","max_tokens":10,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/stream-undecodable-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamUndecodable}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-truncated-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"content_block_delta", "index":0,`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-array-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`[1]`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-nan-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping","x":NaN}`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-latin1-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream("{\"type\":\"ping\",\"x\":\"\xff\"}")}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-extra-data-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping"} {"a":"é"}`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-string-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`"x"`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-number-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`1.5`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-null-chunk",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`null`)}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-undecodable-first",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: sse(`chunk`, `not json`, `message_stop`, `{"type":"message_stop"}`)}},
+		},
+		{
+			name: "messages/deep-tool-schema",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"tools":[{"name":"deep","input_schema":` + deepSchema(1100) + `}],"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			// the schema inlined into the last user turn is nested deeper than LiteLLM's walk goes (1024 levels)
+			name: "messages/deep-output-schema",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + deepSchema(1100) + `},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+			// the inlined schema has sorted keys (bedrockinvoke's documented deviation); the same
+			// schema, all 1100 levels, as checked by decoding both
+			allow: []string{"$.upstream[0].body.messages[0].content[1].text"},
+		},
+		{
+			name: "messages/no-max-tokens",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
 		},
 	})
 }

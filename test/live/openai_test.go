@@ -49,6 +49,7 @@ func (r responsesReply) text() string {
 }
 
 func TestResponses(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		mark := logs.mark()
 		var got responsesReply
@@ -71,6 +72,7 @@ func TestResponses(t *testing.T) {
 }
 
 func TestResponsesStream(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		mark := logs.mark()
 		r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{"model": modelName, "input": "Count from 1 to 5, separated by spaces.", "stream": true})
@@ -111,6 +113,7 @@ func TestResponsesStream(t *testing.T) {
 
 // TestResponsesToolRoundTrip calls a tool, then gives the model its result.
 func TestResponsesToolRoundTrip(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		input := []any{map[string]any{"role": "user", "content": "What is the weather in Tokyo? Use the tool, then tell me."}}
 		var got responsesReply
@@ -170,6 +173,7 @@ type messagesReply struct {
 
 // TestMessages sends the Messages API to the OpenAI-compatible deployment: meteor-llm bridges it.
 func TestMessages(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		mark := logs.mark()
 		var got messagesReply
@@ -194,6 +198,7 @@ func TestMessages(t *testing.T) {
 }
 
 func TestMessagesStream(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		r, err := post(meteorURL, virtualKey, "/v1/messages", map[string]any{
 			"model": modelName, "max_tokens": 200, "stream": true,
@@ -232,6 +237,7 @@ func TestMessagesStream(t *testing.T) {
 }
 
 func TestMessagesTool(t *testing.T) {
+	needPool(t)
 	attempt(t, func() error {
 		var got messagesReply
 		r, err := post(meteorURL, virtualKey, "/v1/messages", map[string]any{

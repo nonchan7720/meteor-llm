@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,8 @@ import (
 	"testing"
 	"text/template"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 )
 
 // defaultImage is LiteLLM v1.113.0 (released 2026-12-08), pinned by digest.
@@ -177,6 +180,22 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: claude-bedrock
+    litellm_params:
+      model: bedrock/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+  - model_name: claude-bedrock-invoke
+    litellm_params:
+      model: bedrock/invoke/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers:
+        x-team: compat
 litellm_settings:
   callbacks: ["generic_api"]
 general_settings:
@@ -426,6 +445,10 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", rep.ContentType)
 	w.WriteHeader(rep.Status)
+	if rep.ContentType == eventStreamType {
+		writeEventStream(w, rep.Body)
+		return
+	}
 	if rep.ContentType != "text/event-stream" {
 		_, _ = io.WriteString(w, rep.Body)
 		return
@@ -434,6 +457,44 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 	flusher, _ := w.(http.Flusher)
 	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
 		_, _ = io.WriteString(w, ev+"\n\n")
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// eventStreamType is Bedrock's stream: a reply of this type is written as Bedrock's event stream,
+// a chunk for each data line of its body (server-sent events of the Messages API).
+const eventStreamType = "application/vnd.amazon.eventstream"
+
+// An event named "exception:<type>" is an exception of that type, its data the payload.
+func writeEventStream(w http.ResponseWriter, sse string) {
+	enc := eventstream.NewEncoder()
+	flusher, _ := w.(http.Flusher)
+	name := ""
+	for line := range strings.SplitSeq(sse, "\n") {
+		if n, ok := strings.CutPrefix(line, "event: "); ok {
+			name = n
+			continue
+		}
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		if typ, ok := strings.CutPrefix(name, "exception:"); ok {
+			_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
+				{Name: ":message-type", Value: eventstream.StringValue("exception")},
+				{Name: ":exception-type", Value: eventstream.StringValue(typ)},
+				{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+			}, Payload: []byte(data)})
+			continue
+		}
+		payload, _ := json.Marshal(map[string]string{"bytes": base64.StdEncoding.EncodeToString([]byte(data))})
+		_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
+			{Name: ":message-type", Value: eventstream.StringValue("event")},
+			{Name: ":event-type", Value: eventstream.StringValue("chunk")},
+			{Name: ":content-type", Value: eventstream.StringValue("application/json")},
+		}, Payload: payload})
 		if flusher != nil {
 			flusher.Flush()
 		}

@@ -48,12 +48,17 @@ description = "Compare meteor-llm with LiteLLM's container image and run the off
 run = "go test -tags compat -count=1 -timeout 20m ./test/compat/"
 
 [tasks."test:live"]
-description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI (needs the internet)"
+description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI, and to Bedrock on MiniStack (needs the internet and Docker)"
 run = [
   "uv sync --frozen --project test/live/pool",
   "cd test/live/codex && npm ci --no-audit --no-fund",
   "go test -tags live -count=1 -timeout 30m -v ./test/live/",
 ]
+
+[tasks."test:bedrock"]
+description = "Send the Messages API through meteor-llm to Bedrock on MiniStack, an AWS emulator (needs Docker, not the internet)"
+run = "go test -tags live -count=1 -timeout 10m -run '^TestBedrock' ./test/live/"
+env = { METEOR_LIVE_POOL = "off" }
 
 [tasks.vet]
 description = "go vet"
@@ -101,6 +106,7 @@ run = [
   "mise run vet",
   "mise run lint",
   "mise run test",
+  "mise run test:bedrock",
   "mise run test:scripts",
   "mise run build",
   "mise run licenses:check",

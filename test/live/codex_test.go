@@ -34,6 +34,7 @@ wire_api = "responses"
 // TestCodex runs a task that needs Codex's shell tool over several turns (with this provider Codex
 // offers exec_command and no apply_patch, so the file is written through the shell).
 func TestCodex(t *testing.T) {
+	needPool(t)
 	bin, err := filepath.Abs("codex/node_modules/.bin/codex")
 	if err != nil {
 		t.Fatal(err)

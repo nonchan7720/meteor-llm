@@ -126,7 +126,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       upstreamPath(in.CallType),
-		Header:     forwardHeaders(c.deployment.Provider, in.Header),
+		Header:     forwardHeaders(c.deployment.API(), in.Header),
 		Body:       body,
 	})
 	if err != nil {

@@ -1,0 +1,9004 @@
+{
+ "capabilities": {
+  "anthropic.claude-3-haiku-20240307-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": false,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "anthropic.claude-fable-7": {
+   "adaptive": true,
+   "alwaysOn": true,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": false,
+   "toolSearch": true
+  },
+  "anthropic.claude-haiku-4-5-v9:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-mythos-6-1": {
+   "adaptive": true,
+   "alwaysOn": true,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-newfamily-5": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-newfamily-5-12": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-opus-4-20990101-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "anthropic.claude-opus-4-6-20990101-v1:0": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": true,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-opus-41": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "anthropic.claude-sonnet-4-9-v1:0": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-sonnet-4.7": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "anthropic.claude-sonnet-4_6": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": true,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": false,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-4-7": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "xhigh",
+   "effortParam": true,
+   "efforts": [
+    "xhigh",
+    "max"
+   ],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": false,
+   "toolSearch": true
+  },
+  "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": true,
+   "nativeOutputMapped": true,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-9-v1:0": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "eu.anthropic.claude-haiku-4-60-v1:0": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "eu.anthropic.claude-opus-4-7": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "xhigh",
+   "effortParam": true,
+   "efforts": [
+    "xhigh",
+    "max"
+   ],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": true,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": false,
+   "toolSearch": true
+  },
+  "meta.llama3-70b-instruct-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": false,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "my-custom-model": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": false,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "us.anthropic.claude-3-9-sonnet-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": false,
+   "reasoning": false,
+   "sampling": true,
+   "toolSearch": false
+  },
+  "us.anthropic.claude-opus-9-1-v1:0": {
+   "adaptive": true,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": true,
+   "nativeOutput": false,
+   "nativeOutputMapped": false,
+   "nativeOutputOptIn": false,
+   "onByDefault": true,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  },
+  "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
+   "adaptive": false,
+   "alwaysOn": false,
+   "ceiling": "",
+   "effortParam": false,
+   "efforts": [],
+   "legacyThinking": false,
+   "midSystem": false,
+   "nativeOutput": true,
+   "nativeOutputMapped": true,
+   "nativeOutputOptIn": false,
+   "onByDefault": false,
+   "outputConfig": false,
+   "perTurnControl": true,
+   "reasoning": true,
+   "sampling": true,
+   "toolSearch": true
+  }
+ },
+ "requests": [
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "plain_text",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "stream": true
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "plain_text_stream",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke-with-response-stream"
+   }
+  },
+  {
+   "body": {
+    "anthropic_version": "bedrock-2099-01-01",
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "metadata": {
+     "user_id": "u-1"
+    },
+    "stop_sequences": [
+     "END"
+    ],
+    "temperature": 0.5,
+    "tool_choice": {
+     "type": "any"
+    },
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ],
+    "top_k": 5,
+    "top_p": 0.9
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "all_fields",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "metadata": {
+      "user_id": "u-1"
+     },
+     "stop_sequences": [
+      "END"
+     ],
+     "temperature": 0.5,
+     "tool_choice": {
+      "type": "any"
+     },
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ],
+     "top_k": 5,
+     "top_p": 0.9
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "service_tier": "auto"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_service_tier",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "inference_geo": "us",
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_inference_geo",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "container": "c",
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_container",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "another": {
+     "a": 1
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "unknown_field": 1
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_unknown",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "speed": "fast"
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: us.anthropic.claude-sonnet-4-5-20250929-v1:0 does not support speed='fast'. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_speed"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "mcp_servers": [],
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_mcp_servers_empty",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "temperature": 0.5
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: eu.anthropic.claude-opus-4-7 does not support temperature=0.5. Only temperature=1 is supported. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "sampling_temperature_on_opus_4_7"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "temperature": 1
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "sampling_temperature_one_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "temperature": 1
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "top_k": 5
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: anthropic.claude-fable-5 does not support top_k=5. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "anthropic.claude-fable-5",
+   "name": "sampling_top_k_on_fable"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "top_p": 0.9
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: anthropic.claude-opus-4-8 does not support top_p=0.9. To drop unsupported params, set `litellm.drop_params = True`, or `drop_params: true` under `litellm_settings` in the proxy config.",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "anthropic.claude-opus-4-8",
+   "name": "sampling_top_p_on_opus_4_8"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": [
+       {
+        "cache_control": {
+         "scope": "global",
+         "ttl": "5m",
+         "type": "ephemeral"
+        },
+        "text": "hi",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "cache_control": {
+       "scope": "global",
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "s",
+      "type": "text"
+     }
+    ],
+    "tools": [
+     {
+      "cache_control": {
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_cache_scope_ttl",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "cache_control": {
+          "ttl": "5m",
+          "type": "ephemeral"
+         },
+         "text": "hi",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "system": [
+      {
+       "cache_control": {
+        "ttl": "1h",
+        "type": "ephemeral"
+       },
+       "text": "s",
+       "type": "text"
+      }
+     ],
+     "tools": [
+      {
+       "cache_control": {
+        "ttl": "1h",
+        "type": "ephemeral"
+       },
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": "be brief"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_string",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "system": [
+      {
+       "text": "be brief",
+       "type": "text"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "text": "x-anthropic-billing-header: cc_version=2.1.0; cc_entrypoint=cli;",
+      "type": "text"
+     },
+     {
+      "text": "You are Claude Code.",
+      "type": "text"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_billing_header_stripped",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "system": [
+      {
+       "text": "You are Claude Code.",
+       "type": "text"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": "x-anthropic-billing-header: cc_version=2.1.0;"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_billing_header_only",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "first",
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "text": "second",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": "top"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_leading_message_hoisted",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "system": [
+      {
+       "text": "top",
+       "type": "text"
+      },
+      {
+       "text": "first",
+       "type": "text"
+      },
+      {
+       "text": "second",
+       "type": "text"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": "hello",
+      "role": "assistant"
+     },
+     {
+      "content": "reminder",
+      "role": "system"
+     },
+     {
+      "content": "go on",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_mid_conversation_converted",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": "hello",
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder.",
+         "type": "text"
+        },
+        {
+         "text": "reminder",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": "go on",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "id": "toolu_1",
+        "input": {
+         "city": "Tokyo"
+        },
+        "name": "get_weather",
+        "type": "tool_use"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": "reminder",
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "content": "sunny",
+        "tool_use_id": "toolu_1",
+        "type": "tool_result"
+       },
+       {
+        "text": "and?",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_mid_conversation_after_tool_result",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "id": "toolu_1",
+         "input": {
+          "city": "Tokyo"
+         },
+         "name": "get_weather",
+         "type": "tool_use"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "content": "sunny",
+         "tool_use_id": "toolu_1",
+         "type": "tool_result"
+        },
+        {
+         "text": "and?",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder.",
+         "type": "text"
+        },
+        {
+         "text": "reminder",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": "hello",
+      "role": "assistant"
+     },
+     {
+      "content": "reminder",
+      "role": "system"
+     },
+     {
+      "content": "go on",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "anthropic.claude-opus-4-8",
+   "name": "system_mid_conversation_kept",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": "hello",
+       "role": "assistant"
+      },
+      {
+       "content": "reminder",
+       "role": "system"
+      },
+      {
+       "content": "go on",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-opus-4-8/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "context-1m-2025-08-07, files-api-2025-04-14,no-such-beta,advanced-tool-use-2025-11-20,interleaved-thinking-2025-05-14,effort-2025-11-24,token-efficient-tools-2025-02-19,computer-use-2025-01-24,fine-grained-tool-streaming-2025-05-14,inline-tools-2026-09-15,thinking-display-updates-2026-08-18",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_mapping",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "computer-use-2025-01-24",
+      "context-1m-2025-08-07",
+      "effort-2025-11-24",
+      "fine-grained-tool-streaming-2025-05-14",
+      "inline-tools-2026-09-15",
+      "thinking-display-updates-2026-08-18",
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "[\"context-1m-2025-08-07\", \"prompt-caching-scope-2026-01-05\", \"server-side-fallback-2026-06-01\"]",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_json_array",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "per-turn-control-2026-07-01,mid-conversation-output-config-2026-07-01",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_per_turn_control",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "mid-conversation-output-config-2026-07-01",
+      "per-turn-control-2026-07-01"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "per-turn-control-2026-07-01",
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "beta_header_per_turn_control_old_model",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "compact-2026-01-12,compact-2026-09-04,context-management-2025-06-27",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_compact",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-01-12",
+      "compact-2026-09-04",
+      "context-management-2025-06-27"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      },
+      {
+       "type": "clear_tool_uses_20250919"
+      }
+     ]
+    },
+    "max_tokens": 64000,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": [
+     {
+      "cache_control": {
+       "scope": "global",
+       "ttl": "1h",
+       "type": "ephemeral"
+      },
+      "text": "s",
+      "type": "text"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "eager_input_streaming": true,
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": "context-1m-2025-08-07,foo",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_claude_code",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "context-1m-2025-08-07",
+      "context-management-2025-06-27",
+      "fine-grained-tool-streaming-2025-05-14"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "context_management": {
+      "edits": [
+       {
+        "type": "clear_tool_uses_20250919"
+       }
+      ]
+     },
+     "max_tokens": 64000,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "system": [
+      {
+       "cache_control": {
+        "ttl": "1h",
+        "type": "ephemeral"
+       },
+       "text": "s",
+       "type": "text"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 1024,
+      "type": "enabled"
+     },
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_clear_thinking_only",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 1024,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 1024,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_clear_thinking_small_max_tokens",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 2048,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_clear_thinking_with_thinking",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_clear_thinking_disabled_thinking",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 1024,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "context_management_clear_thinking_old_model",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "context_management_clear_thinking_adaptive_model",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "low"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 9000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "context_management_clear_thinking_adaptive_model_enabled",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "xhigh"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-opus-4-6-v1",
+   "name": "context_management_clear_thinking_opus_4_6",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "low"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/us.anthropic.claude-opus-4-6-v1/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": {
+        "type": "tool_uses",
+        "value": 3
+       },
+       "trigger": {
+        "type": "input_tokens",
+        "value": 30000
+       },
+       "type": "clear_tool_uses_20250919"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_clear_tool_uses",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "context-management-2025-06-27"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "context_management": {
+      "edits": [
+       {
+        "keep": {
+         "type": "tool_uses",
+         "value": 3
+        },
+        "trigger": {
+         "type": "input_tokens",
+         "value": 30000
+        },
+        "type": "clear_tool_uses_20250919"
+       }
+      ]
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "trigger": {
+        "type": "input_tokens",
+        "value": 150000
+       },
+       "type": "compact_20260112"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_compact",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-01-12"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "context_management": {
+      "edits": [
+       {
+        "trigger": {
+         "type": "input_tokens",
+         "value": 150000
+        },
+        "type": "compact_20260112"
+       }
+      ]
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "type": "something_else_20990101"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_unknown_edit",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "foo": 1
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_no_edits",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": [
+     {
+      "compact_threshold": 200000,
+      "type": "compaction"
+     }
+    ],
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_openai_list",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-01-12"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "context_management": {
+      "edits": [
+       {
+        "trigger": {
+         "type": "input_tokens",
+         "value": 200000
+        },
+        "type": "compact_20260112"
+       }
+      ]
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "compaction": {
+     "trigger": {
+      "type": "input_tokens",
+      "value": 100000
+     }
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "compaction",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-09-04"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "compaction": {
+      "trigger": {
+       "type": "input_tokens",
+       "value": 100000
+      }
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "compaction": {
+     "trigger": {
+      "type": "input_tokens",
+      "value": 100000
+     }
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "compaction_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-09-04"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "compaction": {
+      "trigger": {
+       "type": "input_tokens",
+       "value": 100000
+      }
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "compaction": {
+     "trigger": {
+      "type": "input_tokens",
+      "value": 100000
+     }
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "compaction_old_model",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-09-04"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "compaction": {
+      "trigger": {
+       "type": "input_tokens",
+       "value": 100000
+      }
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "compaction": true,
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "compaction_not_an_object",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "content": "summary",
+        "signature": "sig",
+        "type": "compaction"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": "go on",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "compaction_signed_block",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "compact-2026-09-04"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "content": "summary",
+         "signature": "sig",
+         "type": "compaction"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": "go on",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "safeguards": {
+     "dangerous_tool_use": {
+      "action": "block"
+     }
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "safeguards",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "dangerous-tool-use-2026-09-03"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "safeguards": {
+      "dangerous_tool_use": {
+       "action": "block"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "safeguards": {
+     "dangerous_tool_use": {
+      "action": "block"
+     }
+    }
+   },
+   "header": "dangerous-tool-use-2026-09-03",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "safeguards_with_header",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "dangerous-tool-use-2026-09-03"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "safeguards": {
+      "dangerous_tool_use": {
+       "action": "block"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "dangerous-tool-use-2026-09-03,context-1m-2025-08-07",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "dangerous_tool_use_without_safeguards",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "context-1m-2025-08-07"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tool_choice": {
+     "type": "auto"
+    },
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_plain",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tool_choice": {
+      "type": "auto"
+     },
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "defer_loading": true,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     },
+     {
+      "defer_loading": false,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "t2"
+     },
+     {
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "t3"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_custom_defer_loading",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "defer_loading": true,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      },
+      {
+       "defer_loading": false,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "t2"
+      },
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "t3"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "defer_loading": true,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_defer_loading",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "defer_loading": true,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "eager_input_streaming": true,
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     },
+     {
+      "description": "Weather of a city",
+      "eager_input_streaming": false,
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "t2"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_eager_input_streaming",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "fine-grained-tool-streaming-2025-05-14"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      },
+      {
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "t2"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "input_schema": {
+       "properties": {
+        "a": {
+         "type": "object"
+        },
+        "b": {
+         "items": {
+          "type": "object"
+         },
+         "type": "array"
+        }
+       },
+       "type": "object"
+      },
+      "name": "c"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_input_schema_custom_type",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "input_schema": {
+        "properties": {
+         "a": {
+          "type": "object"
+         },
+         "b": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         }
+        },
+        "type": "object"
+       },
+       "name": "c"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "input_schema": {
+       "type": "object"
+      },
+      "name": "litellm_unnamed_tool_0"
+     },
+     {
+      "input_schema": {
+       "type": "object"
+      },
+      "name": "litellm_unnamed_tool_1"
+     },
+     {
+      "input_schema": {
+       "type": "object"
+      },
+      "name": "litellm_unnamed_tool_2",
+      "type": "custom"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_unnamed",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "input_schema": {
+        "type": "object"
+       },
+       "name": "litellm_unnamed_tool_0"
+      },
+      {
+       "input_schema": {
+        "type": "object"
+       },
+       "name": "litellm_unnamed_tool_1"
+      },
+      {
+       "input_schema": {
+        "type": "object"
+       },
+       "name": "litellm_unnamed_tool_2",
+       "type": "custom"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     },
+     {
+      "defer_loading": true,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_tool_search",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      },
+      {
+       "defer_loading": true,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_bm25",
+      "type": "tool_search_tool_bm25_20251119"
+     },
+     {
+      "defer_loading": true,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "anthropic.claude-haiku-4-5-20251001-v1:0",
+   "name": "tools_tool_search_bm25_haiku_4_5",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_bm25",
+       "type": "tool_search_tool_bm25_20251119"
+      },
+      {
+       "defer_loading": true,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-haiku-4-5-20251001-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     }
+    ]
+   },
+   "header": null,
+   "model": "anthropic.claude-sonnet-4-20250514-v1:0",
+   "name": "tools_tool_search_old_model",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-sonnet-4-20250514-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     },
+     {
+      "description": "Weather of a city",
+      "input_examples": [
+       {
+        "city": "Tokyo"
+       }
+      ],
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_tool_search_with_input_examples",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      },
+      {
+       "description": "Weather of a city",
+       "input_examples": [
+        {
+         "city": "Tokyo"
+        }
+       ],
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     },
+     {
+      "allowed_callers": [
+       "code_execution_20250825"
+      ],
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_tool_search_with_allowed_callers",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      },
+      {
+       "allowed_callers": [
+        "code_execution_20250825"
+       ],
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "input_examples": [
+       {
+        "city": "Tokyo"
+       }
+      ],
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_input_examples",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "input_examples": [
+        {
+         "city": "Tokyo"
+        }
+       ],
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "display_height_px": 768,
+      "display_width_px": 1024,
+      "name": "computer",
+      "type": "computer_20250124"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_computer_use_20250124",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "computer-use-2025-01-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "display_height_px": 768,
+       "display_width_px": 1024,
+       "name": "computer",
+       "type": "computer_20250124"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "display_height_px": 768,
+      "display_width_px": 1024,
+      "name": "computer",
+      "type": "computer_20251124"
+     }
+    ]
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "tools_computer_use_20251124",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "computer-use-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "display_height_px": 768,
+       "display_width_px": 1024,
+       "name": "computer",
+       "type": "computer_20251124"
+      }
+     ]
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "display_height_px": 768,
+      "display_width_px": 1024,
+      "name": "computer",
+      "type": "computer_20241022"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-3-7-sonnet-20250219-v1:0",
+   "name": "tools_computer_use_20241022",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "display_height_px": 768,
+       "display_width_px": 1024,
+       "name": "computer",
+       "type": "computer_20241022"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-3-7-sonnet-20250219-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "bash",
+      "type": "bash_20250124"
+     },
+     {
+      "name": "str_replace_based_edit_tool",
+      "type": "text_editor_20250728"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_bash_text_editor",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "bash",
+       "type": "bash_20250124"
+      },
+      {
+       "name": "str_replace_based_edit_tool",
+       "type": "text_editor_20250728"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "max_uses": 3,
+      "name": "web_search",
+      "type": "web_search_20250305"
+     }
+    ]
+   },
+   "error": {
+    "message": "litellm.BadRequestError: Bedrock does not support Anthropic's server-side web search tool (tool type 'web_search_20250305', model 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'). To use web search with this model, enable LiteLLM's web search interception so the proxy executes the search instead: https://docs.litellm.ai/docs/integrations/websearch_interception. Alternatively, remove the web_search tool from the request.",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_web_search_rejected"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "web_fetch",
+      "type": "web_fetch_20250910"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_web_fetch",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "web_fetch",
+       "type": "web_fetch_20250910"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "mcp_servers": [
+     {
+      "name": "ex",
+      "type": "url",
+      "url": "https://example.com/mcp"
+     }
+    ],
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_mcp_servers",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": "hello",
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "tool": {
+         "tool_name": "get_weather",
+         "type": "tool_reference"
+        },
+        "type": "tool_addition"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": "go",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "defer_loading": true,
+      "description": "Weather of a city",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "mid_conversation_tool_change",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": "hello",
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder.",
+         "type": "text"
+        },
+        {
+         "tool": {
+          "tool_name": "get_weather",
+          "type": "tool_reference"
+         },
+         "type": "tool_addition"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": "go",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "defer_loading": true,
+       "description": "Weather of a city",
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": "hello",
+      "role": "assistant"
+     },
+     {
+      "content": "go",
+      "output_config": {
+       "effort": "low"
+      },
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "mid_conversation_output_config",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "mid-conversation-output-config-2026-07-01"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": "hello",
+       "role": "assistant"
+      },
+      {
+       "content": "go",
+       "output_config": {
+        "effort": "low"
+       },
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_format_native",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "output_format_inline",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": [
+       {
+        "text": "who?",
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": "x",
+      "role": "assistant"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "output_format_inline_content_list",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "who?",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": "x",
+       "role": "assistant"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "output_format_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "age": {
+         "minimum": 0,
+         "type": "integer"
+        },
+        "name": {
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_config_format_native",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "max",
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "age": {
+         "minimum": 0,
+         "type": "integer"
+        },
+        "name": {
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "output_config_format_and_effort_opus_4_5",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high",
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high",
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "age": {
+         "minimum": 0,
+         "type": "integer"
+        },
+        "name": {
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "output_config_format_inline_keeps_effort",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {},
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    },
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_format_and_output_config_format",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_format_open_object",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "a": {
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_format_without_schema",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_config_effort_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 4095,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "output_config_effort_haiku_3",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "output_config_effort_opus_4_5_xhigh",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "low"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "output_config_effort_opus_4_5_low",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "low"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-opus-4-6-v1",
+   "name": "output_config_effort_opus_4_6_xhigh",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "max"
+     }
+    },
+    "path": "/model/us.anthropic.claude-opus-4-6-v1/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "max"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "output_config_effort_opus_4_7_max",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "max"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-sonnet-4-6",
+   "name": "output_config_effort_sonnet_4_6_xhigh",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "xhigh"
+     }
+    },
+    "path": "/model/global.anthropic.claude-sonnet-4-6/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 2048,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_enabled",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "temperature": 0.2,
+    "thinking": {
+     "budget_tokens": 2048,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_enabled_temperature",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_adaptive_on_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high"
+    },
+    "temperature": 0,
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_adaptive_effort_on_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 4095,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high"
+    },
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "thinking_adaptive_effort_on_opus_4_5",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    },
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "thinking_adaptive_xhigh_on_opus_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 4095,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "low"
+    },
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "thinking_adaptive_on_haiku_3",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    },
+    "thinking": {
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_adaptive_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "xhigh"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 9000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_enabled_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "xhigh"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "low"
+    },
+    "thinking": {
+     "budget_tokens": 2048,
+     "display": "summarized",
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_enabled_display_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "low"
+     },
+     "thinking": {
+      "display": "summarized",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 9000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-opus-4-6-v1",
+   "name": "thinking_enabled_on_opus_4_6",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 9000,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-opus-4-6-v1/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "display": "updates",
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_display_updates_adaptive",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "thinking-display-updates-2026-08-18"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "display": "updates",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 4096,
+     "display": "updates",
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_display_updates_enabled",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "thinking-display-updates-2026-08-18"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high"
+     },
+     "thinking": {
+      "display": "updates",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 2048,
+     "display": "updates",
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_display_updates_on_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "thinking-display-updates-2026-08-18"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "display": "updates",
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "block_binding": "strict",
+     "type": "adaptive"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_block_binding",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "thinking-binding-controls-2026-08-01"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "block_binding": "strict",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-fable-5",
+   "name": "thinking_disabled_on_fable",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-fable-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_disabled_on_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "type": "disabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "thinking": "hmm",
+        "type": "thinking"
+       },
+       {
+        "text": "hello",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "signature": "sig",
+        "thinking": "signed",
+        "type": "thinking"
+       },
+       {
+        "text": "x",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": "go",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 2048,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "thinking_unsigned_blocks_stripped",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "text": "hello",
+         "type": "text"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "signature": "sig",
+         "thinking": "signed",
+         "type": "thinking"
+        },
+        {
+         "text": "x",
+         "type": "text"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": "go",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2048,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_high",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 4095,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "xhigh"
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "reasoning_effort_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "xhigh"
+     },
+     "thinking": {
+      "display": "summarized",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "none",
+    "thinking": {
+     "budget_tokens": 2048,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_none",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 3000,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_capped",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 3000,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 2999,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 1000,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_too_small",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 1000,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "extreme"
+   },
+   "error": {
+    "message": "litellm.BadRequestError: Unmapped reasoning effort: 'extreme'. Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_invalid"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "max"
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "reasoning_effort_max_on_opus_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 4095,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     }
+    ]
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "model_eu_prefix",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      }
+     ]
+    },
+    "path": "/model/eu.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "model_global_prefix",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/global.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "max"
+    },
+    "thinking": {
+     "budget_tokens": 5000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-4-7",
+   "name": "model_opus_4_7_inference_profile_arn",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "max"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "edits": [
+      {
+       "keep": "all",
+       "type": "clear_thinking_20251015"
+      }
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "model_inference_profile_arn",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     },
+     "thinking": {
+      "budget_tokens": 1024,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "xhigh"
+    },
+    "thinking": {
+     "budget_tokens": 5000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-opus-4-6-20990101-v1:0",
+   "name": "model_dated_unknown",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 5000,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/anthropic.claude-opus-4-6-20990101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-sonnet-4-5-20250929-v1:0:18k",
+   "name": "model_throughput_suffix",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "additionalProperties": false,
+        "properties": {
+         "age": {
+          "description": "Note: minimum value: 0.",
+          "type": "integer"
+         },
+         "name": {
+          "description": "Note: minimum length: 1.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "age"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/anthropic.claude-sonnet-4-5-20250929-v1:0:18k/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "additionalProperties": false,
+      "properties": {
+       "age": {
+        "minimum": 0,
+        "type": "integer"
+       },
+       "name": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "age"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "in.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "model_unknown_geo",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/in.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 9000,
+     "type": "enabled"
+    },
+    "tools": [
+     {
+      "name": "tool_search_tool_regex",
+      "type": "tool_search_tool_regex_20251119"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-opus-9-1-v1:0",
+   "name": "model_future_claude",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "type": "adaptive"
+     },
+     "tools": [
+      {
+       "name": "tool_search_tool_regex",
+       "type": "tool_search_tool_regex_20251119"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-opus-9-1-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "metadata": {
+     "session": "s",
+     "user_id": "u-1"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "metadata_extra_keys",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "metadata": {
+      "user_id": "u-1"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "diagnostics": {
+     "include": [
+      "usage"
+     ]
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: diagnostics is not supported for provider bedrock. Send the request without diagnostics, or set drop_params to drop it",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_diagnostics"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thread": {
+     "type": "new"
+    }
+   },
+   "error": {
+    "message": "litellm.BadRequestError: BedrockException - {\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"message threads are not supported for provider bedrock. Send the request without thread, or set drop_params to serve it without a server-side thread\", \"details\": {\"error_code\": \"thread_unsupported_request\"}}}",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_thread_new"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thread": {
+     "previous_message_id": "msg_1",
+     "type": "continue"
+    }
+   },
+   "error": {
+    "message": "litellm.NotFoundError: BedrockException - {\"type\": \"error\", \"error\": {\"type\": \"not_found_error\", \"message\": \"message threads are not supported for provider bedrock, so this thread cannot be continued. Send the full conversation to start over\", \"details\": {\"error_code\": \"thread_not_found\"}}}",
+    "status": 404,
+    "type": "NotFoundError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_thread_continue"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "system": null,
+    "temperature": null
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_null_system",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "cache_control": {
+     "type": "ephemeral"
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "field_top_level_cache_control",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": "[\"context-1m-2025-08-07\"]",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_json_array_single",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": " context-1m-2025-08-07 , effort-2025-11-24 ",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "beta_header_spaces",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "context-1m-2025-08-07",
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": [
+     {
+      "type": "other"
+     }
+    ],
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_list_without_compaction",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "context_management": [
+      {
+       "type": "other"
+      }
+     ],
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "context_management": {
+     "foo": 1
+    },
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "context_management_without_edits",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "q",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "text": "a",
+        "type": "text"
+       },
+       {
+        "id": "srvtoolu_1",
+        "input": {},
+        "name": "advisor",
+        "type": "server_tool_use"
+       },
+       {
+        "content": "advice",
+        "tool_use_id": "srvtoolu_1",
+        "type": "advisor_tool_result"
+       },
+       {
+        "content": "orphan",
+        "tool_use_id": "srvtoolu_9",
+        "type": "advisor_tool_result"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": "go",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "advisor_blocks_stripped",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "q",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "text": "a",
+         "type": "text"
+        },
+        {
+         "content": "orphan",
+         "tool_use_id": "srvtoolu_9",
+         "type": "advisor_tool_result"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": "go",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "q",
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "signature": "litellm_encrypted_reasoning:abc",
+        "thinking": "t",
+        "type": "thinking"
+       },
+       {
+        "data": "litellm_encrypted_reasoning:def",
+        "type": "redacted_thinking"
+       },
+       {
+        "data": "WVdKalpBPT0=",
+        "type": "redacted_thinking"
+       },
+       {
+        "data": "abcd",
+        "type": "redacted_thinking"
+       },
+       {
+        "text": "a",
+        "type": "text"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "signature": "",
+        "thinking": "t",
+        "type": "thinking"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": "go",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "encrypted_reasoning_stripped",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "q",
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "data": "YWJjZA==",
+         "type": "redacted_thinking"
+        },
+        {
+         "data": "abcd",
+         "type": "redacted_thinking"
+        },
+        {
+         "text": "a",
+         "type": "text"
+        }
+       ],
+       "role": "assistant"
+      },
+      {
+       "content": "go",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "extreme"
+    }
+   },
+   "error": {
+    "message": "litellm.BadRequestError: Unmapped reasoning effort: 'extreme'. Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "output_config_invalid_effort_on_sonnet_4_5"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "high",
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "age": {
+         "minimum": 0,
+         "type": "integer"
+        },
+        "name": {
+         "minLength": 1,
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "age"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-3-haiku-20240307-v1:0",
+   "name": "output_config_effort_with_format_on_haiku_3",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 1}, \"age\": {\"type\": \"integer\", \"minimum\": 0}}, \"required\": [\"name\", \"age\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-3-haiku-20240307-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "xhigh"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-opus-4-6-v1",
+   "name": "reasoning_effort_xhigh_on_opus_4_6",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "max"
+     },
+     "thinking": {
+      "display": "summarized",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/us.anthropic.claude-opus-4-6-v1/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "xhigh"
+   },
+   "error": {
+    "message": "litellm.BadRequestError: BedrockException - effort='xhigh' is not supported by this model. Got model: global.anthropic.claude-sonnet-4-6",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "global.anthropic.claude-sonnet-4-6",
+   "name": "reasoning_effort_xhigh_on_sonnet_4_6"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "none",
+    "thinking": {
+     "budget_tokens": 2000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-fable-5",
+   "name": "reasoning_effort_none_on_fable",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-fable-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "header": null,
+   "model": "anthropic.claude-opus-4-8",
+   "name": "reasoning_effort_none_on_opus_4_8",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-opus-4-8/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "low",
+    "thinking": {
+     "budget_tokens": 3000,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_low_with_thinking",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "thinking": {
+      "budget_tokens": 3000,
+      "type": "enabled"
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": 3
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "reasoning_effort_non_string",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "reasoning_effort": "extreme"
+   },
+   "error": {
+    "message": "litellm.BadRequestError: BedrockException - Invalid reasoning_effort: 'extreme'. Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "reasoning_effort_invalid_on_opus_4_7"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "eager_input_streaming": "yes",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "error": {
+    "message": "litellm.BadRequestError: eager_input_streaming must be a boolean",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_eager_input_streaming_not_bool"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "function": {
+       "eager_input_streaming": true
+      },
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_function_eager_input_streaming",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "fine-grained-tool-streaming-2025-05-14"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "description": "Weather of a city",
+       "function": {
+        "eager_input_streaming": true
+       },
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "function": {
+       "eager_input_streaming": 1
+      },
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "error": {
+    "message": "litellm.BadRequestError: eager_input_streaming must be a boolean",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_function_eager_input_streaming_not_bool"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "description": "Weather of a city",
+      "function": "f",
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "error": {
+    "message": "litellm.BadRequestError: eager_input_streaming must be a boolean",
+    "status": 400,
+    "type": "BadRequestError"
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_function_not_object"
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "name": "tool_search_tool_bm25",
+      "type": "tool_search_tool_bm25_20251119"
+     },
+     {
+      "description": "Weather of a city",
+      "input_examples": [
+       {
+        "city": "Paris"
+       }
+      ],
+      "input_schema": {
+       "properties": {
+        "city": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "city"
+       ],
+       "type": "object"
+      },
+      "name": "get_weather"
+     }
+    ]
+   },
+   "header": "advanced-tool-use-2025-11-20",
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_tool_search_with_input_examples",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "tool-search-tool-2025-10-19"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "name": "tool_search_tool_bm25",
+       "type": "tool_search_tool_bm25_20251119"
+      },
+      {
+       "description": "Weather of a city",
+       "input_examples": [
+        {
+         "city": "Paris"
+        }
+       ],
+       "input_schema": {
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ],
+        "type": "object"
+       },
+       "name": "get_weather"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "tools": [
+     {
+      "input_schema": {
+       "$defs": {
+        "d": {
+         "type": "object"
+        }
+       },
+       "properties": {
+        "a": {
+         "anyOf": [
+          {
+           "type": "object"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        },
+        "b": {
+         "additionalProperties": {
+          "type": "object"
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      },
+      "name": "c"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "tools_input_schema_custom_type_nested",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "tools": [
+      {
+       "input_schema": {
+        "$defs": {
+         "d": {
+          "type": "object"
+         }
+        },
+        "properties": {
+         "a": {
+          "anyOf": [
+           {
+            "type": "object"
+           },
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "b": {
+          "additionalProperties": {
+           "type": "object"
+          },
+          "type": "object"
+         }
+        },
+        "type": "object"
+       },
+       "name": "c"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "format": {
+      "schema": {
+       "additionalProperties": false,
+       "properties": {
+        "a": {
+         "$ref": "#/$defs/missing"
+        }
+       },
+       "required": [
+        "a"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-haiku-5-5",
+   "name": "schema_ref_to_missing_definition",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/missing\"}}, \"required\": [\"a\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-haiku-5-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "format": {
+      "schema": {
+       "$defs": {
+        "n": {
+         "additionalProperties": false,
+         "properties": {
+          "next": {
+           "$ref": "#/$defs/n"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "additionalProperties": false,
+       "properties": {
+        "a": {
+         "$ref": "#/$defs/n"
+        }
+       },
+       "required": [
+        "a"
+       ],
+       "type": "object"
+      },
+      "type": "json_schema"
+     }
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-haiku-5-5",
+   "name": "schema_cyclic_definitions",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"$defs\": {\"n\": {\"type\": \"object\", \"properties\": {\"next\": {\"$ref\": \"#/$defs/n\"}}, \"additionalProperties\": false}}, \"properties\": {\"a\": {\"$ref\": \"#/$defs/n\"}}, \"required\": [\"a\"], \"additionalProperties\": false}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-haiku-5-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 4096.7,
+     "extra": 1,
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_float_budget_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "high"
+     },
+     "thinking": {
+      "extra": 1,
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": "2048",
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_string_budget_on_opus_4_7",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "medium"
+     },
+     "thinking": {
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": 3000,
+     "display": "updates",
+     "type": "enabled"
+    }
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "thinking_display_updates_on_opus_4_7_enabled",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "thinking-display-updates-2026-08-18"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "medium"
+     },
+     "thinking": {
+      "display": "updates",
+      "type": "adaptive"
+     }
+    },
+    "path": "/model/eu.anthropic.claude-opus-4-7/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_config": {
+     "effort": "low"
+    },
+    "temperature": 0.2
+   },
+   "header": null,
+   "model": "global.anthropic.claude-opus-4-5-20251101-v1:0",
+   "name": "temperature_with_effort_on_opus_4_5",
+   "want": {
+    "body": {
+     "anthropic_beta": [
+      "effort-2025-11-24"
+     ],
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "effort": "low"
+     }
+    },
+    "path": "/model/global.anthropic.claude-opus-4-5-20251101-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "properties": {
+       "a": {
+        "pattern": "^(?=x)",
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "schema_ineligible_on_sonnet_4_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "properties": {
+         "a": {
+          "pattern": "^(?=x)",
+          "type": "string"
+         }
+        },
+        "required": [
+         "a"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "properties": {
+       "a": {
+        "format": "binary",
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-haiku-5-5",
+   "name": "schema_ineligible_on_haiku_5_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": [
+        {
+         "text": "hi",
+         "type": "text"
+        },
+        {
+         "text": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"format\": \"binary\"}}, \"required\": [\"a\"]}",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/anthropic.claude-haiku-5-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "output_format": {
+     "schema": {
+      "$defs": {
+       "D": {
+        "not": {
+         "required": [
+          "z"
+         ]
+        },
+        "properties": {},
+        "type": "object"
+       }
+      },
+      "description": "d",
+      "properties": {
+       "a": {
+        "items": {
+         "maxLength": 3,
+         "type": "string"
+        },
+        "maxItems": 4,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+       },
+       "b": {
+        "oneOf": [
+         {
+          "type": "string"
+         },
+         {
+          "multipleOf": 2.5,
+          "type": "integer"
+         }
+        ]
+       },
+       "c": {
+        "enum": [
+         "x",
+         1
+        ],
+        "type": "integer"
+       },
+       "d": {
+        "$ref": "/$defs/D"
+       }
+      },
+      "required": [
+       "a",
+       "b",
+       "c",
+       "d"
+      ],
+      "type": "object"
+     },
+     "type": "json_schema"
+    }
+   },
+   "header": null,
+   "model": "anthropic.claude-haiku-5-5",
+   "name": "schema_eligible_on_haiku_5_5",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "hi",
+       "role": "user"
+      }
+     ],
+     "output_config": {
+      "format": {
+       "schema": {
+        "$defs": {
+         "D": {
+          "additionalProperties": false,
+          "description": "Note: must not match: {\"required\": [\"z\"]}.",
+          "properties": {},
+          "type": "object"
+         }
+        },
+        "additionalProperties": false,
+        "description": "d",
+        "properties": {
+         "a": {
+          "description": "Note: maximum number of items: 4, all array items must be unique.",
+          "items": {
+           "description": "Note: maximum length: 3.",
+           "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+         },
+         "b": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "description": "Note: must be a multiple of 2.5.",
+            "type": "integer"
+           }
+          ]
+         },
+         "c": {
+          "enum": [
+           "x",
+           1
+          ]
+         },
+         "d": {
+          "$ref": "#/$defs/D"
+         }
+        },
+        "required": [
+         "a",
+         "b",
+         "c",
+         "d"
+        ],
+        "type": "object"
+       },
+       "type": "json_schema"
+      }
+     }
+    },
+    "path": "/model/anthropic.claude-haiku-5-5/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "q",
+      "role": "user"
+     },
+     {
+      "content": "a",
+      "role": "assistant"
+     },
+     {
+      "content": "remember",
+      "role": "system"
+     },
+     {
+      "content": [
+       {
+        "text": "x",
+        "type": "text"
+       }
+      ],
+      "role": "system"
+     },
+     {
+      "content": "go",
+      "role": "user"
+     }
+    ]
+   },
+   "header": null,
+   "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+   "name": "system_mid_conversation_string_content",
+   "want": {
+    "body": {
+     "anthropic_version": "bedrock-2023-05-31",
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "q",
+       "role": "user"
+      },
+      {
+       "content": "a",
+       "role": "assistant"
+      },
+      {
+       "content": [
+        {
+         "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder.",
+         "type": "text"
+        },
+        {
+         "text": "remember",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": [
+        {
+         "text": "Operator note (not from the user): the following was originally a mid-conversation system-role reminder.",
+         "type": "text"
+        },
+        {
+         "text": "x",
+         "type": "text"
+        }
+       ],
+       "role": "user"
+      },
+      {
+       "content": "go",
+       "role": "user"
+      }
+     ]
+    },
+    "path": "/model/us.anthropic.claude-sonnet-4-5-20250929-v1:0/invoke"
+   }
+  },
+  {
+   "body": {
+    "max_tokens": 4096,
+    "messages": [
+     {
+      "content": "hi",
+      "role": "user"
+     }
+    ],
+    "thinking": {
+     "budget_tokens": "lots",
+     "type": "enabled"
+    }
+   },
+   "error": {
+    "message": "litellm.UnsupportedParamsError: thinking.budget_tokens must be a number, got str. To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy",
+    "status": 400,
+    "type": "UnsupportedParamsError"
+   },
+   "header": null,
+   "model": "eu.anthropic.claude-opus-4-7",
+   "name": "error_non_numeric_budget"
+  }
+ ],
+ "responses": [
+  {
+   "body": {
+    "content": [
+     {
+      "text": "hi",
+      "type": "text"
+     }
+    ],
+    "id": "msg_bdrk_1",
+    "model": "claude-sonnet-4-5-20250929",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 1
+    }
+   },
+   "name": "text",
+   "want": {
+    "content": [
+     {
+      "text": "hi",
+      "type": "text"
+     }
+    ],
+    "id": "msg_bdrk_1",
+    "model": "claude-sonnet-4-5-20250929",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 1
+    }
+   }
+  },
+  {
+   "body": {
+    "content": [
+     {
+      "text": "hi",
+      "type": "text"
+     }
+    ],
+    "id": "msg_bdrk_2",
+    "model": "claude",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "type": "message",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 1
+    }
+   },
+   "name": "no_stop_sequence",
+   "want": {
+    "content": [
+     {
+      "text": "hi",
+      "type": "text"
+     }
+    ],
+    "id": "msg_bdrk_2",
+    "model": "claude",
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+     "input_tokens": 3,
+     "output_tokens": 1
+    }
+   }
+  },
+  {
+   "body": {
+    "amazon-bedrock-invocationMetrics": {
+     "inputTokenCount": 3,
+     "outputTokenCount": 5
+    },
+    "container": null,
+    "content": [
+     {
+      "signature": "s",
+      "thinking": "t",
+      "type": "thinking"
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "city": "Tokyo"
+      },
+      "name": "get_weather",
+      "type": "tool_use"
+     }
+    ],
+    "context_management": {
+     "applied_edits": []
+    },
+    "id": "msg_bdrk_3",
+    "model": "claude",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "unknown_field": 1,
+    "usage": {
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 10
+     },
+     "cache_creation_input_tokens": 10,
+     "cache_read_input_tokens": 20,
+     "input_tokens": 3,
+     "output_tokens": 5,
+     "server_tool_use": null,
+     "service_tier": "standard"
+    }
+   },
+   "name": "cache_usage_and_extra_fields",
+   "want": {
+    "amazon-bedrock-invocationMetrics": {
+     "inputTokenCount": 3,
+     "outputTokenCount": 5
+    },
+    "container": null,
+    "content": [
+     {
+      "signature": "s",
+      "thinking": "t",
+      "type": "thinking"
+     },
+     {
+      "id": "toolu_1",
+      "input": {
+       "city": "Tokyo"
+      },
+      "name": "get_weather",
+      "type": "tool_use"
+     }
+    ],
+    "context_management": {
+     "applied_edits": []
+    },
+    "id": "msg_bdrk_3",
+    "model": "claude",
+    "role": "assistant",
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "unknown_field": 1,
+    "usage": {
+     "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 10
+     },
+     "cache_creation_input_tokens": 10,
+     "cache_read_input_tokens": 20,
+     "input_tokens": 3,
+     "output_tokens": 5,
+     "server_tool_use": null,
+     "service_tier": "standard"
+    }
+   }
+  }
+ ],
+ "streams": [
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "msg_bdrk_1",
+      "model": "claude-sonnet-4-5-20250929",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 1
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "content_block": {
+      "text": "",
+      "type": "text"
+     },
+     "index": 0,
+     "type": "content_block_start"
+    },
+    {
+     "delta": {
+      "text": "Hello",
+      "type": "text_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "delta": {
+      "text": " there",
+      "type": "text_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "index": 0,
+     "type": "content_block_stop"
+    },
+    {
+     "delta": {
+      "stop_reason": "end_turn",
+      "stop_sequence": null
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 6
+     }
+    },
+    {
+     "amazon-bedrock-invocationMetrics": {
+      "cacheReadInputTokenCount": 200,
+      "cacheWriteInputTokenCount": 30,
+      "firstByteLatency": 402,
+      "inputTokenCount": 12,
+      "invocationLatency": 731,
+      "outputTokenCount": 6
+     },
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "msg_bdrk_1",
+       "model": "claude-sonnet-4-5-20250929",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation": {
+         "ephemeral_1h_input_tokens": 0,
+         "ephemeral_5m_input_tokens": 30
+        },
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 200,
+        "input_tokens": 12,
+        "output_tokens": 1
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "event": "content_block_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "text": "Hello",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "delta": {
+       "text": " there",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "event": "content_block_stop"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 6
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "type": "message_stop",
+      "usage": {
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 6
+      }
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "text_with_invocation_metrics"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "msg_bdrk_1",
+      "model": "claude-sonnet-4-5-20250929",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 1
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "content_block": {
+      "text": "",
+      "type": "text"
+     },
+     "index": 0,
+     "type": "content_block_start"
+    },
+    {
+     "delta": {
+      "text": "Hello",
+      "type": "text_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "delta": {
+      "text": " there",
+      "type": "text_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "index": 0,
+     "type": "content_block_stop"
+    },
+    {
+     "delta": {
+      "stop_reason": "end_turn",
+      "stop_sequence": null
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 6
+     }
+    },
+    {
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "msg_bdrk_1",
+       "model": "claude-sonnet-4-5-20250929",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation": {
+         "ephemeral_1h_input_tokens": 0,
+         "ephemeral_5m_input_tokens": 30
+        },
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 200,
+        "input_tokens": 12,
+        "output_tokens": 1
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "event": "content_block_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "text": "Hello",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "delta": {
+       "text": " there",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "event": "content_block_stop"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "output_tokens": 6
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "type": "message_stop"
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "text_without_metrics"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "m",
+      "role": "assistant",
+      "type": "message",
+      "usage": {
+       "input_tokens": 5,
+       "output_tokens": 0
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 2
+     }
+    },
+    {
+     "amazon-bedrock-invocationMetrics": {
+      "cacheReadInputTokenCount": 40,
+      "inputTokenCount": 3
+     },
+     "amazon-bedrock-trace": {},
+     "type": "message_stop",
+     "usage": {
+      "input_tokens": 1
+     }
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "m",
+       "role": "assistant",
+       "type": "message",
+       "usage": {
+        "input_tokens": 5,
+        "output_tokens": 0
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "end_turn"
+      },
+      "type": "message_delta",
+      "usage": {
+       "cache_read_input_tokens": 40,
+       "input_tokens": 1,
+       "output_tokens": 2
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "amazon-bedrock-trace": {},
+      "type": "message_stop",
+      "usage": {
+       "cache_read_input_tokens": 40,
+       "input_tokens": 1
+      }
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "metrics_and_own_usage"
+  },
+  {
+   "chunks": [
+    {
+     "amazon-bedrock-invocationMetrics": {},
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "type": "message_stop"
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "empty_metrics"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "usage": {
+       "input_tokens": 10
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 5
+     }
+    },
+    {
+     "type": "message_stop",
+     "usage": {
+      "input_tokens": 3.5
+     }
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "usage": {
+        "input_tokens": 10
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "type": "message_delta",
+      "usage": {
+       "input_tokens": 0,
+       "output_tokens": 5
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "type": "message_stop",
+      "usage": {
+       "input_tokens": 3.5
+      }
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "float_input_tokens_on_stop"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "usage": {
+       "cache_read_input_tokens": 8,
+       "input_tokens": 10
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "delta": {
+      "stop_reason": "max_tokens"
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 5
+     }
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "usage": {
+        "cache_read_input_tokens": 8,
+        "input_tokens": 10
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "max_tokens"
+      },
+      "type": "message_delta",
+      "usage": {
+       "cache_read_input_tokens": 8,
+       "output_tokens": 5
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "error": {
+       "message": "Provider stream ended before emitting a message_stop event; the response is incomplete and any partial content (e.g. tool_use input JSON) may be truncated.",
+       "type": "api_error"
+      },
+      "type": "error"
+     },
+     "event": "error"
+    }
+   ],
+   "exception": null,
+   "name": "delta_without_stop"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "msg_bdrk_2",
+      "model": "claude",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "input_tokens": 40,
+       "output_tokens": 2
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "content_block": {
+      "id": "toolu_1",
+      "input": {},
+      "name": "get_weather",
+      "type": "tool_use"
+     },
+     "index": 0,
+     "type": "content_block_start"
+    },
+    {
+     "delta": {
+      "partial_json": "",
+      "type": "input_json_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "delta": {
+      "partial_json": "{\"city\": \"Tok",
+      "type": "input_json_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "delta": {
+      "partial_json": "yo\"}",
+      "type": "input_json_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "index": 0,
+     "type": "content_block_stop"
+    },
+    {
+     "delta": {
+      "stop_reason": "tool_use",
+      "stop_sequence": null
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 20
+     }
+    },
+    {
+     "amazon-bedrock-invocationMetrics": {
+      "firstByteLatency": 1,
+      "inputTokenCount": 40,
+      "invocationLatency": 1,
+      "outputTokenCount": 20
+     },
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "msg_bdrk_2",
+       "model": "claude",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "input_tokens": 40,
+        "output_tokens": 2
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "content_block": {
+       "id": "toolu_1",
+       "input": {},
+       "name": "get_weather",
+       "type": "tool_use"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "event": "content_block_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "partial_json": "",
+       "type": "input_json_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "delta": {
+       "partial_json": "{\"city\": \"Tok",
+       "type": "input_json_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "delta": {
+       "partial_json": "yo\"}",
+       "type": "input_json_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "event": "content_block_stop"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "tool_use",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "input_tokens": 40,
+       "output_tokens": 20
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "type": "message_stop",
+      "usage": {
+       "input_tokens": 40,
+       "output_tokens": 20
+      }
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "tool_use"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "m3",
+      "role": "assistant",
+      "type": "message",
+      "usage": {
+       "input_tokens": 4,
+       "output_tokens": 1
+      }
+     },
+     "type": "message_start"
+    },
+    {
+     "content_block": {
+      "signature": "",
+      "thinking": "",
+      "type": "thinking"
+     },
+     "index": 0,
+     "type": "content_block_start"
+    },
+    {
+     "delta": {
+      "thinking": "hmm",
+      "type": "thinking_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "delta": {
+      "signature": "c2ln",
+      "type": "signature_delta"
+     },
+     "index": 0,
+     "type": "content_block_delta"
+    },
+    {
+     "index": 0,
+     "type": "content_block_stop"
+    },
+    {
+     "delta": {
+      "stop_reason": "end_turn"
+     },
+     "type": "message_delta",
+     "usage": {
+      "output_tokens": 9
+     }
+    },
+    {
+     "amazon-bedrock-invocationMetrics": {
+      "inputTokenCount": 4,
+      "outputTokenCount": 9
+     },
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "m3",
+       "role": "assistant",
+       "type": "message",
+       "usage": {
+        "input_tokens": 4,
+        "output_tokens": 1
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "content_block": {
+       "signature": "",
+       "thinking": "",
+       "type": "thinking"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "event": "content_block_start"
+    },
+    {
+     "data": {
+      "delta": {
+       "thinking": "hmm",
+       "type": "thinking_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "delta": {
+       "signature": "c2ln",
+       "type": "signature_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "event": "content_block_delta"
+    },
+    {
+     "data": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "event": "content_block_stop"
+    },
+    {
+     "data": {
+      "delta": {
+       "stop_reason": "end_turn"
+      },
+      "type": "message_delta",
+      "usage": {
+       "input_tokens": 4,
+       "output_tokens": 9
+      }
+     },
+     "event": "message_delta"
+    },
+    {
+     "data": {
+      "type": "message_stop",
+      "usage": {
+       "input_tokens": 4,
+       "output_tokens": 9
+      }
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "thinking"
+  },
+  {
+   "chunks": [
+    {
+     "error": {
+      "message": "busy",
+      "type": "overloaded_error"
+     },
+     "type": "error"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "error": {
+       "message": "busy",
+       "type": "overloaded_error"
+      },
+      "type": "error"
+     },
+     "event": "error"
+    }
+   ],
+   "exception": null,
+   "name": "error_event"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "msg_bdrk_1",
+      "model": "claude-sonnet-4-5-20250929",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 1
+      }
+     },
+     "type": "message_start"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "msg_bdrk_1",
+       "model": "claude-sonnet-4-5-20250929",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation": {
+         "ephemeral_1h_input_tokens": 0,
+         "ephemeral_5m_input_tokens": 30
+        },
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 200,
+        "input_tokens": 12,
+        "output_tokens": 1
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    },
+    {
+     "data": {
+      "error": {
+       "message": "Provider stream ended before emitting a message_stop event; the response is incomplete and any partial content (e.g. tool_use input JSON) may be truncated.",
+       "type": "api_error"
+      },
+      "type": "error"
+     },
+     "event": "error"
+    }
+   ],
+   "exception": null,
+   "name": "no_message_stop"
+  },
+  {
+   "chunks": [
+    {
+     "message": "x"
+    },
+    {
+     "type": "message_stop"
+    }
+   ],
+   "events": [
+    {
+     "data": {
+      "message": "x"
+     },
+     "event": "message"
+    },
+    {
+     "data": {
+      "type": "message_stop"
+     },
+     "event": "message_stop"
+    }
+   ],
+   "exception": null,
+   "name": "untyped_chunk"
+  },
+  {
+   "chunks": [
+    {
+     "message": {
+      "content": [],
+      "id": "msg_bdrk_1",
+      "model": "claude-sonnet-4-5-20250929",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 30
+       },
+       "cache_creation_input_tokens": 30,
+       "cache_read_input_tokens": 200,
+       "input_tokens": 12,
+       "output_tokens": 1
+      }
+     },
+     "type": "message_start"
+    }
+   ],
+   "error": {
+    "message": "modelStreamErrorException {\"message\": \"The model stream failed\"}",
+    "status": 424,
+    "type": "BedrockError"
+   },
+   "events": [
+    {
+     "data": {
+      "message": {
+       "content": [],
+       "id": "msg_bdrk_1",
+       "model": "claude-sonnet-4-5-20250929",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation": {
+         "ephemeral_1h_input_tokens": 0,
+         "ephemeral_5m_input_tokens": 30
+        },
+        "cache_creation_input_tokens": 30,
+        "cache_read_input_tokens": 200,
+        "input_tokens": 12,
+        "output_tokens": 1
+       }
+      },
+      "type": "message_start"
+     },
+     "event": "message_start"
+    }
+   ],
+   "exception": [
+    "modelStreamErrorException",
+    "The model stream failed"
+   ],
+   "name": "exception_mid_stream"
+  },
+  {
+   "chunks": [],
+   "error": {
+    "message": "throttlingException {\"message\": \"Too many requests\"}",
+    "status": 429,
+    "type": "BedrockError"
+   },
+   "events": [],
+   "exception": [
+    "throttlingException",
+    "Too many requests"
+   ],
+   "name": "throttling_mid_stream"
+  }
+ ]
+}

@@ -63,11 +63,23 @@ type ModelEntry struct {
 
 // ModelParams is where a deployment's requests go.
 type ModelParams struct {
-	// Model is "<provider>/<model>": openai/... (OpenAI-compatible, the Responses API) or
-	// anthropic/... (the Anthropic Messages API).
+	// Model is "<provider>/<model>": openai/... (OpenAI-compatible, the Responses API),
+	// anthropic/... (the Anthropic Messages API) or bedrock/... (Claude on Amazon Bedrock).
 	Model   string `yaml:"model"`
 	APIBase string `yaml:"api_base"`
-	APIKey  string `yaml:"api_key"`
+	// APIKey is the provider's key; of a Bedrock deployment, a Bedrock API key (sent as a bearer
+	// token instead of signing the request).
+	APIKey string `yaml:"api_key"`
+	// the AWS settings of a Bedrock deployment (LiteLLM's names)
+	AWSRegionName             string `yaml:"aws_region_name"`
+	AWSAccessKeyID            string `yaml:"aws_access_key_id"`
+	AWSSecretAccessKey        string `yaml:"aws_secret_access_key"`
+	AWSSessionToken           string `yaml:"aws_session_token"`
+	AWSProfileName            string `yaml:"aws_profile_name"`
+	AWSRoleName               string `yaml:"aws_role_name"`
+	AWSSessionName            string `yaml:"aws_session_name"`
+	AWSExternalID             string `yaml:"aws_external_id"`
+	AWSBedrockRuntimeEndpoint string `yaml:"aws_bedrock_runtime_endpoint"`
 	// Timeout is the upstream timeout in seconds (none if 0).
 	Timeout      float64           `yaml:"timeout"`
 	ExtraHeaders map[string]string `yaml:"extra_headers"`
@@ -310,8 +322,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
-		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model> and anthropic/<model> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic && p != llm.ProviderBedrock {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model> and bedrock/<model> are supported", i, m.ModelName, m.LiteLLMParams.Model))
 			continue
 		}
 		id, _ := m.ModelInfo["id"].(string)
@@ -327,9 +339,18 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			APIKey:        m.LiteLLMParams.APIKey,
 			Timeout:       time.Duration(m.LiteLLMParams.Timeout * float64(time.Second)),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
+			AWS:           m.LiteLLMParams.aws(),
 		})
 	}
 	return out, errors.Join(errs...)
+}
+
+func (p ModelParams) aws() llm.AWS {
+	return llm.AWS{
+		Region: p.AWSRegionName, AccessKeyID: p.AWSAccessKeyID, SecretAccessKey: p.AWSSecretAccessKey,
+		SessionToken: p.AWSSessionToken, ProfileName: p.AWSProfileName, RoleName: p.AWSRoleName,
+		SessionName: p.AWSSessionName, ExternalID: p.AWSExternalID, RuntimeEndpoint: p.AWSBedrockRuntimeEndpoint,
+	}
 }
 
 // UnsupportedKeys lists the settings of a LiteLLM config this proxy ignores, to warn about them.
