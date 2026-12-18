@@ -70,19 +70,31 @@ var providerRows = map[string][]string{
 // model the response names, then the one the request did. A Bedrock model is also looked up without
 // its route (converse/, invoke/), region and cross-region prefix. Nil when no row prices it.
 func (m *Map) Lookup(provider string, names ...string) *Row {
+	r, _ := m.lookup(provider, "", names)
+	return r
+}
+
+// lookup is Lookup's row, and the name it was found under. A deployment's AWS region prices a
+// Bedrock model by its regional row (bedrock/<region>/<model>) when the map has one, as LiteLLM
+// prices a call by its region_name.
+func (m *Map) lookup(provider, region string, names []string) (*Row, string) {
 	for _, name := range names {
 		if name == "" {
 			continue
 		}
-		for _, key := range candidates(provider, name) {
+		keys := candidates(provider, name)
+		if provider == "bedrock" && region != "" {
+			keys = append([]string{"bedrock/" + region + "/" + strings.TrimPrefix(name, "bedrock/")}, keys...)
+		}
+		for _, key := range keys {
 			r := m.rows[key]
 			if r == nil || !r.Prices() || !ofProvider(provider, r.Provider) {
 				continue
 			}
-			return r
+			return r, name
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func ofProvider(provider, rowProvider string) bool {

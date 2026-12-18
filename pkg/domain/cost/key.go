@@ -37,11 +37,18 @@ type meter int
 
 const (
 	textInput meter = iota
+	audioInput
+	imageInput
+	videoInput
 	textOutput
-	reasoning
+	audioOutput
 	imageOutput
+	videoOutput
+	reasoning
 	cacheRead
 	explicitCacheRead
+	audioCacheRead
+	imageCacheRead
 	cacheWrite
 	cacheWrite1h
 	cacheWrite12h
@@ -80,11 +87,18 @@ func parseKey(key string) (priceKey, bool) {
 
 var meters = map[string]meter{
 	"input_cost_per_token":                       textInput,
+	"input_cost_per_audio_token":                 audioInput,
+	"input_cost_per_image_token":                 imageInput,
+	"input_cost_per_video_token":                 videoInput,
 	"output_cost_per_token":                      textOutput,
-	"output_cost_per_reasoning_token":            reasoning,
+	"output_cost_per_audio_token":                audioOutput,
 	"output_cost_per_image_token":                imageOutput,
+	"output_cost_per_video_token":                videoOutput,
+	"output_cost_per_reasoning_token":            reasoning,
 	"cache_read_input_token_cost":                cacheRead,
 	"explicit_cache_read_input_token_cost":       explicitCacheRead,
+	"cache_read_input_audio_token_cost":          audioCacheRead,
+	"cache_read_input_image_token_cost":          imageCacheRead,
 	"cache_creation_input_token_cost":            cacheWrite,
 	"cache_creation_input_token_cost_above_1hr":  cacheWrite1h,
 	"cache_creation_input_token_cost_above_12hr": cacheWrite12h,

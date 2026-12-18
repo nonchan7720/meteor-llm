@@ -1,0 +1,122 @@
+package cost
+
+import (
+	"math"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+)
+
+// Breakdown is a priced call's cost_breakdown, as LiteLLM's logging payload carries it (its
+// CostBreakdown, as set_cost_breakdown fills it): the cache, cache write and reasoning lines appear
+// when they cost something, the service tier and data residency are null when the call names none,
+// and vertex_location is always null.
+type Breakdown struct {
+	TotalCost         float64  `json:"total_cost"`
+	ServiceTier       *string  `json:"service_tier"`
+	DataResidency     *string  `json:"data_residency"`
+	VertexLocation    *string  `json:"vertex_location"`
+	InputCost         float64  `json:"input_cost"`
+	OutputCost        float64  `json:"output_cost"`
+	ToolUsageCost     float64  `json:"tool_usage_cost"`
+	CacheReadCost     *float64 `json:"cache_read_cost,omitempty"`
+	CacheCreationCost *float64 `json:"cache_creation_cost,omitempty"`
+	ReasoningCost     *float64 `json:"reasoning_cost,omitempty"`
+	OriginalCost      float64  `json:"original_cost"`
+	DiscountPercent   float64  `json:"discount_percent"`
+	DiscountAmount    float64  `json:"discount_amount"`
+	MarginPercent     float64  `json:"margin_percent"`
+	MarginFixedAmount float64  `json:"margin_fixed_amount"`
+	MarginTotalAmount float64  `json:"margin_total_amount"`
+}
+
+// Breakdown is how LiteLLM logs the call's cost.
+func (p Priced) Breakdown() *Breakdown {
+	return &Breakdown{
+		TotalCost:         p.Cost,
+		ServiceTier:       nonEmpty(p.ServiceTier),
+		DataResidency:     nonEmpty(p.DataResidency),
+		InputCost:         p.Input,
+		OutputCost:        p.Output,
+		ToolUsageCost:     p.ToolUsage,
+		CacheReadCost:     positive(p.CacheRead),
+		CacheCreationCost: positive(p.CacheCreation),
+		ReasoningCost:     positive(p.Reasoning),
+		OriginalCost:      p.Original,
+		DiscountPercent:   p.Adjusted.DiscountPercent,
+		DiscountAmount:    p.Adjusted.DiscountAmount,
+		MarginPercent:     p.Adjusted.MarginPercent,
+		MarginFixedAmount: p.Adjusted.MarginFixed,
+		MarginTotalAmount: p.Adjusted.MarginTotal,
+	}
+}
+
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func positive(f float64) *float64 {
+	if f > 0 {
+		return &f
+	}
+	return nil
+}
+
+// Header is a response header and its value.
+type Header struct {
+	Name, Value string
+}
+
+// Headers are the x-litellm-response-cost headers LiteLLM's proxy answers a priced call with
+// (cost_headers): the cost, what it was before the discount and margin and what they were, and the
+// cost split the way the headers split it, the input without the cache reads and writes (which have
+// their own). A line the call has no figure for is left out; every figure is a Python float.
+func (p Priced) Headers() []Header {
+	b := p.Breakdown()
+	cacheRead, cacheCreation := 0.0, 0.0
+	if b.CacheReadCost != nil {
+		cacheRead = *b.CacheReadCost
+	}
+	if b.CacheCreationCost != nil {
+		cacheCreation = *b.CacheCreationCost
+	}
+	out := []Header{{"x-litellm-response-cost", pytext.FloatRepr(p.Cost)}}
+	add := func(name string, f *float64) {
+		if f != nil && !math.IsInf(*f, 0) && !math.IsNaN(*f) {
+			out = append(out, Header{name, pytext.FloatRepr(*f)})
+		}
+	}
+	add("x-litellm-response-cost-original", &b.OriginalCost)
+	add("x-litellm-response-cost-discount-amount", &b.DiscountAmount)
+	add("x-litellm-response-cost-margin-amount", &b.MarginTotalAmount)
+	add("x-litellm-response-cost-margin-percent", &b.MarginPercent)
+	input := b.InputCost - cacheRead - cacheCreation
+	add("x-litellm-response-cost-input", &input)
+	add("x-litellm-response-cost-output", &b.OutputCost)
+	add("x-litellm-response-cost-cache-read", b.CacheReadCost)
+	add("x-litellm-response-cost-cache-creation", b.CacheCreationCost)
+	add("x-litellm-response-cost-reasoning", b.ReasoningCost)
+	add("x-litellm-response-cost-tool-usage", &b.ToolUsageCost)
+	return out
+}
+
+// UnpricedBreakdown is the cost_breakdown LiteLLM logs for a call it answered but could not price:
+// every figure zero.
+func UnpricedBreakdown() *Breakdown { return &Breakdown{} }
+
+// FailedHeaders are the cost headers LiteLLM's proxy answers a failed call with: a cost of 0 (an
+// integer), and no breakdown.
+func FailedHeaders() []Header { return []Header{{"x-litellm-response-cost", "0"}} }
+
+// StreamHeaders are the cost headers LiteLLM's proxy starts a stream with, before it knows what
+// the stream costs: no cost, and the breakdown it gives a call priced at zero (_ZERO_COST_BREAKDOWN).
+func StreamHeaders() []Header {
+	names := []string{"original", "discount-amount", "margin-amount", "margin-percent", "input", "output", "tool-usage"}
+	out := make([]Header, len(names))
+	for i, n := range names {
+		out[i] = Header{"x-litellm-response-cost-" + n, "0.0"}
+	}
+	return out
+}
