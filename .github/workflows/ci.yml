@@ -19,6 +19,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # whether the pull request changes anything the heavy test jobs can be affected by
+  # (scripts/ci-needs-tests.sh): a documentation-only change skips them, and GitHub counts a skipped
+  # job as passed for the required checks. Only a PR into the default branch skips: a stacked PR's
+  # base can be changed to main without a new run (an "edited" event), and its green checks would
+  # then stand for its base's code too. Every other event runs them. The ci job always runs.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.diff.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the PR's merge commit and its first parent, the base
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$EVENT" = pull_request ] && [ "$BASE" = "$DEFAULT" ]; then
+            # --no-renames: a rename lists its old path too
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            # a change to the check itself is not judged by itself: it runs the tests
+            if grep -qx 'scripts/ci-needs-tests.sh' <<<"$changed"; then
+              tests=true
+            else
+              tests=$(scripts/ci-needs-tests.sh <<<"$changed")
+            fi
+          else
+            tests=true
+          fi
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
+
   ci:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -37,7 +73,9 @@ jobs:
 
   # the key store on the database servers it supports (SQLite runs in the job above)
   databases:
-    if: github.event_name != 'schedule'
+    needs: changes
+    # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -72,7 +110,9 @@ jobs:
   # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
   compat:
-    if: github.event_name != 'schedule'
+    needs: changes
+    # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -89,6 +129,8 @@ jobs:
   # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down
   # (in the scheduled run it fails instead).
   live:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     # past go test's own -timeout 30m, so a hung upstream ends with go test's report
     timeout-minutes: 45
