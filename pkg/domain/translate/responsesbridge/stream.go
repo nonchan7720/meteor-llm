@@ -75,8 +75,9 @@ type rbResponsesStream struct {
 }
 
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
-// client's Responses request; requestModel the model name the client asked for) into the Responses API's events.
-func NewResponsesStream(body map[string]any, requestModel string) translate.Stream {
+// client's Responses request; requestModel the model name the client asked for; upstreamModel the model the
+// request was sent to) into the Responses API's events.
+func NewResponsesStream(body map[string]any, requestModel, upstreamModel string) translate.Stream {
 	req := pyvalue.CloneObject(body)
 	s := &rbResponsesStream{
 		req:                  req,
@@ -93,7 +94,7 @@ func NewResponsesStream(body map[string]any, requestModel string) translate.Stre
 		customToolNames:      rbCustomToolNamesOf(rbToolObjects(req["tools"])),
 		returnedToolNames:    rbReturnedToolNames(req),
 	}
-	s.parser = rbNewChunkParser(s.responseContext(requestModel))
+	s.parser = rbNewChunkParser(s.responseContext(upstreamModel))
 	s.responseID = "chatcmpl-" + rbNewUUID()
 	return s
 }

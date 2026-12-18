@@ -356,3 +356,30 @@ func TestDropParamsConfig(t *testing.T) {
 		}
 	}
 }
+
+// TestProviderKeyFromEnv: a deployment without api_key takes its provider's key from the
+// environment, as LiteLLM's (OPENAI_API_KEY, ANTHROPIC_API_KEY); a key in the configuration wins,
+// and a blank one counts as unset.
+func TestProviderKeyFromEnv(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-env-openai")
+	t.Setenv("ANTHROPIC_API_KEY", " sk-env-anthropic ")
+	cfg, err := config.Parse([]byte("model_list:\n" +
+		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +
+		"  - {model_name: b, litellm_params: {model: anthropic/x}}\n" +
+		"  - {model_name: c, litellm_params: {model: openai/x, api_key: sk-config}}\n" +
+		"  - {model_name: d, litellm_params: {model: anthropic/x, api_key: \"  \"}}\n" +
+		"  - {model_name: e, litellm_params: {model: bedrock/x}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"sk-env-openai", "sk-env-anthropic", "sk-config", "sk-env-anthropic", ""}
+	for i, d := range ds {
+		if d.APIKey != want[i] {
+			t.Errorf("%s: api key %q, want %q", d.ModelName, d.APIKey, want[i])
+		}
+	}
+}

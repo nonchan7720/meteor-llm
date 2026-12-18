@@ -22,7 +22,8 @@ const mbMaxPromptCacheKeyLength = 64
 var mbFieldsWithoutEquivalent = []string{"top_k", "inference_geo", "container"}
 
 // ToResponsesRequest translates an Anthropic Messages request body into an OpenAI Responses API
-// request body for the upstream model `model`. `stream` is never set (non-streaming only).
+// request body for the upstream model `model`. `stream` is left out: the caller
+// sets it for the upstream call.
 func ToResponsesRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
 	if body == nil {
 		return nil, mbBadRequest("messages: Field required")

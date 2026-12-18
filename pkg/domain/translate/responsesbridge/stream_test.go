@@ -68,7 +68,7 @@ func rbTestCheckSequence(t *testing.T, events []rbTestStreamEvent) {
 // stream.
 func rbTestRunStream(t *testing.T, req string, events ...string) []rbTestStreamEvent {
 	t.Helper()
-	stream := NewResponsesStream(rbTestDecode(t, req), rbTestModel)
+	stream := NewResponsesStream(rbTestDecode(t, req), rbTestModel, rbTestModel)
 	var out []rbTestStreamEvent
 	emit := rbTestCollector(t, &out)
 	for _, e := range events {
@@ -282,7 +282,7 @@ func TestResponsesBridgeStreamTextEventSequence(t *testing.T) {
 // change nothing, and Close after a finished stream emits nothing more.
 func TestResponsesBridgeStreamNamedEventsAndCloseAfterStop(t *testing.T) {
 	rbTestFixIDs(t)
-	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel)
+	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel, rbTestModel)
 	var out []rbTestStreamEvent
 	emit := rbTestCollector(t, &out)
 	for _, e := range rbTestArgentinaStream(t) {
@@ -340,7 +340,7 @@ func TestResponsesBridgeStreamSkipsDataThatIsNotAnObject(t *testing.T) {
 
 // Data that is not JSON at all ends the stream with an error.
 func TestResponsesBridgeStreamRejectsUnparseableData(t *testing.T) {
-	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel)
+	stream := NewResponsesStream(rbTestDecode(t, rbTestTextRequest), rbTestModel, rbTestModel)
 	if err := stream.Event("message_start", []byte(`{"type": "message_start", `), func(string, []byte) {}); err == nil {
 		t.Fatal("want an error for truncated JSON")
 	}
@@ -944,7 +944,7 @@ func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T)
 // as a function call (the chunk parser's JSON mode).
 func TestResponsesBridgeStreamJSONToolAnswerIsText(t *testing.T) {
 	rbTestFixIDs(t)
-	stream := NewResponsesStream(rbTestDecode(t, rbTestJSONSchemaRequest), "claude-3-7-sonnet")
+	stream := NewResponsesStream(rbTestDecode(t, rbTestJSONSchemaRequest), "claude-3-7-sonnet", "claude-3-7-sonnet")
 	var out []rbTestStreamEvent
 	emit := rbTestCollector(t, &out)
 	rbTestFeed(t, stream, emit, rbTestEvents(
@@ -967,6 +967,28 @@ func TestResponsesBridgeStreamJSONToolAnswerIsText(t *testing.T) {
 	}
 	rbTestEqualJSON(t, final["output"], `[{"type": "message", "id": "msg_uuid-2", "status": "completed", "role": "assistant",
 		"content": [{"type": "output_text", "text": "{\"a\": \"ü\"}", "annotations": []}]}]`)
+}
+
+// The stream reads the provider's events for the upstream model from the start: a message_start
+// without a model leaves JSON mode as the deployment's model needs it, not as the client's model name
+// (an alias of the deployment) would.
+func TestResponsesBridgeStreamContextIsTheUpstreamModels(t *testing.T) {
+	rbTestFixIDs(t)
+	req := `{"input": "Hi", "text": {"format": {"type": "json_schema", "name": "risk", "schema": ` + rbTestRiskSchema + `}}}`
+	stream := NewResponsesStream(rbTestDecode(t, req), "claude-sonnet-4-5", "claude-3-7-sonnet")
+	var out []rbTestStreamEvent
+	emit := rbTestCollector(t, &out)
+	rbTestFeed(t, stream, emit, rbTestEvents(
+		rbTestMessageStart(t, "", rbTestUsage(10, 1)),
+		rbTestToolBlock(t, 0, "tool_use", "toolu_1", "json_tool_call", rbTestRiskEnvelope),
+		rbTestMessageDelta(t, map[string]any{"stop_reason": "tool_use"}, 20),
+		rbTestMessageStop,
+	)...)
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	// the answer out of its envelope
+	rbTestEqualJSON(t, rbTestDecode(t, rbTestJoinedDeltas(out, "response.output_text.delta")), rbTestRiskAnswer)
 }
 
 // The chunk parser (LiteLLM's ModelResponseIterator.chunk_parser), JSON mode.

@@ -13,7 +13,8 @@ import (
 var rbAnthropicToolNameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
 // ToAnthropicRequest translates an OpenAI Responses API request body into an Anthropic Messages
-// request body for the upstream model `model`. `stream` is never set (non-streaming only).
+// request body for the upstream model `model`. `stream` is left out: the caller
+// sets it for the upstream call.
 func ToAnthropicRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
 	built, err := rbBuildRequest(body, model, opts)
 	if err != nil {

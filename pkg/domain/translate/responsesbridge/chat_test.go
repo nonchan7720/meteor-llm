@@ -56,7 +56,7 @@ func TestToChatRequestRefusesUntranslatableFields(t *testing.T) {
 	if !ok || httpErr.StatusCode != http.StatusBadRequest {
 		t.Fatalf("err = %v, want a 400", err)
 	}
-	msg := httpErr.Detail.(map[string]any)["error"].(map[string]any)["message"].(string)
+	msg := httpErr.Detail.(string)
 	want := "bedrock does not support parameters: ['max_tool_calls', 'partial_images'], for model=amazon.nova-lite-v1:0. " +
 		"The Responses API to chat completions bridge cannot translate them."
 	if !strings.HasPrefix(msg, want) {

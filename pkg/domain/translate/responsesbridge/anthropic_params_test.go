@@ -1,10 +1,12 @@
 package responsesbridge
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
@@ -144,6 +146,10 @@ func TestRbSamplingParams(t *testing.T) {
 	for _, params := range []map[string]any{{"temperature": 0.5}, {"top_p": 0.9}, {"top_p": int64(1)}} {
 		_, err := rbMapAnthropicParams("claude-fable-5", params, translate.RequestOptions{})
 		rbTestBadRequest(t, err, "drop_params")
+	}
+	_, err := rbMapAnthropicParams("claude-fable-5", map[string]any{"temperature": 0.5}, translate.RequestOptions{})
+	if he, _ := errors.AsType[*hook.HTTPError](err); he == nil || he.Param != "temperature" {
+		t.Errorf("err = %#v, want one naming temperature in Param", err)
 	}
 	got, err := rbMapAnthropicParams("claude-fable-5", map[string]any{"temperature": int64(1)}, translate.RequestOptions{})
 	if err != nil {

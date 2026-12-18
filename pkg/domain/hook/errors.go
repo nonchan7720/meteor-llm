@@ -11,6 +11,8 @@ import (
 type HTTPError struct {
 	StatusCode int
 	Detail     any
+	// Param names the request field the error is about, if any: the OpenAI envelope's param.
+	Param string
 }
 
 func (e *HTTPError) Error() string {

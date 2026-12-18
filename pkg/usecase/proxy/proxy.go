@@ -1,9 +1,8 @@
 // Package proxy is the use case of the LLM proxy: a call to /v1/responses or /v1/messages goes through
-// the guardrails and callback hooks (LiteLLM's proxy hook lifecycle) and is forwarded to a deployment
-// of the same API.
-//
-// TODO(cross-format): a request is forwarded only to a deployment of the API it was written for;
-// translating between the Responses API and the Messages API is the next step.
+// the guardrails and callback hooks (LiteLLM's proxy hook lifecycle) and is forwarded to the
+// deployment the router picks. When that deployment speaks another API (the Messages API, the
+// Responses API, Bedrock Converse or InvokeModel), the request, the response and the stream are
+// translated on the way.
 package proxy
 
 import (

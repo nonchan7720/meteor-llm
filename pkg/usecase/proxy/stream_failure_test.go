@@ -149,3 +149,40 @@ func anthropicFailed(message string) func(*testing.T, map[string]any) {
 		}
 	}
 }
+
+// TestStreamInBandFailure: a stream the provider ends with an error event of its own (the Messages
+// API's error, the Responses API's response.failed or error) is logged as a failure, relayed or
+// translated, with the status the event stands for.
+func TestStreamInBandFailure(t *testing.T) {
+	anthropicOverloaded := anthropicHead + sseBody(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
+	responsesFailedEv := responsesHead + sseBody(`{"type":"response.failed","sequence_number":4,"response":{"id":"resp_up","object":"response","created_at":123,"status":"failed","model":"gpt-4o","output":[],"error":{"code":"server_error","message":"boom"}}}`)
+	responsesError := responsesHead + sseBody(`{"type":"error","sequence_number":4,"code":"rate_limit_exceeded","message":"slow down","param":null}`)
+	for _, tt := range []struct {
+		name   string
+		ct     hook.CallType
+		body   string
+		events string
+		status string
+	}{
+		{"messages", hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[]}`, anthropicOverloaded, "529"},
+		{"responses failed", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesFailedEv, "500"},
+		{"responses error", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesError, "429"},
+		{"responses on anthropic", hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"x"}`, anthropicOverloaded, "500"},
+		{"messages on openai", hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[]}`, responsesFailedEv, "500"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.gw.reply = reply(200, "text/event-stream", tt.events)
+			if _, err := e.create(t, tt.ct, tt.body); err != nil {
+				t.Fatal(err)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+				t.Fatalf("logged %d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+			}
+			if got := e.rec.failures[0].Payload.ErrorInformation.ErrorCode; got != tt.status {
+				t.Errorf("error code %q, want %q", got, tt.status)
+			}
+		})
+	}
+}
