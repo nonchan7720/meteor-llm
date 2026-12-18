@@ -31,6 +31,10 @@ run = "go build -o bin/meteor-llm ./cmd/meteor-llm"
 description = "Run unit tests"
 run = "go test -race ./..."
 
+[tasks."test:scripts"]
+description = "Test the repository's scripts (which changes make CI run the heavy jobs)"
+run = "scripts/ci-needs-tests_test.sh"
+
 [tasks."test:db"]
 description = "Run the key store's tests on PostgreSQL and MySQL too (docker compose --profile db)"
 run = [
@@ -103,6 +107,7 @@ run = [
   "mise run lint",
   "mise run test",
   "mise run test:bedrock",
+  "mise run test:scripts",
   "mise run build",
   "mise run licenses:check",
   "mise run release:check",
