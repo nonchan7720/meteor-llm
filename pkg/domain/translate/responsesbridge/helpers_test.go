@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -95,7 +97,7 @@ func rbTestBadRequest(t *testing.T, err error, fragments ...string) {
 // rbTestRequest translates a Responses request given as JSON.
 func rbTestRequest(t *testing.T, body, model string) map[string]any {
 	t.Helper()
-	out, err := ToAnthropicRequest(rbTestDecode(t, body), model)
+	out, err := ToAnthropicRequest(rbTestDecode(t, body), model, translate.RequestOptions{})
 	if err != nil {
 		t.Fatalf("ToAnthropicRequest: %v", err)
 	}

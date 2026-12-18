@@ -4,6 +4,7 @@ import (
 	"maps"
 	"regexp"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -13,13 +14,18 @@ var rbAnthropicToolNameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
 // ToAnthropicRequest translates an OpenAI Responses API request body into an Anthropic Messages
 // request body for the upstream model `model`. `stream` is never set (non-streaming only).
-func ToAnthropicRequest(body map[string]any, model string) (map[string]any, error) {
-	built, err := rbBuildRequest(body, model)
+func ToAnthropicRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
+	built, err := rbBuildRequest(body, model, opts)
 	if err != nil {
 		return nil, err
 	}
 	return built.body, nil
 }
+
+// rbAnsweredRequest are the options a request that was answered is rebuilt with, to read its
+// response: dropping parameters changes only requests that are refused otherwise, so they rebuild
+// every request that was sent as it was sent.
+var rbAnsweredRequest = translate.RequestOptions{DropParams: true}
 
 // rbBuiltRequest is the Anthropic request body with what the response conversion needs to know.
 type rbBuiltRequest struct {
@@ -27,7 +33,7 @@ type rbBuiltRequest struct {
 	rbResponseContext
 }
 
-func rbBuildRequest(body map[string]any, model string) (*rbBuiltRequest, error) {
+func rbBuildRequest(body map[string]any, model string, opts translate.RequestOptions) (*rbBuiltRequest, error) {
 	req := pyvalue.CloneObject(body)
 	if pyvalue.Truthy(req["previous_response_id"]) {
 		return nil, rbExcluded("previous_response_id", "previous_response_id")
@@ -47,7 +53,7 @@ func rbBuildRequest(body map[string]any, model string) (*rbBuiltRequest, error) 
 		return nil, err
 	}
 	chat := rbChatParams(req, plan)
-	optional, err := rbMapAnthropicParams(model, chat)
+	optional, err := rbMapAnthropicParams(model, chat, opts)
 	if err != nil {
 		return nil, err
 	}

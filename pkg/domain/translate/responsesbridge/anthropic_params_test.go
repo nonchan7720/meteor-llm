@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -50,7 +52,7 @@ func TestRbReasoningEffortOnBudgetModels(t *testing.T) {
 	budgets := map[string]int64{"low": 1024, "medium": 2048, "high": 4096, "minimal": 1024, "xhigh": 8192, "max": 16384}
 	for effort, budget := range budgets {
 		t.Run(effort, func(t *testing.T) {
-			got, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort})
+			got, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort}, translate.RequestOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,14 +66,14 @@ func TestRbReasoningEffortOnBudgetModels(t *testing.T) {
 		})
 	}
 	for _, effort := range []any{"low", map[string]any{"effort": "low"}, map[string]any{"effort": "low", "summary": "concise"}} {
-		got, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort})
+		got, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort}, translate.RequestOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		rbTestEqualJSON(t, got["thinking"], `{"type": "enabled", "budget_tokens": 1024}`)
 	}
 	for _, model := range []string{"claude-sonnet-4-5-20250929", "claude-3-7-sonnet-20250219", "claude-opus-4-5-20251101"} {
-		got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": "high"})
+		got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": "high"}, translate.RequestOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +92,7 @@ func TestRbReasoningEffortOnAdaptiveModels(t *testing.T) {
 	efforts := map[string]string{"low": "low", "minimal": "low", "medium": "medium", "high": "high", "max": "max"}
 	for _, model := range []string{"claude-opus-4-6-20250514", "claude-sonnet-4-6-20260219"} {
 		for effort, mapped := range efforts {
-			got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": effort})
+			got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": effort}, translate.RequestOptions{})
 			if err != nil {
 				t.Fatalf("%s %s: %v", model, effort, err)
 			}
@@ -105,7 +107,7 @@ func TestRbReasoningEffortOnAdaptiveModels(t *testing.T) {
 		"low", map[string]any{"effort": "low"}, map[string]any{"effort": "low", "summary": "concise"},
 		map[string]any{"effort": "low", "summary": "detailed"},
 	} {
-		got, err := rbMapAnthropicParams("claude-sonnet-4-6-20260219", map[string]any{"reasoning_effort": effort})
+		got, err := rbMapAnthropicParams("claude-sonnet-4-6-20260219", map[string]any{"reasoning_effort": effort}, translate.RequestOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +123,7 @@ func TestRbReasoningEffortOnAdaptiveModels(t *testing.T) {
 // test_reasoning_effort_garbage_raises_bad_request.
 func TestRbReasoningEffortNoneAndGarbage(t *testing.T) {
 	for _, model := range []string{"claude-opus-4-5-20251101", "claude-opus-4-6-20250514", "claude-sonnet-4-6-20260219", "claude-opus-4-7"} {
-		got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": "none"})
+		got, err := rbMapAnthropicParams(model, map[string]any{"reasoning_effort": "none"}, translate.RequestOptions{})
 		if err != nil {
 			t.Fatalf("%s: %v", model, err)
 		}
@@ -130,7 +132,7 @@ func TestRbReasoningEffortNoneAndGarbage(t *testing.T) {
 		}
 	}
 	for _, effort := range []string{"disabled", "invalid", ""} {
-		_, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort})
+		_, err := rbMapAnthropicParams("claude-sonnet-4-5-20250929", map[string]any{"reasoning_effort": effort}, translate.RequestOptions{})
 		rbTestBadRequest(t, err)
 	}
 }
@@ -140,16 +142,16 @@ func TestRbReasoningEffortNoneAndGarbage(t *testing.T) {
 // test_sampling_params_forwarded_on_models_that_accept_them.
 func TestRbSamplingParams(t *testing.T) {
 	for _, params := range []map[string]any{{"temperature": 0.5}, {"top_p": 0.9}, {"top_p": int64(1)}} {
-		_, err := rbMapAnthropicParams("claude-fable-5", params)
+		_, err := rbMapAnthropicParams("claude-fable-5", params, translate.RequestOptions{})
 		rbTestBadRequest(t, err, "drop_params")
 	}
-	got, err := rbMapAnthropicParams("claude-fable-5", map[string]any{"temperature": int64(1)})
+	got, err := rbMapAnthropicParams("claude-fable-5", map[string]any{"temperature": int64(1)}, translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rbTestEqualJSON(t, got["temperature"], `1`)
 	for _, model := range []string{"claude-opus-4-6", "claude-sonnet-4-6"} {
-		got, err := rbMapAnthropicParams(model, map[string]any{"temperature": 0.5, "top_p": 0.9})
+		got, err := rbMapAnthropicParams(model, map[string]any{"temperature": 0.5, "top_p": 0.9}, translate.RequestOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +169,7 @@ func TestRbServiceTier(t *testing.T) {
 		}
 	}
 	for _, tier := range []string{"flex", "priority", "fast", "scale"} {
-		_, err := ToAnthropicRequest(map[string]any{"input": "Hello", "service_tier": tier}, "claude-sonnet-4-6")
+		_, err := ToAnthropicRequest(map[string]any{"input": "Hello", "service_tier": tier}, "claude-sonnet-4-6", translate.RequestOptions{})
 		rbTestBadRequest(t, err, "drop_params", "`drop_params: true` under `litellm_settings`")
 	}
 }
@@ -175,7 +177,7 @@ func TestRbServiceTier(t *testing.T) {
 // Ported from LiteLLM test_anthropic_responses_bridge.py: verbosity has no Anthropic equivalent
 // and is rejected rather than silently dropped.
 func TestRbVerbosityIsRejected(t *testing.T) {
-	_, err := ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "text": {"verbosity": "low"}}`), "claude-sonnet-4-5")
+	_, err := ToAnthropicRequest(rbTestDecode(t, `{"input": "Hi", "text": {"verbosity": "low"}}`), "claude-sonnet-4-5", translate.RequestOptions{})
 	rbTestBadRequest(t, err, "verbosity")
 }
 

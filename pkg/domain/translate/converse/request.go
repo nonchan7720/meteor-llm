@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -26,7 +27,7 @@ var cvConverseParams = []string{
 // request passed through unmapped. As the Converse handler does before transform_request, stream,
 // fake_stream and model_id are left out, and, as litellm.completion does before the provider sees
 // them, developer messages become system messages.
-func Request(model string, messages []any, optional map[string]any) (map[string]any, error) {
+func Request(model string, messages []any, optional map[string]any, opts translate.RequestOptions) (map[string]any, error) {
 	if _, ok := optional["guardrailConfig"]; ok {
 		return nil, cvBadRequest("guardrailConfig is not supported by this gateway on Bedrock Converse: " +
 			"configure a guardrail on the gateway instead.")
@@ -49,7 +50,7 @@ func Request(model string, messages []any, optional map[string]any) (map[string]
 		}
 		msgs = append(msgs, m)
 	}
-	r := &cvRequest{model: model}
+	r := &cvRequest{model: model, drop: opts.DropParams}
 	msgs, system, err := r.systemMessages(msgs)
 	if err != nil {
 		return nil, err
@@ -71,6 +72,8 @@ func Request(model string, messages []any, optional map[string]any) (map[string]
 
 type cvRequest struct {
 	model string
+	// drop leaves out what has no equivalent instead of refusing it.
+	drop bool
 }
 
 // cachePoint is get_cache_point_block: a cachePoint block for a block or message that carries
@@ -501,6 +504,9 @@ func (r *cvRequest) topK(inference map[string]any) (map[string]any, error) {
 	case strings.HasPrefix(base, "anthropic"):
 		if cmHas(r.model, capAnthropicSampling) {
 			return map[string]any{"top_k": value}, nil
+		}
+		if r.drop {
+			return nil, nil
 		}
 		return nil, cvUnsupported(r.model + " does not support top_k=" + pyvalue.PyStr(value) + ". " + cvDropParamsHint)
 	case strings.HasPrefix(base, "amazon.nova"):

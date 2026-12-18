@@ -181,6 +181,28 @@ func TestBedrockRefused(t *testing.T) {
 	}
 }
 
+// TestBedrockDropsParams: with DropParams, what the model cannot serve is left out instead.
+func TestBedrockDropsParams(t *testing.T) {
+	f := &fakeBedrock{message: `{"id":"msg_1"}`}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+		Deployment: bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0"), Method: http.MethodPost, Path: "/v1/messages",
+		Body:       []byte(`{"max_tokens":10,"speed":"fast","messages":[{"role":"user","content":"hi"}]}`),
+		DropParams: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if len(f.bodies) != 1 {
+		t.Fatalf("sent %d requests", len(f.bodies))
+	}
+	if _, ok := f.bodies[0]["speed"]; ok {
+		t.Errorf("speed sent: %v", f.bodies[0])
+	}
+}
+
 func TestBedrockInvokeStream(t *testing.T) {
 	events := []string{
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,

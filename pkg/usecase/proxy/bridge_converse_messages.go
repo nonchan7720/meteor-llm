@@ -15,15 +15,15 @@ import (
 var messagesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string) (map[string]any, error) {
-		messages, optional, err := converseMessagesCall(body, upstream)
+	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
+		messages, optional, err := converseMessagesCall(body, upstream, opts)
 		if err != nil {
 			return nil, err
 		}
-		return converse.Request(converseModel(upstream), messages, optional)
+		return converse.Request(converseModel(upstream), messages, optional, opts)
 	},
 	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		messages, optional, err := converseMessagesCall(req, upstream)
+		messages, optional, err := converseMessagesCall(req, upstream, answeredRequest)
 		if err != nil {
 			return nil, err
 		}
@@ -34,7 +34,7 @@ var messagesConverse = &bridge{
 		return messageschat.ResponseFromChat(chat, req, model)
 	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		_, optional, err := converseMessagesCall(req, upstream)
+		_, optional, err := converseMessagesCall(req, upstream, answeredRequest)
 		if err != nil {
 			optional = map[string]any{}
 		}
@@ -47,12 +47,12 @@ var messagesConverse = &bridge{
 
 // converseMessagesCall is the Chat Completions call LiteLLM makes for a Messages request and the
 // Converse optional params of its parameters.
-func converseMessagesCall(body map[string]any, upstream string) ([]any, map[string]any, error) {
-	messages, chat, err := messageschat.RequestToChat(body, "bedrock/"+upstream)
+func converseMessagesCall(body map[string]any, upstream string, opts translate.RequestOptions) ([]any, map[string]any, error) {
+	messages, chat, err := messageschat.RequestToChat(body, "bedrock/"+upstream, opts)
 	if err != nil {
 		return nil, nil, err
 	}
-	optional, err := converseOptional(converseModel(upstream), chat)
+	optional, err := converseOptional(converseModel(upstream), chat, opts)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -213,7 +215,7 @@ type paramsCase struct {
 func TestGoldenParams(t *testing.T) {
 	for _, c := range loadGolden[paramsCase](t, "params") {
 		t.Run(c.Name, func(t *testing.T) {
-			got, err := MapParams(c.Model, c.Chat)
+			got, err := MapParams(c.Model, c.Chat, translate.RequestOptions{})
 			goldenCheck(t, "params", c.Name, c.Want, c.Error, got, err)
 		})
 	}
@@ -232,7 +234,7 @@ type requestCase struct {
 func TestGoldenRequest(t *testing.T) {
 	for _, c := range loadGolden[requestCase](t, "request") {
 		t.Run(c.Name, func(t *testing.T) {
-			got, err := Request(c.Model, c.Messages, c.Optional)
+			got, err := Request(c.Model, c.Messages, c.Optional, translate.RequestOptions{})
 			goldenCheck(t, "request", c.Name, c.Want, c.Error, got, err)
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -30,7 +31,8 @@ var mcExcludedExtraKeys = map[string]bool{"output_config": true, "safeguards": t
 // (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions): the messages and the
 // other parameters, without model and stream. model is the LiteLLM model, such as "bedrock/amazon.nova-pro-v1:0".
 // A request LiteLLM refuses answers *hook.HTTPError with the status and message LiteLLM's proxy answers.
-func RequestToChat(body map[string]any, model string) (messages []any, params map[string]any, err error) {
+// With opts.DropParams, what the model cannot serve is left out instead.
+func RequestToChat(body map[string]any, model string, opts translate.RequestOptions) (messages []any, params map[string]any, err error) {
 	body, _ = pyvalue.Clone(body).(map[string]any)
 	if body == nil {
 		body = map[string]any{}
@@ -55,13 +57,16 @@ func RequestToChat(body map[string]any, model string) (messages []any, params ma
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := mcRefuseThread(body["thread"]); err != nil {
+	if err := mcRefuseThread(body["thread"], opts.DropParams); err != nil {
 		return nil, nil, err
 	}
-	if err := mcRefuseAudioOutput(body, model); err != nil {
+	delete(body, "thread")
+	if opts.DropParams {
+		mcDropAudioOutput(body)
+	} else if err := mcRefuseAudioOutput(body, model); err != nil {
 		return nil, nil, err
 	}
-	chat, err := mcPrepareCompletion(body, msgs, system, metadata, model)
+	chat, err := mcPrepareCompletion(body, msgs, system, metadata, model, opts.DropParams)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -168,7 +173,8 @@ func mcValidateMetadata(metadata any) (map[string]any, error) {
 }
 
 // mcRefuseThread is the message-thread refusal for a provider without server-side threads (Bedrock).
-func mcRefuseThread(thread any) error {
+// With drop a new thread is served without one; a thread to continue is always refused.
+func mcRefuseThread(thread any, drop bool) error {
 	if thread == nil {
 		return nil
 	}
@@ -176,6 +182,9 @@ func mcRefuseThread(thread any) error {
 		return mcError(http.StatusNotFound, "litellm.NotFoundError: BedrockException - "+mcThreadErrorBody("not_found_error",
 			"message threads are not supported for provider bedrock, so this thread cannot be continued. Send the full conversation to start over",
 			"thread_not_found"))
+	}
+	if drop {
+		return nil
 	}
 	return mcError(http.StatusBadRequest, "litellm.BadRequestError: BedrockException - "+mcThreadErrorBody("invalid_request_error",
 		"message threads are not supported for provider bedrock. Send the request without thread, or set drop_params to serve it without a server-side thread",
@@ -237,6 +246,21 @@ func mcRefuseAudioOutput(body map[string]any, model string) error {
 		"If %s can return audio, call /v1/chat/completions to get it.", model, named, named, model))
 }
 
+// mcDropAudioOutput takes the audio output a request asks for out of it.
+func mcDropAudioOutput(body map[string]any) {
+	delete(body, "audio")
+	modalities, ok := body["modalities"].([]any)
+	if !ok {
+		return
+	}
+	kept := slices.DeleteFunc(slices.Clone(modalities), func(m any) bool { return m == "audio" })
+	if len(kept) == 0 {
+		delete(body, "modalities")
+		return
+	}
+	body["modalities"] = kept
+}
+
 // mcMCPServerNames is _mcp_server_names.
 func mcMCPServerNames(servers any) []string {
 	if !pyvalue.Truthy(servers) {
@@ -260,7 +284,7 @@ func mcMCPServerNames(servers any) []string {
 
 // mcPrepareCompletion is the chat handler (async_anthropic_messages_handler and _prepare_completion_kwargs): the
 // client's compaction history applied, then the request translated and the extra fields forwarded.
-func mcPrepareCompletion(body map[string]any, messages []any, system any, metadata map[string]any, model string) (map[string]any, error) {
+func mcPrepareCompletion(body map[string]any, messages []any, system any, metadata map[string]any, model string, drop bool) (map[string]any, error) {
 	if msg := mcMalformedTextError(messages); msg != "" {
 		return nil, mcBadRequest(msg)
 	}
@@ -270,7 +294,7 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 	}
 
 	tools := body["tools"]
-	if names := mcMCPServerNames(body["mcp_servers"]); len(names) > 0 {
+	if names := mcMCPServerNames(body["mcp_servers"]); len(names) > 0 && !drop {
 		quoted := make([]string, len(names))
 		for i, n := range names {
 			quoted[i] = "`" + n + "`"
@@ -313,7 +337,7 @@ func mcPrepareCompletion(body map[string]any, messages []any, system any, metada
 		request["output_config"] = v
 	}
 
-	chat, err := mcTranslateRequest(request)
+	chat, err := mcTranslateRequest(request, drop)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +404,7 @@ func mcChatTargetReasoning(chat map[string]any, thinking any) {
 }
 
 // mcTranslateRequest is translate_completion_input_params_with_tool_mapping and translate_anthropic_to_openai.
-func mcTranslateRequest(request map[string]any) (map[string]any, error) {
+func mcTranslateRequest(request map[string]any, drop bool) (map[string]any, error) {
 	model, _ := request["model"].(string)
 	messages, _ := request["messages"].([]any)
 	if len(messages) == 0 {
@@ -404,7 +428,7 @@ func mcTranslateRequest(request map[string]any) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	if err := mcTranslateThinking(request, chat, model); err != nil {
+	if err := mcTranslateThinking(request, chat, model, drop); err != nil {
 		return nil, err
 	}
 	translated, err := mcTranslateMessages(messages, model, request["thinking"])
@@ -775,7 +799,7 @@ func mcEffortWithinThinkingBudget(outputEffort any, budget string) string {
 }
 
 // mcTranslateThinking is _translate_thinking_to_openai for a Bedrock target.
-func mcTranslateThinking(request, chat map[string]any, model string) error {
+func mcTranslateThinking(request, chat map[string]any, model string, drop bool) error {
 	outputConfig, _ := request["output_config"].(map[string]any)
 	var outputEffort any
 	if outputConfig != nil {
@@ -813,7 +837,7 @@ func mcTranslateThinking(request, chat map[string]any, model string) error {
 	reasoningEffort := declared
 	if reasoningEffort == nil && pyvalue.Truthy(thinking) {
 		budget, err := mcThinkingToReasoningEffort(thinking)
-		if err != nil {
+		if err != nil && !drop {
 			return err
 		}
 		if effort := mcEffortWithinThinkingBudget(outputEffort, budget); effort != "" {

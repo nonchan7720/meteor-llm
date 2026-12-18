@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
@@ -130,7 +132,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 			if c.Header != nil {
 				header.Set("Anthropic-Beta", *c.Header)
 			}
-			got, err := InvokeRequest(c.Model, pyvalue.Map(pyvalue.Clone(c.Body)), header)
+			got, err := InvokeRequest(c.Model, pyvalue.Map(pyvalue.Clone(c.Body)), header, translate.RequestOptions{})
 			if c.Error != nil {
 				var he *hook.HTTPError
 				if !errors.As(err, &he) {
@@ -224,7 +226,7 @@ func TestRequestKeepsCacheTTL(t *testing.T) {
 		"system":     []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h", "scope": "global"}}},
 		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
 	}
-	got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+	got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +243,7 @@ func TestRequestWithoutMaxTokens(t *testing.T) {
 		if maxTokens == nil {
 			body["max_tokens"] = nil
 		}
-		_, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{})
+		_, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{})
 		e, ok := errors.AsType[*hook.HTTPError](err)
 		if !ok || e.StatusCode != http.StatusBadRequest || e.Detail != "anthropic_messages: Missing required parameter: 'max_tokens'." {
 			t.Errorf("max_tokens %v: %v", maxTokens, err)

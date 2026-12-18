@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
@@ -67,14 +68,13 @@ func rbSupportedChatParams(model string) []string {
 	return append(params, "service_tier")
 }
 
-// rbCheckSupportedParams is get_optional_params' _check_valid_arg without drop_params.
-func rbCheckSupportedParams(model string, chat map[string]any) error {
-	return CheckSupportedParams("anthropic", model, chat, rbSupportedChatParams(model))
-}
-
-// CheckSupportedParams is get_optional_params' _check_valid_arg without drop_params: the chat
-// parameters of the pivot request the provider's model does not support are refused.
-func CheckSupportedParams(provider, model string, chat map[string]any, supported []string) error {
+// CheckSupportedParams refuses the chat parameters of the pivot request the provider's model does
+// not support, or, with opts.DropParams, takes them out of chat.
+func CheckSupportedParams(provider, model string, chat map[string]any, supported []string, opts translate.RequestOptions) error {
+	if opts.DropParams {
+		chatparams.DropUnsupported(chat, supported)
+		return nil
+	}
 	if msg := chatparams.Unsupported(provider, model, chat, supported); msg != "" {
 		return rbInvalidRequest(msg, "")
 	}
@@ -110,8 +110,8 @@ func rbWillThink(model string, chat map[string]any) bool {
 }
 
 // rbMapAnthropicParams maps the chat parameters to the Anthropic request's optional parameters.
-func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, error) {
-	if err := rbCheckSupportedParams(model, chat); err != nil {
+func rbMapAnthropicParams(model string, chat map[string]any, opts translate.RequestOptions) (map[string]any, error) {
+	if err := CheckSupportedParams("anthropic", model, chat, rbSupportedChatParams(model), opts); err != nil {
 		return nil, err
 	}
 	optional := map[string]any{}
@@ -142,13 +142,14 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 		case "tool_choice", "parallel_tool_calls":
 			choice := rbMapToolChoice(chat["tool_choice"], chat["parallel_tool_calls"])
 			if choice != nil {
-				if err := rbCheckForcedToolChoice(model, choice); err != nil {
+				choice, err := rbForcedToolChoice(model, choice, opts.DropParams)
+				if err != nil {
 					return nil, err
 				}
 				optional["tool_choice"] = choice
 			}
 		case "temperature", "top_p":
-			if err := rbApplySamplingParam(optional, model, param, value); err != nil {
+			if err := rbApplySamplingParam(optional, model, param, value); err != nil && !opts.DropParams {
 				return nil, err
 			}
 		case "response_format":
@@ -225,6 +226,9 @@ func rbMapAnthropicParams(model string, chat map[string]any) (map[string]any, er
 				continue
 			}
 			mapped, known := rbServiceTiers[tier]
+			if !known && opts.DropParams {
+				continue
+			}
 			if !known {
 				return nil, rbInvalidRequest(model+" does not support service_tier="+pyvalue.PyRepr(tier)+
 					". Anthropic accepts 'auto', 'standard_only', or OpenAI's 'default' (sent as 'standard_only'). "+
@@ -322,13 +326,22 @@ func rbMapToolChoice(choice, parallel any) map[string]any {
 	return out
 }
 
-func rbCheckForcedToolChoice(model string, choice map[string]any) error {
-	if (choice["type"] == "any" || choice["type"] == "tool") && rbForcedToolUseUnsupported(model) {
-		return rbInvalidRequest(model+" does not support forced tool use (tool_choice='required' or a named tool). "+
-			"Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set "+
-			"`litellm.drop_params = True` to downgrade to 'auto' automatically.", "tool_choice")
+// rbForcedToolChoice refuses a choice that forces tool use on a model that cannot, or with drop
+// downgrades it to auto.
+func rbForcedToolChoice(model string, choice map[string]any, drop bool) (map[string]any, error) {
+	if (choice["type"] != "any" && choice["type"] != "tool") || !rbForcedToolUseUnsupported(model) {
+		return choice, nil
 	}
-	return nil
+	if drop {
+		auto := map[string]any{"type": "auto"}
+		if v, ok := choice["disable_parallel_tool_use"]; ok {
+			auto["disable_parallel_tool_use"] = v
+		}
+		return auto, nil
+	}
+	return nil, rbInvalidRequest(model+" does not support forced tool use (tool_choice='required' or a named tool). "+
+		"Use tool_choice='auto' and tell the model in the prompt when to call the tool, or set "+
+		"`litellm.drop_params = True` to downgrade to 'auto' automatically.", "tool_choice")
 }
 
 // rbMapReasoningEffort is _map_reasoning_effort: the Anthropic thinking parameter for an effort.

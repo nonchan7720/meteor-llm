@@ -26,7 +26,7 @@ func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel s
 	req = pyvalue.CloneObject(req)
 	upstreamModel := pyvalue.TextOr(resp["model"], requestModel)
 	var ctx rbResponseContext
-	if built, err := rbBuildRequest(req, upstreamModel); err == nil {
+	if built, err := rbBuildRequest(req, upstreamModel, rbAnsweredRequest); err == nil {
 		ctx = built.rbResponseContext
 	}
 	result, err := rbFromAnthropicResponse(resp, ctx)

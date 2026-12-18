@@ -17,11 +17,12 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
-var proxyOnlyFields = []string{"guardrails", "litellm_metadata"}
+var proxyOnlyFields = []string{"guardrails", "litellm_metadata", "drop_params"}
 
 // maxErrorBody is the most of a provider's error response that is read.
 const maxErrorBody = 1 << 20
@@ -152,6 +153,17 @@ func (c *call) preCall(ctx context.Context) error {
 	return nil
 }
 
+// dropsParams is whether the call is sent without the parameters the provider has no equivalent
+// for, instead of being refused.
+func (c *call) dropsParams() bool {
+	var requested *bool
+	if v, ok := c.req.Body["drop_params"]; ok {
+		on, _ := llm.ParseFlag(v)
+		requested = &on
+	}
+	return c.deployment.DropParams.For(requested, llm.IsCodingAgent(c.in.Header.Get("User-Agent")))
+}
+
 // upstreamBody is the request as the provider gets it.
 func (c *call) upstreamBody() ([]byte, error) {
 	body := maps.Clone(c.req.Body)
@@ -160,7 +172,7 @@ func (c *call) upstreamBody() ([]byte, error) {
 	}
 	body["model"] = c.deployment.UpstreamModel
 	if c.bridge != nil {
-		translated, err := c.bridge.request(body, c.deployment.UpstreamModel)
+		translated, err := c.bridge.request(body, c.deployment.UpstreamModel, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
 		}
@@ -187,6 +199,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Header:     forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header),
 		Body:       body,
 		Stream:     c.req.Stream,
+		DropParams: c.dropsParams(),
 	}
 	moderations := c.moderations()
 	if len(moderations) == 0 {

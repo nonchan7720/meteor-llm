@@ -14,7 +14,7 @@ type bridge struct {
 	// path is the upstream path of the other API.
 	path string
 	// request translates the client's body for the upstream model.
-	request func(body map[string]any, model string) (map[string]any, error)
+	request func(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error)
 	// response translates the upstream response for the client; req is the client's body, model the
 	// model it names and upstream the deployment's.
 	response func(resp, req map[string]any, model, upstream string) (map[string]any, error)
@@ -26,6 +26,11 @@ type bridge struct {
 	// upstream's.
 	upstreamError func(status int, body string) (int, string)
 }
+
+// answeredRequest are the options a request that was answered is translated again with, to read its
+// response: dropping parameters changes only requests that are refused otherwise, so they translate
+// every request that was sent as it was sent.
+var answeredRequest = translate.RequestOptions{DropParams: true}
 
 // bridges are the translations by the client's call type and the deployment's provider.
 var bridges = map[hook.CallType]map[llm.Provider]*bridge{
