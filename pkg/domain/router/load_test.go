@@ -37,7 +37,7 @@ func TestLeastBusyPicksTheFirstIdle(t *testing.T) {
 		if res.Deployment.ID != "a" {
 			t.Fatalf("picked %s, want a", res.Deployment.ID)
 		}
-		res.Done()
+		res.Done(router.Outcome{})
 	}
 }
 
@@ -53,8 +53,8 @@ func TestLeastBusyPassesOverTheBusy(t *testing.T) {
 			first = res
 		}
 	}
-	first.Done()
-	first.Done() // a second Done changes nothing
+	first.Done(router.Outcome{})
+	first.Done(router.Outcome{}) // a second Done changes nothing
 	picked = append(picked, served(t, r, router.Call{Group: "g"}).Deployment.ID)
 	// a has 2 in flight and b 1, then a's first is done: a tie, which goes to a
 	if !slices.Equal(picked, []string{"a", "b", "a", "a"}) {
@@ -121,7 +121,7 @@ func TestMaxParallelRequests(t *testing.T) {
 	if len(c.slept) != 0 {
 		t.Errorf("slept %v", c.slept)
 	}
-	first.Done()
+	first.Done(router.Outcome{})
 	if res := served(t, r, router.Call{Group: "g"}); res.Deployment.ID != "a" {
 		t.Errorf("picked %q after the first call was done", res.Deployment.ID)
 	}
@@ -194,9 +194,9 @@ func TestLeastBusyRetriesAFullDeploymentElsewhere(t *testing.T) {
 	if len(c.slept) != 1 || c.slept[0] != 0 {
 		t.Errorf("slept %v, want one retry at once", c.slept)
 	}
-	res.Done()
-	first.Done()
-	second.Done()
+	res.Done(router.Outcome{})
+	first.Done(router.Outcome{})
+	second.Done(router.Outcome{})
 	if res := served(t, r, router.Call{Group: "g"}); res.Deployment.ID != "a" {
 		t.Errorf("picked %s once idle, want a: it is not cooling down", res.Deployment.ID)
 	}

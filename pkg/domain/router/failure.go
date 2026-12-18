@@ -25,6 +25,11 @@ type Failure struct {
 	// unsent is a call refused before it reached the deployment: it says nothing of the
 	// deployment's health.
 	unsent bool
+	// hopeless is a failure no retry within the group serves; a fallback may.
+	hopeless bool
+	// routerCooldown is a deployment the router refused for its own limit: it cools down for the
+	// router's cooldown_time, whatever wait the failure asks for.
+	routerCooldown bool
 }
 
 // classParents are LiteLLM's exception hierarchy (litellm/exceptions.py over the openai SDK's): the
@@ -125,6 +130,12 @@ func FailureOf(err error) Failure {
 	}
 	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
 		return Failure{final: true}
+	}
+	if e, ok := errors.AsType[*LimitError](err); ok {
+		return Failure{
+			Status: e.StatusCode, Class: llm.StatusClass(e.StatusCode), RetryAfter: e.RetryAfter,
+			hopeless: e.hopeless, routerCooldown: e.cools,
+		}
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
 		f := Failure{Status: e.StatusCode, Class: e.Class}

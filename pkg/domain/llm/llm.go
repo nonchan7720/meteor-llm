@@ -75,8 +75,12 @@ type Deployment struct {
 
 // Routing are a deployment's router settings (LiteLLM's litellm_params and model_info).
 type Routing struct {
-	// Weight, RPM and TPM weigh the deployment in simple-shuffle, in that order of precedence.
-	Weight, RPM, TPM float64
+	// Weight weighs the deployment in simple-shuffle.
+	Weight float64
+	// RPM and TPM are the deployment's requests and tokens per minute: simple-shuffle weighs by
+	// them when no deployment has a weight, latency- and usage-based routing hold the deployment
+	// to them. Nil for unset.
+	RPM, TPM *float64
 	// Order is the deployment's priority tier: the lowest order present is picked first, the next
 	// ones serve as fallbacks. Nil for none.
 	Order *int

@@ -32,11 +32,36 @@ type RouterSettings struct {
 	RetryPolicy            map[string]int            `yaml:"retry_policy"`
 	ModelGroupRetryPolicy  map[string]map[string]int `yaml:"model_group_retry_policy"`
 	AllowedFailsPolicy     map[string]int            `yaml:"allowed_fails_policy"`
+	// RoutingStrategyArgs tune latency- and usage-based routing.
+	RoutingStrategyArgs RoutingStrategyArgs `yaml:"routing_strategy_args"`
 	// DefaultMaxParallelRequests bounds the calls in flight of a deployment with no limit of its own.
 	DefaultMaxParallelRequests *int `yaml:"default_max_parallel_requests"`
 	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
 	FallbackOnUnsupportedParams *bool          `yaml:"fallback_on_unsupported_params"`
 	Unsupported                 map[string]any `yaml:",inline"`
+}
+
+// RoutingStrategyArgs are LiteLLM's RoutingArgs. Like LiteLLM, the proxy ignores any other key.
+type RoutingStrategyArgs struct {
+	TTL                 Number         `yaml:"ttl"`
+	LowestLatencyBuffer Number         `yaml:"lowest_latency_buffer"`
+	MaxLatencyListSize  int            `yaml:"max_latency_list_size"`
+	TTFTPercentile      *float64       `yaml:"ttft_percentile"`
+	Ignored             map[string]any `yaml:",inline"`
+}
+
+// args are the routing_strategy_args as the router reads them.
+func (a RoutingStrategyArgs) args() (router.StrategyArgs, error) {
+	out := router.StrategyArgs{
+		TTL: seconds(a.TTL), LowestLatencyBuffer: float64(a.LowestLatencyBuffer), MaxLatencyListSize: a.MaxLatencyListSize,
+	}
+	if p := a.TTFTPercentile; p != nil {
+		if *p <= 0 || *p > 1 {
+			return out, fmt.Errorf("router_settings.routing_strategy_args.ttft_percentile %v is not in (0, 1]", *p)
+		}
+		out.TTFTPercentile = *p
+	}
+	return out, nil
 }
 
 // Router are the router's settings: router_settings, then litellm_settings, then LiteLLM's defaults.
@@ -71,6 +96,11 @@ func (c *Config) Router() (router.Settings, error) {
 		s.FallbackOnUnsupportedParams = *rs.FallbackOnUnsupportedParams
 	}
 	var errs []error
+	args, err := rs.RoutingStrategyArgs.args()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	s.StrategyArgs = args
 	list := func(name string, vs ...[]any) router.FallbackList {
 		for _, v := range vs {
 			if v == nil {
@@ -87,7 +117,6 @@ func (c *Config) Router() (router.Settings, error) {
 	s.Fallbacks = list("fallbacks", rs.Fallbacks, ls.Fallbacks).WithDefaults(*firstSet(&rs.DefaultFallbacks, &ls.DefaultFallbacks))
 	s.ContextWindowFallbacks = list("context_window_fallbacks", rs.ContextWindowFallbacks, ls.ContextWindowFallbacks)
 	s.ContentPolicyFallbacks = list("content_policy_fallbacks", rs.ContentPolicyFallbacks, ls.ContentPolicyFallbacks)
-	var err error
 	if s.AllowedFailsPolicy, err = countsOf("router_settings.allowed_fails_policy", rs.AllowedFailsPolicy, router.AllowedFailsFields()); err != nil {
 		errs = append(errs, err)
 	}
@@ -185,8 +214,12 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 	}
 	p, info := m.LiteLLMParams, m.ModelInfo
 	r.Weight, _ = num("weight", p.Weight)
-	r.RPM, _ = num("rpm", p.RPM, info["rpm"])
-	r.TPM, _ = num("tpm", p.TPM, info["tpm"])
+	if n, ok := num("rpm", p.RPM, info["rpm"]); ok {
+		r.RPM = &n
+	}
+	if n, ok := num("tpm", p.TPM, info["tpm"]); ok {
+		r.TPM = &n
+	}
 	if o, ok := num("order", p.Order, info["order"]); ok {
 		if o != math.Trunc(o) {
 			errs = append(errs, fmt.Errorf("order %v: not a whole number", o))

@@ -63,8 +63,12 @@ func coolable(f Failure) bool {
 }
 
 // cooldownTime is how long the deployment sits out: its model_info's cooldown_time, else the
-// request's, else its litellm_params', else what the provider asked for, else the router's.
+// request's, else its litellm_params', else what the provider asked for, else the router's. A
+// deployment the router refused for its own limit sits out the router's.
 func (r *Router) cooldownTime(d llm.Deployment, f Failure, call *time.Duration) time.Duration {
+	if f.routerCooldown {
+		return r.settings.CooldownTime
+	}
 	for _, c := range []*time.Duration{d.Routing.CooldownTime, call, d.Routing.ParamsCooldownTime} {
 		if c != nil {
 			return *c

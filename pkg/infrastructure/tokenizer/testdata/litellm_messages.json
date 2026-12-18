@@ -1,0 +1,3572 @@
+[
+ {
+  "name": "png 800x600",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "png 4000x1000",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAD6AAAAPoCAIAAAAAAAAAAAAAAA==",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "png 100x3000",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAu4CAIAAAAAAAAAAAAAAA==",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "png zero width",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAAAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "png truncated",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyA=",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "gif 100x50",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "R0lGODlhZAAyAAAAAAAAAAAA",
+       "media_type": "image/gif"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 263
+ },
+ {
+  "name": "jpeg 1024x768",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/xAAFAAAA///AABEIAwAEAAMAAAAAAAAAAAD/2Q==",
+       "media_type": "image/jpeg"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "jpeg after a comment",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "/9j/4AAQSkZJRgABAQAAAQABAAD//gAGYWJjZP/EAAUAAAD//8AAEQgH0AfQAwAAAAAAAAAAAP/Z",
+       "media_type": "image/jpeg"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "jpeg truncated",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "/9j/4AAQSkZJRgABAQAAAQABAAD/xAAFAAAA///A",
+       "media_type": "image/jpeg"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "webp vp8x 1920x1080",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "UklGRgAAAABXRUJQVlA4WAoAAAAAAAAAfwcANwQAAAAAAA==",
+       "media_type": "image/webp"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 1113
+ },
+ {
+  "name": "webp vp8 640x480",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "UklGRgAAAABXRUJQVlA4IAoAAAAAAAAAAACAAuABAAAAAA==",
+       "media_type": "image/webp"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 433
+ },
+ {
+  "name": "webp vp8l 300x200",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "UklGRgAAAABXRUJQVlA4TAoAAAAvK8ExAAAAAAA=",
+       "media_type": "image/webp"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 263
+ },
+ {
+  "name": "webp other chunk",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "UklGRgAAAABXRUJQQUxQSAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+       "media_type": "image/webp"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 263
+ },
+ {
+  "name": "heic",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "AAAAGGZ0eXBoZWljAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+       "media_type": "image/heic"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 with a newline",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0K\nGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 without padding",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAHg",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 with an extra pad",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA===",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "no media type",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "empty media type",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "media_type": ""
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "other media type",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "media_type": "application/octet-stream"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "empty data",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "url image",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "url",
+       "url": "https://example.com/a.png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "file image",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "file",
+       "file_id": "file_1"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "image without a source",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image source without a type",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "document text",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "title": "Report",
+      "context": "Quarterly numbers",
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": "Sales went up by ten percent."
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 19
+ },
+ {
+  "name": "document content string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "content",
+       "content": "Some content here."
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 12
+ },
+ {
+  "name": "document content blocks",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "content",
+       "content": [
+        {
+         "type": "text",
+         "text": "first"
+        },
+        {
+         "type": "image",
+         "source": {
+          "type": "base64",
+          "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+          "media_type": "image/png"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 774
+ },
+ {
+  "name": "document pdf",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "title": "Paper",
+      "source": {
+       "type": "base64",
+       "media_type": "application/pdf",
+       "data": "bm90IGEgcGRm"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 94
+ },
+ {
+  "name": "document url",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "url",
+       "url": "https://example.com/a.pdf"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "document file",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "file",
+       "file_id": "file_1"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "document other source",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "other"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "document without a source",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "title": "x"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "web search",
+  "messages": [
+   {
+    "role": "user",
+    "content": "weather?"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "server_tool_use",
+      "id": "s1",
+      "name": "web_search",
+      "input": {
+       "query": "tokyo weather"
+      }
+     },
+     {
+      "type": "web_search_tool_result",
+      "tool_use_id": "s1",
+      "content": [
+       {
+        "type": "web_search_result",
+        "url": "https://example.com",
+        "title": "Weather",
+        "encrypted_content": "abc",
+        "page_age": "1 day"
+       },
+       {
+        "type": "web_search_result",
+        "url": "https://example.org",
+        "title": "Forecast",
+        "snippet": "Sunny all day"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "It is sunny."
+     }
+    ]
+   }
+  ],
+  "tokens": 41
+ },
+ {
+  "name": "web search error",
+  "messages": [
+   {
+    "role": "user",
+    "content": "weather?"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_search_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_search_tool_result_error",
+       "error_code": "max_uses_exceeded"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 18
+ },
+ {
+  "name": "web fetch",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 18
+ },
+ {
+  "name": "code execution",
+  "messages": [
+   {
+    "role": "user",
+    "content": "run"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "server_tool_use",
+      "id": "s1",
+      "name": "code_execution",
+      "input": {
+       "code": "print(1)"
+      }
+     },
+     {
+      "type": "code_execution_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "code_execution_result",
+       "stdout": "1\n",
+       "stderr": "",
+       "return_code": 0,
+       "content": [
+        {
+         "type": "code_execution_output",
+         "file_id": "f1"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 25
+ },
+ {
+  "name": "bash code execution",
+  "messages": [
+   {
+    "role": "user",
+    "content": "run"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "bash_code_execution_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "bash_code_execution_result",
+       "stdout": "ok",
+       "stderr": "warn",
+       "return_code": 0,
+       "content": []
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 14
+ },
+ {
+  "name": "text editor",
+  "messages": [
+   {
+    "role": "user",
+    "content": "edit"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text_editor_code_execution_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "text_editor_code_execution_str_replace_result",
+       "lines": [
+        "a",
+        "b"
+       ],
+       "new_lines": 1
+      }
+     },
+     {
+      "type": "text_editor_code_execution_tool_result",
+      "tool_use_id": "s2",
+      "content": {
+       "type": "text_editor_code_execution_tool_result_error",
+       "error_code": "unavailable",
+       "error_message": "no file"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 18
+ },
+ {
+  "name": "encrypted code execution",
+  "messages": [
+   {
+    "role": "user",
+    "content": "run"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "code_execution_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "encrypted_code_execution_result",
+       "stderr": "e",
+       "content": [],
+       "encrypted_stdout": "zz"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 13
+ },
+ {
+  "name": "server result with a text block",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "text",
+       "text": "nope"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "server result with a tool result",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "mcp_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "tool_result",
+       "tool_use_id": "t",
+       "content": "inner"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 13
+ },
+ {
+  "name": "mcp",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "mcp_tool_use",
+      "id": "m1",
+      "name": "lookup",
+      "server_name": "srv",
+      "input": {
+       "q": "a"
+      }
+     },
+     {
+      "type": "mcp_tool_result",
+      "tool_use_id": "m1",
+      "is_error": false,
+      "content": [
+       {
+        "type": "text",
+        "text": "found it"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tokens": 21
+ },
+ {
+  "name": "tool use with a caller",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "t1",
+      "name": "get",
+      "input": {
+       "a": 1.5,
+       "b": true,
+       "c": null,
+       "d": "日本"
+      },
+      "caller": {
+       "type": "code_execution_20250825",
+       "tool_id": "s1"
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 57
+ },
+ {
+  "name": "tool result with an image",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "t1",
+      "name": "shot",
+      "input": {}
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "is_error": true,
+      "content": [
+       {
+        "type": "text",
+        "text": "here"
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+         "media_type": "image/png"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tokens": 784
+ },
+ {
+  "name": "tool result with a number",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "content": 42
+     }
+    ]
+   }
+  ],
+  "tokens": 7
+ },
+ {
+  "name": "tool result with a dict",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "content": {
+       "k": "v",
+       "n": [
+        1,
+        2
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 22
+ },
+ {
+  "name": "search result",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "search_result",
+      "source": "https://example.com",
+      "title": "Doc",
+      "content": [
+       {
+        "type": "text",
+        "text": "result text"
+       }
+      ],
+      "citations": {
+       "enabled": true
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 14
+ },
+ {
+  "name": "tool additions",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_reference",
+       "name": "get_weather"
+      }
+     },
+     {
+      "type": "tool_removal",
+      "tool": {
+       "type": "mcp_tool_reference",
+       "server_name": "srv",
+       "name": "lookup"
+      }
+     },
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "mcp_toolset_reference",
+       "server_name": "srv"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 13
+ },
+ {
+  "name": "tool addition without a name",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_reference"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "tool reference",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_reference",
+      "tool_name": "get_weather"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 10
+ },
+ {
+  "name": "text not a string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": 123
+     },
+     {
+      "type": "text",
+      "text": false
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 9
+ },
+ {
+  "name": "redacted thinking and compaction",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "redacted_thinking",
+      "data": "zz"
+     },
+     {
+      "type": "compaction",
+      "content": "summary of before"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 11
+ },
+ {
+  "name": "unknown block",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "container_upload",
+      "file_id": "f"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "url data image",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "url",
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "url not a string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "url",
+       "url": 123
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "url empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "url",
+       "url": ""
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "document url data image",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "url",
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "document title not a string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "title": 5,
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": "x"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "document context a list",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "context": [
+       "x"
+      ],
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": "x"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "document title zero",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "title": 0,
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": "x"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 9
+ },
+ {
+  "name": "document content a dict",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "content",
+       "content": {
+        "hello": 1,
+        "world": 2
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 10
+ },
+ {
+  "name": "document text data a list",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": []
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 8
+ },
+ {
+  "name": "document text data a dict",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": {}
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 8
+ },
+ {
+  "name": "document text data a number",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": 5
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "document text data empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "document",
+      "source": {
+       "type": "text",
+       "media_type": "text/plain",
+       "data": ""
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 8
+ },
+ {
+  "name": "fetched document without a media type",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "data": "page text"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document of html",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/html",
+         "data": "page text"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document with a number title",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "title": 5,
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document with a title",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "title": "Page",
+        "context": "web",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "citations": {
+         "enabled": true
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 20
+ },
+ {
+  "name": "fetched document with citations yes",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "citations": {
+         "enabled": "yes"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 18
+ },
+ {
+  "name": "fetched document with citations maybe",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "citations": {
+         "enabled": "maybe"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document with citations null",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "citations": null
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 18
+ },
+ {
+  "name": "fetched document with citations empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "citations": {}
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document with a string cache control",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "text",
+         "media_type": "text/plain",
+         "data": "page text"
+        },
+        "cache_control": "x"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document of a pdf",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "base64",
+         "media_type": "application/pdf",
+         "data": "bm90IGEgcGRm"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 101
+ },
+ {
+  "name": "fetched document of base64 without a media type",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "base64",
+         "data": "eA=="
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document by url",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "url",
+         "url": "https://example.com/a.pdf"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 101
+ },
+ {
+  "name": "fetched document by a number url",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "url",
+         "url": 5
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document by file",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "file",
+         "file_id": "f"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 101
+ },
+ {
+  "name": "fetched document of content",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "content",
+         "content": [
+          {
+           "type": "text",
+           "text": "one"
+          },
+          {
+           "type": "image",
+           "source": {
+            "type": "base64",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+            "media_type": "image/png"
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 782
+ },
+ {
+  "name": "fetched document of content with thinking",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "content",
+         "content": [
+          {
+           "type": "thinking",
+           "thinking": "x"
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document of content with a bad image",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "content",
+         "content": [
+          {
+           "type": "image",
+           "source": {
+            "type": "base64",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+           }
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "fetched document of other source",
+  "messages": [
+   {
+    "role": "user",
+    "content": "read"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "s1",
+      "content": {
+       "type": "web_fetch_result",
+       "url": "https://example.com",
+       "content": {
+        "type": "document",
+        "source": {
+         "type": "other"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "server content nested 99 deep",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_search_tool_result",
+      "content": {
+       "type": "web_search_tool_result",
+       "content": {
+        "type": "web_search_tool_result",
+        "content": {
+         "type": "web_search_tool_result",
+         "content": {
+          "type": "web_search_tool_result",
+          "content": {
+           "type": "web_search_tool_result",
+           "content": {
+            "type": "web_search_tool_result",
+            "content": {
+             "type": "web_search_tool_result",
+             "content": {
+              "type": "web_search_tool_result",
+              "content": {
+               "type": "web_search_tool_result",
+               "content": {
+                "type": "web_search_tool_result",
+                "content": {
+                 "type": "web_search_tool_result",
+                 "content": {
+                  "type": "web_search_tool_result",
+                  "content": {
+                   "type": "web_search_tool_result",
+                   "content": {
+                    "type": "web_search_tool_result",
+                    "content": {
+                     "type": "web_search_tool_result",
+                     "content": {
+                      "type": "web_search_tool_result",
+                      "content": {
+                       "type": "web_search_tool_result",
+                       "content": {
+                        "type": "web_search_tool_result",
+                        "content": {
+                         "type": "web_search_tool_result",
+                         "content": {
+                          "type": "web_search_tool_result",
+                          "content": {
+                           "type": "web_search_tool_result",
+                           "content": {
+                            "type": "web_search_tool_result",
+                            "content": {
+                             "type": "web_search_tool_result",
+                             "content": {
+                              "type": "web_search_tool_result",
+                              "content": {
+                               "type": "web_search_tool_result",
+                               "content": {
+                                "type": "web_search_tool_result",
+                                "content": {
+                                 "type": "web_search_tool_result",
+                                 "content": {
+                                  "type": "web_search_tool_result",
+                                  "content": {
+                                   "type": "web_search_tool_result",
+                                   "content": {
+                                    "type": "web_search_tool_result",
+                                    "content": {
+                                     "type": "web_search_tool_result",
+                                     "content": {
+                                      "type": "web_search_tool_result",
+                                      "content": {
+                                       "type": "web_search_tool_result",
+                                       "content": {
+                                        "type": "web_search_tool_result",
+                                        "content": {
+                                         "type": "web_search_tool_result",
+                                         "content": {
+                                          "type": "web_search_tool_result",
+                                          "content": {
+                                           "type": "web_search_tool_result",
+                                           "content": {
+                                            "type": "web_search_tool_result",
+                                            "content": {
+                                             "type": "web_search_tool_result",
+                                             "content": {
+                                              "type": "web_search_tool_result",
+                                              "content": {
+                                               "type": "web_search_tool_result",
+                                               "content": {
+                                                "type": "web_search_tool_result",
+                                                "content": {
+                                                 "type": "web_search_tool_result",
+                                                 "content": {
+                                                  "type": "web_search_tool_result",
+                                                  "content": {
+                                                   "type": "web_search_tool_result",
+                                                   "content": {
+                                                    "type": "web_search_tool_result",
+                                                    "content": {
+                                                     "type": "web_search_tool_result",
+                                                     "content": {
+                                                      "type": "web_search_tool_result",
+                                                      "content": {
+                                                       "type": "web_search_tool_result",
+                                                       "content": {
+                                                        "type": "web_search_tool_result",
+                                                        "content": {
+                                                         "type": "web_search_tool_result",
+                                                         "content": {
+                                                          "type": "web_search_tool_result",
+                                                          "content": {
+                                                           "type": "web_search_tool_result",
+                                                           "content": {
+                                                            "type": "web_search_tool_result",
+                                                            "content": {
+                                                             "type": "web_search_tool_result",
+                                                             "content": {
+                                                              "type": "web_search_tool_result",
+                                                              "content": {
+                                                               "type": "web_search_tool_result",
+                                                               "content": {
+                                                                "type": "web_search_tool_result",
+                                                                "content": {
+                                                                 "type": "web_search_tool_result",
+                                                                 "content": {
+                                                                  "type": "web_search_tool_result",
+                                                                  "content": {
+                                                                   "type": "web_search_tool_result",
+                                                                   "content": {
+                                                                    "type": "web_search_tool_result",
+                                                                    "content": {
+                                                                     "type": "web_search_tool_result",
+                                                                     "content": {
+                                                                      "type": "web_search_tool_result",
+                                                                      "content": {
+                                                                       "type": "web_search_tool_result",
+                                                                       "content": {
+                                                                        "type": "web_search_tool_result",
+                                                                        "content": {
+                                                                         "type": "web_search_tool_result",
+                                                                         "content": {
+                                                                          "type": "web_search_tool_result",
+                                                                          "content": {
+                                                                           "type": "web_search_tool_result",
+                                                                           "content": {
+                                                                            "type": "web_search_tool_result",
+                                                                            "content": {
+                                                                             "type": "web_search_tool_result",
+                                                                             "content": {
+                                                                              "type": "web_search_tool_result",
+                                                                              "content": {
+                                                                               "type": "web_search_tool_result",
+                                                                               "content": {
+                                                                                "type": "web_search_tool_result",
+                                                                                "content": {
+                                                                                 "type": "web_search_tool_result",
+                                                                                 "content": {
+                                                                                  "type": "web_search_tool_result",
+                                                                                  "content": {
+                                                                                   "type": "web_search_tool_result",
+                                                                                   "content": {
+                                                                                    "type": "web_search_tool_result",
+                                                                                    "content": {
+                                                                                     "type": "web_search_tool_result",
+                                                                                     "content": {
+                                                                                      "type": "web_search_tool_result",
+                                                                                      "content": {
+                                                                                       "type": "web_search_tool_result",
+                                                                                       "content": {
+                                                                                        "type": "web_search_tool_result",
+                                                                                        "content": {
+                                                                                         "type": "web_search_tool_result",
+                                                                                         "content": {
+                                                                                          "type": "web_search_tool_result",
+                                                                                          "content": {
+                                                                                           "type": "web_search_tool_result",
+                                                                                           "content": {
+                                                                                            "type": "web_search_tool_result",
+                                                                                            "content": {
+                                                                                             "type": "web_search_tool_result",
+                                                                                             "content": {
+                                                                                              "type": "web_search_tool_result",
+                                                                                              "content": {
+                                                                                               "type": "web_search_tool_result",
+                                                                                               "content": {
+                                                                                                "type": "web_search_tool_result",
+                                                                                                "content": {
+                                                                                                 "type": "web_search_tool_result",
+                                                                                                 "content": {
+                                                                                                  "type": "web_search_tool_result",
+                                                                                                  "content": {
+                                                                                                   "type": "web_search_tool_result",
+                                                                                                   "content": {
+                                                                                                    "type": "web_search_tool_result",
+                                                                                                    "content": {
+                                                                                                     "type": "web_search_tool_result",
+                                                                                                     "content": {
+                                                                                                      "type": "web_search_tool_result",
+                                                                                                      "content": {
+                                                                                                       "type": "web_search_tool_result",
+                                                                                                       "content": {
+                                                                                                        "type": "web_search_tool_result",
+                                                                                                        "content": {
+                                                                                                         "type": "web_search_tool_result_error",
+                                                                                                         "error_code": "too_many_requests"
+                                                                                                        }
+                                                                                                       }
+                                                                                                      }
+                                                                                                     }
+                                                                                                    }
+                                                                                                   }
+                                                                                                  }
+                                                                                                 }
+                                                                                                }
+                                                                                               }
+                                                                                              }
+                                                                                             }
+                                                                                            }
+                                                                                           }
+                                                                                          }
+                                                                                         }
+                                                                                        }
+                                                                                       }
+                                                                                      }
+                                                                                     }
+                                                                                    }
+                                                                                   }
+                                                                                  }
+                                                                                 }
+                                                                                }
+                                                                               }
+                                                                              }
+                                                                             }
+                                                                            }
+                                                                           }
+                                                                          }
+                                                                         }
+                                                                        }
+                                                                       }
+                                                                      }
+                                                                     }
+                                                                    }
+                                                                   }
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 15
+ },
+ {
+  "name": "server content nested 100 deep",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_search_tool_result",
+      "content": {
+       "type": "web_search_tool_result",
+       "content": {
+        "type": "web_search_tool_result",
+        "content": {
+         "type": "web_search_tool_result",
+         "content": {
+          "type": "web_search_tool_result",
+          "content": {
+           "type": "web_search_tool_result",
+           "content": {
+            "type": "web_search_tool_result",
+            "content": {
+             "type": "web_search_tool_result",
+             "content": {
+              "type": "web_search_tool_result",
+              "content": {
+               "type": "web_search_tool_result",
+               "content": {
+                "type": "web_search_tool_result",
+                "content": {
+                 "type": "web_search_tool_result",
+                 "content": {
+                  "type": "web_search_tool_result",
+                  "content": {
+                   "type": "web_search_tool_result",
+                   "content": {
+                    "type": "web_search_tool_result",
+                    "content": {
+                     "type": "web_search_tool_result",
+                     "content": {
+                      "type": "web_search_tool_result",
+                      "content": {
+                       "type": "web_search_tool_result",
+                       "content": {
+                        "type": "web_search_tool_result",
+                        "content": {
+                         "type": "web_search_tool_result",
+                         "content": {
+                          "type": "web_search_tool_result",
+                          "content": {
+                           "type": "web_search_tool_result",
+                           "content": {
+                            "type": "web_search_tool_result",
+                            "content": {
+                             "type": "web_search_tool_result",
+                             "content": {
+                              "type": "web_search_tool_result",
+                              "content": {
+                               "type": "web_search_tool_result",
+                               "content": {
+                                "type": "web_search_tool_result",
+                                "content": {
+                                 "type": "web_search_tool_result",
+                                 "content": {
+                                  "type": "web_search_tool_result",
+                                  "content": {
+                                   "type": "web_search_tool_result",
+                                   "content": {
+                                    "type": "web_search_tool_result",
+                                    "content": {
+                                     "type": "web_search_tool_result",
+                                     "content": {
+                                      "type": "web_search_tool_result",
+                                      "content": {
+                                       "type": "web_search_tool_result",
+                                       "content": {
+                                        "type": "web_search_tool_result",
+                                        "content": {
+                                         "type": "web_search_tool_result",
+                                         "content": {
+                                          "type": "web_search_tool_result",
+                                          "content": {
+                                           "type": "web_search_tool_result",
+                                           "content": {
+                                            "type": "web_search_tool_result",
+                                            "content": {
+                                             "type": "web_search_tool_result",
+                                             "content": {
+                                              "type": "web_search_tool_result",
+                                              "content": {
+                                               "type": "web_search_tool_result",
+                                               "content": {
+                                                "type": "web_search_tool_result",
+                                                "content": {
+                                                 "type": "web_search_tool_result",
+                                                 "content": {
+                                                  "type": "web_search_tool_result",
+                                                  "content": {
+                                                   "type": "web_search_tool_result",
+                                                   "content": {
+                                                    "type": "web_search_tool_result",
+                                                    "content": {
+                                                     "type": "web_search_tool_result",
+                                                     "content": {
+                                                      "type": "web_search_tool_result",
+                                                      "content": {
+                                                       "type": "web_search_tool_result",
+                                                       "content": {
+                                                        "type": "web_search_tool_result",
+                                                        "content": {
+                                                         "type": "web_search_tool_result",
+                                                         "content": {
+                                                          "type": "web_search_tool_result",
+                                                          "content": {
+                                                           "type": "web_search_tool_result",
+                                                           "content": {
+                                                            "type": "web_search_tool_result",
+                                                            "content": {
+                                                             "type": "web_search_tool_result",
+                                                             "content": {
+                                                              "type": "web_search_tool_result",
+                                                              "content": {
+                                                               "type": "web_search_tool_result",
+                                                               "content": {
+                                                                "type": "web_search_tool_result",
+                                                                "content": {
+                                                                 "type": "web_search_tool_result",
+                                                                 "content": {
+                                                                  "type": "web_search_tool_result",
+                                                                  "content": {
+                                                                   "type": "web_search_tool_result",
+                                                                   "content": {
+                                                                    "type": "web_search_tool_result",
+                                                                    "content": {
+                                                                     "type": "web_search_tool_result",
+                                                                     "content": {
+                                                                      "type": "web_search_tool_result",
+                                                                      "content": {
+                                                                       "type": "web_search_tool_result",
+                                                                       "content": {
+                                                                        "type": "web_search_tool_result",
+                                                                        "content": {
+                                                                         "type": "web_search_tool_result",
+                                                                         "content": {
+                                                                          "type": "web_search_tool_result",
+                                                                          "content": {
+                                                                           "type": "web_search_tool_result",
+                                                                           "content": {
+                                                                            "type": "web_search_tool_result",
+                                                                            "content": {
+                                                                             "type": "web_search_tool_result",
+                                                                             "content": {
+                                                                              "type": "web_search_tool_result",
+                                                                              "content": {
+                                                                               "type": "web_search_tool_result",
+                                                                               "content": {
+                                                                                "type": "web_search_tool_result",
+                                                                                "content": {
+                                                                                 "type": "web_search_tool_result",
+                                                                                 "content": {
+                                                                                  "type": "web_search_tool_result",
+                                                                                  "content": {
+                                                                                   "type": "web_search_tool_result",
+                                                                                   "content": {
+                                                                                    "type": "web_search_tool_result",
+                                                                                    "content": {
+                                                                                     "type": "web_search_tool_result",
+                                                                                     "content": {
+                                                                                      "type": "web_search_tool_result",
+                                                                                      "content": {
+                                                                                       "type": "web_search_tool_result",
+                                                                                       "content": {
+                                                                                        "type": "web_search_tool_result",
+                                                                                        "content": {
+                                                                                         "type": "web_search_tool_result",
+                                                                                         "content": {
+                                                                                          "type": "web_search_tool_result",
+                                                                                          "content": {
+                                                                                           "type": "web_search_tool_result",
+                                                                                           "content": {
+                                                                                            "type": "web_search_tool_result",
+                                                                                            "content": {
+                                                                                             "type": "web_search_tool_result",
+                                                                                             "content": {
+                                                                                              "type": "web_search_tool_result",
+                                                                                              "content": {
+                                                                                               "type": "web_search_tool_result",
+                                                                                               "content": {
+                                                                                                "type": "web_search_tool_result",
+                                                                                                "content": {
+                                                                                                 "type": "web_search_tool_result",
+                                                                                                 "content": {
+                                                                                                  "type": "web_search_tool_result",
+                                                                                                  "content": {
+                                                                                                   "type": "web_search_tool_result",
+                                                                                                   "content": {
+                                                                                                    "type": "web_search_tool_result",
+                                                                                                    "content": {
+                                                                                                     "type": "web_search_tool_result",
+                                                                                                     "content": {
+                                                                                                      "type": "web_search_tool_result",
+                                                                                                      "content": {
+                                                                                                       "type": "web_search_tool_result",
+                                                                                                       "content": {
+                                                                                                        "type": "web_search_tool_result",
+                                                                                                        "content": {
+                                                                                                         "type": "web_search_tool_result",
+                                                                                                         "content": {
+                                                                                                          "type": "web_search_tool_result_error",
+                                                                                                          "error_code": "too_many_requests"
+                                                                                                         }
+                                                                                                        }
+                                                                                                       }
+                                                                                                      }
+                                                                                                     }
+                                                                                                    }
+                                                                                                   }
+                                                                                                  }
+                                                                                                 }
+                                                                                                }
+                                                                                               }
+                                                                                              }
+                                                                                             }
+                                                                                            }
+                                                                                           }
+                                                                                          }
+                                                                                         }
+                                                                                        }
+                                                                                       }
+                                                                                      }
+                                                                                     }
+                                                                                    }
+                                                                                   }
+                                                                                  }
+                                                                                 }
+                                                                                }
+                                                                               }
+                                                                              }
+                                                                             }
+                                                                            }
+                                                                           }
+                                                                          }
+                                                                         }
+                                                                        }
+                                                                       }
+                                                                      }
+                                                                     }
+                                                                    }
+                                                                   }
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "server content nested 101 deep",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "web_search_tool_result",
+      "content": {
+       "type": "web_search_tool_result",
+       "content": {
+        "type": "web_search_tool_result",
+        "content": {
+         "type": "web_search_tool_result",
+         "content": {
+          "type": "web_search_tool_result",
+          "content": {
+           "type": "web_search_tool_result",
+           "content": {
+            "type": "web_search_tool_result",
+            "content": {
+             "type": "web_search_tool_result",
+             "content": {
+              "type": "web_search_tool_result",
+              "content": {
+               "type": "web_search_tool_result",
+               "content": {
+                "type": "web_search_tool_result",
+                "content": {
+                 "type": "web_search_tool_result",
+                 "content": {
+                  "type": "web_search_tool_result",
+                  "content": {
+                   "type": "web_search_tool_result",
+                   "content": {
+                    "type": "web_search_tool_result",
+                    "content": {
+                     "type": "web_search_tool_result",
+                     "content": {
+                      "type": "web_search_tool_result",
+                      "content": {
+                       "type": "web_search_tool_result",
+                       "content": {
+                        "type": "web_search_tool_result",
+                        "content": {
+                         "type": "web_search_tool_result",
+                         "content": {
+                          "type": "web_search_tool_result",
+                          "content": {
+                           "type": "web_search_tool_result",
+                           "content": {
+                            "type": "web_search_tool_result",
+                            "content": {
+                             "type": "web_search_tool_result",
+                             "content": {
+                              "type": "web_search_tool_result",
+                              "content": {
+                               "type": "web_search_tool_result",
+                               "content": {
+                                "type": "web_search_tool_result",
+                                "content": {
+                                 "type": "web_search_tool_result",
+                                 "content": {
+                                  "type": "web_search_tool_result",
+                                  "content": {
+                                   "type": "web_search_tool_result",
+                                   "content": {
+                                    "type": "web_search_tool_result",
+                                    "content": {
+                                     "type": "web_search_tool_result",
+                                     "content": {
+                                      "type": "web_search_tool_result",
+                                      "content": {
+                                       "type": "web_search_tool_result",
+                                       "content": {
+                                        "type": "web_search_tool_result",
+                                        "content": {
+                                         "type": "web_search_tool_result",
+                                         "content": {
+                                          "type": "web_search_tool_result",
+                                          "content": {
+                                           "type": "web_search_tool_result",
+                                           "content": {
+                                            "type": "web_search_tool_result",
+                                            "content": {
+                                             "type": "web_search_tool_result",
+                                             "content": {
+                                              "type": "web_search_tool_result",
+                                              "content": {
+                                               "type": "web_search_tool_result",
+                                               "content": {
+                                                "type": "web_search_tool_result",
+                                                "content": {
+                                                 "type": "web_search_tool_result",
+                                                 "content": {
+                                                  "type": "web_search_tool_result",
+                                                  "content": {
+                                                   "type": "web_search_tool_result",
+                                                   "content": {
+                                                    "type": "web_search_tool_result",
+                                                    "content": {
+                                                     "type": "web_search_tool_result",
+                                                     "content": {
+                                                      "type": "web_search_tool_result",
+                                                      "content": {
+                                                       "type": "web_search_tool_result",
+                                                       "content": {
+                                                        "type": "web_search_tool_result",
+                                                        "content": {
+                                                         "type": "web_search_tool_result",
+                                                         "content": {
+                                                          "type": "web_search_tool_result",
+                                                          "content": {
+                                                           "type": "web_search_tool_result",
+                                                           "content": {
+                                                            "type": "web_search_tool_result",
+                                                            "content": {
+                                                             "type": "web_search_tool_result",
+                                                             "content": {
+                                                              "type": "web_search_tool_result",
+                                                              "content": {
+                                                               "type": "web_search_tool_result",
+                                                               "content": {
+                                                                "type": "web_search_tool_result",
+                                                                "content": {
+                                                                 "type": "web_search_tool_result",
+                                                                 "content": {
+                                                                  "type": "web_search_tool_result",
+                                                                  "content": {
+                                                                   "type": "web_search_tool_result",
+                                                                   "content": {
+                                                                    "type": "web_search_tool_result",
+                                                                    "content": {
+                                                                     "type": "web_search_tool_result",
+                                                                     "content": {
+                                                                      "type": "web_search_tool_result",
+                                                                      "content": {
+                                                                       "type": "web_search_tool_result",
+                                                                       "content": {
+                                                                        "type": "web_search_tool_result",
+                                                                        "content": {
+                                                                         "type": "web_search_tool_result",
+                                                                         "content": {
+                                                                          "type": "web_search_tool_result",
+                                                                          "content": {
+                                                                           "type": "web_search_tool_result",
+                                                                           "content": {
+                                                                            "type": "web_search_tool_result",
+                                                                            "content": {
+                                                                             "type": "web_search_tool_result",
+                                                                             "content": {
+                                                                              "type": "web_search_tool_result",
+                                                                              "content": {
+                                                                               "type": "web_search_tool_result",
+                                                                               "content": {
+                                                                                "type": "web_search_tool_result",
+                                                                                "content": {
+                                                                                 "type": "web_search_tool_result",
+                                                                                 "content": {
+                                                                                  "type": "web_search_tool_result",
+                                                                                  "content": {
+                                                                                   "type": "web_search_tool_result",
+                                                                                   "content": {
+                                                                                    "type": "web_search_tool_result",
+                                                                                    "content": {
+                                                                                     "type": "web_search_tool_result",
+                                                                                     "content": {
+                                                                                      "type": "web_search_tool_result",
+                                                                                      "content": {
+                                                                                       "type": "web_search_tool_result",
+                                                                                       "content": {
+                                                                                        "type": "web_search_tool_result",
+                                                                                        "content": {
+                                                                                         "type": "web_search_tool_result",
+                                                                                         "content": {
+                                                                                          "type": "web_search_tool_result",
+                                                                                          "content": {
+                                                                                           "type": "web_search_tool_result",
+                                                                                           "content": {
+                                                                                            "type": "web_search_tool_result",
+                                                                                            "content": {
+                                                                                             "type": "web_search_tool_result",
+                                                                                             "content": {
+                                                                                              "type": "web_search_tool_result",
+                                                                                              "content": {
+                                                                                               "type": "web_search_tool_result",
+                                                                                               "content": {
+                                                                                                "type": "web_search_tool_result",
+                                                                                                "content": {
+                                                                                                 "type": "web_search_tool_result",
+                                                                                                 "content": {
+                                                                                                  "type": "web_search_tool_result",
+                                                                                                  "content": {
+                                                                                                   "type": "web_search_tool_result",
+                                                                                                   "content": {
+                                                                                                    "type": "web_search_tool_result",
+                                                                                                    "content": {
+                                                                                                     "type": "web_search_tool_result",
+                                                                                                     "content": {
+                                                                                                      "type": "web_search_tool_result",
+                                                                                                      "content": {
+                                                                                                       "type": "web_search_tool_result",
+                                                                                                       "content": {
+                                                                                                        "type": "web_search_tool_result",
+                                                                                                        "content": {
+                                                                                                         "type": "web_search_tool_result",
+                                                                                                         "content": {
+                                                                                                          "type": "web_search_tool_result",
+                                                                                                          "content": {
+                                                                                                           "type": "web_search_tool_result_error",
+                                                                                                           "error_code": "too_many_requests"
+                                                                                                          }
+                                                                                                         }
+                                                                                                        }
+                                                                                                       }
+                                                                                                      }
+                                                                                                     }
+                                                                                                    }
+                                                                                                   }
+                                                                                                  }
+                                                                                                 }
+                                                                                                }
+                                                                                               }
+                                                                                              }
+                                                                                             }
+                                                                                            }
+                                                                                           }
+                                                                                          }
+                                                                                         }
+                                                                                        }
+                                                                                       }
+                                                                                      }
+                                                                                     }
+                                                                                    }
+                                                                                   }
+                                                                                  }
+                                                                                 }
+                                                                                }
+                                                                               }
+                                                                              }
+                                                                             }
+                                                                            }
+                                                                           }
+                                                                          }
+                                                                         }
+                                                                        }
+                                                                       }
+                                                                      }
+                                                                     }
+                                                                    }
+                                                                   }
+                                                                  }
+                                                                 }
+                                                                }
+                                                               }
+                                                              }
+                                                             }
+                                                            }
+                                                           }
+                                                          }
+                                                         }
+                                                        }
+                                                       }
+                                                      }
+                                                     }
+                                                    }
+                                                   }
+                                                  }
+                                                 }
+                                                }
+                                               }
+                                              }
+                                             }
+                                            }
+                                           }
+                                          }
+                                         }
+                                        }
+                                       }
+                                      }
+                                     }
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image_url string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": "https://example.com/a.png"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "image_url data string",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "image_url low",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "detail": "low"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "image_url auto",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "image_url high data",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA==",
+       "detail": "high"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "image_url bad detail",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "https://example.com/a.png",
+       "detail": "max"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image_url without a url",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "detail": "low"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image_url empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": "  "
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image_url a number",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": 5
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "image_url missing",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "file of an image",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "file",
+      "file": {
+       "filename": "chart.png",
+       "file_data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAA=="
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 775
+ },
+ {
+  "name": "file without data",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "file",
+      "file": {
+       "filename": "notes.txt"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 10
+ },
+ {
+  "name": "file of a pdf",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "file",
+      "file": {
+       "file_data": "data:application/pdf;base64,bm90IGEgcGRm"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "file not a mapping",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "file",
+      "file": "x"
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 8
+ },
+ {
+  "name": "file with a number name",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "file",
+      "file": {
+       "filename": 5,
+       "file_data": "zz"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 with a pad too many",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAHh5=",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 with a pad too few",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAHg",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 93
+ },
+ {
+  "name": "base64 with one pad",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAHh5",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ },
+ {
+  "name": "base64 with two pads",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "data": "iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYCAIAAAAAAAAAAAAAAHg=",
+       "media_type": "image/png"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 773
+ }
+]

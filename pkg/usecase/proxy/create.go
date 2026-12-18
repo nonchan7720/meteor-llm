@@ -21,6 +21,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -56,7 +57,7 @@ type call struct {
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
 	// done ends the call on the deployment the router picked (see router.Result.Done).
-	done func()
+	done func(router.Outcome)
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -116,12 +117,17 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
 		}
+		// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
+		// as a provider header
+		if le, ok := errors.AsType[*router.LimitError](err); ok && le.RetryAfterHeader() != "" {
+			w.Header().Set("llm_provider-retry-after", le.RetryAfterHeader())
+		}
 		// a during_call passthrough guardrail is answered as a pre_call one is
 		return c.blockOr(ctx, w, err)
 	}
 	// the call is in flight on the deployment until its response is read: a stream to its end
 	c.done = res.Done
-	defer res.Done()
+	defer res.Done(router.Outcome{})
 	defer func() { _ = resp.Body.Close() }()
 	c.routed(w, res)
 	c.endpoint = resp.URL
@@ -166,10 +172,40 @@ func (c *call) routed(w Sink, res router.Result) {
 	}
 }
 
+// answered is how the deployment answered the call, its response read to the end (in the
+// deployment's format, or the client's for a stream): the tokens its usage reports, whichever API's
+// names it uses.
+func (c *call) answered(resp map[string]any) router.Outcome {
+	o := router.Outcome{Answered: true, FirstByte: c.completionStart}
+	usage, _ := resp["usage"].(map[string]any)
+	if usage == nil {
+		return o
+	}
+	count := func(keys ...string) int {
+		for _, k := range keys {
+			if n, ok := jsonvalue.Integer(usage[k]); ok {
+				return int(n)
+			}
+		}
+		return 0
+	}
+	o.OutputTokens = count("output_tokens", "completion_tokens")
+	o.TotalTokens = count("total_tokens")
+	if o.TotalTokens == 0 {
+		// the Messages API's: its input tokens leave out the cache
+		o.TotalTokens = count("input_tokens", "prompt_tokens") + count("cache_read_input_tokens") +
+			count("cache_creation_input_tokens") + o.OutputTokens
+	}
+	return o
+}
+
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	call := router.Call{Group: c.req.Model, Pinned: c.pinned}
+	call := router.Call{Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream}
+	if counter := c.s.tokens; counter != nil {
+		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
+	}
 	for name, dst := range map[string]**int{"num_retries": &call.NumRetries, "max_fallbacks": &call.MaxFallbacks} {
 		v, ok := body[name]
 		if !ok || v == nil {
@@ -512,17 +548,15 @@ func errorMessage(body []byte) string {
 func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse) error {
 	raw, err := io.ReadAll(resp.Body)
 	c.completionStart = time.Now()
-	// the body is in hand: the deployment is done with the call, as LiteLLM's slot and least-busy
-	// count are, before the guardrails and hooks run
-	c.done()
 	if err != nil {
 		return unreachable(ctx, c.deployment.Provider, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var body map[string]any
-	if dec.Decode(&body) != nil || body == nil {
-		// not a JSON object: nothing to check or rewrite
+	if err := dec.Decode(&body); err != nil || body == nil {
+		// not a JSON object: nothing to check or rewrite, and no answer the router learns from
+		c.done(router.Outcome{})
 		c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
 		_, _ = w.Write(raw)
 		c.logSuccess(ctx)
@@ -535,6 +569,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		}
 		changed = true
 	}
+	// the answer is in hand, in the client's format: the deployment is done with the call, as
+	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
+	c.done(c.answered(body))
 	c.response = body
 	changed = c.encodeResponseID(body) || changed
 

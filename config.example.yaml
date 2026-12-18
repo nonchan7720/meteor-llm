@@ -20,6 +20,8 @@ model_list:
 
 router_settings:                             # 同じ model_name のデプロイメントへの振り分け（README の「ルーター」）
   # routing_strategy: least-busy             # 処理中の少ないデプロイメントへ（既定 simple-shuffle）
+  #   latency-based-routing / usage-based-routing-v2 も選べる
+  # routing_strategy_args: {ttl: 3600, lowest_latency_buffer: 0.1}
   # default_max_parallel_requests: 10        # デプロイメントごとの同時実行数の上限（既定なし）
   num_retries: 2                             # リトライ回数（既定 2）
   cooldown_time: 30                          # 失敗が続いたデプロイメントを外す秒数（既定 5）

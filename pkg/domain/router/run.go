@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -33,6 +34,12 @@ type Call struct {
 	// Strategy, when set, replaces the router's routing strategy (the request's routing_strategy,
 	// see RequestStrategy).
 	Strategy string
+	// Stream is a streamed call: latency-based routing ranks deployments by their time to first
+	// token for it.
+	Stream bool
+	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
+	// hold against the deployments' tpm; nil for 0. It is called once at most.
+	InputTokens func() int
 }
 
 // Attempt sends the call to a deployment; params are the request parameters the fallback targets
@@ -50,14 +57,26 @@ type Result struct {
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
 	// done ends the call on its deployment.
-	done func()
+	done func(Outcome)
 }
 
-// Done tells the router the deployment is done with the call: its response was read to the end, or
-// given up. A call counts in flight, for least-busy and max_parallel_requests, until then.
-func (r Result) Done() {
+// Outcome is how the deployment's response to a call ended.
+type Outcome struct {
+	// Answered is a response read to its end; a call given up or cut short teaches the router
+	// nothing of the deployment.
+	Answered bool
+	// FirstByte is when the response's first byte arrived; zero for unknown.
+	FirstByte time.Time
+	// OutputTokens and TotalTokens are the tokens the response reported; 0 when it reported none.
+	OutputTokens, TotalTokens int
+}
+
+// Done tells the router the deployment is done with the call, and how: its response was read to
+// the end, or given up. A call counts in flight, for least-busy and max_parallel_requests, until
+// then; latency- and usage-based routing learn from an answered one. Only the first Done counts.
+func (r Result) Done(o Outcome) {
 	if r.done != nil {
-		r.done()
+		r.done(o)
 	}
 }
 
@@ -67,6 +86,9 @@ func (r Result) Done() {
 // last one.
 func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, error) {
 	w := &walk{call: call, attempt: attempt, tried: map[string]bool{}, refused: map[string]int{}}
+	if call.InputTokens != nil {
+		w.inputTokens = sync.OnceValue(call.InputTokens)
+	}
 	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
 	return res, unmarked(err)
 }
@@ -93,6 +115,11 @@ type walk struct {
 	tried map[string]bool
 	// refused are the picks of the call a full deployment refused, by deployment id
 	refused map[string]int
+	// inputTokens is the call's estimate of its input tokens, made once
+	inputTokens func() int
+	// failed is set once a deployment failed the call: latency-based routing learns from the
+	// first failure only, as LiteLLM logs one failure per request
+	failed bool
 }
 
 // level is one level of the walk: the group it serves (or an order tier of it), the request
@@ -310,7 +337,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		return res, nil
 	}
 	f := FailureOf(err)
-	if f.final {
+	if f.final || f.hopeless {
 		return res, err
 	}
 	// the budget is the first failure's
@@ -337,7 +364,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 			res.Deployment, res.Retries, res.MaxRetries, res.done = d, retry+1, budget, done
 			return res, nil
 		}
-		if f = FailureOf(err); f.final {
+		if f = FailureOf(err); f.final || f.hopeless {
 			return res, err
 		}
 	}
@@ -346,9 +373,10 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 
 // try picks a deployment and sends the call to it, recording how it went. A call it served is in
 // flight until done; a pick that failed for want of a deployment returns a zero one.
-func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(), error) {
-	in.refused = w.refused
-	d, done, err := r.pick(ctx, in, cmp.Or(w.call.Strategy, r.settings.Strategy))
+func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[string]any) (llm.Deployment, func(Outcome), error) {
+	in.refused, in.stream, in.inputTokens = w.refused, w.call.Stream, w.inputTokens
+	strategy := cmp.Or(w.call.Strategy, r.settings.Strategy)
+	d, done, err := r.pick(ctx, in, strategy)
 	if err != nil {
 		if d.ID != "" {
 			// a full deployment: least-busy counts it busy for the rest of the call, as LiteLLM's
@@ -364,13 +392,59 @@ func (r *Router) try(ctx context.Context, w *walk, in pickInput, params map[stri
 			done()
 		}
 	}()
+	if strategy == UsageBasedV2 {
+		// within the deployment's slot, as LiteLLM's pre-call check runs
+		if err := r.usage.admit(d, r.now(), r.settings.StrategyArgs); err != nil {
+			r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
+			return d, nil, err
+		}
+	}
+	start := r.now()
 	if err := w.attempt(ctx, d, params); err != nil {
-		r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
+		f := FailureOf(err)
+		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
+		if !f.unsent && !f.final && !w.failed {
+			w.failed = true
+			if f.is("Timeout") {
+				r.latencies.timedOut(in.group, d.ID, r.now(), r.settings.StrategyArgs)
+			}
+		}
 		return d, nil, err
 	}
 	r.succeeded(ctx, d)
 	served = true
-	return d, done, nil
+	var once sync.Once
+	return d, func(o Outcome) {
+		once.Do(func() {
+			done()
+			if o.Answered {
+				r.learn(in.group, d, w.call.Stream, start, o)
+			}
+		})
+	}, nil
+}
+
+// learn records a call the deployment answered for latency- and usage-based routing: its seconds
+// per output token (seconds when it reported none), its time to first token if it was streamed, and
+// its tokens.
+func (r *Router) learn(group string, d llm.Deployment, stream bool, start time.Time, o Outcome) {
+	end := r.now()
+	seconds := end.Sub(start).Seconds()
+	latency := seconds
+	if o.OutputTokens > 0 {
+		latency = seconds / float64(o.OutputTokens)
+	}
+	var ttft *float64
+	if stream {
+		first := o.FirstByte
+		if first.IsZero() {
+			first = end
+		}
+		ttft = new(first.Sub(start).Seconds())
+	}
+	args := r.settings.StrategyArgs
+	r.latencies.served(group, d.ID, latency, ttft, o.TotalTokens, end, args)
+	r.usage.served(d.ID, o.TotalTokens, end, args)
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:

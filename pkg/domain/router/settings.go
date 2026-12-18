@@ -19,10 +19,12 @@ const (
 const (
 	SimpleShuffle = "simple-shuffle"
 	LeastBusy     = "least-busy"
+	LatencyBased  = "latency-based-routing"
+	UsageBasedV2  = "usage-based-routing-v2"
 )
 
 // implemented are the strategies this router runs.
-var implemented = []string{SimpleShuffle, LeastBusy}
+var implemented = []string{SimpleShuffle, LeastBusy, LatencyBased, UsageBasedV2}
 
 // overridable are the strategies a request may name (LiteLLM's _OVERRIDABLE_ROUTING_STRATEGIES).
 var overridable = []string{
@@ -81,6 +83,8 @@ type Settings struct {
 	// FallbackOnUnsupportedParams sends a provider's bad request (400, 413, 422) and a parameter the
 	// provider does not take to the fallbacks; LiteLLM's default is true.
 	FallbackOnUnsupportedParams bool
+	// StrategyArgs tune latency- and usage-based routing (routing_strategy_args).
+	StrategyArgs StrategyArgs
 	// DefaultMaxParallelRequests bounds the calls in flight of a deployment that sets no limit of its
 	// own; 0 for none.
 	DefaultMaxParallelRequests int
@@ -88,6 +92,22 @@ type Settings struct {
 	// failure class.
 	RetryPolicy      RetryPolicy
 	GroupRetryPolicy map[string]RetryPolicy
+}
+
+// StrategyArgs are routing_strategy_args: what latency- and usage-based routing read of them.
+type StrategyArgs struct {
+	// TTL is how long a group's latencies are kept, from their first sample (latency-based, an
+	// hour by default), and how long a minute's usage counts are (usage-based, a minute by default).
+	// 0 for the strategy's default.
+	TTL time.Duration
+	// LowestLatencyBuffer widens the band latency-based routing picks from at random: the
+	// deployments within lowest*(1+buffer) of the lowest latency.
+	LowestLatencyBuffer float64
+	// MaxLatencyListSize is how many latest samples a deployment's latency averages; 0 for 10.
+	MaxLatencyListSize int
+	// TTFTPercentile, in (0, 1], ranks a streamed call's deployments by that percentile of their
+	// times to first token instead of the mean; 0 for the mean.
+	TTFTPercentile float64
 }
 
 // DefaultSettings are LiteLLM's defaults.
@@ -103,8 +123,17 @@ func DefaultSettings() Settings {
 	}
 }
 
-// validate refuses a strategy this router does not run.
+// validate refuses a strategy this router does not run, and arguments out of range.
 func (s Settings) validate() error {
+	a := s.StrategyArgs
+	switch {
+	case a.TTL < 0:
+		return fmt.Errorf("routing_strategy_args.ttl %v is negative", a.TTL)
+	case a.MaxLatencyListSize < 0:
+		return fmt.Errorf("routing_strategy_args.max_latency_list_size %d is negative", a.MaxLatencyListSize)
+	case a.TTFTPercentile < 0 || a.TTFTPercentile > 1:
+		return fmt.Errorf("routing_strategy_args.ttft_percentile %v is not in (0, 1]", a.TTFTPercentile)
+	}
 	switch {
 	case s.Strategy == "" || slices.Contains(implemented, s.Strategy):
 		return nil

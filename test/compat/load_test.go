@@ -20,6 +20,11 @@ type loadCase struct {
 	replies []reply
 	// sequential sends each request once the one before it was answered (and its offset passed).
 	sequential bool
+	// unordered is how many of the first calls may go to the deployments in any order: they are
+	// compared sorted.
+	unordered int
+	// sameMinute runs the case within one minute of the clock, for limits counted by the minute.
+	sameMinute bool
 }
 
 type timedRequest struct {
@@ -33,8 +38,10 @@ type outcome struct {
 	ModelID    string `json:"model_id,omitempty"`
 	Retries    string `json:"retries,omitempty"`
 	RetryAfter string `json:"retry_after,omitempty"`
-	Type       string `json:"type,omitempty"`
-	Code       string `json:"code,omitempty"`
+	// ProviderRetryAfter is the wait LiteLLM's own rate limit errors ask for as a provider's.
+	ProviderRetryAfter string `json:"provider_retry_after,omitempty"`
+	Type               string `json:"type,omitempty"`
+	Code               string `json:"code,omitempty"`
 }
 
 // runLoad sends the case's requests to p and returns how each was served, in the order they were
@@ -45,6 +52,11 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	out := make([]outcome, len(c.reqs))
+	if c.sameMinute {
+		if now := time.Now(); now.Second() > 45 {
+			time.Sleep(now.Truncate(time.Minute).Add(time.Minute + time.Second).Sub(now))
+		}
+	}
 	var wg sync.WaitGroup
 	start := time.Now()
 	for i, r := range c.reqs {
@@ -64,6 +76,8 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 				Status:     resp.Status,
 				Retries:    resp.Header.Get("x-litellm-attempted-retries"),
 				RetryAfter: resp.Header.Get("retry-after"),
+
+				ProviderRetryAfter: resp.Header.Get("llm_provider-retry-after"),
 			}
 			if resp.Status == http.StatusOK {
 				o.ModelID = resp.Header.Get("x-litellm-model-id")
@@ -93,11 +107,15 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 		_ = json.Unmarshal(r.Body, &b)
 		models = append(models, b.Model)
 	}
+	if n := min(c.unordered, len(out), len(models)); n > 0 {
+		slices.SortFunc(out[:n], func(a, b outcome) int { return strings.Compare(a.ModelID, b.ModelID) })
+		slices.Sort(models[:n])
+	}
 	return out, models
 }
 
-// TestRouterLoad compares how the router spreads calls that overlap: least-busy and the
-// deployments' max_parallel_requests.
+// TestRouterLoad compares how the router spreads calls: least-busy and the deployments'
+// max_parallel_requests for calls that overlap, latency- and usage-based routing for calls in turn.
 func TestRouterLoad(t *testing.T) {
 	const delay = 1500 * time.Millisecond
 	slow := reply{Status: http.StatusOK, ContentType: "application/json", Body: openAIText, Delay: delay}
@@ -165,6 +183,42 @@ func TestRouterLoad(t *testing.T) {
 			replies: []reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1)), slow},
 		},
 		{
+			// latency-based routing tries each deployment it has not measured (in any order), then
+			// keeps to the fastest
+			name:       "latency/keeps-to-the-fastest",
+			reqs:       at(0, 0, 0, 0, 0)(responses("router-latency", `,"routing_strategy":"latency-based-routing"`)),
+			replies:    append(fromModel("gpt-latency-a", slow, 5), fromModel("gpt-latency-b", jsonReply(openAIText), 5)...),
+			sequential: true,
+			unordered:  2,
+		},
+		{
+			// latency-based routing counts the calls a deployment answered this minute against its rpm:
+			// with no deployment left, the router's 429 asks to wait its cooldown time
+			name:       "latency/rpm",
+			reqs:       at(0, 0)(responses("router-latency-rpm", `,"routing_strategy":"latency-based-routing","num_retries":0`)),
+			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 2),
+			sequential: true,
+			sameMinute: true,
+		},
+		{
+			// usage-based routing refuses a request over every tpm limit of its group (0 here) for good
+			name: "usage/over-every-tpm",
+			reqs: at(0)(responses("router-usage-tpm", `,"routing_strategy":"usage-based-routing-v2","num_retries":2`)),
+		},
+		{
+			name: "usage/over-every-tpm-messages",
+			reqs: at(0)(clientRequest{Path: "/v1/messages", Body: `{"model":"router-usage-claude-tpm","max_tokens":20,` +
+				`"messages":[{"role":"user","content":"hi"}],"routing_strategy":"usage-based-routing-v2","num_retries":2}`}),
+		},
+		{
+			// a deployment at its rpm this minute is not picked: with none left, a 429 asks for a minute
+			name:       "usage/rpm",
+			reqs:       at(0, 0, 0)(responses("router-usage-rpm", `,"routing_strategy":"usage-based-routing-v2","num_retries":0`)),
+			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 3),
+			sequential: true,
+			sameMinute: true,
+		},
+		{
 			name: "max-parallel/stream-messages",
 			reqs: []timedRequest{
 				{req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-parallel","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true}`}},
@@ -183,9 +237,16 @@ func TestRouterLoad(t *testing.T) {
 				return v
 			}
 			w, g := asJSON(want, wantModels), asJSON(got, gotModels)
+			t.Logf("litellm: %v %v", want, wantModels)
 			if diffs := allowedKnown(t.Name(), diffJSON("$", w, g)); len(diffs) > 0 {
 				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
 			}
 		})
 	}
+}
+
+// fromModel is n copies of r, each for a request of the upstream model.
+func fromModel(model string, r reply, n int) []reply {
+	r.Model = model
+	return slices.Repeat([]reply{r}, n)
 }

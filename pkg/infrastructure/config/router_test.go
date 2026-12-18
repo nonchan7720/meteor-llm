@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
@@ -57,10 +58,10 @@ router_settings:
 	if a.Weight != 2 || *a.Order != 1 || *a.NumRetries != 4 || *a.ParamsCooldownTime != 0 || a.CooldownTime != nil || *a.AllowedFails != 1 {
 		t.Errorf("a: %+v", a)
 	}
-	if b.RPM != 60 || b.TPM != 1000 || *b.Order != 2 || b.CooldownTime != nil {
+	if *b.RPM != 60 || *b.TPM != 1000 || *b.Order != 2 || b.CooldownTime != nil {
 		t.Errorf("b: %+v", b)
 	}
-	if c.RPM != 60 || c.TPM != 0 || c.Order != nil || c.NumRetries != nil {
+	if *c.RPM != 60 || c.TPM != nil || c.Order != nil || c.NumRetries != nil {
 		t.Errorf("c: %+v", c)
 	}
 	// deployments without an id get one each, even with the same parameters
@@ -106,6 +107,33 @@ router_settings:
 	cp, _ := s.ContentPolicyFallbacks.Lookup("g")
 	if len(cw) != 1 || len(cp) != 1 || s.AllowedFailsPolicy["RateLimitErrorAllowedFails"] != 2 || s.FallbackOnUnsupportedParams {
 		t.Errorf("%+v", s)
+	}
+}
+
+// routing_strategy_args are read as LiteLLM's RoutingArgs, ignoring the keys they do not have.
+func TestRoutingStrategyArgs(t *testing.T) {
+	cfg := load(t, `
+model_list: []
+router_settings:
+  routing_strategy: latency-based-routing
+  routing_strategy_args: {ttl: 30, lowest_latency_buffer: 0.5, max_latency_list_size: 4, ttft_percentile: 0.9, other: 1}
+`)
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := router.StrategyArgs{TTL: 30 * time.Second, LowestLatencyBuffer: 0.5, MaxLatencyListSize: 4, TTFTPercentile: 0.9}
+	if s.StrategyArgs != want {
+		t.Errorf("%+v, want %+v", s.StrategyArgs, want)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported %v", keys)
+	}
+	for _, p := range []string{"0", "1.5", "-1"} {
+		_, err := load(t, "model_list: []\nrouter_settings: {routing_strategy_args: {ttft_percentile: "+p+"}}\n").Router()
+		if err == nil || !strings.Contains(err.Error(), "ttft_percentile") {
+			t.Errorf("ttft_percentile %s: %v", p, err)
+		}
 	}
 }
 
