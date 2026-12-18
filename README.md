@@ -6,6 +6,22 @@
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と、AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 
+## インストール
+
+[GitHub Releases](https://github.com/nonchan7720/meteor-llm/releases) に Linux / macOS / Windows（amd64・arm64）のバイナリがあります。コンテナイメージは `ghcr.io/nonchan7720/meteor-llm`（linux/amd64・linux/arm64）です。
+
+```bash
+docker run --rm -p 4000:4000 -v "$PWD/config.yaml:/config.yaml:ro" \
+  ghcr.io/nonchan7720/meteor-llm:latest proxy -c /config.yaml
+```
+
+- **イメージ:** [distroless](https://github.com/GoogleContainerTools/distroless) の static をベースにしています。シェルはなく、nonroot ユーザーで動きます。既定のコマンドは `proxy` です。
+- **タグ:**
+  - リリースごとに `X.Y.Z`・`X.Y`・`latest` を付けます。
+  - `main` への push ごとに開発版 `X.Y.Z-dev.g<commit>` も出します（`latest` は付けません）。
+- **ライセンス表記:** アーカイブとイメージ（`/usr/share/doc/meteor-llm/`）には、`LICENSE` と、同梱する Go モジュールのライセンスをまとめた `THIRD_PARTY_NOTICES.md` を入れています。
+- **バージョン:** `meteor-llm version`（または `--version`）で表示します。
+
 ## 使い方
 
 ```bash
@@ -131,7 +147,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ```bash
 mise install          # ツールチェーン
-mise run ci           # tidy / vet / lint / test / build（GitHub Actions でも同じものを実行）
+mise run ci           # tidy / vet / lint / test / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト（インターネットが必要）
 ```
@@ -153,6 +169,20 @@ mise run test:live    # 無料のモデル（API キー不要）での実通信�
 - meteor-llm を仮想キー付きで起動し、Responses API（通常・ストリーム・ツール呼び出しとその結果を返す 2 往復）と、Messages API を Responses に相互変換する 3 種（通常・ストリーム・ツール）を送ります。generic_api コールバックが仮想キーの alias と user で記録することも確かめます。
 - [Codex CLI](https://github.com/openai/codex)（`test/live/codex`、`package-lock.json` で固定）を meteor-llm に向け、シェルのツールでファイルを読み書きする複数ターンのタスクを実行させ、最後の返答（`--output-last-message`）とできたファイルを確かめます（このプロバイダでは Codex はパッチのツールを出さないため、ファイルはシェルで書かれます）。freellmpool の Responses API は function 型のツールしか受け付けないため、Codex の Web 検索とサブエージェントは無効にしています。
 - 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎日の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
+
+### リリース
+
+リリースは [release-please](https://github.com/googleapis/release-please) と [GoReleaser](https://goreleaser.com/) で作ります（`.github/workflows/release.yml`）。
+
+- **リリース PR:** release-please が Conventional Commits の PR タイトル（squash したコミット）からリリース PR を作り、更新し続けます。
+- **リリースされるもの:** リリース PR をマージすると、release-please がタグ `vX.Y.Z` と GitHub Release を作ります。GoReleaser がそこにバイナリを付け、イメージを GHCR に push します。
+- **開発版:** それ以外の `main` への push ごとに、開発版 `v<最新の版>-dev.g<commit>` をプレリリースとして出します。
+- **必要な設定:** ワークフローは GitHub Actions のトークン（`GITHUB_TOKEN`）で動きます。リポジトリの Settings → Actions → General → Workflow permissions で「Allow GitHub Actions to create and approve pull requests」を有効にしてください（release-please がリリース PR を作るため）。
+- **リリース PR の CI:** `GITHUB_TOKEN` が作った PR では、GitHub は他のワークフローを起動しません。リリース PR では ci と PR タイトルの検査が自動では走らないので、マージ前に PR を一度 close して reopen して走らせてください。
+- **ローカルでの確認:**
+  - `mise run release:snapshot`: 公開せずに `dist/` にアーカイブとイメージを作ります（Docker と buildx が必要）。
+  - `mise run release:check`: 設定を検査します。
+- **ライセンス表記:** `THIRD_PARTY_NOTICES.md` は `mise run licenses` で作り直します。依存を変えたら更新してください（`mise run ci` が古いままなら失敗させます）。
 
 ### Coding agent 向けツール
 

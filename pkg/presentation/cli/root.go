@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
 
 // options are the flags every server command shares.
@@ -33,8 +34,10 @@ func NewRootCommand() *cobra.Command {
 		Short:         "An LLM proxy with guardrails and callbacks, compatible with LiteLLM's config",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       version.Version,
 	}
-	root.AddCommand(newProxyCommand(), newGuardrailCommand())
+	root.SetVersionTemplate(versionLine())
+	root.AddCommand(newProxyCommand(), newGuardrailCommand(), newVersionCommand())
 	return root
 }
 
