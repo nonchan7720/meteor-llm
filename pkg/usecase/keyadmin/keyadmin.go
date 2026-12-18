@@ -192,6 +192,8 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 	if err != nil {
 		return apikey.Key{}, err
 	}
+	now := s.now()
+	c := apikey.Change{UserID: in.UserID, TeamID: in.TeamID, Metadata: in.Metadata, Blocked: in.Blocked, UpdatedAt: now, UpdatedBy: in.By}
 	if in.NewKeyAlias != nil && *in.NewKeyAlias != k.KeyAlias {
 		if err := validAlias(*in.NewKeyAlias); err != nil {
 			return apikey.Key{}, err
@@ -199,43 +201,30 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 		if err := s.aliasFree(ctx, *in.NewKeyAlias, k.Token); err != nil {
 			return apikey.Key{}, err
 		}
-		k.KeyAlias = *in.NewKeyAlias
+		c.KeyAlias = in.NewKeyAlias
 	}
-	if in.UserID != nil {
-		k.UserID = *in.UserID
-	}
-	if in.TeamID != nil {
-		k.TeamID = *in.TeamID
-	}
-	if in.Metadata != nil {
-		k.Metadata = maps.Clone(in.Metadata)
-	}
-	now := s.now()
 	switch {
 	case in.ClearDuration:
-		k.ExpiresAt = nil
+		c.ClearExpiresAt = true
 	case in.Duration != nil && *in.Duration != "":
 		expires, err := apikey.ExpiresAfter(now, *in.Duration)
 		if err != nil {
 			return apikey.Key{}, &hook.ProxyError{StatusCode: http.StatusBadRequest, Message: err.Error(), Type: typeInvalidRequest}
 		}
-		k.ExpiresAt = &expires
+		c.ExpiresAt = &expires
 	}
-	if in.Blocked != nil {
-		k.Blocked = new(*in.Blocked)
-	}
-	k.UpdatedAt = now
-	k.UpdatedBy = in.By
-	if err := s.keys.Update(ctx, k); err != nil {
-		if errors.Is(err, apikey.ErrAliasTaken) {
-			return apikey.Key{}, s.aliasFree(ctx, k.KeyAlias, k.Token)
-		}
-		if errors.Is(err, apikey.ErrNotFound) {
-			return apikey.Key{}, keyNotFound()
-		}
+	// only what the request sets is written: a change made meanwhile to another field stays
+	updated, err := s.keys.Update(ctx, k.Token, c)
+	switch {
+	case errors.Is(err, apikey.ErrAliasTaken) && c.KeyAlias != nil:
+		// taken since it was checked
+		return apikey.Key{}, s.aliasFree(ctx, *c.KeyAlias, k.Token)
+	case errors.Is(err, apikey.ErrNotFound):
+		return apikey.Key{}, keyNotFound()
+	case err != nil:
 		return apikey.Key{}, err
 	}
-	return k, nil
+	return updated, nil
 }
 
 // SetBlocked blocks or unblocks a key (LiteLLM's /key/block and /key/unblock).

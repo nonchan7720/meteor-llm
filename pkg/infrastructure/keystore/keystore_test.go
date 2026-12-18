@@ -2,12 +2,14 @@ package keystore_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,16 +40,20 @@ func openStore(t *testing.T, url string) *keystore.Store {
 	return s
 }
 
-// TestStore runs on SQLite, and on the databases METEOR_TEST_DATABASE_URLS lists (comma-separated
-// mysql:// and postgresql:// URLs; see docker-compose.yml).
-func TestStore(t *testing.T) {
+// storeURLs are SQLite, and the databases METEOR_TEST_DATABASE_URLS lists (comma-separated mysql://
+// and postgresql:// URLs; see docker-compose.yml).
+func storeURLs(t *testing.T) []string {
 	urls := []string{"sqlite://" + filepath.Join(t.TempDir(), "keys.db")}
 	for u := range strings.SplitSeq(os.Getenv("METEOR_TEST_DATABASE_URLS"), ",") {
 		if u = strings.TrimSpace(u); u != "" {
 			urls = append(urls, u)
 		}
 	}
-	for _, url := range urls {
+	return urls
+}
+
+func TestStore(t *testing.T) {
+	for _, url := range storeURLs(t) {
 		driver, _, _ := keystore.DSN(url)
 		t.Run(driver, func(t *testing.T) { testStoreCRUD(t, openStore(t, url)) })
 	}
@@ -82,22 +88,50 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 		}
 	}
 
-	got.Blocked = new(true)
-	got.KeyAlias = ""
-	got.ExpiresAt = nil
-	got.UpdatedBy = "admin2"
-	if err := s.Update(ctx, got); err != nil {
+	updatedAt := created.Add(time.Hour)
+	upd, err := s.Update(ctx, k.Token, apikey.Change{Blocked: new(true), KeyAlias: new(""), ClearExpiresAt: true, UpdatedAt: updatedAt, UpdatedBy: "admin2"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := s.Get(ctx, k.Token); !again.IsBlocked() || again.KeyAlias != "" || again.ExpiresAt != nil || again.UpdatedBy != "admin2" {
-		t.Errorf("updated = %+v", again)
+	again, _ := s.Get(ctx, k.Token)
+	for _, k := range []apikey.Key{upd, again} {
+		// only the change is written
+		if !k.IsBlocked() || k.KeyAlias != "" || k.ExpiresAt != nil || k.UpdatedBy != "admin2" || !k.UpdatedAt.Equal(updatedAt) ||
+			k.UserID != "u1" || k.Metadata["env"] != "prod" || k.CreatedBy != "admin" {
+			t.Errorf("updated = %+v", k)
+		}
 	}
-	if err := s.Update(ctx, apikey.Key{Token: apikey.Hash("sk-none")}); !errors.Is(err, apikey.ErrNotFound) {
+	// far expiries are kept, to the millisecond (MySQL's TIMESTAMP ends in 2038)
+	for _, at := range []time.Time{time.Date(2100, 1, 2, 3, 4, 5, 6000000, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)} {
+		if got, err := s.Update(ctx, k.Token, apikey.Change{ExpiresAt: &at, UpdatedAt: updatedAt}); err != nil || !got.ExpiresAt.Equal(at) {
+			t.Errorf("expires %v: %v %v", at, got.ExpiresAt, err)
+		}
+		if got, _ := s.Get(ctx, k.Token); got.ExpiresAt == nil || !got.ExpiresAt.Equal(at) {
+			t.Errorf("stored expires %v: %v", at, got.ExpiresAt)
+		}
+	}
+	if _, err := s.Update(ctx, apikey.Hash("sk-none"), apikey.Change{UpdatedAt: updatedAt}); !errors.Is(err, apikey.ErrNotFound) {
 		t.Errorf("update missing: %v", err)
+	}
+	// aliases, users and teams are told apart by case on every database, as on LiteLLM's Postgres
+	if _, err := s.Update(ctx, apikey.Hash("sk-b"), apikey.Change{KeyAlias: new("Mixed"), UserID: new("U2"), UpdatedAt: updatedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, apikey.Hash("sk-c"), apikey.Change{KeyAlias: new("mixed"), UpdatedAt: updatedAt}); err != nil {
+		t.Errorf("alias differing in case: %v", err)
+	}
+	if got, total, _ := s.List(ctx, apikey.Filter{UserID: "u2"}); total != 1 || got[0].Token != apikey.Hash("sk-c") {
+		t.Errorf("user u2 = %v", tokens(got))
+	}
+	if got, total, _ := s.List(ctx, apikey.Filter{KeyAliases: []string{"mixed"}}); total != 1 || got[0].Token != apikey.Hash("sk-c") {
+		t.Errorf("alias mixed = %v", tokens(got))
+	}
+	if _, err := s.Update(ctx, apikey.Hash("sk-c"), apikey.Change{UserID: new("u2"), UpdatedAt: updatedAt}); err != nil {
+		t.Fatal(err)
 	}
 
 	keys, total, err := s.List(ctx, apikey.Filter{UserID: "u2"})
-	if err != nil || total != 2 || len(keys) != 2 {
+	if err != nil || total != 1 || len(keys) != 1 {
 		t.Errorf("List u2 = %d %v %v", total, keys, err)
 	}
 	keys, total, _ = s.List(ctx, apikey.Filter{Limit: 1})
@@ -114,6 +148,94 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 	}
 }
 
+// TestConcurrentWrites writes from many goroutines at once: SQLite makes writers wait for each other
+// instead of failing with SQLITE_BUSY.
+// TestPrismaURL opens PostgreSQL with the URL LiteLLM gives Prisma: the keys go to the schema it names.
+func TestPrismaURL(t *testing.T) {
+	for _, url := range storeURLs(t) {
+		if !strings.HasPrefix(url, "postgres") {
+			continue
+		}
+		sep := "?"
+		if strings.Contains(url, "?") {
+			sep = "&"
+		}
+		schema := fmt.Sprintf("meteor_prisma_%d", time.Now().UnixNano())
+		t.Cleanup(func() {
+			db, err := sql.Open("pgx", url)
+			if err == nil {
+				_, err = db.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+schema+" CASCADE")
+				_ = db.Close()
+			}
+			if err != nil {
+				t.Errorf("drop the schema: %v", err)
+			}
+		})
+		s := openStore(t, url+sep+"schema="+schema+"&connection_limit=3&pgbouncer=true&pool_timeout=10&socket_timeout=5&statement_cache_size=0")
+		testStoreCRUD(t, s)
+		only := apikey.Hash("sk-" + schema)
+		if err := s.Create(t.Context(), apikey.Key{Token: only}); err != nil {
+			t.Fatal(err)
+		}
+		public, err := keystore.Open(t.Context(), url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = public.Close() }()
+		if _, err := public.Get(t.Context(), only); !errors.Is(err, apikey.ErrNotFound) {
+			t.Errorf("the key is in the public schema too: %v", err)
+		}
+	}
+}
+
+func TestConcurrentWrites(t *testing.T) {
+	urls := append(storeURLs(t), "sqlite://:memory:")
+	for _, url := range urls {
+		driver, _, _ := keystore.DSN(url)
+		if strings.Contains(url, ":memory:") {
+			driver += "-memory"
+		}
+		t.Run(driver, func(t *testing.T) {
+			s := openStore(t, url)
+			ctx := t.Context()
+			const n = 16
+			var wg sync.WaitGroup
+			errs := make(chan error, n*4)
+			for i := range n {
+				wg.Go(func() {
+					token := apikey.Hash(fmt.Sprintf("sk-concurrent-%d", i))
+					errs <- s.Create(ctx, apikey.Key{Token: token, KeyAlias: fmt.Sprintf("c%d", i)})
+					_, err := s.Update(ctx, token, apikey.Change{Blocked: new(true), UpdatedAt: time.Now()})
+					errs <- err
+					_, _, err = s.List(ctx, apikey.Filter{})
+					errs <- err
+					_, err = s.Delete(ctx, []string{token})
+					errs <- err
+				})
+			}
+			wg.Wait()
+			close(errs)
+			for err := range errs {
+				if err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
+
+func TestOpenNeverShowsThePassword(t *testing.T) {
+	for _, url := range []string{
+		"root:s3cret@tcp(127.0.0.1:3306)/db", "mysql://root:s3cret@tcp(127.0.0.1:3306)/db", "user:s3cret@host/db",
+		"postgresql://u:s3cret@127.0.0.1:1/db?sslmode=bogus", "postgresql://u:s3cret@db/x?sslidentity=id.p12&sslpassword=s3cret",
+	} {
+		_, err := keystore.Open(t.Context(), url)
+		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Open(%q): %v", url, err)
+		}
+	}
+}
+
 func TestOpenRejects(t *testing.T) {
 	for _, url := range []string{"", "redis://localhost", "mysql://", "postgres://"} {
 		if _, err := keystore.Open(context.Background(), url); err == nil {
@@ -124,13 +246,19 @@ func TestOpenRejects(t *testing.T) {
 
 func TestDSN(t *testing.T) {
 	for _, tt := range []struct{ url, driver, dsn string }{
-		{"sqlite://keys.db", "sqlite", "file:keys.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"},
-		{"sqlite:///var/lib/keys.db", "sqlite", "file:/var/lib/keys.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"},
-		{"file:keys.db?cache=shared", "sqlite", "file:keys.db?cache=shared&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"},
+		{"sqlite://keys.db", "sqlite", "file:keys.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_journal_mode=WAL&_txlock=immediate"},
+		{"sqlite:///var/lib/keys.db", "sqlite", "file:/var/lib/keys.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_journal_mode=WAL&_txlock=immediate"},
+		{"file:keys.db?cache=shared", "sqlite", "file:keys.db?cache=shared&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_journal_mode=WAL&_txlock=immediate"},
 		{"mysql://u:p%40ss@db:3306/litellm?tls=true", "mysql", "u:p@ss@tcp(db:3306)/litellm?parseTime=true&tls=true"},
 		{"mysql://u@db/litellm", "mysql", "u@tcp(db:3306)/litellm?parseTime=true"},
 		{"postgresql://u:p@db:5432/litellm?sslmode=disable", "pgx", "postgresql://u:p@db:5432/litellm?sslmode=disable"},
 		{"postgres://u@db/litellm", "pgx", "postgres://u@db/litellm"},
+		{"sqlite://:memory:", "sqlite", "file::memory:?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"},
+		// the URL LiteLLM gives Prisma: Prisma's parameters are not the server's
+		{"postgresql://u:p@db:5432/litellm?schema=litellm&connection_limit=5&pool_timeout=10&socket_timeout=5&statement_cache_size=0&sslmode=require",
+			"pgx", "postgresql://u:p@db:5432/litellm?search_path=litellm&sslmode=require"},
+		{"postgresql://u:p@db/litellm?sslcert=%2Fca.pem&sslaccept=strict&pgbouncer=true", "pgx",
+			"postgresql://u:p@db/litellm?default_query_exec_mode=simple_protocol&sslrootcert=%2Fca.pem"},
 	} {
 		driver, dsn, err := keystore.DSN(tt.url)
 		if err != nil || driver != tt.driver || dsn != tt.dsn {
@@ -142,12 +270,7 @@ func TestDSN(t *testing.T) {
 // TestListMatchesTheDomain checks that the store selects and orders keys as apikey.Filter says (the
 // in-memory repository applies it directly).
 func TestListMatchesTheDomain(t *testing.T) {
-	urls := []string{"sqlite://" + filepath.Join(t.TempDir(), "keys.db")}
-	for u := range strings.SplitSeq(os.Getenv("METEOR_TEST_DATABASE_URLS"), ",") {
-		if u = strings.TrimSpace(u); u != "" {
-			urls = append(urls, u)
-		}
-	}
+	urls := storeURLs(t)
 	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	past, later := now.Add(-time.Hour), now.Add(time.Hour)
 	at := func(i int) time.Time { return now.Add(time.Duration(i%3) * time.Minute) }

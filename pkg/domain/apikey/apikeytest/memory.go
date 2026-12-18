@@ -39,7 +39,7 @@ func (m *Memory) aliasTaken(k apikey.Key) bool {
 
 // Create stores a new key.
 func (m *Memory) Create(_ context.Context, k apikey.Key) error {
-	return m.put(k, false)
+	return m.put(k)
 }
 
 // Get returns the key with the token.
@@ -56,23 +56,33 @@ func (m *Memory) Get(_ context.Context, token string) (apikey.Key, error) {
 	return k, nil
 }
 
-// Update replaces the stored key of k.Token.
-func (m *Memory) Update(_ context.Context, k apikey.Key) error {
-	return m.put(k, true)
+// Update makes the change to the key with the token.
+func (m *Memory) Update(_ context.Context, token string, c apikey.Change) (apikey.Key, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return apikey.Key{}, m.Err
+	}
+	k, stored := m.keys[token]
+	if !stored {
+		return apikey.Key{}, apikey.ErrNotFound
+	}
+	k = c.Apply(k)
+	if m.aliasTaken(k) {
+		return apikey.Key{}, apikey.ErrAliasTaken
+	}
+	m.keys[token] = k
+	return k, nil
 }
 
-// put stores k: a new key, or the replacement of a stored one.
-func (m *Memory) put(k apikey.Key, replace bool) error {
+// put stores a new key.
+func (m *Memory) put(k apikey.Key) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.Err != nil {
 		return m.Err
 	}
-	_, stored := m.keys[k.Token]
-	switch {
-	case replace && !stored:
-		return apikey.ErrNotFound
-	case !replace && stored, m.aliasTaken(k):
+	if _, stored := m.keys[k.Token]; stored || m.aliasTaken(k) {
 		return apikey.ErrAliasTaken
 	}
 	m.keys[k.Token] = k

@@ -1,6 +1,7 @@
 package keyadmin_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -270,5 +271,42 @@ func TestList(t *testing.T) {
 	// the status "deleted" reads the deleted keys, which are not kept here
 	if got, err := s.List(t.Context(), keyadmin.ListInput{Page: 1, Size: 10, Status: "deleted"}); err != nil || got.TotalCount != 0 {
 		t.Errorf("deleted %+v %v", got, err)
+	}
+}
+
+// racing is a repository where another writer changes a key between Get and Update.
+type racing struct {
+	*apikeytest.Memory
+	between func()
+}
+
+func (r racing) Get(ctx context.Context, token string) (apikey.Key, error) {
+	k, err := r.Memory.Get(ctx, token)
+	if r.between != nil {
+		r.between()
+	}
+	return k, err
+}
+
+func TestUpdateKeepsAConcurrentChange(t *testing.T) {
+	repo := apikeytest.New(apikey.Key{Token: apikey.Hash("sk-a"), KeyAlias: "a"})
+	r := racing{Memory: repo}
+	// a block lands while the alias is being changed: both stay (LiteLLM writes only the fields it is given)
+	r.between = func() {
+		r.between = nil
+		if _, err := repo.Update(t.Context(), apikey.Hash("sk-a"), apikey.Change{Blocked: new(true)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := keyadmin.New(&r)
+	got, err := s.Update(t.Context(), keyadmin.UpdateInput{Key: "sk-a", NewKeyAlias: new("b")})
+	if err != nil || got.KeyAlias != "b" || !got.IsBlocked() {
+		t.Errorf("%+v %v", got, err)
+	}
+	// a key deleted meanwhile is not found
+	r.between = func() { _, _ = repo.Delete(t.Context(), []string{apikey.Hash("sk-a")}) }
+	_, err = s.Update(t.Context(), keyadmin.UpdateInput{Key: "sk-a", UserID: new("u")})
+	if e := asProxyError(err); e.status != 404 || e.message != "Key not found." {
+		t.Errorf("deleted meanwhile: %+v %v", e, err)
 	}
 }
