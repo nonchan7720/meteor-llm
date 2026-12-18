@@ -85,6 +85,18 @@ func (m *MemoryState) SetCooldown(_ context.Context, id string, c Cooldown) {
 	m.cooldowns[id] = c
 }
 
+// backfill keeps c, read from a shared store, unless the process holds a cooldown of the deployment
+// still running (one it set while the store was read), and returns the one it holds.
+func (m *MemoryState) backfill(id string, c Cooldown, now time.Time) Cooldown {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if held, ok := m.cooldowns[id]; ok && held.remaining(now) > 0 {
+		return held
+	}
+	m.cooldowns[id] = c
+	return c
+}
+
 func (m *MemoryState) AddFailure(_ context.Context, key string, d time.Duration, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -23,6 +23,15 @@ rules:
     # test/live/codex_test.go runs the CLI as codex/node_modules/.bin/codex, from outside the package's
     # directory, which depgraph does not count as a use (it only counts files the manifest governs)
     ignore: ["npm:test/live/codex/package\\.json:@openai/codex"]
+  # Go names a package's own type or option with the package (redisstore.Store, keystore.Store,
+  # redisstore.WithClock): depgraph 0.1.17 reports these as duplicates, and leaves no test code out
+  # (TestStore). Both are fixed in depgraph (test code: #115; Go signatures: the next fix); remove
+  # this list once mise.toml pins a release with both.
+  duplicate-symbol:
+    # the first line is depgraph's default list, which ignore replaces
+    ignore: ["main", "init", "TestMain", "New", "String", "Error", "Close", "Run", "Validate",
+             "default", "index", "setup", "teardown", "handler", "render", "App",
+             "Store", "Options", "WithClock", "TestStore"]
 # Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
 # testdata/gen: scripts that generate golden data by running LiteLLM inside its image (docker run --network none);
 # they import LiteLLM, which is no dependency of this repository.

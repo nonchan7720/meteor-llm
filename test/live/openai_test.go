@@ -75,7 +75,7 @@ func TestResponsesStream(t *testing.T) {
 	needPool(t)
 	attempt(t, func() error {
 		mark := logs.mark()
-		r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{"model": modelName, "input": "Count from 1 to 5, separated by spaces.", "stream": true})
+		r, err := post(meteorURL, virtualKey, "/v1/responses", map[string]any{"model": modelName, "input": "Reply with exactly: meteor-stream-ok", "stream": true})
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func TestResponsesStream(t *testing.T) {
 		if err := json.Unmarshal(b, &completed); err != nil {
 			return err
 		}
-		if deltas.String() == "" || deltas.String() != done || completed.text() != done || !strings.Contains(done, "1 2 3") {
+		if deltas.String() == "" || deltas.String() != done || completed.text() != done || !strings.Contains(done, "meteor-stream-ok") {
 			return fmt.Errorf("deltas %q, done %q, completed %q", deltas.String(), done, completed.text())
 		}
 		return checkLogged(mark, "aresponses")
@@ -202,7 +202,7 @@ func TestMessagesStream(t *testing.T) {
 	attempt(t, func() error {
 		r, err := post(meteorURL, virtualKey, "/v1/messages", map[string]any{
 			"model": modelName, "max_tokens": 200, "stream": true,
-			"messages": []any{map[string]any{"role": "user", "content": "Count from 1 to 3, separated by spaces."}},
+			"messages": []any{map[string]any{"role": "user", "content": "Reply with exactly: meteor-stream-ok"}},
 		})
 		if err != nil {
 			return err
@@ -229,7 +229,7 @@ func TestMessagesStream(t *testing.T) {
 				stop = d["stop_reason"]
 			}
 		}
-		if !strings.Contains(text.String(), "1 2 3") || stop != "end_turn" {
+		if !strings.Contains(text.String(), "meteor-stream-ok") || stop != "end_turn" {
 			return fmt.Errorf("text %q, stop_reason %v", text.String(), stop)
 		}
 		return nil
