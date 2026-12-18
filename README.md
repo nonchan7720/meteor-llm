@@ -154,12 +154,16 @@ router_settings:
 - クールダウン: 失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
 - 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
 - 複数のデプロイメントがあるグループで `model_info.id` のないものには、モデル名とパラメータから ID を作ります（同じパラメータのデプロイメントにも別の ID）。
-- Redis: `router_settings` に `redis_url`、または `redis_host` と `redis_port` を書くと、クールダウンと `allowed_fails` の失敗回数を Redis に置きます。キーと値は LiteLLM と同じ（`deployment:{id}:cooldown` など）なので、同じ Redis を使う meteor-llm と LiteLLM のプロセスの間で共有できます。
+- Redis: `router_settings` に `redis_url`、または `redis_host` と `redis_port` を書くと、クールダウン、`allowed_fails` の失敗回数、振り分け方式の数を Redis に置きます。キーと値は LiteLLM と同じ（`deployment:{id}:cooldown` など）なので、同じ Redis を使う meteor-llm と LiteLLM のプロセスの間で共有できます。
   - 接続の設定: `redis_password`・`redis_db`、`cache_kwargs` の `namespace`・`username`・`password`・`db`・`ssl`・`socket_timeout` が使えます。それ以外の `cache_kwargs`（`max_connections` などの接続の調整）は、警告して使いません。`REDIS_PASSWORD`・`REDIS_USERNAME`・`REDIS_DB`・`REDIS_SSL` は、LiteLLM と同じく設定に書いていない分を埋めます。`redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。
   - 環境変数だけの場合: 設定がなくても `REDIS_URL`、または `REDIS_HOST`（と `REDIS_PORT`）があればその Redis を使います（両方あれば URL）。ただし LiteLLM と同じく、起動時に 2 秒以内に応答した場合だけです。使えないとき（応答しない、値が読めない、`REDIS_CLUSTER_NODES` などでクラスタを指している）は、起動を止めず、警告してプロセスごとの状態で動きます。`general_settings.coordination_redis` や Redis の `litellm_settings.cache` があるときも同じです。LiteLLM はそちらを使いますが、meteor-llm は読まないため、環境変数の Redis を使うと共有できないからです。
   - ほかのプロセスが外したデプロイメントは、最大 1 秒遅れて外れます。プロセスは外れていないキーを 1 秒に 1 回しか読み直さないためで、LiteLLM と同じです。
   - Redis が使えない間は、プロセスごとの状態で動きます。5 回続けて失敗すると、60 秒間 Redis を使いません。
-  - 失敗率の規則に使う 1 分間の成功・失敗数は、LiteLLM と同じくプロセスごとです。振り分け方式の数（処理中の数・応答時間・1 分ごとの使用量）も、まだプロセスごとです。
+  - 振り分け方式の数の共有は、LiteLLM と同じ範囲と遅れです。`usage-based-routing-v2` と `latency-based-routing` の数を Redis に書くのは、LiteLLM と同じく、その方式が使われ始めてからです（`router_settings.routing_strategy` で指定したとき、またはリクエストの `routing_strategy` で初めて指定されたとき）。それ以降は、どの方式で選んだ呼び出しも数えます。
+    - `least-busy`: 処理中の呼び出しの数（`{group}_request_count:{id}`）を、選ぶたびに読みます。数えるのは `least-busy` が選んだ呼び出しだけです。
+    - `usage-based-routing-v2`: 1 分ごとのリクエスト数とトークン数（`{id}:{model}:rpm:{HH-MM}`、`…:tpm:…`、UTC）。リクエスト数はまずプロセスで数えて裏で Redis に足し、返ってきた全体の数でプロセスの数を置き換えます。このため、ほかのプロセスがまだ Redis に足していない分だけ、rpm の上限を超えることがあります（LiteLLM と同じ）。プロセスが数えていないデプロイメントの数は、選ぶときに読みます（1 つのキーを 10 秒に 1 回まで）。
+    - `latency-based-routing`: 応答時間の記録（`{group}_map`）。各プロセスは自分の記録をまるごと書き（後に書いたほうが残る）、そのグループの記録を持っていないときだけ Redis の記録から始めます。つまり、実際には各プロセスがおおむね自分の記録で選びます。
+  - 失敗率の規則に使う 1 分間の成功・失敗数は、LiteLLM と同じくプロセスごとです。LiteLLM がルーター全体で数える `global_router:…` の使用量は書きません（meteor-llm はこの数を使わないため）。
   - 対応していないもの:
     - クラスタと Sentinel（`cache_kwargs.startup_nodes`、`REDIS_CLUSTER_NODES` など）。設定に Redis を書いている場合は、起動時にエラーになります。
     - `general_settings.coordination_redis` と `litellm_settings.cache` の Redis。起動時に警告して読みません。
@@ -264,7 +268,7 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 
 ### LiteLLM との互換性の検証
 
-`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、一方が外したデプロイメントを他方も呼ばないこと、両方が数えた失敗が 1 つの `allowed_fails` に足されることを確かめます。
+`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、どちらの向きでも次のことを確かめます。一方が外したデプロイメントを他方も呼ばないこと。`least-busy` で一方が処理中のデプロイメントを他方が避けること。`usage-based-routing-v2` で一方が rpm を使い切ったデプロイメントを他方が呼ばないこと。`latency-based-routing` で他方が一方の記録から始めること。また、両方が数えた失敗が 1 つの `allowed_fails` に足されることも確かめます。
 
 - **差分テスト**（`test/compat`）: 同じリクエストを両方に送り、上流が受け取ったリクエスト（パス・ヘッダ・ボディ）、クライアントへの応答（ステータス・ヘッダ・ボディ・ストリームのイベント列）、generic_api コールバックが送ったログを比較します。呼び出しごとに変わる値（ID・時刻）は型だけを比べます。エラーの文面（`error.message` とログの `error_str` など）も型だけを比べます。エラーの種類（`type` / `code`）とステータスは LiteLLM と同じにしますが、文面は Python の例外の文面をなぞらず meteor-llm の言葉で書くためです。
 - **変換のユニットテスト**（`pkg/domain/translate/*`）: LiteLLM のコードを公式イメージの中で動かして記録したゴールデン（`testdata/gen`）と、変換結果を比べます。失敗するケースでは、ステータス・例外クラス・ログの `normalized_error` が LiteLLM と同じかを比べます。meteor-llm の文面は `testdata/messages.golden.json` と比べます（そのパッケージで `go test -update` を実行すると書き直します）。Python や LiteLLM の例外の文面（`litellm.BadRequestError:` や `'dict' object has no attribute` など）が残っていないことも検査します。

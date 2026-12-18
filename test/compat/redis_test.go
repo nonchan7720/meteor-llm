@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +79,122 @@ func TestRouterSharesRedis(t *testing.T) {
 		t.Errorf("the cooldowns differ (litellm vs meteor-llm):\n%v", diffs)
 	}
 
+	for _, c := range []struct {
+		name       string
+		busy, pick *proxy
+	}{
+		{"least-busy/litellm-to-meteor", litellmRedis, meteorRedis},
+		{"least-busy/meteor-to-litellm", meteorRedis, litellmRedis},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// one proxy's call keeps router-busy-a busy; least-busy on the other picks router-busy-b
+			body := `{"model":"router-busy","input":"hi","routing_strategy":"least-busy"}`
+			slow := jsonReply(openAIText)
+			slow.Delay = 3 * time.Second
+			done := make(chan []received, 1)
+			go func() {
+				_, got := call(t, c.busy, body, slow)
+				done <- got
+			}()
+			key := "router-busy_request_count:router-busy-a"
+			if v := waitValue(t, rdb, key, "1"); v != "1" {
+				t.Fatalf("%s's call in flight: %s = %s", c.busy.name, key, v)
+			}
+			status, got := call(t, c.pick, body, jsonReply(openAIText))
+			var sent struct{ Model string }
+			if len(got) == 1 {
+				_ = json.Unmarshal(got[0].Body, &sent)
+			}
+			if status != http.StatusOK || sent.Model != "gpt-busy-b" {
+				t.Errorf("%s answered %d from %q; want gpt-busy-b, a being busy on %s", c.pick.name, status, sent.Model, c.busy.name)
+			}
+			if busy := <-done; len(busy) != 1 {
+				t.Fatalf("%s's slow call reached the upstream %d times", c.busy.name, len(busy))
+			}
+			for _, id := range []string{"router-busy-a", "router-busy-b"} {
+				k := "router-busy_request_count:" + id
+				if v := waitValue(t, rdb, k, "0"); v != "0" {
+					t.Errorf("after both calls %s = %s", k, v)
+				}
+			}
+		})
+	}
+
+	for _, c := range []struct {
+		name     string
+		from, to *proxy
+		id       string
+	}{
+		{"usage/litellm-to-meteor", litellmRedis, meteorRedis, "router-shared-usage-a"},
+		{"usage/meteor-to-litellm", meteorRedis, litellmRedis, "router-shared-usage-b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// the deployment takes 1 call a minute (where LiteLLM and meteor-llm agree: see the known
+			// difference of usage/rpm): one proxy's call leaves the other none (without retries:
+			// LiteLLM would retry the refusal after the minute it asks for)
+			body := `{"model":"` + c.id + `","input":"hi","routing_strategy":"usage-based-routing-v2","num_retries":0}`
+			minute := withinAMinute()
+			model := "openai/gpt-" + strings.TrimPrefix(c.id, "router-")
+			rpm, tpm := c.id+":"+model+":rpm:"+minute, c.id+":"+model+":tpm:"+minute
+			if status, _ := call(t, c.from, body, jsonReply(openAIText)); status != http.StatusOK {
+				t.Fatalf("%s answered %d", c.from.name, status)
+			}
+			if v := waitValue(t, rdb, rpm, "1"); v != "1" {
+				t.Fatalf("after %s's call %s = %q", c.from.name, rpm, v)
+			}
+			if v := waitValue(t, rdb, tpm, "17"); v != "17" {
+				t.Errorf("after %s's call %s = %q, want its 17 tokens", c.from.name, tpm, v)
+			}
+			for _, k := range []string{rpm, tpm} {
+				if ttl := rdb.TTL(ctx, k).Val(); ttl <= 0 || ttl > time.Minute {
+					t.Errorf("%s expires in %s", k, ttl)
+				}
+			}
+			status, got := call(t, c.to, body, jsonReply(openAIText))
+			if status != http.StatusTooManyRequests || len(got) != 0 {
+				t.Errorf("%s answered %d after calling the upstream %d times; want 429 without calling it", c.to.name, status, len(got))
+			}
+		})
+	}
+
+	for _, c := range []struct {
+		name     string
+		from, to *proxy
+		group    string
+	}{
+		{"latency/litellm-to-meteor", litellmRedis, meteorRedis, "router-shared-latency-a"},
+		{"latency/meteor-to-litellm", meteorRedis, litellmRedis, "router-shared-latency-b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// the other proxy, which learned nothing of the group, starts from the map the first
+			// wrote: the map it writes after its own call has the first's latency before its own
+			body := `{"model":"` + c.group + `","input":"hi","routing_strategy":"latency-based-routing"}`
+			key := c.group + "_map"
+			if status, _ := call(t, c.from, body, jsonReply(openAIText)); status != http.StatusOK {
+				t.Fatalf("%s answered %d", c.from.name, status)
+			}
+			first := latencies(t, waitKey(t, rdb, key), c.group)
+			if len(first) != 1 {
+				t.Fatalf("%s wrote latencies %v", c.from.name, first)
+			}
+			if ttl := rdb.TTL(ctx, key).Val(); ttl <= 59*time.Minute || ttl > time.Hour {
+				t.Errorf("%s expires in %s", key, ttl)
+			}
+			if status, _ := call(t, c.to, body, jsonReply(openAIText)); status != http.StatusOK {
+				t.Fatalf("%s answered %d", c.to.name, status)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			var both []float64
+			for len(both) != 2 && time.Now().Before(deadline) {
+				both = latencies(t, rdb.Get(ctx, key).Val(), c.group)
+				time.Sleep(20 * time.Millisecond)
+			}
+			if len(both) != 2 || both[0] != first[0] {
+				t.Errorf("after %s's call the latencies are %v; want %v and its own", c.to.name, both, first)
+			}
+		})
+	}
+
 	t.Run("allowed-fails", func(t *testing.T) {
 		// router-shared-fails allows 1 failure in 30 s: the one each proxy counts make 2, and the
 		// deployment is cooled down for both
@@ -139,4 +256,41 @@ func waitKey(t *testing.T, rdb *redis.Client, key string) string {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// waitValue returns the key's value once it is want, or the last value after a few seconds.
+func waitValue(t *testing.T, rdb *redis.Client, key, want string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, _ := rdb.Get(context.Background(), key).Result()
+		if v == want || time.Now().After(deadline) {
+			return v
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// withinAMinute waits for the next minute when the current one may end within the next few calls,
+// and returns the minute as usage-based routing's keys name it (UTC).
+func withinAMinute() string {
+	now := time.Now().UTC()
+	if now.Second() >= 45 {
+		next := now.Truncate(time.Minute).Add(time.Minute)
+		time.Sleep(time.Until(next) + 100*time.Millisecond)
+		now = time.Now().UTC()
+	}
+	return now.Format("15-04")
+}
+
+// latencies are the latencies of the deployment id in a latency-based routing map.
+func latencies(t *testing.T, value, id string) []float64 {
+	t.Helper()
+	var m map[string]struct {
+		Latency []float64 `json:"latency_normalized"`
+	}
+	if err := json.Unmarshal([]byte(value), &m); err != nil {
+		t.Fatalf("%q: %v", value, err)
+	}
+	return m[id].Latency
 }

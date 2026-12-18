@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -63,7 +64,25 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 	for _, o := range opts {
 		o(r)
 	}
+	if shared, ok := r.state.(sharedUsage); ok {
+		r.usage.shared = shared
+	}
+	if shared, ok := r.state.(sharedLatencies); ok {
+		r.latencies.shared = shared
+	}
+	r.use(settings.Strategy)
 	return r, nil
+}
+
+// use marks the strategy in use: latency- and usage-based routing share what they learn only
+// from then on.
+func (r *Router) use(strategy string) {
+	switch strategy {
+	case LatencyBased:
+		r.latencies.inUse.Store(true)
+	case UsageBasedV2:
+		r.usage.inUse.Store(true)
+	}
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {
@@ -158,11 +177,23 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if strategy == LatencyBased || strategy == UsageBasedV2 {
 		tokens = in.tokens()
 	}
+	// least-busy also reads the calls other instances have in flight, usage-based routing the counts
+	// it has none of, latency-based routing a group it has learned nothing of, before the lock
+	shared, sharing := r.state.(sharedInFlight)
+	var others map[string]int
+	switch {
+	case sharing && strategy == LeastBusy:
+		others = shared.InFlight(ctx, in.group, ids(healthy))
+	case strategy == UsageBasedV2:
+		r.usage.refresh(ctx, healthy, r.now(), r.settings.StrategyArgs)
+	case strategy == LatencyBased:
+		r.latencies.load(ctx, in.group, r.now())
+	}
 	choose := func(inFlight []int) (int, error) {
 		switch strategy {
 		case LeastBusy:
 			for i, d := range healthy {
-				inFlight[i] += in.refused[d.ID]
+				inFlight[i] = max(inFlight[i], others[d.ID]) + in.refused[d.ID]
 			}
 			return leastBusy(inFlight), nil
 		case LatencyBased:
@@ -176,7 +207,25 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 		}
 		return r.shuffle(healthy), nil
 	}
-	return r.load.start(in.group, healthy, choose, r.parallelLimit)
+	d, done, err := r.load.start(in.group, healthy, choose, r.parallelLimit)
+	if err != nil || !sharing || strategy != LeastBusy {
+		return d, done, err
+	}
+	// like LiteLLM, only the calls least-busy picked are shared: counted now, and out of flight in
+	// the background when the call ends
+	shared.AddInFlight(ctx, in.group, d.ID, 1)
+	return d, sync.OnceFunc(func() {
+		done()
+		shared.EndInFlight(in.group, d.ID)
+	}), nil
+}
+
+// sharedInFlight is a state that shares least-busy's calls in flight with other instances.
+type sharedInFlight interface {
+	InFlight(ctx context.Context, group string, ids []string) map[string]int
+	AddInFlight(ctx context.Context, group, id string, delta int)
+	// EndInFlight counts a call out of flight in the background.
+	EndInFlight(group, id string)
 }
 
 // tokens is the call's estimated input tokens; 0 when it has no estimate.

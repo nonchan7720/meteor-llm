@@ -1,6 +1,9 @@
 package router
 
 import (
+	"context"
+	"maps"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,10 +17,10 @@ func TestUsageAdmit(t *testing.T) {
 	u := newUsage()
 	now := time.Unix(1_765_000_000, 0)
 	d := llm.Deployment{ID: "a", ModelName: "g", Routing: llm.Routing{RPM: new(1.0)}}
-	if err := u.admit(d, now, StrategyArgs{}); err != nil {
+	if err := u.admit(context.Background(), d, now, StrategyArgs{}); err != nil {
 		t.Fatal(err)
 	}
-	err := u.admit(d, now, StrategyArgs{})
+	err := u.admit(context.Background(), d, now, StrategyArgs{})
 	f := FailureOf(err)
 	if f.Status != 429 || f.RetryAfter != time.Minute || !f.routerCooldown || f.unsent {
 		t.Fatalf("%v: %+v", err, f)
@@ -28,11 +31,79 @@ func TestUsageAdmit(t *testing.T) {
 	}
 	free := llm.Deployment{ID: "b"}
 	for range 3 {
-		if err := u.admit(free, now, StrategyArgs{}); err != nil {
+		if err := u.admit(context.Background(), free, now, StrategyArgs{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if n, _ := u.get("b", requests, now); n != 3 {
 		t.Errorf("counted %v, want 3", n)
+	}
+}
+
+// sharedCounts is a fake sharedUsage: the counts of every instance.
+type sharedCounts struct {
+	mu     sync.Mutex
+	counts map[string]float64
+	// duringAdd runs while an add is on its way, as another call of the instance would.
+	duringAdd func()
+}
+
+func (s *sharedCounts) ReadUsage(_ context.Context, keys []string, _ time.Time) map[string]float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]float64{}
+	for _, k := range keys {
+		if n, ok := s.counts[k]; ok {
+			out[k] = n
+		}
+	}
+	return out
+}
+
+func (s *sharedCounts) AddUsage(_ context.Context, by map[string]float64, _ time.Duration) map[string]float64 {
+	s.mu.Lock()
+	for k, n := range by {
+		s.counts[k] += n
+	}
+	out := maps.Clone(s.counts)
+	during := s.duringAdd
+	s.duringAdd = nil
+	s.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	return out
+}
+
+// Like LiteLLM's sync of its queued increments, the requests the instance counts are added to the
+// shared count, whose total then replaces the instance's own, plus what it counted meanwhile: the
+// rpm limit holds for the calls of every instance.
+func TestUsageSharesRequests(t *testing.T) {
+	now := time.Unix(1_765_000_000, 0)
+	key := "a:openai/m:rpm:" + now.UTC().Format("15-04")
+	shared := &sharedCounts{counts: map[string]float64{}}
+	u := newUsage()
+	u.shared, u.background = shared, func(f func()) { f() }
+	u.inUse.Store(true)
+	d := llm.Deployment{ID: "a", ModelName: "g", Provider: llm.ProviderOpenAI, UpstreamModel: "m", Routing: llm.Routing{RPM: new(4.0)}}
+	ctx := context.Background()
+	if err := u.admit(ctx, d, now, StrategyArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	shared.counts[key]++ // another instance's call
+	// a call counted while the count is on its way is added to the total that comes back
+	shared.duringAdd = func() {
+		if err := u.admit(ctx, d, now, StrategyArgs{}); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := u.admit(ctx, d, now, StrategyArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := u.get("a", requests, now); n != 4 || shared.counts[key] != 4 {
+		t.Fatalf("counted %v here and %v in all, want 4 and 4", n, shared.counts[key])
+	}
+	if err := u.admit(ctx, d, now, StrategyArgs{}); FailureOf(err).Status != 429 {
+		t.Errorf("a fifth call in the minute: %v, want a 429", err)
 	}
 }

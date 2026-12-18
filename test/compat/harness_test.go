@@ -448,6 +448,36 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 0
     model_info:
       id: router-usage-claude-tpm
+  - model_name: router-shared-usage-a
+    litellm_params:
+      model: openai/gpt-shared-usage-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 1
+    model_info:
+      id: router-shared-usage-a
+  - model_name: router-shared-usage-b
+    litellm_params:
+      model: openai/gpt-shared-usage-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 1
+    model_info:
+      id: router-shared-usage-b
+  - model_name: router-shared-latency-a
+    litellm_params:
+      model: openai/gpt-shared-latency-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-shared-latency-a
+  - model_name: router-shared-latency-b
+    litellm_params:
+      model: openai/gpt-shared-latency-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-shared-latency-b
   - model_name: router-shared-fails
     litellm_params:
       model: openai/gpt-shared
