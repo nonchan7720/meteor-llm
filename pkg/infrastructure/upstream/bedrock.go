@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
@@ -54,6 +55,26 @@ func BedrockModel(model string) (id, region string) {
 		return model, region
 	}
 	return strings.Replace(model, "invoke/", "", 1), region
+}
+
+// invokeHeaders are the headers InvokeModel is sent with besides the SDK's: the deployment's
+// extra_headers, and the client's betas Bedrock serves unless those set anthropic-beta.
+func invokeHeaders(modelID string, d llm.Deployment, client http.Header) map[string]string {
+	betas := bedrockinvoke.HeaderBetas(modelID, client)
+	if betas == "" {
+		return d.ExtraHeaders
+	}
+	for k := range d.ExtraHeaders {
+		if strings.EqualFold(k, "anthropic-beta") {
+			return d.ExtraHeaders
+		}
+	}
+	out := maps.Clone(d.ExtraHeaders)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out["anthropic-beta"] = betas
+	return out
 }
 
 // bedrockInvokeBody is the InvokeModel body of a Messages request, as LiteLLM makes it for the model,
@@ -187,7 +208,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	watch := &bodyWatch{idle: idle}
 	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
 	capture := func(o *bedrockruntime.Options) {
-		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(d.ExtraHeaders, bearer))
+		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(invokeHeaders(modelID, d, req.Header), bearer))
 		o.HTTPClient = watchedClient{inner: o.HTTPClient, watch: watch}
 	}
 	if !stream {
