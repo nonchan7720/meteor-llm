@@ -31,7 +31,8 @@ jobs:
         with:
           install: true
           cache: true
-      # go mod tidy -diff + vet + golangci-lint + go test -race + build
+      # go mod tidy -diff + vet + golangci-lint + go test -race + build + the release checks
+      # (THIRD_PARTY_NOTICES.md current, goreleaser configs valid)
       - run: mise run ci
 
   # the key store on the database servers it supports (SQLite runs in the job above)
