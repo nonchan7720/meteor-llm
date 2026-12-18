@@ -48,7 +48,7 @@ func ToMessagesResponse(resp map[string]any, requestModel string) (map[string]an
 		case "function_call":
 			input := mbToolInput(item["arguments"])
 			if _, isObject := input.(map[string]any); !isObject {
-				return nil, fmt.Errorf("messagesbridge: function_call %s arguments are not a JSON object", pyvalue.PyRepr(item["call_id"]))
+				return nil, fmt.Errorf("messagesbridge: the arguments of function_call %s are not a JSON object", mbDescribe(item["call_id"]))
 			}
 			content = append(content, map[string]any{
 				"type":  "tool_use",

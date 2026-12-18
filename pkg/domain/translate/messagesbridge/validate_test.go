@@ -17,21 +17,21 @@ func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
 	for name, block := range map[string]string{"null": `{"type": "text", "text": null}`, "number": `{"type": "text", "text": 7}`} {
 		t.Run("tool_result/"+name, func(t *testing.T) {
 			msg := mbRejected(t, mbRequest(t, `{"messages": `+mbToolResultTurnWith(block)+`}`))
-			if want := "litellm.BadRequestError: tool_result toolu_log content.1.text: Input should be a valid string"; msg != want {
+			if want := "tool_result toolu_log: content[1].text must be a string, got " + name; msg != want {
 				t.Errorf("got %q, want %q", msg, want)
 			}
 		})
 		t.Run("user_text/"+name, func(t *testing.T) {
 			msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": "run the build"}, {"role": "assistant", "content": "on it"},
 			  {"role": "user", "content": [{"type": "text", "text": "and test"}, `+block+`]}]}`))
-			if want := "litellm.BadRequestError: messages.2.content.1.text: Input should be a valid string"; msg != want {
+			if want := "messages[2].content[1].text must be a string, got " + name; msg != want {
 				t.Errorf("got %q, want %q", msg, want)
 			}
 		})
 	}
 	t.Run("tool_result_without_id", func(t *testing.T) {
 		msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "content": [{"type": "text", "text": 1}]}]}]}`))
-		mbContains(t, msg, "tool_result content.0.text: Input should be a valid string")
+		mbContains(t, msg, "tool_result: content[0].text must be a string, got number")
 	})
 	t.Run("assistant_text_is_not_checked", func(t *testing.T) {
 		mbTranslate(t, mbRequest(t, `{"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": [{"type": "text", "text": "a"}]}]}`))
@@ -44,7 +44,7 @@ func TestMessagesBridgeManyMalformedTextsAnswerOneBoundedError(t *testing.T) {
 	blocks := strings.Repeat(`{"type": "text", "text": null}, `, 2047) + `{"type": "text", "text": null}`
 	msg := mbRejected(t, mbRequest(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "`+toolUseID+`",
 	  "content": [`+blocks+`]}]}]}`))
-	mbContains(t, msg, "tool_result "+toolUseID+" content.0.text: Input should be a valid string")
+	mbContains(t, msg, "tool_result "+toolUseID+": content[0].text must be a string, got null")
 	if n := strings.Count(msg, toolUseID); n != 1 {
 		t.Errorf("the id appears %d times", n)
 	}
@@ -59,12 +59,12 @@ func TestMessagesBridgeToolResultTextWithoutTextIsEmpty(t *testing.T) {
 // Ported from LiteLLM's messages_with_valid_roles (drop_params off): a malformed role answers 400.
 func TestMessagesBridgeRoleValidation(t *testing.T) {
 	cases := []struct{ name, messages, want string }{
-		{"unexpected_role", `[{"role": "tool", "content": "x"}]`,
-			`litellm.BadRequestError: messages: Unexpected role "tool". Allowed roles are "user", "assistant" or "system"`},
-		{"missing_role", `[{"role": "user", "content": "x"}, {"content": "y"}]`, `litellm.BadRequestError: messages.1.role: Field required`},
-		{"empty_role", `[{"role": "", "content": "x"}]`, `litellm.BadRequestError: messages.0.role: Input should be 'user', 'assistant', 'system'`},
-		{"non_string_role", `[{"role": 1, "content": "x"}]`, `litellm.BadRequestError: messages.0.role: Input should be 'user', 'assistant', 'system'`},
-		{"non_object_message", `["hello"]`, `litellm.BadRequestError: messages.0: Input does not match the expected shape.`},
+		{"unexpected_role", `[{"role": "tool", "content": "x"}]`, `messages[0].role "tool" is none of user, assistant and system`},
+		// worded so that the logs report a missing parameter, as LiteLLM's "Field required" does
+		{"missing_role", `[{"role": "user", "content": "x"}, {"content": "y"}]`, `missing required parameter: messages[1].role`},
+		{"empty_role", `[{"role": "", "content": "x"}]`, `messages[0].role "" is none of user, assistant and system`},
+		{"non_string_role", `[{"role": 1, "content": "x"}]`, `messages[0].role 1 is none of user, assistant and system`},
+		{"non_object_message", `["hello"]`, `messages[0] must be an object, got string`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

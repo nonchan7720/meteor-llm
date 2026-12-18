@@ -1,24 +1,28 @@
 package bedrockinvoke
 
-import "testing"
+import (
+	"strings"
+	"testing"
 
-// TestDecodeChunk: a chunk is decoded as LiteLLM's relay decodes it; a chunk it cannot read fails
-// with the message of the exception Python raises (json.loads, then dict.pop on the value).
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
+)
+
+// TestDecodeChunk: a chunk is a JSON object; another chunk fails with an error naming what is wrong
+// with it, which ends the stream.
 func TestDecodeChunk(t *testing.T) {
 	for _, tt := range []struct{ in, err string }{
 		{`{"type":"ping"}`, ""},
 		{` {"type":"ping"} `, ""},
-		{`not json`, "Expecting value: line 1 column 1 (char 0)"},
-		{`{"type":"content_block_delta", "index":0,`, "Expecting property name enclosed in double quotes: line 1 column 42 (char 41)"},
-		{`{"type":"ping"} {"a":"é"}`, "Extra data: line 1 column 17 (char 16)"},
-		{`[1]`, "pop expected at most 1 argument, got 2"},
-		{`"x"`, "'str' object has no attribute 'pop'"},
-		{`1`, "'int' object has no attribute 'pop'"},
-		{`-1.5e3`, "'float' object has no attribute 'pop'"},
-		{`NaN`, "'float' object has no attribute 'pop'"},
-		{`null`, "'NoneType' object has no attribute 'pop'"},
-		{`true`, "'bool' object has no attribute 'pop'"},
-		{`{"type":"ping","x":NaN}`, "the Bedrock chunk holds NaN or Infinity, which meteor-llm does not relay"},
+		{`not json`, "the Bedrock chunk is not valid JSON: invalid character 'o' in literal null (expecting 'u')"},
+		{`{"type":"content_block_delta", "index":0,`, "the Bedrock chunk is not valid JSON: unexpected end of JSON input"},
+		{`{"type":"ping"} {"a":"é"}`, "the Bedrock chunk is not valid JSON: invalid character '{' after top-level value"},
+		{`{"type":"ping","x":NaN}`, "the Bedrock chunk is not valid JSON: invalid character 'N' looking for beginning of value"},
+		{"\xff", "the Bedrock chunk is not valid JSON: invalid character '\\xff' looking for beginning of value"},
+		{`[1]`, "the Bedrock chunk is a JSON array, not an object"},
+		{`"x"`, "the Bedrock chunk is a JSON string, not an object"},
+		{`-1.5e3`, "the Bedrock chunk is a JSON number, not an object"},
+		{`null`, "the Bedrock chunk is a JSON null, not an object"},
+		{`true`, "the Bedrock chunk is a JSON boolean, not an object"},
 	} {
 		got, err := DecodeChunk([]byte(tt.in))
 		switch {
@@ -26,6 +30,13 @@ func TestDecodeChunk(t *testing.T) {
 			t.Errorf("%s: %v %v", tt.in, got, err)
 		case tt.err != "" && (err == nil || err.Error() != tt.err):
 			t.Errorf("%s: error %v, want %q", tt.in, err, tt.err)
+		case err != nil && len(translatetest.Pythonisms(err.Error())) > 0:
+			t.Errorf("%s: %v", tt.in, err)
 		}
+	}
+	// numbers keep their text
+	got, err := DecodeChunk([]byte(`{"type":"ping","n":12345678901234567890}`))
+	if err != nil || !strings.HasPrefix(string(got["n"].(interface{ String() string }).String()), "12345678901234567890") {
+		t.Errorf("%v %v", got, err)
 	}
 }

@@ -147,15 +147,15 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.Metadata.UsageObject = map[string]any{}
 		}
 		p.HiddenParams.LiteLLMOverheadTimeMs = nil
-		status, message := errorCode(in.Err)
+		status, class, message := errorCode(in.Err)
 		errStr := in.Err.Error()
 		p.ErrorStr = &errStr
 		p.ErrorInformation = &ErrorInformation{
 			ErrorCode:       cmp.Or(providerErrorCode(in.Err), strconv.Itoa(status)),
-			ErrorClass:      errorClass(status, message),
+			ErrorClass:      cmp.Or(class, errorClass(status, message)),
 			LLMProvider:     in.Provider,
 			ErrorMessage:    message,
-			NormalizedError: OptionalString(normalizedError(status, message)),
+			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
 		if _, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
 			// the proxy refused the call itself: no provider was involved
@@ -295,24 +295,22 @@ func intOf(v any) int {
 	return 0
 }
 
-func errorCode(err error) (int, string) {
+// errorCode is the status, the LiteLLM exception class (if the error names one) and the message of err.
+func errorCode(err error) (status int, class, message string) {
 	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
 		msg, _ := e.MessageAndFields()
-		return e.StatusCode, msg
+		return e.StatusCode, e.Class, msg
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
-		return e.StatusCode, e.Message
+		return e.StatusCode, e.Class, e.Message
 	}
 	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
-		return e.StatusCode, e.Message
+		return e.StatusCode, "", e.Message
 	}
 	if e, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok {
-		if e.StatusCode == 0 {
-			return http.StatusBadRequest, e.Message
-		}
-		return e.StatusCode, e.Message
+		return cmp.Or(e.StatusCode, http.StatusBadRequest), "", e.Message
 	}
-	return http.StatusInternalServerError, err.Error()
+	return http.StatusInternalServerError, "", err.Error()
 }
 
 // errorClass is the name of the exception LiteLLM raises for a failure with this status.
@@ -372,8 +370,19 @@ var (
 	}
 )
 
-// normalizedError is the failure's stable code, for dashboards to group failures by.
-func normalizedError(status int, message string) string {
+// normalizedByClass are the stable codes of the LiteLLM exception classes that have their own.
+var normalizedByClass = map[string]string{
+	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
+	"ContextWindowExceededError": "400_CONTEXT_WINDOW_EXCEEDED",
+	"Timeout":                    "408_UPSTREAM_TIMEOUT",
+}
+
+// NormalizedError is the failure's stable code, for dashboards to group failures by: by the LiteLLM
+// exception class it names (if any), else by what the message says, else by its status.
+func NormalizedError(status int, class, message string) string {
+	if code, ok := normalizedByClass[class]; ok {
+		return code
+	}
 	for _, n := range normalizedByMessage {
 		if n.pattern.MatchString(message) {
 			return n.code

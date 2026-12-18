@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -57,9 +56,9 @@ func TestToChatRequestRefusesUntranslatableFields(t *testing.T) {
 		t.Fatalf("err = %v, want a 400", err)
 	}
 	msg := httpErr.Detail.(string)
-	want := "bedrock does not support parameters: ['max_tool_calls', 'partial_images'], for model=amazon.nova-lite-v1:0. " +
-		"The Responses API to chat completions bridge cannot translate them."
-	if !strings.HasPrefix(msg, want) {
-		t.Errorf("message = %q, want it to start with %q", msg, want)
+	// drop_params does not lift this refusal, so the message does not suggest it
+	want := "the Responses API to Chat Completions bridge cannot translate max_tool_calls, partial_images for bedrock model amazon.nova-lite-v1:0"
+	if msg != want {
+		t.Errorf("message = %q, want %q", msg, want)
 	}
 }

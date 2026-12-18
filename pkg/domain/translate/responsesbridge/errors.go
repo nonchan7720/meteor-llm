@@ -1,19 +1,25 @@
 package responsesbridge
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
-// rbDropParamsHint is LiteLLM's DROP_UNSUPPORTED_PARAMS_HINT.
-const rbDropParamsHint = "To drop unsupported params, set `litellm.drop_params = True`, " +
-	"or `drop_params: true` under `litellm_settings` in the proxy config."
-
 // rbInvalidRequest is a request the bridge cannot serve: a 400 naming the offending field in param
 // ("" for none).
 func rbInvalidRequest(message, param string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: message, Param: param}
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Detail: message, Param: param}
+}
+
+// rbDescribe is a request value as a message quotes it: its JSON text.
+func rbDescribe(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "an unprintable value"
+	}
+	return string(b)
 }
 
 // rbExcluded rejects a feature this port leaves out (see the package documentation).

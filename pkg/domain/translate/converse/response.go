@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -30,8 +31,8 @@ func cvUUID4() string {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// cvKeyError is the KeyError LiteLLM raises reading a missing key, as the client sees it.
-func cvKeyError(key string) error { return cvInternal(pyvalue.PyStrRepr(key)) }
+// cvMissing is a Bedrock response without a field LiteLLM requires (which it fails as a KeyError).
+func cvMissing(field string) error { return translate.Internal("the Bedrock response has no " + field) }
 
 // Response is AmazonConverseConfig.transform_response for a Converse response body:
 // ModelResponse.model_dump(exclude_none=True). The id is a fresh "chatcmpl-<uuid4>" and created the
@@ -43,12 +44,12 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	jsonMode := optional["json_mode"] == true
 	output, ok := body["output"]
 	if !ok {
-		return nil, cvKeyError("output")
+		return nil, cvMissing("output")
 	}
 	outputObj, _ := pyvalue.Object(output)
 	message, ok := outputObj["message"]
 	if !ok {
-		return nil, cvKeyError("message")
+		return nil, cvMissing("output.message")
 	}
 	names := cvToolNameMap(optional)
 	msg := map[string]any{"role": "assistant"}
@@ -58,7 +59,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	if m, ok := pyvalue.Object(message); ok {
 		blocks, ok := m["content"]
 		if !ok {
-			return nil, cvKeyError("content")
+			return nil, cvMissing("output.message.content")
 		}
 		list, _ := pyvalue.Array(blocks)
 		var err error
@@ -111,7 +112,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	}
 	rawUsage, ok := body["usage"]
 	if !ok {
-		return nil, cvKeyError("usage")
+		return nil, cvMissing("usage")
 	}
 	usageObj, _ := pyvalue.Object(rawUsage)
 	usage, err := cvUsage(usageObj, reasoningText, reasoningBlocks != nil, cvThinkingTokens(body["additionalModelResponseFields"]))
@@ -120,7 +121,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	}
 	stop, ok := body["stopReason"]
 	if !ok {
-		return nil, cvKeyError("stopReason")
+		return nil, cvMissing("stopReason")
 	}
 	finish := cvMapFinishReason(stop)
 	if jsonMode && len(filtered) == 0 && len(tools) > 0 && finish == "tool_calls" {
@@ -173,7 +174,7 @@ func cvTranslateContent(blocks []any, names map[string]string) (string, []map[st
 			}
 			input, ok := use["input"]
 			if !ok {
-				return "", nil, nil, nil, cvKeyError("input")
+				return "", nil, nil, nil, cvMissing("toolUse.input")
 			}
 			tools = append(tools, map[string]any{
 				"id":       use["toolUseId"],
@@ -446,11 +447,11 @@ func cvUsageCount(usage map[string]any, keys ...string) int64 {
 func cvUsage(usage map[string]any, reasoningText *string, thinkingRan bool, providerTokens *int64) (map[string]any, error) {
 	rawInput, ok := usage["inputTokens"]
 	if !ok {
-		return nil, cvKeyError("inputTokens")
+		return nil, cvMissing("usage.inputTokens")
 	}
 	rawOutput, ok := usage["outputTokens"]
 	if !ok {
-		return nil, cvKeyError("outputTokens")
+		return nil, cvMissing("usage.outputTokens")
 	}
 	input, _ := pyvalue.PyInt(rawInput)
 	output, _ := pyvalue.PyInt(rawOutput)

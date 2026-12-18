@@ -3,6 +3,7 @@ package responsesbridge
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestRbReasoningEffortOnBudgetModels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rbTestEqualJSON(t, got["thinking"], `{"type": "enabled", "budget_tokens": `+pyvalue.PyNumber(budget)+`}`)
+			rbTestEqualJSON(t, got["thinking"], `{"type": "enabled", "budget_tokens": `+strconv.FormatInt(budget, 10)+`}`)
 			if _, has := got["output_config"]; has {
 				t.Errorf("output_config set: %v", got["output_config"])
 			}
@@ -176,7 +177,7 @@ func TestRbServiceTier(t *testing.T) {
 	}
 	for _, tier := range []string{"flex", "priority", "fast", "scale"} {
 		_, err := ToAnthropicRequest(map[string]any{"input": "Hello", "service_tier": tier}, "claude-sonnet-4-6", translate.RequestOptions{})
-		rbTestBadRequest(t, err, "drop_params", "`drop_params: true` under `litellm_settings`")
+		rbTestBadRequest(t, err, `service_tier "`+tier+`"`, translate.DropParamsHint)
 	}
 }
 

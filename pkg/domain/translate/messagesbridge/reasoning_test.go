@@ -2,6 +2,8 @@ package messagesbridge_test
 
 import (
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 )
 
 const (
@@ -107,12 +109,11 @@ func TestMessagesBridgeReasoningSummaryTheClientShows(t *testing.T) {
 // Ported from the non-numeric budget tests of LiteLLM's reasoning_effort_utils (drop_params off).
 func TestMessagesBridgeNonNumericThinkingBudgetAnswers400(t *testing.T) {
 	for budget, typeName := range map[string]string{
-		`"4096"`: "str", `null`: "NoneType", `true`: "bool", `{}`: "dict", `[1]`: "list",
+		`"4096"`: "string", `null`: "null", `true`: "boolean", `{}`: "object", `[1]`: "array",
 	} {
 		t.Run(budget, func(t *testing.T) {
 			msg := mbRejected(t, mbRequest(t, `{"thinking": {"type": "enabled", "budget_tokens": `+budget+`}}`))
-			want := "litellm.UnsupportedParamsError: thinking.budget_tokens must be a number, got " + typeName +
-				". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under `litellm_settings` on the proxy"
+			want := "thinking.budget_tokens must be a number, got " + typeName + ". " + translate.DropParamsHint
 			if msg != want {
 				t.Errorf("got  %q\nwant %q", msg, want)
 			}

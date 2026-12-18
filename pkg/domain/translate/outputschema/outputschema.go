@@ -170,7 +170,7 @@ func enumConflictsWithType(schema map[string]any) bool {
 	check := map[string]func(any) bool{
 		"null":    func(v any) bool { return v == nil },
 		"boolean": func(v any) bool { _, ok := v.(bool); return ok },
-		"integer": func(v any) bool { _, ok := pyvalue.Integer(v); return ok && pyvalue.PyTypeName(v) == "int" },
+		"integer": func(v any) bool { _, ok := pyvalue.Integer(v); return ok && pyvalue.IsInt(v) },
 		"number":  func(v any) bool { _, isB := v.(bool); return pyvalue.IsNumber(v) && !isB },
 		"string":  func(v any) bool { _, ok := v.(string); return ok },
 		"array":   func(v any) bool { _, ok := v.([]any); return ok },

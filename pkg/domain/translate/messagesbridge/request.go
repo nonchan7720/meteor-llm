@@ -26,23 +26,23 @@ var mbFieldsWithoutEquivalent = []string{"top_k", "inference_geo", "container"}
 // sets it for the upstream call.
 func ToResponsesRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
 	if body == nil {
-		return nil, mbBadRequest("messages: Field required")
+		return nil, translate.BadRequest("missing required parameter: messages")
 	}
 	// Work on a copy, so neither the translation nor the caller's later changes to the output reach the input.
 	body = pyvalue.Clone(body).(map[string]any)
 	rawMessages, present := body["messages"]
 	if !present {
-		return nil, mbBadRequest("messages: Field required")
+		return nil, translate.BadRequest("missing required parameter: messages")
 	}
 	messages, ok := rawMessages.([]any)
 	if !ok {
-		return nil, mbBadRequest("messages: Input should be a valid list")
+		return nil, translate.BadRequest("messages must be an array, got " + pyvalue.JSONType(rawMessages))
 	}
 	if err := mbMalformedMessage(messages); err != nil {
 		return nil, err
 	}
 	if body["previous_response_id"] != nil {
-		return nil, mbUnsupportedParams(mbPreviousResponseIDUnsupported)
+		return nil, translate.UnsupportedParams(mbPreviousResponseIDUnsupported)
 	}
 	if err := mbMalformedText(messages); err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 	var toolChoice map[string]any
 	if pyvalue.Truthy(body["tool_choice"]) {
 		if toolChoice, ok = body["tool_choice"].(map[string]any); !ok {
-			return nil, mbBadRequest("tool_choice: Input should be a valid dictionary")
+			return nil, translate.BadRequest("tool_choice must be an object, got " + pyvalue.JSONType(body["tool_choice"]))
 		}
 	}
 
@@ -151,13 +151,13 @@ func mbRequestTools(raw any) ([]map[string]any, error) {
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		return nil, mbBadRequest("tools: Input should be a valid list")
+		return nil, translate.BadRequest("tools must be an array, got " + pyvalue.JSONType(raw))
 	}
 	tools := make([]map[string]any, 0, len(list))
 	for i, item := range list {
 		tool, ok := item.(map[string]any)
 		if !ok {
-			return nil, mbBadRequest(fmt.Sprintf("tools.%d: Input should be a valid dictionary", i))
+			return nil, translate.BadRequest(fmt.Sprintf("tools[%d] must be an object, got %s", i, pyvalue.JSONType(item)))
 		}
 		tools = append(tools, tool)
 	}
@@ -175,13 +175,8 @@ func mbTextFormatFields(body map[string]any) map[string]any {
 // mbUnsupportedParamsError is LiteLLM's _unsupported_params_error: one 400 naming everything the Responses API
 // has no equivalent for.
 func mbUnsupportedParamsError(model string, unsupported []string) error {
-	pronoun := "them"
-	if len(unsupported) == 1 {
-		pronoun = "it"
-	}
-	return mbUnsupportedParams(model + " is served through the OpenAI Responses API, which has no equivalent for " +
-		strings.Join(unsupported, "; ") + ". To drop " + pronoun + ", set `litellm.drop_params=True`, or " +
-		"`drop_params: true` in the model's `litellm_params` or under `litellm_settings` on the proxy")
+	return translate.UnsupportedParams(model + " is served through the OpenAI Responses API, which has no equivalent for " +
+		strings.Join(unsupported, "; ") + ". " + translate.DropParamsHint)
 }
 
 // mbContextManagement is LiteLLM's translate_context_management_to_responses_api: the compaction edit the
@@ -204,8 +199,8 @@ func mbContextManagement(raw any) ([]any, error) {
 		if trigger, ok := edit["trigger"].(map[string]any); ok && trigger["value"] != nil {
 			threshold, ok := mbPyInt(trigger["value"])
 			if !ok {
-				return nil, mbBadRequest("context_management: compact_20260112 trigger value " + pyvalue.PyRepr(trigger["value"]) +
-					" is not an integer")
+				return nil, translate.BadRequest("context_management: the compact_20260112 trigger value " +
+					mbDescribe(trigger["value"]) + " is not an integer")
 			}
 			entry["compact_threshold"] = threshold
 		}

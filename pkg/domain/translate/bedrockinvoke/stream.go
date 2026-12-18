@@ -141,12 +141,13 @@ var streamExceptionStatus = map[string]int{
 	"serviceUnavailableException": http.StatusServiceUnavailable,
 }
 
-// InvokeStreamException is the error LiteLLM raises when Bedrock ends a response stream with an exception: its
-// :exception-type (as the eventstream header names it, "modelStreamErrorException") and its payload.
+// InvokeStreamException is the error of a response stream Bedrock ends with an exception: its
+// :exception-type (as the eventstream header names it, "modelStreamErrorException") and its payload,
+// quoted whole. The status is LiteLLM's.
 func InvokeStreamException(exceptionType string, payload []byte) *hook.HTTPError {
 	status, ok := streamExceptionStatus[exceptionType]
 	if !ok {
 		status = http.StatusBadRequest
 	}
-	return &hook.HTTPError{StatusCode: status, Detail: exceptionType + " " + string(payload)}
+	return &hook.HTTPError{StatusCode: status, Detail: "Bedrock ended the stream with " + exceptionType + ": " + string(payload)}
 }

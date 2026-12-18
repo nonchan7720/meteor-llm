@@ -171,6 +171,13 @@ func TestNewPayloadFailureLikeLiteLLM(t *testing.T) {
 		{&hook.ServiceError{StatusCode: 500, Message: "x"}, "InternalServerError", "500", "500_PROVIDER_INTERNAL_ERROR"},
 		{&hook.ServiceError{StatusCode: 500, Message: "Connection error: dial tcp: refused"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
 		{&hook.ServiceError{StatusCode: 529, Message: "Overloaded"}, "InternalServerError", "529", "503_PROVIDER_OVERLOADED"},
+		// an error that names its LiteLLM class is logged by it, whatever its message says
+		{&hook.HTTPError{StatusCode: 500, Class: "APIConnectionError", Detail: "the event could not be decoded"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
+		{&hook.HTTPError{StatusCode: 400, Class: "ContextWindowExceededError", Detail: "Bedrock: input too large"}, "ContextWindowExceededError", "400", "400_CONTEXT_WINDOW_EXCEEDED"},
+		{&hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "x"}, "UnsupportedParamsError", "400", "400_INVALID_REQUEST"},
+		{&hook.HTTPError{StatusCode: 408, Class: "Timeout", Detail: "x"}, "Timeout", "408", "408_UPSTREAM_TIMEOUT"},
+		{&hook.HTTPError{StatusCode: 400, Detail: "x"}, "BadRequestError", "400", "400_INVALID_REQUEST"},
+		{&hook.ServiceError{StatusCode: 500, Class: "APIConnectionError", Message: "the event is not JSON"}, "APIConnectionError", "500", "500_PROVIDER_CONNECTION_ERROR"},
 	} {
 		got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: tc.err, Provider: "openai"}))
 		if g := lookup(got, "error_information.error_class"); g != `"`+tc.class+`"` {

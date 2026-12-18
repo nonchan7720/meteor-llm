@@ -5,12 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
@@ -26,7 +28,7 @@ const (
 // messages converts the chat messages (system messages already taken out) to Converse messages.
 func (r *cvRequest) messages(msgs []map[string]any) ([]any, error) {
 	if len(msgs) == 0 {
-		return nil, cvBadRequest("Invalid Message bedrock requires at least one non-system message")
+		return nil, translate.BadRequest("Bedrock needs at least one message that is not a system message")
 	}
 	toClaude := cmHas(r.model, capAcceptsRedactedThinking)
 	dropSigned := cmHas(r.model, capRejectsSignedThinking)
@@ -99,7 +101,7 @@ func (r *cvRequest) messages(msgs []map[string]any) ([]any, error) {
 			contents = append(contents, map[string]any{"role": "assistant", "content": assistantContent})
 		}
 		if i == start {
-			return nil, cvBadRequest("Invalid Message passed in " + cvPyRepr(msgs[i]))
+			return nil, translate.BadRequest("cannot translate the message " + cvValue(msgs[i]) + " for Bedrock")
 		}
 	}
 	cvRenameDuplicateDocuments(contents)
@@ -163,7 +165,7 @@ func (r *cvRequest) userPart(part map[string]any) (map[string]any, error) {
 	case "guarded_text":
 		text, ok := part["text"].(string)
 		if !ok {
-			return nil, cvBadRequest("guarded_text content must be a string. Got " + cvPyRepr(part["text"]) + " for model=" + r.model)
+			return nil, translate.BadRequest("the text of a guarded_text part must be a string, got " + pyvalue.JSONType(part["text"]) + " (model " + r.model + ")")
 		}
 		return map[string]any{"guardContent": map[string]any{"text": map[string]any{"text": text}}}, nil
 	case "image_url":
@@ -215,35 +217,38 @@ var cvDataMime = regexp.MustCompile(`^data:(.*?);base64`)
 // (which LiteLLM downloads) and s3:// URIs are not ported.
 func cvMediaBlock(url, format string) (map[string]any, error) {
 	if strings.HasPrefix(url, "s3://") {
-		return nil, cvBadRequest("s3:// media is not supported by this gateway on Bedrock Converse: send the content base64-encoded.")
+		return nil, translate.BadRequest("s3:// media is not supported on Bedrock Converse: send the content base64-encoded.")
 	}
 	var data, mime, imageFormat string
 	switch {
 	case strings.Contains(url, "base64"):
 		parts := strings.Split(url, ",")
 		if len(parts) != 2 {
-			return nil, cvInternal("too many values to unpack (expected 2)")
+			return nil, translate.Internal("the base64 data URL holds more than one comma")
 		}
 		data = parts[1]
 		if m := cvDataMime.FindStringSubmatch(parts[0]); m != nil {
 			mime, _, _ = strings.Cut(m[1], ";")
 			_, imageFormat, _ = strings.Cut(mime, "/")
+			if mime == "" {
+				return nil, translate.Internal("the data URL names no media type")
+			}
 			if !strings.Contains(mime, "/") {
-				return nil, cvInternal("list index out of range")
+				return nil, translate.Internal(fmt.Sprintf("the media type %q of the data URL has no subtype", mime))
 			}
 		} else {
 			mime, imageFormat = "image/jpeg", "jpeg"
 		}
 	case strings.Contains(url, "http://") || strings.Contains(url, "https://"):
-		return nil, cvBadRequest("Image and file URLs are not downloaded by this gateway on Bedrock Converse: send the content base64-encoded.")
+		return nil, translate.BadRequest("image and file URLs are not downloaded for Bedrock Converse: send the content base64-encoded.")
 	default:
-		return nil, cvInternal("Unsupported image type. Expected either image url or base64 encoded string")
+		return nil, translate.Internal("the image or file is neither a URL nor base64-encoded data")
 	}
 	if format != "" {
 		mime = format
 		parts := strings.SplitN(mime, "/", 3)
 		if len(parts) < 2 {
-			return nil, cvInternal("list index out of range")
+			return nil, translate.Internal(fmt.Sprintf("the format %q is not a media type (type/subtype)", format))
 		}
 		imageFormat = parts[1]
 	}
@@ -264,21 +269,13 @@ func cvValidateFormat(mime, imageFormat string) (string, error) {
 		if ext, ok := cvDocumentExtensions[mime]; ok {
 			return ext, nil
 		}
-		return "", cvInternal("No supported extensions for MIME type: " + mime + ". Supported formats: " + cvPyRepr(cvStrings(cvSupportedDocumentTypes)))
+		return "", translate.Internal("Bedrock does not take documents of type " + mime + "; it takes " + strings.Join(cvSupportedDocumentTypes, ", "))
 	}
 	supported := append(slices.Clone(cvSupportedVideoTypes), cvSupportedImageTypes...)
 	if !slices.Contains(supported, imageFormat) {
-		return "", cvInternal("Unsupported image format: " + imageFormat + ". Supported formats: " + cvPyRepr(cvStrings(supported)))
+		return "", translate.Internal("Bedrock does not take the image or video format " + imageFormat + "; it takes " + strings.Join(supported, ", "))
 	}
 	return imageFormat, nil
-}
-
-func cvStrings(list []string) []any {
-	out := make([]any, len(list))
-	for i, s := range list {
-		out[i] = s
-	}
-	return out
 }
 
 // cvContentHash is the 16-hex-digit document name hash LiteLLM computes: sha256 of the first 64 KiB
@@ -318,12 +315,12 @@ func cvBedrockBlock(source map[string]any, mime, format, data string) map[string
 func cvFileBlock(part map[string]any) (map[string]any, error) {
 	file, ok := part["file"]
 	if !ok || file == nil {
-		return nil, cvBadRequest("Content block has type='file' but is missing the required 'file' field")
+		return nil, translate.BadRequest("a content part of type file needs a file field")
 	}
 	f, _ := pyvalue.Object(file)
 	data, id := f["file_data"], f["file_id"]
 	if data == nil && id == nil {
-		return nil, cvBadRequest("file_data and file_id cannot both be None. Got=" + cvPyRepr(part))
+		return nil, translate.BadRequest("a file content part needs file_data or file_id, got " + cvValue(part))
 	}
 	url := pyvalue.TextOr(id, "")
 	if url == "" {
@@ -337,8 +334,8 @@ func cvFileBlock(part map[string]any) (map[string]any, error) {
 func cvDocumentBlock(part map[string]any) (map[string]any, error) {
 	source, _ := pyvalue.Object(part["source"])
 	if t := source["type"]; t != "base64" {
-		return nil, cvInternal("Bedrock Converse only supports base64-encoded document sources, got '" + pyvalue.PyStr(t) +
-			"'. Please convert the document to base64 before sending to Bedrock.")
+		return nil, translate.Internal("Bedrock Converse takes only base64-encoded documents, got the source type " + cvValue(t) +
+			": convert the document to base64")
 	}
 	mime, _ := source["media_type"].(string)
 	data, _ := source["data"].(string)
@@ -532,8 +529,8 @@ func (r *cvRequest) toolUses(calls []any) ([]any, error) {
 					input = objects[0]
 				}
 			case len(objects) > 1:
-				return nil, cvBadRequest("Tool call '" + name + "' carries " + strconv.Itoa(len(objects)) +
-					" concatenated JSON argument objects, which this gateway does not split into separate Bedrock tool calls.")
+				return nil, translate.BadRequest("tool call " + strconv.Quote(name) + " carries " + strconv.Itoa(len(objects)) +
+					" concatenated JSON argument objects, which are not split into separate Bedrock tool calls.")
 			case len(objects) == 1:
 				input = objects[0]
 			}

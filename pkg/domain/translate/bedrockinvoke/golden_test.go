@@ -2,7 +2,6 @@ package bedrockinvoke
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"reflect"
@@ -10,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -50,8 +49,17 @@ type golden struct {
 
 type goldenError struct {
 	Status  int    `json:"status"`
+	Type    string `json:"type"` // the class of LiteLLM's exception
 	Message string `json:"message"`
 }
+
+// liteLLM is the failure as translatetest checks it.
+func (e *goldenError) liteLLM() translatetest.LiteLLMError {
+	return translatetest.LiteLLMError{Status: e.Status, Class: e.Type, Message: e.Message}
+}
+
+// messagesGolden is meteor-llm's wording of the errors of the golden cases (go test -update rewrites it).
+const messagesGolden = "testdata/messages.golden.json"
 
 type goldenCapabilities struct {
 	Reasoning          bool     `json:"reasoning"`
@@ -126,6 +134,7 @@ func normalized(v any) any {
 }
 
 func TestInvokeGoldenRequests(t *testing.T) {
+	messages := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range loadGolden(t).Requests {
 		t.Run(c.Name, func(t *testing.T) {
 			header := http.Header{}
@@ -134,13 +143,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 			}
 			got, err := InvokeRequest(c.Model, pyvalue.Map(pyvalue.Clone(c.Body)), header, translate.RequestOptions{})
 			if c.Error != nil {
-				var he *hook.HTTPError
-				if !errors.As(err, &he) {
-					t.Fatalf("got %v, %v; want the error %d %s", got, err, c.Error.Status, c.Error.Message)
-				}
-				if he.StatusCode != c.Error.Status || he.Detail != c.Error.Message {
-					t.Fatalf("got the error %d %v\nwant %d %s", he.StatusCode, he.Detail, c.Error.Status, c.Error.Message)
-				}
+				messages.Check(t, "requests/"+c.Name, translatetest.CheckError(t, err, c.Error.liteLLM()))
 				return
 			}
 			if err != nil {
@@ -154,6 +157,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 }
 
 func TestInvokeGoldenStreams(t *testing.T) {
+	messages := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range loadGolden(t).Streams {
 		t.Run(c.Name, func(t *testing.T) {
 			s := NewInvokeStream()
@@ -162,10 +166,9 @@ func TestInvokeGoldenStreams(t *testing.T) {
 				got = append(got, s.Chunk(pyvalue.Map(pyvalue.Clone(chunk)))...)
 			}
 			if c.Exception != nil {
-				err := InvokeStreamException(c.Exception[0], []byte(pyvalue.PyDumps(map[string]any{"message": c.Exception[1]})))
-				if err.StatusCode != c.Error.Status || err.Detail != c.Error.Message {
-					t.Fatalf("got the error %d %v\nwant %d %s", err.StatusCode, err.Detail, c.Error.Status, c.Error.Message)
-				}
+				payload, _ := json.Marshal(map[string]any{"message": c.Exception[1]})
+				err := InvokeStreamException(c.Exception[0], payload)
+				messages.Check(t, "streams/"+c.Name, translatetest.CheckError(t, err, c.Error.liteLLM()))
 			} else {
 				got = append(got, s.Close()...)
 			}
@@ -244,9 +247,10 @@ func TestRequestWithoutMaxTokens(t *testing.T) {
 			body["max_tokens"] = nil
 		}
 		_, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{})
-		e, ok := errors.AsType[*hook.HTTPError](err)
-		if !ok || e.StatusCode != http.StatusBadRequest || e.Detail != "anthropic_messages: Missing required parameter: 'max_tokens'." {
-			t.Errorf("max_tokens %v: %v", maxTokens, err)
+		msg := translatetest.CheckError(t, err, translatetest.LiteLLMError{Status: http.StatusBadRequest,
+			Message: "anthropic_messages: Missing required parameter: 'max_tokens'."})
+		if msg != "missing required parameter: max_tokens" {
+			t.Errorf("max_tokens %v: %s", maxTokens, msg)
 		}
 	}
 }

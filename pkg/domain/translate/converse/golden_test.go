@@ -3,7 +3,6 @@ package converse
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,8 +11,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
 // The golden cases are written by testdata/gen/gen.py from LiteLLM v1.113.0 itself (see the command
@@ -147,29 +145,26 @@ func goldenNormalizeResponse(out any) {
 	}
 }
 
-func goldenErr(t *testing.T, err error) goldenError {
+// goldenMessages are meteor-llm's messages for the cases LiteLLM fails (go test -update rewrites them).
+func goldenMessages(t *testing.T) *translatetest.Messages {
 	t.Helper()
-	httpErr, ok := errors.AsType[*hook.HTTPError](err)
-	if !ok {
-		t.Fatalf("error %v is not a *hook.HTTPError", err)
-	}
-	status := httpErr.StatusCode
-	msg, _ := httpErr.Detail.(string)
-	return goldenError{Status: &status, Message: msg}
+	return translatetest.LoadMessages(t, filepath.Join("testdata", "messages.golden.json"))
 }
 
-// goldenCheck compares got with the case's expectation and handles goldenPending.
-func goldenCheck(t *testing.T, kind, name string, want any, wantErr *goldenError, got any, err error) {
+// goldenCheck compares got with the case's expectation and handles goldenPending. A failure must
+// answer as LiteLLM's (status, class and how the logs group it), in meteor-llm's own words (messages).
+func goldenCheck(t *testing.T, messages *translatetest.Messages, kind, name string, want any, wantErr *goldenError, got any, err error) {
 	t.Helper()
 	var problem string
 	switch {
 	case wantErr != nil && err == nil:
 		problem = "want error " + wantErr.Message + ", got " + goldenJSON(t, got)
 	case wantErr != nil:
-		gotErr := goldenErr(t, err)
-		if wantErr.Status == nil || *gotErr.Status != *wantErr.Status || gotErr.Message != wantErr.Message {
-			problem = "error mismatch\n got: " + goldenJSON(t, gotErr) + "\nwant: " + goldenJSON(t, wantErr)
+		if wantErr.Status == nil {
+			t.Fatalf("the golden error of %s/%s has no status", kind, name)
 		}
+		msg := translatetest.CheckError(t, err, translatetest.LiteLLMError{Status: *wantErr.Status, Class: wantErr.Type, Message: wantErr.Message})
+		messages.Check(t, kind+"/"+name, msg)
 	case err != nil:
 		problem = "unexpected error: " + err.Error()
 	default:
@@ -213,10 +208,11 @@ type paramsCase struct {
 }
 
 func TestGoldenParams(t *testing.T) {
+	messages := goldenMessages(t)
 	for _, c := range loadGolden[paramsCase](t, "params") {
 		t.Run(c.Name, func(t *testing.T) {
 			got, err := MapParams(c.Model, c.Chat, translate.RequestOptions{})
-			goldenCheck(t, "params", c.Name, c.Want, c.Error, got, err)
+			goldenCheck(t, messages, "params", c.Name, c.Want, c.Error, got, err)
 		})
 	}
 }
@@ -232,10 +228,11 @@ type requestCase struct {
 }
 
 func TestGoldenRequest(t *testing.T) {
+	messages := goldenMessages(t)
 	for _, c := range loadGolden[requestCase](t, "request") {
 		t.Run(c.Name, func(t *testing.T) {
 			got, err := Request(c.Model, c.Messages, c.Optional, translate.RequestOptions{})
-			goldenCheck(t, "request", c.Name, c.Want, c.Error, got, err)
+			goldenCheck(t, messages, "request", c.Name, c.Want, c.Error, got, err)
 		})
 	}
 }
@@ -251,10 +248,11 @@ type responseCase struct {
 }
 
 func TestGoldenResponse(t *testing.T) {
+	messages := goldenMessages(t)
 	for _, c := range loadGolden[responseCase](t, "response") {
 		t.Run(c.Name, func(t *testing.T) {
 			got, err := Response(c.Model, c.Body, c.Messages, c.Optional)
-			goldenCheck(t, "response", c.Name, c.Want, c.Error, got, err)
+			goldenCheck(t, messages, "response", c.Name, c.Want, c.Error, got, err)
 		})
 	}
 }
@@ -268,6 +266,7 @@ type streamCase struct {
 }
 
 func TestGoldenStream(t *testing.T) {
+	messages := goldenMessages(t)
 	for _, c := range loadGolden[streamCase](t, "stream") {
 		t.Run(c.Name, func(t *testing.T) {
 			s := NewStream(c.Model, c.Optional)
@@ -294,11 +293,11 @@ func TestGoldenStream(t *testing.T) {
 			}
 			if wantErr != nil && gotErr != nil {
 				// The chunks before the error must match too.
-				goldenCheck(t, "stream", c.Name, map[string]any{"chunks": want}, nil, map[string]any{"chunks": got}, nil)
-				goldenCheck(t, "stream", c.Name, nil, wantErr, nil, gotErr)
+				goldenCheck(t, messages, "stream", c.Name, map[string]any{"chunks": want}, nil, map[string]any{"chunks": got}, nil)
+				goldenCheck(t, messages, "stream", c.Name, nil, wantErr, nil, gotErr)
 				return
 			}
-			goldenCheck(t, "stream", c.Name, map[string]any{"chunks": want}, wantErr, map[string]any{"chunks": got}, gotErr)
+			goldenCheck(t, messages, "stream", c.Name, map[string]any{"chunks": want}, wantErr, map[string]any{"chunks": got}, gotErr)
 		})
 	}
 }

@@ -2,8 +2,9 @@ package converse
 
 import (
 	"fmt"
+	"strconv"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // Reasons a ConverseStream's body breaks.
@@ -42,40 +43,41 @@ type BrokenStream struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Failure is the status and the message of the exception LiteLLM's stream raises for the broken
-// body, through its exception mapping: a BedrockError(502) of EventStreamTally.undecoded_stream for
-// a body that does not decode, the httpx error its aiohttp transport raises for one that does not
-// arrive (an APIConnectionError, a Timeout). A connection failure other than an incomplete body
-// carries Go's error text where LiteLLM has aiohttp's.
-func (b BrokenStream) Failure() (int, string) {
-	detail := fmt.Sprintf("content-type=%s, x-amzn-requestid=%s, %d bytes received", cvOptionalRepr(b.ContentType), cvOptionalRepr(b.RequestID), b.Received)
+// Failure is the error the broken body fails the call with: the status and exception class LiteLLM
+// answers it with (through its exception mapping: a BedrockError(502) for a body that does not
+// decode, a connection error or a timeout for one that does not arrive) and meteor-llm's message.
+func (b BrokenStream) Failure() error {
+	detail := fmt.Sprintf("content-type %s, x-amzn-requestid %s, %d bytes received", optionalHeader(b.ContentType), optionalHeader(b.RequestID), b.Received)
 	var message string
 	switch b.Reason {
 	case BrokenUndecodable:
-		message = fmt.Sprintf("Bedrock answered the stream with HTTP 200 but its body stopped decoding as an AWS event stream after %d events (%s, %s)", b.Events, b.ParserError, detail)
+		message = fmt.Sprintf("the stream answered HTTP 200 but its body stopped decoding as an AWS event stream after %d events (%s; %s)", b.Events, b.ParserError, detail)
 	case BrokenNoEvents:
-		message = fmt.Sprintf("Bedrock answered the stream with HTTP 200 but its body decoded to no events (%s)", detail)
+		message = fmt.Sprintf("the stream answered HTTP 200 but its body held no events (%s)", detail)
 	case BrokenUndecoded:
-		message = fmt.Sprintf("Bedrock stream ended with %d undecoded bytes after %d events (%s)", b.Undecoded, b.Events, detail)
+		message = fmt.Sprintf("the stream ended with %d undecoded bytes after %d events (%s)", b.Undecoded, b.Events, detail)
 	case BrokenTimeout:
-		return 408, "litellm.Timeout: APITimeoutError - Request timed out. Error_str: Timeout on reading data from socket"
+		return failure(408, "Timeout", "Bedrock: timed out waiting for the stream's next event")
 	case BrokenIncomplete:
-		cause := "<ContentLengthError: 400, message='Not enough data to satisfy content length header.'>"
 		if b.Chunked {
-			cause = "<TransferEncodingError: 400, message='Not enough data to satisfy transfer length header.'>"
+			return failure(500, "APIConnectionError", "Bedrock: connection error: the stream's body ended before its last chunk")
 		}
-		return 500, "litellm.APIConnectionError: BedrockException - Response payload is not completed: " + cause
+		return failure(500, "APIConnectionError", "Bedrock: connection error: the stream's body ended before its Content-Length")
 	default:
-		return 500, "litellm.APIConnectionError: BedrockException - " + b.Error
+		return failure(500, "APIConnectionError", "Bedrock: connection error: "+b.Error)
 	}
-	status, _, msg := MapError(502, message)
-	return status, msg
+	return failure(MapError(502, message))
 }
 
-// cvOptionalRepr is Python's repr of an optional str.
-func cvOptionalRepr(s *string) string {
+// failure is the error of a status, LiteLLM exception class and message.
+func failure(status int, class, message string) error {
+	return &hook.HTTPError{StatusCode: status, Class: class, Detail: message}
+}
+
+// optionalHeader is a header's value quoted, for a message, or that it was absent.
+func optionalHeader(s *string) string {
 	if s == nil {
-		return "None"
+		return "absent"
 	}
-	return pyvalue.PyStrRepr(*s)
+	return strconv.Quote(*s)
 }

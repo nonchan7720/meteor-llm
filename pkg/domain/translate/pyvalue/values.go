@@ -217,30 +217,24 @@ func CloneObject(m map[string]any) map[string]any {
 	return c
 }
 
-// PyTypeName is Python's type(value).__name__ for a JSON value.
-func PyTypeName(v any) string {
-	switch x := v.(type) {
+// JSONType names the JSON type of a decoded value, for messages: null, boolean, string, number,
+// array or object.
+func JSONType(v any) string {
+	switch v.(type) {
 	case nil:
-		return "NoneType"
+		return "null"
 	case bool:
-		return "bool"
+		return "boolean"
 	case string:
-		return "str"
+		return "string"
 	case []any:
-		return "list"
+		return "array"
 	case map[string]any:
-		return "dict"
-	case json.Number:
-		if IsInt(x) {
-			return "int"
-		}
-		return "float"
-	case float64, float32:
-		return "float"
-	case int, int64, int32, uint64:
-		return "int"
+		return "object"
+	case json.Number, float64, float32, int, int64, int32, uint64:
+		return "number"
 	}
-	return "object"
+	return "unknown"
 }
 
 // PyNumber renders a number as Python prints it.

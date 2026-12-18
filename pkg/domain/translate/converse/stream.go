@@ -1,8 +1,10 @@
 package converse
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -37,14 +39,10 @@ func NewStream(model string, optional map[string]any) *Stream {
 func (s *Stream) Chunk(payload map[string]any) (map[string]any, error) {
 	chunk, err := s.chunk(payload)
 	if err != nil {
-		return nil, cvInternal("Received streaming error - " + err.Error())
+		return nil, translate.Internal("the Bedrock stream sent an unreadable event (" + err.Error() + ")")
 	}
 	return chunk, nil
 }
-
-type cvStreamError string
-
-func (e cvStreamError) Error() string { return string(e) }
 
 func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	if s.responseID == "" {
@@ -57,7 +55,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 			s.responseID = cvNewID()
 		}
 	}
-	index, err := cvPyIntOf(cvGetOr(payload, "contentBlockIndex", int64(0)))
+	index, err := cvIntField("contentBlockIndex", cvGetOr(payload, "contentBlockIndex", int64(0)))
 	if err != nil {
 		return nil, err
 	}
@@ -140,26 +138,25 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// cvPyIntOf is Python's int(v) for a JSON value.
-func cvPyIntOf(v any) (int64, error) {
+// cvIntField reads the integer field name of a stream event as LiteLLM does (int()): a number
+// (truncated), a boolean or an integer string.
+func cvIntField(name string, v any) (int64, error) {
 	switch x := v.(type) {
 	case string:
-		if n, ok := cvParsePyInt(x); ok {
+		if n, ok := cvParseInt(x); ok {
 			return n, nil
 		}
-		return 0, cvStreamError("invalid literal for int() with base 10: " + pyvalue.PyStrRepr(x))
+		return 0, fmt.Errorf("%s %q is not an integer", name, x)
 	case bool:
 		if x {
 			return 1, nil
 		}
 		return 0, nil
-	case nil:
-		return 0, cvStreamError("int() argument must be a string, a bytes-like object or a real number, not 'NoneType'")
 	}
 	if f, ok := pyvalue.Float(v); ok {
 		return int64(f), nil
 	}
-	return 0, cvStreamError("int() argument must be a string, a bytes-like object or a real number, not '" + pyvalue.PyTypeName(v) + "'")
+	return 0, fmt.Errorf("%s must be an integer, got %s", name, pyvalue.JSONType(v))
 }
 
 func (s *Stream) thinkingIndex(contentIndex int64) int {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
@@ -124,7 +125,7 @@ func mcTranslateMessages(messages []any, model string, thinking any) ([]any, err
 	if thinking != nil {
 		if _, ok := thinking.(map[string]any); !ok {
 			// openai_thinking_routes_to_responses reads thinking.get("type").
-			return nil, mcAttributeError(thinking, "get")
+			return nil, mcNotObject("thinking", thinking)
 		}
 	}
 	replayable := mcStripEncryptedReasoning(messages)
@@ -144,11 +145,11 @@ func mcTranslateMessages(messages []any, model string, thinking any) ([]any, err
 	for _, raw := range ordered {
 		m, ok := raw.(map[string]any)
 		if !ok {
-			return nil, mcSubscriptError(raw)
+			return nil, translate.ServerError(mcNotObjectsMessage("messages", ordered, raw))
 		}
 		role, present := m["role"]
 		if !present {
-			return nil, mcKeyError("role")
+			return nil, translate.ServerError("messages: every message needs a role")
 		}
 		if role == "system" {
 			if system := mcTranslateMidturnSystemMessage(m, model); system != nil {
@@ -189,7 +190,7 @@ func mcTranslateUserMessage(m map[string]any, model string) ([]any, error) {
 		for _, raw := range content {
 			block, ok := raw.(map[string]any)
 			if !ok {
-				return nil, mcAttributeError(raw, "get")
+				return nil, mcNotObjects("the content of a user message", content, raw)
 			}
 			switch block["type"] {
 			case "text":
@@ -366,7 +367,7 @@ func mcTranslateAssistantMessage(m map[string]any, model string) (map[string]any
 				}
 				parts = append(parts, part)
 			case "tool_use":
-				name, err := mcTruncateAnyToolName(mcGet(block, "name", ""))
+				name, err := mcTruncateAnyToolName("the name of a tool_use block", mcGet(block, "name", ""))
 				if err != nil {
 					return nil, err
 				}

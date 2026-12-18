@@ -23,10 +23,10 @@ type bridge struct {
 	stream func(req map[string]any, model, upstream string) translate.Stream
 	// betas, if set, are the beta headers the translated request needs (anthropic-beta).
 	betas func(body map[string]any) []string
-	// upstreamError, if set, is the status and message the client gets for the upstream's error
-	// response with status and body (LiteLLM's exception mapping of the provider); else they are the
-	// upstream's.
-	upstreamError func(status int, body string) (int, string)
+	// upstreamError, if set, is the status, LiteLLM exception class and message of the upstream's
+	// error response with status and body (LiteLLM's exception mapping of the provider); else they
+	// are the upstream's.
+	upstreamError func(status int, body string) (int, string, string)
 }
 
 // answeredRequest are the options a request that was answered is translated again with, to read its

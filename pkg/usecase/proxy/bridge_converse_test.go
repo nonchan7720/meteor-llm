@@ -20,11 +20,12 @@ const (
 func TestConverseUpstreamError(t *testing.T) {
 	for _, tt := range []struct {
 		status, want int
-		body         string
+		body, class  string
 	}{
-		{http.StatusInternalServerError, http.StatusServiceUnavailable, `{"message":"Internal error"}`},
-		{http.StatusGatewayTimeout, http.StatusRequestTimeout, `{"message":"timed out"}`},
-		{http.StatusBadRequest, http.StatusBadRequest, `{"message":"Malformed input request"}`},
+		{http.StatusInternalServerError, http.StatusServiceUnavailable, `{"message":"Internal error"}`, "ServiceUnavailableError"},
+		{http.StatusGatewayTimeout, http.StatusRequestTimeout, `{"message":"timed out"}`, "Timeout"},
+		{http.StatusBadRequest, http.StatusBadRequest, `{"message":"Malformed input request"}`, "BadRequestError"},
+		{http.StatusBadRequest, http.StatusBadRequest, `{"message":"Input is too long for requested model."}`, "ContextWindowExceededError"},
 	} {
 		for _, c := range []struct {
 			ct   hook.CallType
@@ -34,7 +35,7 @@ func TestConverseUpstreamError(t *testing.T) {
 			e.gw.reply = reply(tt.status, "application/json", tt.body)
 			_, err := e.create(t, c.ct, c.body)
 			svc, ok := errors.AsType[*hook.ServiceError](err)
-			if !ok || svc.StatusCode != tt.want || !strings.HasPrefix(svc.Message, "litellm.") || !strings.Contains(svc.Message, "BedrockException") {
+			if !ok || svc.StatusCode != tt.want || !strings.HasPrefix(svc.Message, "Bedrock: ") || svc.Class != tt.class {
 				t.Errorf("%s %d: %#v", c.ct, tt.status, err)
 			}
 			if req, _ := e.gw.last(t); req.Path != llm.BedrockConversePath {
@@ -51,15 +52,20 @@ func TestConverseStreamFailure(t *testing.T) {
 		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"hi\"}}\n\n"
 	for _, tt := range []struct {
 		name, failure, after string
+		// class is the LiteLLM exception class the failure is logged as
+		class string
 	}{
-		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "RateLimitError"},
-		{"not json", "event: contentBlockDelta\ndata: nope\n\n", "litellm.APIConnectionError: Expecting value: line 1 column 1 (char 0)"},
-		{"not an object", "event: contentBlockDelta\ndata: [1]\n\n", "litellm.APIConnectionError: 'list' object has no attribute 'get'"},
-		{"null", "event: contentBlockDelta\ndata: null\n\n", "litellm.APIConnectionError: argument of type 'NoneType' is not iterable"},
+		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "Bedrock: rate limited: throttlingException", "RateLimitError"},
+		{"not json", "event: contentBlockDelta\ndata: nope\n\n", `contentBlockDelta\" is not valid JSON: invalid character 'o' in literal null (expecting 'u')`, "APIConnectionError"},
+		{"NaN", "event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":NaN}}\n\n", "is not valid JSON: invalid character 'N' looking for beginning of value", "APIConnectionError"},
+		{"not an object", "event: contentBlockDelta\ndata: [1]\n\n", `contentBlockDelta\" is a JSON array, not an object`, "APIConnectionError"},
+		{"null", "event: contentBlockDelta\ndata: null\n\n", `contentBlockDelta\" is a JSON null, not an object`, "APIConnectionError"},
+		{"bad index", "event: contentBlockDelta\ndata: {\"contentBlockIndex\":\"x\",\"delta\":{\"text\":\"a\"}}\n\n",
+			`the Bedrock stream sent an unreadable event (contentBlockIndex \"x\" is not an integer)`, "APIConnectionError"},
 		{"broken body", "event: broken\ndata: {\"reason\":\"undecoded\",\"events\":2,\"received\":336,\"undecoded\":69,\"contentType\":\"application/vnd.amazon.eventstream\"}\n\n",
-			"litellm.BadGatewayError: BedrockException - Bedrock stream ended with 69 undecoded bytes after 2 events (content-type='application/vnd.amazon.eventstream', x-amzn-requestid=None, 336 bytes received)"},
+			`Bedrock: the stream ended with 69 undecoded bytes after 2 events (content-type \"application/vnd.amazon.eventstream\", x-amzn-requestid absent, 336 bytes received)`, "BadGatewayError"},
 		{"stalled body", "event: broken\ndata: {\"reason\":\"timeout\",\"events\":2}\n\n",
-			"litellm.Timeout: APITimeoutError - Request timed out. Error_str: Timeout on reading data from socket"},
+			"Bedrock: timed out waiting for the stream's next event", "Timeout"},
 	} {
 		for _, c := range []struct {
 			ct         hook.CallType
@@ -86,6 +92,12 @@ func TestConverseStreamFailure(t *testing.T) {
 			}
 			if !strings.Contains(out[:i], "hi") {
 				t.Errorf("%s %s: the text before the failure is lost:\n%s", tt.name, c.ct, out)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 {
+				t.Errorf("%s %s: %d failures logged", tt.name, c.ct, len(e.rec.failures))
+			} else if got := e.rec.failures[0].Payload.ErrorInformation.ErrorClass; got != tt.class {
+				t.Errorf("%s %s: logged as %s, want %s", tt.name, c.ct, got, tt.class)
 			}
 		}
 	}

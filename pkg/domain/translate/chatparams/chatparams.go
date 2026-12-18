@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -31,25 +32,26 @@ var openAI = append(slices.Clone(order), "model", "custom_llm_provider", "drop_p
 // unvalidated are PROVIDER_UNVALIDATED_PARAMS: never refused.
 var unvalidated = []string{"user", "stream_options", "stream", "max_retries"}
 
-// Unsupported is _check_valid_arg without drop_params: the message LiteLLM refuses a call with when
-// chat sets parameters the model does not support (supported), or "" when it sets none.
+// Unsupported is _check_valid_arg without drop_params: the message to refuse a call with when chat
+// sets parameters the model does not support (supported), or "" when it sets none.
 func Unsupported(provider, model string, chat map[string]any, supported []string) string {
 	names := unsupportedNames(chat, supported)
 	if len(names) == 0 {
 		return ""
 	}
-	return Refusal(provider, model, names, "")
+	return provider + " does not support the parameters " + strings.Join(names, ", ") + " on model " + model + ". " +
+		translate.DropParamsHint
 }
 
 // DropUnsupported takes the parameters Unsupported would refuse out of chat.
 func DropUnsupported(chat map[string]any, supported []string) {
 	for _, k := range unsupportedNames(chat, supported) {
-		delete(chat, k.(string))
+		delete(chat, k)
 	}
 }
 
-func unsupportedNames(chat map[string]any, supported []string) []any {
-	var names []any
+func unsupportedNames(chat map[string]any, supported []string) []string {
+	var names []string
 	for _, k := range order {
 		v, ok := chat[k]
 		if !ok || v == nil || slices.Contains(unvalidated, k) || slices.Contains(supported, k) {
@@ -66,18 +68,6 @@ func unsupportedNames(chat map[string]any, supported []string) []any {
 		names = append(names, k)
 	}
 	return names
-}
-
-// Refusal is the message of LiteLLM's UnsupportedParamsError for the parameters names of a call to
-// provider's model; reason, if any, is a sentence put after the model.
-func Refusal(provider, model string, names []any, reason string) string {
-	list := pyvalue.PyRepr(names)
-	if reason != "" {
-		reason = " " + reason
-	}
-	return provider + " does not support parameters: " + list + ", for model=" + model + "." + reason +
-		" To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n" +
-		" If you want to use these params dynamically send allowed_openai_params=" + list + " in your request."
 }
 
 // ProviderSpecific is add_provider_specific_params_to_optional_params for a provider LiteLLM does not

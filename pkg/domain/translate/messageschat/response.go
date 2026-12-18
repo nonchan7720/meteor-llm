@@ -3,13 +3,14 @@ package messageschat
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
-	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pyvalue"
 )
 
@@ -58,7 +59,7 @@ func ResponseFromChat(chat map[string]any, body map[string]any, requestModel str
 
 	usage, ok := chat["usage"].(map[string]any)
 	if !ok {
-		return nil, mcError(http.StatusBadRequest, "Invalid request format: 'ModelResponse' object has no attribute 'usage'")
+		return nil, translate.BadRequest("the model's response has no usage")
 	}
 	var stopDetails any
 	if stopReason == "refusal" {
@@ -261,7 +262,7 @@ func mcToolUseBlock(call map[string]any, mapping map[string]string) (map[string]
 		return nil, err
 	}
 	if _, ok := input.(map[string]any); !ok {
-		return nil, mcPydanticError("AnthropicResponseContentBlockToolUse", "input", "Input should be a valid dictionary", "dict_type", input)
+		return nil, translate.ServerError(fmt.Sprintf("the arguments of the call of tool %q must be a JSON object, got %s", name, pyvalue.JSONType(input)))
 	}
 	block := map[string]any{"type": "tool_use", "id": mcToolUseID(call["id"]), "name": name, "input": input}
 	if signature := mcToolCallSignature(call); signature != "" {
@@ -296,12 +297,7 @@ func mcParseToolCallArguments(arguments, toolName string) (any, error) {
 	if repaired, ok := mcRepairJSON(arguments); ok {
 		return repaired, nil
 	}
-	parts := []string{"Failed to parse tool call arguments"}
-	if toolName != "" {
-		parts = append(parts, "for tool '"+toolName+"'")
-	}
-	parts = append(parts, "(Anthropic pass-through adapter)")
-	return nil, mcServerError(strings.Join(parts, " ") + ". Error: " + err.Error() + ". Arguments: " + arguments)
+	return nil, translate.ServerError(fmt.Sprintf("the arguments of the call of tool %q are not valid JSON (%v): %s", toolName, err, arguments))
 }
 
 // mcRepairJSON is _attempt_json_repair: the brackets and braces left open closed, a trailing comma dropped.

@@ -13,6 +13,9 @@ type HTTPError struct {
 	Detail     any
 	// Param names the request field the error is about, if any: the OpenAI envelope's param.
 	Param string
+	// Class is the LiteLLM exception class the error stands for (UnsupportedParamsError,
+	// APIConnectionError, ...), which the logs report it as; empty, the logs go by the status.
+	Class string
 }
 
 func (e *HTTPError) Error() string {
@@ -84,6 +87,9 @@ type ServiceError struct {
 	Service    string
 	StatusCode int
 	Message    string
+	// Class is the LiteLLM exception class the failure stands for, as on HTTPError; empty, the logs
+	// go by the status.
+	Class string
 	// Body, when set, is the provider's own error response, sent to the client as it is (with Header)
 	// instead of the proxy's error envelope.
 	Body   []byte

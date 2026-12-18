@@ -1,0 +1,36 @@
+package translate
+
+import (
+	"net/http"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+)
+
+// The errors a translation fails with. Each carries the status LiteLLM answers the same failure
+// with and the class of the exception LiteLLM raises for it (which the logs report); the message is
+// meteor-llm's own.
+
+// DropParamsHint ends the message of a parameter the other API has no equivalent for.
+const DropParamsHint = "Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead."
+
+// BadRequest is a request the translation cannot serve (400).
+func BadRequest(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Detail: message}
+}
+
+// UnsupportedParams is a request parameter the other API has no equivalent for (400).
+func UnsupportedParams(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "UnsupportedParamsError", Detail: message}
+}
+
+// Internal is a failure inside the translation of a call to a provider, a malformed provider
+// response among them: LiteLLM answers it 500, as a connection error.
+func Internal(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Detail: message}
+}
+
+// ServerError is a request LiteLLM's proxy fails on before any provider is involved (a field of an
+// unexpected JSON type, for one): it answers 500.
+func ServerError(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Detail: message}
+}

@@ -324,8 +324,8 @@ func bedrockResponse(body []byte) []byte {
 // first is the stream's first event, already received (nil for none).
 func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, readFailure func() *llm.ReadError, w io.Writer) error {
 	s := bedrockinvoke.NewInvokeStream()
-	// relay writes the events of a chunk; a chunk LiteLLM cannot read ends the stream with the
-	// api_error of Python's exception (errStreamEnded)
+	// relay writes the events of a chunk; a chunk that is not a JSON object ends the stream with an
+	// api_error (errStreamEnded), as LiteLLM does
 	relay := func(e types.ResponseStream) error {
 		chunk, ok := e.(*types.ResponseStreamMemberChunk)
 		if !ok {

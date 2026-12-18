@@ -29,8 +29,8 @@ var cvConverseParams = []string{
 // them, developer messages become system messages.
 func Request(model string, messages []any, optional map[string]any, opts translate.RequestOptions) (map[string]any, error) {
 	if _, ok := optional["guardrailConfig"]; ok {
-		return nil, cvBadRequest("guardrailConfig is not supported by this gateway on Bedrock Converse: " +
-			"configure a guardrail on the gateway instead.")
+		return nil, translate.BadRequest("guardrailConfig is not supported on Bedrock Converse: " +
+			"configure a guardrail in meteor-llm instead.")
 	}
 	opt := pyvalue.CloneObject(optional)
 	if opt == nil {
@@ -141,7 +141,7 @@ func (r *cvRequest) systemMessages(msgs []map[string]any) ([]map[string]any, []a
 func (r *cvRequest) systemBlock(part any) (map[string]any, error) {
 	p, ok := pyvalue.Object(part)
 	if !ok {
-		return nil, cvBadRequest("Invalid system content part " + cvPyRepr(part) + " for model=" + r.model)
+		return nil, translate.BadRequest("cannot translate the system content part " + cvValue(part) + " for " + r.model)
 	}
 	text, isStr := p["text"].(string)
 	switch {
@@ -156,7 +156,7 @@ func (r *cvRequest) systemBlock(part any) (map[string]any, error) {
 		}
 		return map[string]any{"guardContent": map[string]any{"text": map[string]any{"text": text}}}, nil
 	case (p["type"] == "text" || p["type"] == "guarded_text") && pyvalue.Truthy(p["text"]):
-		return nil, cvBadRequest("Invalid system content part " + cvPyRepr(part) + " for model=" + r.model)
+		return nil, translate.BadRequest("cannot translate the system content part " + cvValue(part) + " for " + r.model)
 	}
 	return nil, nil
 }
@@ -508,7 +508,7 @@ func (r *cvRequest) topK(inference map[string]any) (map[string]any, error) {
 		if r.drop {
 			return nil, nil
 		}
-		return nil, cvUnsupported(r.model + " does not support top_k=" + pyvalue.PyStr(value) + ". " + cvDropParamsHint)
+		return nil, translate.UnsupportedParams(r.model + " does not support top_k=" + cvValue(value) + ". " + translate.DropParamsHint)
 	case strings.HasPrefix(base, "amazon.nova"):
 		return map[string]any{"inferenceConfig": map[string]any{"topK": value}}, nil
 	}

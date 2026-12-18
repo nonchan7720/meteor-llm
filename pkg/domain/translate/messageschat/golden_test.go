@@ -3,20 +3,22 @@ package messageschat
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
 // The golden cases come from LiteLLM itself: testdata/gen/gen.py runs every case through LiteLLM's code in its
 // official image (the command is in its docstring) and records what LiteLLM does. Each test requires the same
 // result here, generated ids and uuids aside.
+
+// mcMessagesGolden holds the messages of the errors the golden cases fail with, as meteor-llm words them
+// (go test -update rewrites it).
+const mcMessagesGolden = "testdata/messages.golden.json"
 
 type mcGoldenError struct {
 	Class  string `json:"class"`
@@ -115,20 +117,28 @@ func mcCanon(t *testing.T, v any) string {
 	return string(out)
 }
 
-func mcCheckError(t *testing.T, err error, want *mcGoldenError) {
+// mcPythonExceptions are the classes of the Python exceptions (not LiteLLM's) LiteLLM's proxy answers a malformed
+// request with; the errors here name no class for them.
+var mcPythonExceptions = map[string]bool{
+	"AttributeError": true, "KeyError": true, "TypeError": true, "ValueError": true, "ValidationError": true,
+}
+
+// mcCheckError requires err to answer as LiteLLM's error for the case (status, class, the stable code it is logged
+// with) and its message to be the golden one in testdata/messages.golden.json.
+func mcCheckError(t *testing.T, messages *translatetest.Messages, name string, err error, want *mcGoldenError) {
 	t.Helper()
-	httpErr, ok := errors.AsType[*hook.HTTPError](err)
-	if !ok {
-		t.Fatalf("want *hook.HTTPError %d (%s), got %v", want.Status, want.Class, err)
+	class := want.Class
+	if mcPythonExceptions[class] {
+		class = ""
 	}
-	if httpErr.StatusCode != want.Status || httpErr.Detail != want.Detail {
-		t.Fatalf("want %d %q, got %d %q", want.Status, want.Detail, httpErr.StatusCode, httpErr.Detail)
-	}
+	msg := translatetest.CheckError(t, err, translatetest.LiteLLMError{Status: want.Status, Class: class, Message: want.Detail})
+	messages.Check(t, name, msg)
 }
 
 func TestGoldenRequests(t *testing.T) {
 	var cases []mcRequestCase
 	mcLoad(t, "requests.json", &cases)
+	golden := translatetest.LoadMessages(t, mcMessagesGolden)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			before := mcCanon(t, c.Body)
@@ -137,7 +147,7 @@ func TestGoldenRequests(t *testing.T) {
 				t.Fatal("RequestToChat changed the body")
 			}
 			if c.Want.Error != nil {
-				mcCheckError(t, err, c.Want.Error)
+				mcCheckError(t, golden, "request/"+c.Name, err, c.Want.Error)
 				return
 			}
 			if err != nil {
@@ -156,6 +166,7 @@ func TestGoldenRequests(t *testing.T) {
 func TestGoldenResponses(t *testing.T) {
 	var cases []mcResponseCase
 	mcLoad(t, "responses.json", &cases)
+	golden := translatetest.LoadMessages(t, mcMessagesGolden)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			got, err := ResponseFromChat(c.Chat, c.Body, c.Body["model"].(string))
@@ -164,7 +175,7 @@ func TestGoldenResponses(t *testing.T) {
 				if err := json.Unmarshal([]byte(mcCanon(t, raw)), &want); err != nil {
 					t.Fatal(err)
 				}
-				mcCheckError(t, err, &want)
+				mcCheckError(t, golden, "response/"+c.Name, err, &want)
 				return
 			}
 			if err != nil {

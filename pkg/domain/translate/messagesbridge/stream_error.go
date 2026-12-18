@@ -85,11 +85,11 @@ func mbStreamErrorStatusAndMessage(errObj any) (int, string) {
 	fields := pyvalue.Map(errObj)
 	message := "Response API in-stream error"
 	if raw := fields["message"]; raw != nil {
-		message = pyvalue.PyStr(raw)
+		message = mbName(raw)
 	}
 	var candidates []string
 	if code, ok := mbErrorFieldValue(fields["code"]); ok {
-		candidates = append(candidates, pyvalue.PyStr(code))
+		candidates = append(candidates, mbName(code))
 	}
 	if errType, ok := fields["type"].(string); ok {
 		candidates = append(candidates, errType)

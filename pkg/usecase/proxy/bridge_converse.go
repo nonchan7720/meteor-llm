@@ -95,20 +95,20 @@ type converseResponsesStream struct {
 	chunks *converse.Stream
 	out    *responsesbridge.ChatStream
 	roles
+	failures
 }
 
 func (s *converseResponsesStream) Event(name string, data []byte, emit translate.Emit) error {
-	payload, status, message := converseEvent(name, data)
-	if payload == nil {
-		s.out.Fail(emit, status, message)
-		return nil
+	payload, err := converseEvent(name, data)
+	if err == nil {
+		payload, err = s.chunks.Chunk(payload)
 	}
-	chunk, err := s.chunks.Chunk(payload)
 	if err != nil {
-		status, message := converseStreamError(err)
+		status, message := s.record(err)
 		s.out.Fail(emit, status, message)
 		return nil
 	}
+	chunk := payload
 	if !s.relays(chunk) {
 		return nil
 	}
@@ -116,66 +116,71 @@ func (s *converseResponsesStream) Event(name string, data []byte, emit translate
 	return nil
 }
 
-// converseEvent decodes an event of ConverseStream: its payload, or the status and message of the
-// error LiteLLM raises for it (an exception, an event that is no JSON object, or the body breaking:
-// "broken"), mapped as LiteLLM's exception mapping does.
-func converseEvent(name string, data []byte) (map[string]any, int, string) {
+// converseEvent decodes an event of ConverseStream: its payload, or the error it fails the call with
+// (an exception, an event that is no JSON object, or the body breaking: "broken"), with the status
+// and class of LiteLLM's exception mapping.
+func converseEvent(name string, data []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var payload map[string]any
 	if err := dec.Decode(&payload); err != nil || payload == nil {
-		return nil, http.StatusInternalServerError, "litellm.APIConnectionError: " + converseUndecodable(name, data)
+		return nil, translate.Internal(converseUndecodable(name, data))
 	}
 	if name == "broken" {
-		// the body broke: the error LiteLLM's stream raises for it, already mapped
 		var b converse.BrokenStream
 		_ = json.Unmarshal(data, &b)
-		status, message := b.Failure()
-		return nil, status, message
+		return nil, b.Failure()
 	}
 	if name == "exception" {
 		typ, _ := payload["exceptionType"].(string)
 		body, _ := payload["body"].(string)
-		status, _, message := converse.MapError(converse.StreamException(typ, body))
-		return nil, status, message
+		status, class, message := converse.MapError(converse.StreamException(typ, body))
+		return nil, &hook.HTTPError{StatusCode: status, Class: class, Detail: message}
 	}
-	return payload, 0, ""
+	return payload, nil
 }
 
-// converseUndecodable is the exception Python raises on an event payload LiteLLM's stream cannot
-// read: json.loads', or that of looking a key up in another value. JSON cannot hold the NaN or Infinity Python
-// reads (LiteLLM relays such an event).
+// converseUndecodable says why an event payload of ConverseStream is no JSON object (LiteLLM fails
+// such a stream with a 500, as a connection error).
 func converseUndecodable(name string, data []byte) string {
-	text := string([]rune(string(data))) // each invalid byte becomes U+FFFD
-	if err := pyvalue.LoadsError(text); err != nil {
-		return err.Error()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return fmt.Sprintf("the Bedrock stream event %q is not valid JSON: %v", name, err)
 	}
-	// the stream looks a key up with `in` before dict.get
-	switch typ := pyvalue.LoadsType(text); typ {
-	case "dict":
-	case "list", "str":
-		return fmt.Sprintf("'%s' object has no attribute 'get'", typ)
-	default:
-		return fmt.Sprintf("argument of type '%s' is not iterable", typ)
+	if dec.More() {
+		return fmt.Sprintf("the Bedrock stream event %q is not valid JSON: it holds more than one value", name)
 	}
-	return fmt.Sprintf("the Bedrock stream event %q holds NaN or Infinity, which meteor-llm does not relay", name)
+	return fmt.Sprintf("the Bedrock stream event %q is a JSON %s, not an object", name, pyvalue.JSONType(v))
 }
 
 // converseUpstreamError is LiteLLM's mapping of Bedrock's error response on a Converse call
 // (BedrockError(status, response text) through exception_type).
-func converseUpstreamError(status int, body string) (int, string) {
-	status, _, message := converse.MapError(status, body)
-	return status, message
+func converseUpstreamError(status int, body string) (int, string, string) {
+	return converse.MapError(status, body)
 }
 
-// converseStreamError is the status and message of a chunk LiteLLM's Converse stream cannot parse.
-func converseStreamError(err error) (int, string) {
-	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
-		msg, _ := he.MessageAndFields()
-		return he.StatusCode, msg
+// failures keeps the error a Converse stream failed with, for the log: the client's failure event
+// carries only its status and message, not the LiteLLM exception class.
+type failures struct{ failure error }
+
+// record keeps err (an error that is none of the translation's is a 500) and returns the status
+// and message the client's failure event carries.
+func (f *failures) record(err error) (int, string) {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	if !ok {
+		he = &hook.HTTPError{StatusCode: http.StatusInternalServerError, Detail: err.Error()}
 	}
-	return http.StatusInternalServerError, err.Error()
+	if f.failure == nil {
+		f.failure = he
+	}
+	msg, _ := he.MessageAndFields()
+	return he.StatusCode, msg
 }
+
+// Failure is the error the stream failed with, nil if it did not.
+func (f *failures) Failure() error { return f.failure }
 
 func (s *converseResponsesStream) Close(emit translate.Emit) error {
 	return s.out.Close(emit)
