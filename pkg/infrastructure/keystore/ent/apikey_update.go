@@ -136,6 +136,12 @@ func (_u *APIKeyUpdate) SetNillableBlocked(v *bool) *APIKeyUpdate {
 	return _u
 }
 
+// ClearBlocked clears the value of the "blocked" field.
+func (_u *APIKeyUpdate) ClearBlocked() *APIKeyUpdate {
+	_u.mutation.ClearBlocked()
+	return _u
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *APIKeyUpdate) SetUpdatedAt(v time.Time) *APIKeyUpdate {
 	_u.mutation.SetUpdatedAt(v)
@@ -288,6 +294,9 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Blocked(); ok {
 		_spec.SetField(apikey.FieldBlocked, field.TypeBool, value)
 	}
+	if _u.mutation.BlockedCleared() {
+		_spec.ClearField(apikey.FieldBlocked, field.TypeBool)
+	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(apikey.FieldUpdatedAt, field.TypeTime, value)
 	}
@@ -422,6 +431,12 @@ func (_u *APIKeyUpdateOne) SetNillableBlocked(v *bool) *APIKeyUpdateOne {
 	if v != nil {
 		_u.SetBlocked(*v)
 	}
+	return _u
+}
+
+// ClearBlocked clears the value of the "blocked" field.
+func (_u *APIKeyUpdateOne) ClearBlocked() *APIKeyUpdateOne {
+	_u.mutation.ClearBlocked()
 	return _u
 }
 
@@ -606,6 +621,9 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if value, ok := _u.mutation.Blocked(); ok {
 		_spec.SetField(apikey.FieldBlocked, field.TypeBool, value)
+	}
+	if _u.mutation.BlockedCleared() {
+		_spec.ClearField(apikey.FieldBlocked, field.TypeBool)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(apikey.FieldUpdatedAt, field.TypeTime, value)

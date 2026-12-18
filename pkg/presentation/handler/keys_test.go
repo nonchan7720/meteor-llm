@@ -52,13 +52,15 @@ func TestKeyLifecycle(t *testing.T) {
 	key, _ := gen["key"].(string)
 	if code != 200 || !strings.HasPrefix(key, "sk-") || gen["token_id"] != apikey.Hash(key) || gen["key_name"] != apikey.Abbreviate(key) ||
 		gen["key_alias"] != "ci" || gen["user_id"] != "bob" || gen["team_id"] != "t1" || gen["expires"] == nil ||
-		gen["created_by"] != auth.ProxyAdminName || gen["blocked"] != false || gen["token"] != nil {
+		gen["created_by"] != auth.ProxyAdminName || gen["blocked"] != nil || gen["token"] != apikey.Hash(key) || gen["duration"] != nil ||
+		!strings.HasSuffix(gen["created_at"].(string), "Z") {
 		t.Fatalf("generate %d %v", code, gen)
 	}
 
 	code, info := e.do(t, "sk-master", "GET", "/key/info?key="+key, "")
 	inner, _ := info["info"].(map[string]any)
-	if code != 200 || info["key"] != key || inner["token"] != apikey.Hash(key) || inner["key_alias"] != "ci" || inner["metadata"].(map[string]any)["env"] != "prod" {
+	if code != 200 || info["key"] != key || inner["token"] != nil || inner["status"] != "active" || inner["key_alias"] != "ci" ||
+		inner["metadata"].(map[string]any)["env"] != "prod" || !strings.HasSuffix(inner["created_at"].(string), "+00:00") {
 		t.Errorf("info %d %v", code, info)
 	}
 
@@ -108,6 +110,33 @@ func TestKeyRoutesNeedTheMasterKey(t *testing.T) {
 	}
 }
 
+func TestKeyRoutesForAVirtualKey(t *testing.T) {
+	e := newKeysEnv(t)
+	own := apikey.Hash("sk-user-key-0001")
+	// a key reads its own info, by default or by name
+	for _, target := range []string{"/key/info", "/key/info?key=sk-user-key-0001", "/key/info?key=" + own} {
+		code, out := e.do(t, "sk-user-key-0001", "GET", target, "")
+		if code != 200 || out["info"].(map[string]any)["user_id"] != "alice-user" {
+			t.Errorf("%s: %d %v", target, code, out)
+		}
+	}
+	if code, out := e.do(t, "sk-user-key-0001", "GET", "/key/info", ""); out["key"] != own {
+		t.Errorf("info key: %d %v", code, out)
+	}
+	code, out := e.do(t, "sk-user-key-0001", "GET", "/key/info?key=sk-other-key-0002", "")
+	if code != 403 || errorMessage(out) != "You are not allowed to access this key's info. Your role=internal_user" {
+		t.Errorf("other key's info: %d %v", code, out)
+	}
+	code, out = e.do(t, "sk-user-key-0001", "GET", "/key/list", "")
+	if code != 403 || out["error"].(map[string]any)["param"] != "user_id" {
+		t.Errorf("list: %d %v", code, out)
+	}
+	// the master key is not a stored key
+	if code, out := e.do(t, "sk-master", "GET", "/key/info", ""); code != 404 || errorMessage(out) != "Key not found in database" {
+		t.Errorf("master key info: %d %v", code, out)
+	}
+}
+
 func TestKeyRequestErrors(t *testing.T) {
 	e := newKeysEnv(t)
 	for _, tt := range []struct {
@@ -115,17 +144,29 @@ func TestKeyRequestErrors(t *testing.T) {
 		code                       int
 	}{
 		{"POST", "/key/generate", `{"models":["gpt"],"max_budget":10}`, "max_budget, models", 400},
-		{"POST", "/key/generate", `{"key_alias":5}`, "key_alias", 400},
-		{"POST", "/key/generate", `not json`, "JSON", 400},
+		{"POST", "/key/generate", `{"key_type":"management"}`, "key_type", 400},
+		{"POST", "/key/generate", `{"key_alias":5}`, `"loc":["body","key_alias"]`, 422},
+		{"POST", "/key/generate", `not json`, `"loc":["body",0],"msg":"JSON decode error"`, 422},
+		{"POST", "/key/generate", `[]`, "Invalid JSON payload: expected an object", 400},
+		{"POST", "/key/generate", `{"duration":"45"}`, "Unsupported duration unit, passed duration: 45", 500},
 		{"POST", "/key/update", `{"key":"sk-user-key-0001","tpm_limit":5}`, "tpm_limit", 400},
-		{"POST", "/key/delete", `{}`, "At least one of 'keys' or 'key_aliases' must be provided.", 400},
-		{"GET", "/key/info", ``, "key", 400},
-		{"GET", "/key/list?page=x", ``, "page", 400},
+		{"POST", "/key/update", `{"key":"sk-user-key-0001","duration":"45"}`, "Unsupported duration unit, passed duration: 45", 400},
+		{"POST", "/key/update", `{"user_id":"x"}`, "Value error, either key or key_alias must be provided", 422},
+		{"POST", "/key/update", `{"key_alias":"none"}`, "Key not found. No key with key_alias='none'.", 404},
+		{"POST", "/key/delete", `{}`, "Value error, At least one of 'keys' or 'key_aliases' must be provided.", 422},
+		{"POST", "/key/delete", `{"keys":["sk-none-0000000001"]}`, "{'error': 'No keys found'}", 404},
+		{"GET", "/key/list?page=x", ``, `"loc":["query","page"]`, 422},
+		{"GET", "/key/list?status=gone", ``, "Invalid status value", 400},
 		{"POST", "/key/block", `{"key":"sk-none-0000000001"}`, "Key not found.", 404},
+		{"POST", "/key/block", `{}`, `"loc":["body","key"],"msg":"Field required"`, 422},
+		{"POST", "/key/block", `{"key":""}`, "Invalid key format.", 400},
 	} {
-		code, out := e.do(t, "sk-master", tt.method, tt.target, tt.body)
-		if code != tt.code || !strings.Contains(errorMessage(out), tt.want) {
-			t.Errorf("%s %s %s: %d %q", tt.method, tt.target, tt.body, code, errorMessage(out))
+		r := httptest.NewRequest(tt.method, tt.target, strings.NewReader(tt.body))
+		r.Header.Set("Authorization", "Bearer sk-master")
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, r)
+		if w.Code != tt.code || !strings.Contains(w.Body.String(), tt.want) {
+			t.Errorf("%s %s %s: %d %s", tt.method, tt.target, tt.body, w.Code, w.Body.String())
 		}
 	}
 }

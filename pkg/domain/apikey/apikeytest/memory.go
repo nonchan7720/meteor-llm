@@ -3,7 +3,6 @@ package apikeytest
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sync"
 
@@ -97,7 +96,7 @@ func (m *Memory) Delete(_ context.Context, tokens []string) ([]string, error) {
 	return deleted, nil
 }
 
-// List returns the keys the filter selects, by token, and how many there are in all.
+// List returns the keys the filter selects, in its order, and how many there are in all.
 func (m *Memory) List(_ context.Context, f apikey.Filter) ([]apikey.Key, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -105,13 +104,18 @@ func (m *Memory) List(_ context.Context, f apikey.Filter) ([]apikey.Key, int, er
 		return nil, 0, m.Err
 	}
 	var out []apikey.Key
-	for _, token := range slices.Sorted(maps.Keys(m.keys)) {
-		k := m.keys[token]
-		if f.UserID != "" && k.UserID != f.UserID || f.TeamID != "" && k.TeamID != f.TeamID || f.KeyAlias != "" && k.KeyAlias != f.KeyAlias {
-			continue
+	for _, k := range m.keys {
+		if f.Matches(k) {
+			out = append(out, k)
 		}
-		out = append(out, k)
 	}
+	order := f.Order
+	if len(order) == 0 {
+		order = apikey.DefaultOrder
+	}
+	// the store breaks ties by token
+	order = append(slices.Clone(order), apikey.Order{Field: apikey.OrderToken})
+	slices.SortFunc(out, func(a, b apikey.Key) int { return apikey.Compare(a, b, order) })
 	total := len(out)
 	out = out[min(f.Offset, total):]
 	if f.Limit > 0 {

@@ -23,6 +23,8 @@ type compatCase struct {
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
 	allow []string
+	// placeholders replace values that differ by proxy (keys it made, ...) in what is compared.
+	placeholders map[string]string
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
@@ -92,6 +94,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	b, _ := json.Marshal(out)
 	b = bytes.ReplaceAll(b, []byte(p.upstream.srv.URL), []byte("<upstream>"))
 	b = bytes.ReplaceAll(b, []byte(p.logs.srv.URL), []byte("<logs>"))
+	for value, placeholder := range c.placeholders {
+		b = bytes.ReplaceAll(b, []byte(value), []byte(placeholder))
+	}
 	v, _ := decode(b)
 	return normalize(v).(map[string]any)
 }
@@ -102,7 +107,7 @@ func runCases(t *testing.T, cases []compatCase) {
 			want := snapshot(t, litellm, c)
 			got := snapshot(t, meteor, c)
 			diffs := allowed(diffJSON("$", want, got), c.allow)
-			diffs = allowedKnown(diffs)
+			diffs = allowedKnown(t.Name(), diffs)
 			if len(diffs) > 0 {
 				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
 			}

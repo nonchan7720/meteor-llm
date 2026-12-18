@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent"
 	entapikey "github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
 )
 
 // Store is an apikey.Repository in a database.
@@ -126,7 +128,6 @@ func (s *Store) Close() error {
 
 // Create stores a new key.
 func (s *Store) Create(ctx context.Context, k apikey.Key) error {
-	now := time.Now().UTC()
 	q := s.client.APIKey.Create().
 		SetID(k.Token).
 		SetKeyName(k.KeyName).
@@ -134,15 +135,23 @@ func (s *Store) Create(ctx context.Context, k apikey.Key) error {
 		SetUserID(k.UserID).
 		SetTeamID(k.TeamID).
 		SetNillableExpiresAt(utc(k.ExpiresAt)).
-		SetBlocked(k.Blocked).
-		SetCreatedAt(now).
-		SetUpdatedAt(now).
+		SetNillableBlocked(k.Blocked).
+		SetCreatedAt(orNow(k.CreatedAt)).
+		SetUpdatedAt(orNow(k.UpdatedAt)).
 		SetCreatedBy(k.CreatedBy).
-		SetUpdatedBy(k.CreatedBy)
+		SetUpdatedBy(k.UpdatedBy)
 	if k.Metadata != nil {
 		q.SetMetadata(k.Metadata)
 	}
 	return storeError(q.Exec(ctx))
+}
+
+// orNow is t in UTC, or now for a time not set: every database stores it (MySQL refuses year 0).
+func orNow(t time.Time) time.Time {
+	if t.IsZero() {
+		return time.Now().UTC()
+	}
+	return t.UTC()
 }
 
 // Get returns the key with the token.
@@ -160,9 +169,13 @@ func (s *Store) Update(ctx context.Context, k apikey.Key) error {
 		SetKeyName(k.KeyName).
 		SetUserID(k.UserID).
 		SetTeamID(k.TeamID).
-		SetBlocked(k.Blocked).
-		SetUpdatedAt(time.Now().UTC()).
+		SetUpdatedAt(k.UpdatedAt.UTC()).
 		SetUpdatedBy(k.UpdatedBy)
+	if k.Blocked == nil {
+		q.ClearBlocked()
+	} else {
+		q.SetBlocked(*k.Blocked)
+	}
 	if k.KeyAlias == "" {
 		q.ClearKeyAlias()
 	} else {
@@ -198,23 +211,22 @@ func (s *Store) Delete(ctx context.Context, tokens []string) ([]string, error) {
 	return found, tx.Commit()
 }
 
-// List returns the keys the filter selects, newest first, and how many there are in all.
+// List returns the keys the filter selects, in its order, and how many there are in all.
 func (s *Store) List(ctx context.Context, f apikey.Filter) ([]apikey.Key, int, error) {
-	q := s.client.APIKey.Query()
-	if f.UserID != "" {
-		q.Where(entapikey.UserID(f.UserID))
-	}
-	if f.TeamID != "" {
-		q.Where(entapikey.TeamID(f.TeamID))
-	}
-	if f.KeyAlias != "" {
-		q.Where(entapikey.KeyAlias(f.KeyAlias))
-	}
+	q := s.client.APIKey.Query().Where(where(f)...)
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	q.Order(ent.Desc(entapikey.FieldCreatedAt), ent.Asc(entapikey.FieldID)).Offset(f.Offset)
+	order := f.Order
+	if len(order) == 0 {
+		order = apikey.DefaultOrder
+	}
+	// ties are broken by token
+	for _, o := range append(slices.Clone(order), apikey.Order{Field: apikey.OrderToken}) {
+		q.Order(orderBy(o)...)
+	}
+	q.Offset(f.Offset)
 	if f.Limit > 0 {
 		q.Limit(f.Limit)
 	}
@@ -227,6 +239,76 @@ func (s *Store) List(ctx context.Context, f apikey.Filter) ([]apikey.Key, int, e
 		keys[i] = toKey(row)
 	}
 	return keys, total, nil
+}
+
+// where is the filter as predicates: what apikey.Filter.Matches selects.
+func where(f apikey.Filter) []predicate.APIKey {
+	var ps []predicate.APIKey
+	if f.UserID != "" {
+		ps = append(ps, ifSubstring(f.Substring, entapikey.UserID, entapikey.UserIDContainsFold)(f.UserID))
+	}
+	if f.KeyAlias != "" {
+		ps = append(ps, ifSubstring(f.Substring, entapikey.KeyAlias, entapikey.KeyAliasContainsFold)(f.KeyAlias))
+	}
+	if f.TeamID != "" {
+		ps = append(ps, entapikey.TeamID(f.TeamID))
+	}
+	if f.KeyAliases != nil {
+		// an empty alias is stored as none: it names no key
+		ps = append(ps, entapikey.KeyAliasIn(slices.DeleteFunc(slices.Clone(f.KeyAliases), func(a string) bool { return a == "" })...))
+	}
+	if f.Token != "" {
+		ps = append(ps, entapikey.ID(f.Token))
+	}
+	if f.Search != "" {
+		ps = append(ps, entapikey.Or(entapikey.ID(f.Search), entapikey.KeyAliasContainsFold(f.Search)))
+	}
+	notBlocked := entapikey.Or(entapikey.BlockedIsNil(), entapikey.Blocked(false))
+	expired := entapikey.And(entapikey.ExpiresAtNotNil(), entapikey.ExpiresAtLT(f.Now))
+	notExpired := entapikey.Or(entapikey.ExpiresAtIsNil(), entapikey.ExpiresAtGTE(f.Now))
+	switch f.Status {
+	case apikey.StatusRevoked:
+		ps = append(ps, entapikey.Blocked(true))
+	case apikey.StatusExpired:
+		ps = append(ps, notBlocked, expired)
+	case apikey.StatusActive:
+		ps = append(ps, notBlocked, notExpired)
+	}
+	switch f.Expires {
+	case apikey.StatusExpired:
+		ps = append(ps, expired)
+	case apikey.StatusActive:
+		ps = append(ps, notExpired)
+	}
+	return ps
+}
+
+func ifSubstring(substring bool, exact, contains func(string) predicate.APIKey) func(string) predicate.APIKey {
+	if substring {
+		return contains
+	}
+	return exact
+}
+
+// orderBy is the ordering of o: by a column, and keys that never expire last.
+func orderBy(o apikey.Order) []entapikey.OrderOption {
+	dir := entsql.OrderAsc()
+	if o.Desc {
+		dir = entsql.OrderDesc()
+	}
+	switch o.Field {
+	case apikey.OrderCreatedAt:
+		return []entapikey.OrderOption{entapikey.ByCreatedAt(dir)}
+	case apikey.OrderUpdatedAt:
+		return []entapikey.OrderOption{entapikey.ByUpdatedAt(dir)}
+	case apikey.OrderKeyAlias:
+		return []entapikey.OrderOption{entapikey.ByKeyAlias(dir)}
+	case apikey.OrderExpires:
+		// NULLS LAST, which MySQL does not have
+		nullsLast := func(s *entsql.Selector) { s.OrderExpr(entsql.Expr(s.C(entapikey.FieldExpiresAt) + " IS NULL")) }
+		return []entapikey.OrderOption{nullsLast, entapikey.ByExpiresAt(dir)}
+	}
+	return []entapikey.OrderOption{entapikey.ByID(dir)}
 }
 
 func toKey(row *ent.APIKey) apikey.Key {

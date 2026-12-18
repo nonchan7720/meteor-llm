@@ -29,6 +29,9 @@ func Parts(err error) (status int, message string, fields map[string]any) {
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
 		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil
 	}
+	if e, ok := errors.AsType[*hook.ProxyError](err); ok {
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil
+	}
 	return http.StatusInternalServerError, err.Error(), nil
 }
 
@@ -47,6 +50,14 @@ func OpenAIBody(err error) (int, map[string]any) {
 		"type":    openAIType(status),
 		"param":   nil,
 		"code":    strconv.Itoa(status),
+	}
+	if pe, ok := errors.AsType[*hook.ProxyError](err); ok {
+		if pe.Type != "" {
+			e["type"] = pe.Type
+		}
+		if pe.Param != "" {
+			e["param"] = pe.Param
+		}
 	}
 	if fields != nil {
 		e["provider_specific_fields"] = fields

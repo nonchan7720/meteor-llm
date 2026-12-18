@@ -91,3 +91,19 @@ type ServiceError struct {
 func (e *ServiceError) Error() string {
 	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
 }
+
+// ProxyError is an error the proxy raises with its own error type and param (LiteLLM's
+// ProxyException); the client receives StatusCode.
+type ProxyError struct {
+	StatusCode int
+	Message    string
+	// Type is the error's type ("bad_request_error", "not_found_error", ...); empty for the type of
+	// the status.
+	Type string
+	// Param names the request field the error is about, if any.
+	Param string
+}
+
+func (e *ProxyError) Error() string {
+	return fmt.Sprintf("%d: %s", e.StatusCode, e.Message)
+}

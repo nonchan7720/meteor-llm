@@ -21,6 +21,35 @@ var volatile = map[string]bool{
 	"x-litellm-call-id": true, "call_id_hash": true, "request_id": true, "litellm_trace_id": true,
 	"parent_otel_span": true, "api_call_start_time": true, "llm_api_duration_ms": true,
 	"litellm_overhead_time_ms": true, "queue_time_seconds": true, "timestamp": true,
+	"updated_at": true, "expires": true,
+}
+
+// timestamp is a time written as a string; its digits are volatile but its format is compared.
+var timestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
+
+// seconds is the seconds of a time and its fraction, if any.
+var seconds = regexp.MustCompile(`(\d{2}:\d{2}:\d{2})(\.\d+)?`)
+
+// volatileValue is what a volatile value is compared as: its type, or a timestamp's format. Python's
+// isoformat() writes six fraction digits unless the microseconds are 0, so no fraction and six digits
+// are one format.
+func volatileValue(v any) string {
+	if s, ok := v.(string); ok && timestamp.MatchString(s) {
+		s = seconds.ReplaceAllStringFunc(s, func(m string) string {
+			sec, frac, _ := strings.Cut(m, ".")
+			if frac == "" || len(frac) == 6 {
+				return sec + ".[microseconds]"
+			}
+			return m
+		})
+		return "<time " + strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return '0'
+			}
+			return r
+		}, s) + ">"
+	}
+	return fmt.Sprintf("<%T>", v)
 }
 
 // decode reads JSON keeping numbers as written.
@@ -41,7 +70,7 @@ func normalize(v any) any {
 		out := make(map[string]any, len(x))
 		for k, item := range x {
 			if volatile[k] && item != nil {
-				out[k] = fmt.Sprintf("<%T>", item)
+				out[k] = volatileValue(item)
 				continue
 			}
 			out[k] = normalize(item)
