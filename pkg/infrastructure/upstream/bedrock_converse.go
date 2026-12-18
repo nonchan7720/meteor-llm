@@ -15,7 +15,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -107,16 +106,13 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	}
 	u := converseBase(base) + "/model/" + escapeModelID(modelID) + "/" + op
 
-	// The timeout bounds the whole call, but a stream's: there it bounds the answer's headers, then
-	// each read of the body, as LiteLLM's aiohttp transport (sock_read) does.
-	cancel := func() {}
+	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
+	// transport (sock_read) does.
 	var idle *idleTimer
-	if t := d.Timeout; t > 0 && !stream {
-		ctx, cancel = context.WithTimeout(ctx, t)
-	} else if t > 0 {
+	if t := d.ReadTimeout(stream); t > 0 {
 		ctx, idle = newIdleTimer(ctx, t)
-		cancel = idle.cancel
 	}
+	cancel := idle.cancel
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
 	if err != nil {
 		cancel()
@@ -131,7 +127,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	if err != nil {
 		cancel()
 		if idle.expired() {
-			return nil, fmt.Errorf("bedrock: no answer within %s: %w", d.Timeout, context.DeadlineExceeded)
+			return nil, fmt.Errorf("bedrock: no answer within %s: %w", d.ReadTimeout(stream), context.DeadlineExceeded)
 		}
 		return nil, err
 	}
@@ -139,7 +135,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 		return &llm.UpstreamResponse{
 			StatusCode: resp.StatusCode,
 			Header:     resp.Header,
-			Body:       &cancelOnClose{ReadCloser: resp.Body, cancel: cancel},
+			Body:       newReadErrorBody(resp.Body, idle),
 		}, nil
 	}
 	pr, pw := io.Pipe()
@@ -292,61 +288,6 @@ func optionalHeader(h http.Header, name string) *string {
 		return &v[0]
 	}
 	return nil
-}
-
-// tallyReader reads a stream's body: it counts the bytes read, keeps the failure reading it (not its
-// end), and arms the idle timer around each read.
-type tallyReader struct {
-	r    io.Reader
-	idle *idleTimer
-	n    int64
-	err  error
-}
-
-func (t *tallyReader) Read(p []byte) (int, error) {
-	t.idle.arm()
-	n, err := t.r.Read(p)
-	t.idle.disarm()
-	t.n += int64(n)
-	if err != nil && err != io.EOF && t.err == nil {
-		t.err = err
-	}
-	return n, err
-}
-
-// idleTimer cancels a context when it is armed for longer than its timeout: from its start (for the
-// answer's headers) and while reading the body. A nil idleTimer never expires.
-type idleTimer struct {
-	timeout  time.Duration
-	timer    *time.Timer
-	fired    atomic.Bool
-	cancelFn context.CancelFunc
-}
-
-func newIdleTimer(ctx context.Context, timeout time.Duration) (context.Context, *idleTimer) {
-	ctx, cancel := context.WithCancel(ctx)
-	t := &idleTimer{timeout: timeout, cancelFn: cancel}
-	t.timer = time.AfterFunc(timeout, func() { t.fired.Store(true); cancel() })
-	return ctx, t
-}
-
-func (t *idleTimer) arm() {
-	if t != nil && !t.fired.Load() {
-		t.timer.Reset(t.timeout)
-	}
-}
-
-func (t *idleTimer) disarm() {
-	if t != nil {
-		t.timer.Stop()
-	}
-}
-
-func (t *idleTimer) expired() bool { return t != nil && t.fired.Load() }
-
-func (t *idleTimer) cancel() {
-	t.timer.Stop()
-	t.cancelFn()
 }
 
 func header(m eventstream.Message, name string) string {

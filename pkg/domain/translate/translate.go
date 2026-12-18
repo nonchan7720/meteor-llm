@@ -20,6 +20,12 @@ type Stream interface {
 	Close(emit Emit) error
 }
 
+// Failer is a Stream that ends the client's stream with an error when reading the provider's
+// stream failed: the exception of the status and message LiteLLM's mapping gives the failure.
+type Failer interface {
+	Fail(emit Emit, status int, message string) error
+}
+
 // IncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without
 // its terminal event ends with.
 const IncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +

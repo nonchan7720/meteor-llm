@@ -9,8 +9,8 @@ func TestFailureCode(t *testing.T) {
 		408: "request_timeout", 424: "invalid_request_error", 429: "rate_limit_exceeded", 500: "server_error",
 		503: "server_error", 200: "server_error",
 	} {
-		if got := rbFailureCode(status); got != want {
-			t.Errorf("rbFailureCode(%d) = %q, want %q", status, got, want)
+		if got := FailureCode(status); got != want {
+			t.Errorf("FailureCode(%d) = %q, want %q", status, got, want)
 		}
 	}
 }

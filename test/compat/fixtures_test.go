@@ -5,7 +5,9 @@ package compat_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Upstream replies, as OpenAI's Responses API and Anthropic's Messages API send them.
@@ -221,6 +223,35 @@ var (
 	)
 )
 
+// bedrockStreamBroken is bedrockStreamInvocationMetrics broken after its first text delta by the
+// pseudo-event tail (stall, drop); bedrockStreamSlow pauses before each event, each pause within the
+// timeout of claude-bedrock-timeout, all of them past it.
+var (
+	bedrockStreamStalled = bedrockStreamBroken("stall")
+	bedrockStreamDropped = bedrockStreamBroken("drop")
+	bedrockStreamSlow    = sse(
+		`pause`, `{}`, `message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_9","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`pause`, `{}`, `content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`pause`, `{}`, `content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello"}}`,
+		`pause`, `{}`, `content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`pause`, `{}`, `message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`pause`, `{}`, `message_stop`, `{"type":"message_stop"}`,
+	)
+)
+
+func bedrockStreamBroken(tail string) string {
+	return sse(
+		`message_start`, `{"type":"message_start","message":{"id":"msg_bdrk_9","type":"message","role":"assistant","model":"claude-3-haiku-20240307","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}`,
+		tail, `{}`,
+		`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}`,
+		`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+		`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":5}}`,
+		`message_stop`, `{"type":"message_stop"}`,
+	)
+}
+
 // deepSchema is an object schema nested depth levels deep.
 func deepSchema(depth int) string {
 	return strings.Repeat(`{"type":"object","properties":{"a":`, depth) + `{"type":"string"}` + strings.Repeat(`}}`, depth)
@@ -249,4 +280,20 @@ func converseStreamWith(payload string) string {
 		`contentBlockStop`, `{"contentBlockIndex":0}`,
 		`messageStop`, `{"stopReason":"end_turn"}`,
 	)
+}
+
+// brokenStream is the first n events of a stream, then tail (a compat: pseudo-event), then the rest.
+func brokenStream(stream string, n int, tail string) string {
+	events := strings.Split(strings.TrimSpace(stream), "\n\n")
+	return strings.Join(slices.Concat(events[:n], []string{tail}, events[n:]), "\n\n") + "\n\n"
+}
+
+// slowStream is a stream with a pause before each event: each shorter than the deployment's
+// timeout, all together longer.
+func slowStream(stream string, pause time.Duration) string {
+	var out []string
+	for ev := range strings.SplitSeq(strings.TrimSpace(stream), "\n\n") {
+		out = append(out, "compat:stall "+pause.String(), ev)
+	}
+	return strings.Join(out, "\n\n") + "\n\n"
 }

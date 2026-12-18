@@ -1,0 +1,46 @@
+package llm
+
+import (
+	"fmt"
+	"time"
+)
+
+// ReadKind is how reading a provider's response body failed.
+type ReadKind int
+
+const (
+	// ReadFailed: the connection failed otherwise.
+	ReadFailed ReadKind = iota
+	// ReadIncomplete: the body ended before its length (or its last chunk).
+	ReadIncomplete
+	// ReadTimeout: nothing came for longer than the deployment's timeout.
+	ReadTimeout
+)
+
+// ReadError is a failure reading a provider's response body, once its headers came.
+type ReadError struct {
+	Kind ReadKind
+	// Timeout is the timeout that passed, for a ReadTimeout.
+	Timeout time.Duration
+	Err     error
+}
+
+func (e *ReadError) Error() string {
+	switch e.Kind {
+	case ReadTimeout:
+		return fmt.Sprintf("reading the provider's response: nothing came for %s", e.Timeout)
+	case ReadIncomplete:
+		return "reading the provider's response: the connection closed before the response was complete"
+	}
+	return "reading the provider's response: " + e.Err.Error()
+}
+
+func (e *ReadError) Unwrap() error { return e.Err }
+
+// Status is the HTTP status the failure answers a call with: 408 for a timeout, else 500.
+func (e *ReadError) Status() int {
+	if e.Kind == ReadTimeout {
+		return 408
+	}
+	return 500
+}

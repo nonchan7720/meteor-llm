@@ -170,14 +170,25 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return nil, err
 	}
 	client := conn.client
-	cancel := func() {}
-	if t := d.Timeout; t > 0 {
-		ctx, cancel = context.WithTimeout(ctx, t)
+	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
+	// transport (sock_read) does.
+	var idle *idleTimer
+	if t := d.ReadTimeout(stream); t > 0 {
+		ctx, idle = newIdleTimer(ctx, t)
+	}
+	cancel := idle.cancel
+	timedOut := func(err error) (*llm.UpstreamResponse, error) {
+		if idle.expired() {
+			return nil, fmt.Errorf("bedrock: no answer within %s: %w", d.ReadTimeout(stream), context.DeadlineExceeded)
+		}
+		return apiErrorResponse(err)
 	}
 	var header http.Header
+	watch := &bodyWatch{idle: idle}
 	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
 	capture := func(o *bedrockruntime.Options) {
 		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(d.ExtraHeaders, bearer))
+		o.HTTPClient = watchedClient{inner: o.HTTPClient, watch: watch}
 	}
 	if !stream {
 		out, err := client.InvokeModel(ctx, &bedrockruntime.InvokeModelInput{
@@ -186,7 +197,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		}, capture)
 		cancel()
 		if err != nil {
-			return apiErrorResponse(err)
+			return timedOut(err)
 		}
 		return &llm.UpstreamResponse{
 			StatusCode: http.StatusOK,
@@ -200,7 +211,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	}, capture)
 	if err != nil {
 		cancel()
-		return apiErrorResponse(err)
+		return timedOut(err)
 	}
 	events := out.GetStream()
 	// As LiteLLM's proxy, a stream that fails before its first chunk is answered as a JSON error with
@@ -234,7 +245,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	go func() {
 		defer cancel()
 		defer func() { _ = events.Close() }()
-		_ = pw.CloseWithError(relayBedrockStream(first, events.Events(), events.Err, pw))
+		_ = pw.CloseWithError(relayBedrockStream(first, events.Events(), events.Err, watch.failure, pw))
 	}()
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
@@ -290,7 +301,7 @@ func bedrockResponse(body []byte) []byte {
 // relayBedrockStream writes the chunks of InvokeModelWithResponseStream to w as the Messages API's
 // server-sent events, as LiteLLM relays them; a broken stream ends with an error event.
 // first is the stream's first event, already received (nil for none).
-func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, w io.Writer) error {
+func relayBedrockStream(first types.ResponseStream, events <-chan types.ResponseStream, streamErr func() error, readFailure func() *llm.ReadError, w io.Writer) error {
 	s := bedrockinvoke.NewInvokeStream()
 	// relay writes the events of a chunk; a chunk LiteLLM cannot read ends the stream with the
 	// api_error of Python's exception (errStreamEnded)
@@ -317,6 +328,11 @@ func relayBedrockStream(first types.ResponseStream, events <-chan types.Response
 		if err := relay(e); err != nil {
 			return ignoreEnded(err)
 		}
+	}
+	// a body that stalls or is cut short ends the stream with an error event, as LiteLLM's does
+	if re := readFailure(); re != nil {
+		_, err := w.Write(sse.Encode("error", anthropicError(re.Status(), re.Error())))
+		return err
 	}
 	if err := streamErr(); err != nil {
 		status, msg := http.StatusInternalServerError, err.Error()

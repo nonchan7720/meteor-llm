@@ -180,6 +180,18 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: gpt-native-timeout
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      timeout: 1
+  - model_name: claude-native-timeout
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      timeout: 1
   - model_name: claude-bedrock
     litellm_params:
       model: bedrock/anthropic.claude-3-haiku-20240307-v1:0
@@ -187,6 +199,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_region_name: us-east-1
       aws_access_key_id: AKIDCOMPAT
       aws_secret_access_key: compat-secret
+  - model_name: claude-bedrock-timeout
+    litellm_params:
+      model: bedrock/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      timeout: 1
   - model_name: claude-bedrock-invoke
     litellm_params:
       model: bedrock/invoke/anthropic.claude-3-haiku-20240307-v1:0
@@ -476,9 +496,21 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, rep.Body)
 		return
 	}
-	// a stream goes out event by event
+	// a stream goes out event by event; the pseudo-events "compat:stall <duration>" (nothing is sent
+	// for that long) and "compat:drop" (the connection is closed mid-body) break it
 	flusher, _ := w.(http.Flusher)
 	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
+		if d, ok := strings.CutPrefix(ev, "compat:stall "); ok {
+			pause, _ := time.ParseDuration(d)
+			time.Sleep(pause)
+			continue
+		}
+		if ev == "compat:drop" {
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		_, _ = io.WriteString(w, ev+"\n\n")
 		if flusher != nil {
 			flusher.Flush()
@@ -490,7 +522,8 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 // a chunk for each data line of its body (server-sent events of the Messages API).
 const eventStreamType = "application/vnd.amazon.eventstream"
 
-// An event named "exception:<type>" is an exception of that type, its data the payload.
+// An event named "exception:<type>" is an exception of that type, its data the payload; the
+// pseudo-events "stall", "pause" and "drop" break the stream as they do a ConverseStream.
 func writeEventStream(w http.ResponseWriter, sse string) {
 	enc := eventstream.NewEncoder()
 	flusher, _ := w.(http.Flusher)
@@ -503,6 +536,22 @@ func writeEventStream(w http.ResponseWriter, sse string) {
 		data, ok := strings.CutPrefix(line, "data: ")
 		if !ok {
 			continue
+		}
+		switch name {
+		case "stall":
+			// nothing more comes for longer than the deployment's timeout
+			time.Sleep(2500 * time.Millisecond)
+			continue
+		case "pause":
+			// nothing comes for a while, within the deployment's timeout
+			time.Sleep(600 * time.Millisecond)
+			continue
+		case "drop":
+			// the connection is closed without ending the body
+			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
 		}
 		if typ, ok := strings.CutPrefix(name, "exception:"); ok {
 			_ = enc.Encode(w, eventstream.Message{Headers: eventstream.Headers{
@@ -569,6 +618,10 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 		case "stall":
 			// nothing more comes for longer than the deployment's timeout
 			time.Sleep(2500 * time.Millisecond)
+			continue
+		case "pause":
+			// nothing comes for a while, within the deployment's timeout
+			time.Sleep(600 * time.Millisecond)
 			continue
 		case "drop":
 			// the connection is closed without ending the body

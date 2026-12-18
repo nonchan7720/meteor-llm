@@ -188,6 +188,40 @@ func TestNative(t *testing.T) {
 			req:     clientRequest{Path: "/v1/messages/count_tokens", Body: `{"model":"claude-native","messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(`{"input_tokens":10}`)},
 		},
+		{
+			name:    "responses/stream-dropped",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+		},
+		{
+			name:    "messages/stream-dropped",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:drop"))},
+		},
+		{
+			name:    "responses/stream-stalled",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:stall 2500ms"))},
+		},
+		{
+			name:    "messages/stream-stalled",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:stall 2500ms"))},
+		},
+		{
+			name:    "responses/stream-slow",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(slowStream(openAIStream, 600*time.Millisecond))},
+		},
+		{
+			name:    "messages/stream-slow",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(slowStream(anthropicStream, 400*time.Millisecond))},
+			// LiteLLM's stream wrapper holds content_block_start back until the first content delta
+			// but sends a ping read on its own at once: with the events read apart, the ping
+			// overtakes content_block_start (read together, they keep their order)
+			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
 	})
 }
 
@@ -253,6 +287,26 @@ func TestCrossFormat(t *testing.T) {
 			name:    "responses-to-anthropic/upstream-429",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi"}`},
 			replies: slices.Repeat([]reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "0"})}, 4),
+		},
+		{
+			name:    "messages-to-openai/stream-dropped",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+		},
+		{
+			name:    "responses-to-anthropic/stream-dropped",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:drop"))},
+		},
+		{
+			name:    "messages-to-openai/stream-stalled",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:stall 2500ms"))},
+		},
+		{
+			name:    "responses-to-anthropic/stream-stalled",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native-timeout","input":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:stall 2500ms"))},
 		},
 	})
 }
@@ -356,6 +410,28 @@ func TestBedrockClaude(t *testing.T) {
 			name: "messages/refused-thread-new",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"thread":{"type":"new"},"messages":[{"role":"user","content":"hi"}]}`},
+		},
+		{
+			name: "messages/stream-stalled",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamStalled}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-dropped",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamDropped}},
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			name: "messages/stream-slow",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamSlow}},
+			logs:    1,
+			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-exception",

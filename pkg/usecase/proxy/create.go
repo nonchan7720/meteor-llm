@@ -185,6 +185,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Path:       c.upstreamPath(),
 		Header:     forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header),
 		Body:       body,
+		Stream:     c.req.Stream,
 	}
 	moderations := c.moderations()
 	if len(moderations) == 0 {

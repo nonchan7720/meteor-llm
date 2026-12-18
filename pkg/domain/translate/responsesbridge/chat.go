@@ -223,7 +223,7 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 // and message LiteLLM's exception mapping gives it.
 func (c *ChatStream) Fail(emit translate.Emit, status int, message string) {
 	if !c.s.ended {
-		c.s.fail(emit, rbFailureCode(status), message)
+		c.s.fail(emit, FailureCode(status), message)
 	}
 }
 
@@ -233,9 +233,9 @@ var rbFailureCodes = map[int]string{
 	429: "rate_limit_exceeded",
 }
 
-// rbFailureCode is LiteLLM's _response_error_code of a mapped exception of the status (its proxy's
+// FailureCode is LiteLLM's _response_error_code of a mapped exception of the status (its proxy's
 // responses_failure_error): the client error's code, or server_error.
-func rbFailureCode(status int) string {
+func FailureCode(status int) string {
 	if status < 400 || status >= 500 {
 		return "server_error"
 	}

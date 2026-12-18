@@ -10,12 +10,14 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +39,9 @@ const EnvMasterKey = "LITELLM_MASTER_KEY"
 // EnvDatabaseURL is the environment variable with the database of the virtual keys when the config
 // sets none (LiteLLM's DATABASE_URL).
 const EnvDatabaseURL = "DATABASE_URL"
+
+// EnvRequestTimeout is the timeout, in seconds, of a deployment without one, as LiteLLM's.
+const EnvRequestTimeout = "REQUEST_TIMEOUT"
 
 const envPrefix = "os.environ/"
 
@@ -80,9 +85,12 @@ type ModelParams struct {
 	AWSSessionName            string `yaml:"aws_session_name"`
 	AWSExternalID             string `yaml:"aws_external_id"`
 	AWSBedrockRuntimeEndpoint string `yaml:"aws_bedrock_runtime_endpoint"`
-	// Timeout is the upstream timeout in seconds (none if 0).
-	Timeout      float64           `yaml:"timeout"`
-	ExtraHeaders map[string]string `yaml:"extra_headers"`
+	// Timeout bounds, in seconds, the wait for the provider's answer and each read of it; when 0,
+	// litellm_settings.request_timeout, REQUEST_TIMEOUT or 600.
+	Timeout float64 `yaml:"timeout"`
+	// StreamTimeout replaces Timeout for a stream when set.
+	StreamTimeout float64           `yaml:"stream_timeout"`
+	ExtraHeaders  map[string]string `yaml:"extra_headers"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use (rpm, tpm, ...).
 	Unsupported map[string]any `yaml:",inline"`
 }
@@ -97,7 +105,9 @@ type LiteLLMSettings struct {
 	S3CallbackParams map[string]any `yaml:"s3_callback_params"`
 	// GenericLoggerHeaders are headers every generic_api callback sends.
 	GenericLoggerHeaders map[string]string `yaml:"generic_logger_headers"`
-	Unsupported          map[string]any    `yaml:",inline"`
+	// RequestTimeout is the timeout, in seconds, of a deployment without one (REQUEST_TIMEOUT when 0).
+	RequestTimeout float64        `yaml:"request_timeout"`
+	Unsupported    map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
@@ -319,6 +329,10 @@ func (c *Config) MasterKeys() []string {
 func (c *Config) Deployments() ([]llm.Deployment, error) {
 	var out []llm.Deployment
 	var errs []error
+	fallback, err := c.requestTimeout()
+	if err != nil {
+		errs = append(errs, err)
+	}
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
@@ -337,12 +351,37 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			UpstreamModel: model,
 			APIBase:       m.LiteLLMParams.APIBase,
 			APIKey:        m.LiteLLMParams.APIKey,
-			Timeout:       time.Duration(m.LiteLLMParams.Timeout * float64(time.Second)),
+			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
+			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
 			AWS:           m.LiteLLMParams.aws(),
 		})
 	}
 	return out, errors.Join(errs...)
+}
+
+// defaultRequestTimeout is the timeout LiteLLM gives a completion when none is configured
+// (COMPLETION_HTTP_FALLBACK_SECONDS).
+const defaultRequestTimeout = 600 * time.Second
+
+// requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
+// the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
+func (c *Config) requestTimeout() (time.Duration, error) {
+	if t := c.LiteLLMSettings.RequestTimeout; t > 0 {
+		return seconds(t), nil
+	}
+	if v := strings.TrimSpace(os.Getenv(EnvRequestTimeout)); v != "" {
+		t, err := strconv.ParseFloat(v, 64)
+		if err != nil || t <= 0 {
+			return defaultRequestTimeout, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
+		}
+		return seconds(t), nil
+	}
+	return defaultRequestTimeout, nil
+}
+
+func seconds(s float64) time.Duration {
+	return time.Duration(s * float64(time.Second))
 }
 
 func (p ModelParams) aws() llm.AWS {
