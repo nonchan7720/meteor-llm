@@ -256,11 +256,19 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 ```bash
 mise install          # ツールチェーン
-mise run ci           # tidy / vet / lint / test / test:bedrock / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
+mise run ci           # tidy / vet / lint / test / test:bedrock / test:scripts / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
 mise run test:bedrock # MiniStack（AWS エミュレータ）上の Bedrock への実通信テスト（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
 ```
+
+GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
+
+- main 以外に向けた PR（スタックした PR）。あとで向き先が main に変わっても、新しく CI が走らないためです。
+- 判定のスクリプト自体を変える PR。
+- 変更の一覧が読めなかったときと、判定のジョブが失敗したとき。
+
+`ci` ジョブはどの変更でも実行します。
 
 ### LiteLLM との互換性の検証
 
