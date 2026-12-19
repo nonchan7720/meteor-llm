@@ -21,7 +21,8 @@ type sqsAPI interface {
 // SQS is a queue on Amazon SQS: a batch is a message, deleted once written (a message not deleted
 // is delivered again once its visibility timeout passes). A batch's message group is its session
 // (else its ID): what a fair queue shares its deliveries out by, and a FIFO queue (.fifo) orders by;
-// on a FIFO queue it is deduplicated by its ID.
+// on a FIFO queue it is deduplicated by its ID. A message SNS delivered (not raw) is read from its
+// envelope.
 type SQS struct {
 	client   sqsAPI
 	queueURL string
@@ -81,7 +82,7 @@ func (q *SQS) Consume(ctx context.Context, handle func(context.Context, spend.Ba
 			continue
 		}
 		for _, m := range out.Messages {
-			if !deliver(ctx, q.logger, []byte(aws.ToString(m.Body)), handle) {
+			if !deliver(ctx, q.logger, unwrapSNS([]byte(aws.ToString(m.Body))), handle) {
 				// delivered again once its visibility timeout passes
 				continue
 			}

@@ -162,6 +162,9 @@ func TestCostQueue(t *testing.T) {
 		{name: "redis without a URL", queue: "    type: redis\n", err: "redis_url"},
 		{name: "sqs", queue: "    type: sqs\n    queue_url: https://sqs/1/q\n    consume: false\n"},
 		{name: "sqs without a queue", queue: "    type: sqs\n", err: "queue_url"},
+		{name: "sns", queue: "    type: sns\n    topic_arn: arn:t\n    queue_url: https://sqs/1/q\n", consumes: true},
+		{name: "sns publishing only", queue: "    type: sns\n    topic_arn: arn:t\n    consume: \"false\"\n"},
+		{name: "sns consumed without a queue", queue: "    type: sns\n    topic_arn: arn:t\n", err: "queue_url"},
 		{name: "unknown type", queue: "    type: rabbitmq\n", err: "rabbitmq"},
 		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "strem"},
 	} {

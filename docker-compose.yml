@@ -1,7 +1,7 @@
 # Neo4j for depgraph (the graph store of `depgraph watch` / `depgraph gate`).
 # Same release and digest as depgraph's own docker-compose.yml.
 # PostgreSQL and MySQL (profile "db") run the key store's tests: mise run test:db.
-# Redis and MiniStack (SQS; profile "queue") run the spend queues' tests: mise run test:queue.
+# Redis and MiniStack (SQS and SNS; profile "queue") run the spend queues' tests: mise run test:queue.
 services:
   neo4j:
     image: neo4j:5.26.34@sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88

@@ -105,7 +105,7 @@ jobs:
           key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   # the key store on the database servers it supports (SQLite runs in the ci job), and the spend
-  # queues on the brokers they support (miniredis and a fake of SQS run in the ci job): one job, as each job's setup takes most of a minute
+  # queues on the brokers they support (miniredis and fakes of SQS and SNS run in the ci job): one job, as each job's setup takes most of a minute
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run

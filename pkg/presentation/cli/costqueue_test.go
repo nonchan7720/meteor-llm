@@ -144,6 +144,24 @@ func TestCostWorkerNeedsAQueue(t *testing.T) {
 	if _, _, err := costWorker(t.Context(), cfg, logger); err == nil || !strings.Contains(err.Error(), "cost_queue") {
 		t.Errorf("no queue: %v", err)
 	}
+
+	// a topic its proxies only publish to is read from its SQS queue, which the worker needs
+	if err := os.WriteFile(p, []byte(`general_settings:
+  master_key: sk-master
+  database_url: postgresql://localhost/none
+  cost_queue:
+    type: sns
+    topic_arn: arn:aws:sns:us-east-1:000000000000:spends
+    consume: false
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = (&options{configPath: p}).loadConfig(logger); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := costWorker(t.Context(), cfg, logger); err == nil || !strings.Contains(err.Error(), "queue_url") {
+		t.Errorf("sns without queue_url: %v", err)
+	}
 }
 
 // brokenQueue is a queue whose consumption fails at once.

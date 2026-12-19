@@ -53,6 +53,10 @@ func costWorker(ctx context.Context, cfg *config.Config, logger *slog.Logger) (h
 	if cfg.DatabaseURL() == "" {
 		return nil, nil, errors.New("cost-worker: general_settings.cost_queue needs a database_url")
 	}
+	if q.Type == config.CostQueueSNS && q.QueueURL == "" {
+		// a proxy that only publishes needs none, but the worker reads the topic's SQS queue
+		return nil, nil, errors.New("cost-worker: general_settings.cost_queue of type sns needs queue_url (the SQS queue subscribed to the topic) to be read")
+	}
 	store, err := keystore.Open(ctx, cfg.DatabaseURL())
 	if err != nil {
 		return nil, nil, err

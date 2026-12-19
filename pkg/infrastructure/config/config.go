@@ -178,10 +178,11 @@ type GeneralSettings struct {
 const (
 	CostQueueRedis = "redis"
 	CostQueueSQS   = "sqs"
+	CostQueueSNS   = "sns"
 )
 
 // CostQueueTypes are the types of cost_queue.
-var CostQueueTypes = []string{CostQueueRedis, CostQueueSQS}
+var CostQueueTypes = []string{CostQueueRedis, CostQueueSQS, CostQueueSNS}
 
 // CostQueue is the queue the spends go through (general_settings.cost_queue): the proxy publishes
 // them, and the processes that consume the queue (the proxy too, unless consume is false, or
@@ -196,8 +197,9 @@ type CostQueue struct {
 	RedisURL string `yaml:"redis_url"`
 	Stream   string `yaml:"stream"`
 
-	// sqs: the queue
+	// sqs: the queue; sns: the topic, and the SQS queue subscribed to it that is consumed
 	QueueURL           string `yaml:"queue_url"`
+	TopicARN           string `yaml:"topic_arn"`
 	EndpointURL        string `yaml:"endpoint_url"`
 	AWSRegionName      string `yaml:"aws_region_name"`
 	AWSAccessKeyID     string `yaml:"aws_access_key_id"`
@@ -228,6 +230,13 @@ func (q *CostQueue) validate(database string) []error {
 	case CostQueueSQS:
 		if q.QueueURL == "" {
 			missing("queue_url")
+		}
+	case CostQueueSNS:
+		if q.TopicARN == "" {
+			missing("topic_arn")
+		}
+		if q.Consumes() && q.QueueURL == "" {
+			missing("queue_url (the SQS queue subscribed to the topic), or consume: false")
 		}
 	default:
 		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type %q: not one of %s", q.Type, strings.Join(CostQueueTypes, ", ")))
