@@ -1,0 +1,8 @@
+{
+  "name": "meteor-llm-live-claude",
+  "private": true,
+  "description": "The Claude Code CLI as a client of meteor-llm (driven by test/live).",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.352"
+  }
+}

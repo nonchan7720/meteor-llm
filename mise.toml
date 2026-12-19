@@ -3,7 +3,7 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 # the SDK tests (test/sdk) and their Python
 uv = "0.13.13"
-# the Codex CLI in the live tests (test/live/codex)
+# the Codex CLI and Claude Code in the live tests (test/live/codex, test/live/claude)
 node = "26.15.0"
 # coding-agent tooling: dependency-graph debt (Neo4j) and the quality-gate hooks
 "github:nonchan7720/depgraph" = "0.1.17"
@@ -56,10 +56,11 @@ description = "Compare meteor-llm with LiteLLM's container image and run the off
 run = "go test -tags compat -count=1 -timeout 20m -parallel 16 ./test/compat/"
 
 [tasks."test:live"]
-description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI, and to Bedrock on MiniStack (needs the internet and Docker)"
+description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI and Claude Code, and to Bedrock on MiniStack (needs the internet and Docker)"
 run = [
   "uv sync --frozen --project test/live/pool",
   "cd test/live/codex && npm ci --no-audit --no-fund",
+  "cd test/live/claude && npm ci --no-audit --no-fund",
   "go test -tags live -count=1 -timeout 30m -v ./test/live/",
 ]
 

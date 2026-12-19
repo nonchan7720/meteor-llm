@@ -43,7 +43,7 @@ go.work.sum
 .venv/
 __pycache__/
 
-# Node (the Codex CLI of the live tests)
+# Node (the Codex CLI and Claude Code of the live tests)
 node_modules/
 
 # goreleaser output

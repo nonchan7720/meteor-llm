@@ -215,7 +215,7 @@ jobs:
             go-
       - run: mise run test:compat
 
-  # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI (test/live).
+  # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI and Claude Code (test/live).
   # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down
   # (in the scheduled run it fails instead).
   live:
