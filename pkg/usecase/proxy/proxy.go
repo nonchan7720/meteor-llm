@@ -60,7 +60,12 @@ type Proxy struct {
 	adjustments  cost.Adjustments
 	spend        *spend.Tracker
 	spendHeaders spend.Headers
+	// background are the background responses charged lately: a later read of one is not charged
+	background *recentSet
 }
+
+// chargedBackground is how many background responses a proxy remembers it charged.
+const chargedBackground = 100_000
 
 // Option sets up a Proxy.
 type Option func(*Proxy)
@@ -76,7 +81,8 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // New returns the proxy of the deployments. Guardrails run in their order; callbacks log every call
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
-	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default()}
+	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
+		background: newRecentSet(chargedBackground)}
 	for _, o := range opts {
 		o(s)
 	}

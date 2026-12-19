@@ -36,6 +36,10 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 	c := &call{s: s, in: CallInput{CallType: in.CallType, Route: in.Route, Header: in.Header, Auth: in.Auth, RequesterIP: in.RequesterIP},
 		req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, CallID: ids.UUID(), Auth: in.Auth, StartTime: time.Now()}}
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
+	if c.s.spend != nil {
+		// a background response read is charged to the scopes the read names
+		c.scopes, _ = c.costScopes()
+	}
 	if err := c.op(ctx, in, w); err != nil {
 		return c.fail(ctx, w, err)
 	}
