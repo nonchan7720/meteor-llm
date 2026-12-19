@@ -21,6 +21,8 @@ const (
 	FieldSpend = "spend"
 	// FieldResetAt holds the string denoting the reset_at field in the database.
 	FieldResetAt = "reset_at"
+	// FieldClearedAt holds the string denoting the cleared_at field in the database.
+	FieldClearedAt = "cleared_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
 	// Table holds the table name of the costspend in the database.
@@ -34,6 +36,7 @@ var Columns = []string{
 	FieldCostValue,
 	FieldSpend,
 	FieldResetAt,
+	FieldClearedAt,
 	FieldUpdatedAt,
 }
 
@@ -86,6 +89,11 @@ func BySpend(opts ...sql.OrderTermOption) OrderOption {
 // ByResetAt orders the results by the reset_at field.
 func ByResetAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldResetAt, opts...).ToFunc()
+}
+
+// ByClearedAt orders the results by the cleared_at field.
+func ByClearedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClearedAt, opts...).ToFunc()
 }
 
 // ByUpdatedAt orders the results by the updated_at field.

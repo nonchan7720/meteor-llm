@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -30,7 +32,11 @@ type app struct {
 	// spend counts the calls' cost against the scopes their headers name: in the database, else in
 	// the process
 	spend *spend.Tracker
-	mux   *http.ServeMux
+	// queue carries the spends to the database (general_settings.cost_queue), nil for none
+	queue spend.Queue
+	// stopConsuming ends the writing of the queue's spends, if this process writes them
+	stopConsuming func(context.Context) error
+	mux           *http.ServeMux
 }
 
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
@@ -61,7 +67,22 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		logger.Info("no database: cost limits and spends are kept in this process (lost on restart)")
 	}
 	// the tracker prices the calls as the proxy does: at the same discounts and margins
-	a.spend = spend.NewTracker(spends, spend.WithLogger(logger), spend.WithPricer(pricer(cfg)))
+	p := pricer(cfg)
+	trackerOpts := []spend.TrackerOption{spend.WithLogger(logger), spend.WithPricer(p)}
+	if q := cfg.GeneralSettings.CostQueue; q != nil {
+		if a.keys == nil {
+			return nil, errors.Join(errors.New("general_settings.cost_queue needs a database_url"), callbacks.Close(ctx))
+		}
+		if a.queue, err = factory.SpendQueue(ctx, q, logger); err != nil {
+			return nil, errors.Join(err, callbacks.Close(ctx), a.keys.Close())
+		}
+		trackerOpts = append(trackerOpts, spend.WithQueue(a.queue))
+		if q.Consumes() {
+			a.stopConsuming, _ = consume(a.queue, a.keys, p, logger)
+		}
+		logger.Info("spends go through a queue", "type", q.Type, "consumed here", q.Consumes())
+	}
+	a.spend = spend.NewTracker(spends, trackerOpts...)
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
 	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks)).Register(a.mux)
 	handler.Health(a.mux)
@@ -72,11 +93,55 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 // store.
 func (a *app) close(ctx context.Context) error {
 	err := a.callbacks.Close(ctx)
+	// the last spends are published (or written) before the queue's consumption stops: what it has
+	// not written yet stays in the queue, for the next process that consumes it
 	err = errors.Join(err, a.spend.Close(ctx))
+	if a.stopConsuming != nil {
+		err = errors.Join(err, a.stopConsuming(ctx))
+	}
+	if a.queue != nil {
+		err = errors.Join(err, a.queue.Close())
+	}
 	if a.keys != nil {
 		err = errors.Join(err, a.keys.Close())
 	}
 	return err
+}
+
+// consume writes the spends of q to repo, its calls priced by p, until stop is called, which
+// returns once the consumption has stopped (or its context is done). failed is the failure that
+// stopped the consumption on its own, nil while it runs.
+func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.Logger) (stop func(context.Context) error, failed func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var failure atomic.Pointer[error]
+	go func() {
+		defer close(done)
+		err := spend.Consume(ctx, q, repo, p, logger)
+		if err == nil && ctx.Err() == nil {
+			err = errors.New("the consumption ended")
+		}
+		if err != nil {
+			failure.Store(&err)
+			logger.Error("the spend queue's consumption stopped: spends are not written to the database", "error", err)
+		}
+	}()
+	failed = func() error {
+		if err := failure.Load(); err != nil {
+			return fmt.Errorf("the spend queue's consumption stopped: %w", *err)
+		}
+		return nil
+	}
+	stop = func(ctx context.Context) error {
+		cancel()
+		select {
+		case <-done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return stop, failed
 }
 
 // pricer prices calls as cfg says: at the prices of its cost map (general_settings.cost_map over the

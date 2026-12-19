@@ -10,10 +10,13 @@ import (
 // (see cost.Pricer), not the caller.
 type Call struct {
 	// ID is the call's id (its litellm_call_id).
-	ID string
+	ID string `json:"id,omitempty"`
 	// At is when the call ended.
-	At     time.Time
-	Scopes []Scope
+	At time.Time `json:"at"`
+	// Session is the client's session the call is part of (see SessionOf), empty for none: a
+	// queue's batches are of one session.
+	Session string  `json:"-"`
+	Scopes  []Scope `json:"scopes"`
 	// Record is the call as it is priced, stripped of its content (see cost.Record.Strip).
-	Record cost.Record
+	Record cost.Record `json:"record"`
 }

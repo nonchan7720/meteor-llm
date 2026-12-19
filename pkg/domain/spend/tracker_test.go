@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -112,11 +113,11 @@ func (f *failing) Limits(ctx context.Context, s []spend.Scope) ([]spend.Limit, e
 	return f.Repository.Limits(ctx, s)
 }
 
-func (f *failing) AddSpend(ctx context.Context, s spend.Scope, amount float64, now time.Time) error {
+func (f *failing) Apply(ctx context.Context, b spend.Tally) error {
 	if f.fail.Load() {
 		return errDown
 	}
-	return f.Repository.AddSpend(ctx, s, amount, now)
+	return f.Repository.Apply(ctx, b)
 }
 
 func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
@@ -196,31 +197,89 @@ func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
 	}
 }
 
-// Past the pending bound, the oldest calls are dropped (and the amounts a failed write left).
+// Past the pending bound, the oldest calls are dropped: the batches not published first.
 func TestTrackerBoundsWhatItKeeps(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	mem := spend.NewMemory()
-	repo := &failing{Repository: mem}
-	tr := newTracker(t, repo, spend.WithMaxPending(3))
-	scope := func(i int) spend.Scope { return spend.Scope{Key: "session", Value: strconv.Itoa(i)} }
+	q := newChanQueue()
+	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q), spend.WithMaxPending(3))
+	call := func(i int) spend.Call {
+		c := spendtest.Call(1, spend.Scope{Key: "session", Value: strconv.Itoa(i)})
+		c.Session = "s" + strconv.Itoa(i)
+		return c
+	}
 	for i := range 5 {
-		tr.Record(spendtest.Call(1, scope(i)))
+		tr.Record(call(i))
 	}
-	repo.fail.Store(true)
+	q.down.Store(true)
 	if err := tr.Flush(ctx); err == nil {
-		t.Fatal("Flush hid the failure to write")
+		t.Fatal("Flush hid the failure to publish")
 	}
-	// the 3 amounts left take the bound: a new call is dropped until they are written
-	tr.Record(spendtest.Call(1, scope(5)))
-	repo.fail.Store(false)
+	// the 3 batches not published take the bound: the oldest is dropped for a new call
+	tr.Record(call(5))
+	q.down.Store(false)
 	must(t, tr.Flush(ctx))
-	for i := range 6 {
-		got, err := mem.Spends(ctx, []spend.Scope{scope(i)})
+	var sessions []string
+	for len(q.ch) > 0 {
+		b, err := spend.DecodeBatch(<-q.ch)
+		<-q.ch // delivered twice
 		must(t, err)
-		if kept := i >= 2 && i <= 4; (len(got) == 1) != kept {
-			t.Fatalf("call %d: written %+v, kept %v", i, got, kept)
+		sessions = append(sessions, b.Session)
+	}
+	if want := []string{"s3", "s4", "s5"}; !slices.Equal(sessions, want) {
+		t.Fatalf("published %v, want %v", sessions, want)
+	}
+}
+
+// Without a queue of its own, the tracker's queue in the process holds at most the bound too.
+func TestLocalQueueBound(t *testing.T) {
+	ctx := t.Context()
+	q := spend.NewLocalQueue(2)
+	batch := func(n int) spend.Batch {
+		return spend.NewBatch(strconv.Itoa(n), time.Now(), "", make([]spend.Call, n))
+	}
+	// a batch past the bound goes into an empty queue only
+	must(t, q.Publish(ctx, batch(3)))
+	if err := q.Publish(ctx, batch(1)); !errors.Is(err, spend.ErrLocalQueueFull) {
+		t.Fatalf("publish past the bound: %v", err)
+	}
+	var handled []string // read once the consumer ended
+	var fail atomic.Bool
+	fail.Store(true)
+	consumed := make(chan error)
+	go func() {
+		consumed <- q.Consume(ctx, func(_ context.Context, b spend.Batch) error {
+			if fail.Load() {
+				return errDown
+			}
+			handled = append(handled, b.ID)
+			return nil
+		})
+	}()
+	// a batch that fails is held and handed again
+	if err := q.Wait(ctx); !errors.Is(err, errDown) {
+		t.Fatalf("wait on a failing batch: %v", err)
+	}
+	fail.Store(false)
+	waited, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		if err := q.Wait(waited); err == nil {
+			break
+		} else if waited.Err() != nil {
+			t.Fatal(err)
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	must(t, q.Publish(ctx, batch(1)))
+	must(t, q.Close())
+	if err := q.Publish(ctx, batch(1)); !errors.Is(err, spend.ErrLocalQueueClosed) {
+		t.Fatalf("publish once closed: %v", err)
+	}
+	// closed, the consumer hands what it holds, then ends
+	must(t, <-consumed)
+	if !slices.Equal(handled, []string{"3", "1"}) {
+		t.Fatalf("handled %v", handled)
 	}
 }
 
@@ -231,8 +290,8 @@ type committing struct {
 	release   chan struct{}
 }
 
-func (c *committing) AddSpend(ctx context.Context, s spend.Scope, amount float64, now time.Time) error {
-	err := c.Repository.AddSpend(ctx, s, amount, now)
+func (c *committing) Apply(ctx context.Context, b spend.Tally) error {
+	err := c.Repository.Apply(ctx, b)
 	c.committed <- struct{}{}
 	<-c.release
 	return err

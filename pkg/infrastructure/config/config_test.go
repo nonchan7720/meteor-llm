@@ -152,6 +152,40 @@ func TestDatabaseURL(t *testing.T) {
 	}
 }
 
+func TestCostQueue(t *testing.T) {
+	const db = "general_settings:\n  master_key: sk-1\n  database_url: sqlite://keys.db\n  cost_queue:\n"
+	for _, c := range []struct {
+		name, queue, err string
+		consumes         bool
+	}{
+		{name: "redis", queue: "    type: redis\n    redis_url: redis://r:6379\n", consumes: true},
+		{name: "redis without a URL", queue: "    type: redis\n", err: "redis_url"},
+		{name: "unknown type", queue: "    type: rabbitmq\n", err: "rabbitmq"},
+		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "strem"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, err := config.Load(write(t, db+c.queue))
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("err = %v, want %q", err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.GeneralSettings.CostQueue.Consumes(); got != c.consumes {
+				t.Errorf("consumes %v", got)
+			}
+		})
+	}
+	t.Setenv("DATABASE_URL", "")
+	// the queue carries the spends to the database
+	if _, err := config.Load(write(t, "general_settings:\n  master_key: sk-1\n  cost_queue: {type: redis, redis_url: redis://r}\n")); err == nil || !strings.Contains(err.Error(), "database_url") {
+		t.Errorf("no database: %v", err)
+	}
+}
+
 func TestMissingEnvIsAnError(t *testing.T) {
 	t.Parallel()
 	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))

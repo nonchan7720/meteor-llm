@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
@@ -27,6 +28,7 @@ const (
 
 	// Node types.
 	TypeAPIKey    = "APIKey"
+	TypeCostBatch = "CostBatch"
 	TypeCostLimit = "CostLimit"
 	TypeCostSpend = "CostSpend"
 )
@@ -982,6 +984,386 @@ func (m *APIKeyMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown APIKey edge %s", name)
 }
 
+// CostBatchMutation represents an operation that mutates the CostBatch nodes in the graph.
+type CostBatchMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	batch_id      *string
+	applied_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*CostBatch, error)
+	predicates    []predicate.CostBatch
+}
+
+var _ ent.Mutation = (*CostBatchMutation)(nil)
+
+// costbatchOption allows management of the mutation configuration using functional options.
+type costbatchOption func(*CostBatchMutation)
+
+// newCostBatchMutation creates new mutation for the CostBatch entity.
+func newCostBatchMutation(c config, op Op, opts ...costbatchOption) *CostBatchMutation {
+	m := &CostBatchMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeCostBatch,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withCostBatchID sets the ID field of the mutation.
+func withCostBatchID(id int) costbatchOption {
+	return func(m *CostBatchMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *CostBatch
+		)
+		m.oldValue = func(ctx context.Context) (*CostBatch, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().CostBatch.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withCostBatch sets the old CostBatch of the mutation.
+func withCostBatch(node *CostBatch) costbatchOption {
+	return func(m *CostBatchMutation) {
+		m.oldValue = func(context.Context) (*CostBatch, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m CostBatchMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m CostBatchMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *CostBatchMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *CostBatchMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().CostBatch.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetBatchID sets the "batch_id" field.
+func (m *CostBatchMutation) SetBatchID(s string) {
+	m.batch_id = &s
+}
+
+// BatchID returns the value of the "batch_id" field in the mutation.
+func (m *CostBatchMutation) BatchID() (r string, exists bool) {
+	v := m.batch_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBatchID returns the old "batch_id" field's value of the CostBatch entity.
+// If the CostBatch object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CostBatchMutation) OldBatchID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBatchID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBatchID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBatchID: %w", err)
+	}
+	return oldValue.BatchID, nil
+}
+
+// ResetBatchID resets all changes to the "batch_id" field.
+func (m *CostBatchMutation) ResetBatchID() {
+	m.batch_id = nil
+}
+
+// SetAppliedAt sets the "applied_at" field.
+func (m *CostBatchMutation) SetAppliedAt(t time.Time) {
+	m.applied_at = &t
+}
+
+// AppliedAt returns the value of the "applied_at" field in the mutation.
+func (m *CostBatchMutation) AppliedAt() (r time.Time, exists bool) {
+	v := m.applied_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppliedAt returns the old "applied_at" field's value of the CostBatch entity.
+// If the CostBatch object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CostBatchMutation) OldAppliedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppliedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppliedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppliedAt: %w", err)
+	}
+	return oldValue.AppliedAt, nil
+}
+
+// ResetAppliedAt resets all changes to the "applied_at" field.
+func (m *CostBatchMutation) ResetAppliedAt() {
+	m.applied_at = nil
+}
+
+// Where appends a list predicates to the CostBatchMutation builder.
+func (m *CostBatchMutation) Where(ps ...predicate.CostBatch) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the CostBatchMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *CostBatchMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.CostBatch, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *CostBatchMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *CostBatchMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (CostBatch).
+func (m *CostBatchMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *CostBatchMutation) Fields() []string {
+	fields := make([]string, 0, 2)
+	if m.batch_id != nil {
+		fields = append(fields, costbatch.FieldBatchID)
+	}
+	if m.applied_at != nil {
+		fields = append(fields, costbatch.FieldAppliedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *CostBatchMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case costbatch.FieldBatchID:
+		return m.BatchID()
+	case costbatch.FieldAppliedAt:
+		return m.AppliedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *CostBatchMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case costbatch.FieldBatchID:
+		return m.OldBatchID(ctx)
+	case costbatch.FieldAppliedAt:
+		return m.OldAppliedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown CostBatch field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CostBatchMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case costbatch.FieldBatchID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBatchID(v)
+		return nil
+	case costbatch.FieldAppliedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppliedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown CostBatch field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *CostBatchMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *CostBatchMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CostBatchMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown CostBatch numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *CostBatchMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *CostBatchMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *CostBatchMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown CostBatch nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *CostBatchMutation) ResetField(name string) error {
+	switch name {
+	case costbatch.FieldBatchID:
+		m.ResetBatchID()
+		return nil
+	case costbatch.FieldAppliedAt:
+		m.ResetAppliedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown CostBatch field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *CostBatchMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *CostBatchMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *CostBatchMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *CostBatchMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *CostBatchMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *CostBatchMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *CostBatchMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown CostBatch unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *CostBatchMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown CostBatch edge %s", name)
+}
+
 // CostLimitMutation represents an operation that mutates the CostLimit nodes in the graph.
 type CostLimitMutation struct {
 	config
@@ -1625,6 +2007,7 @@ type CostSpendMutation struct {
 	spend         *float64
 	addspend      *float64
 	reset_at      *time.Time
+	cleared_at    *time.Time
 	updated_at    *time.Time
 	clearedFields map[string]struct{}
 	done          bool
@@ -1907,6 +2290,55 @@ func (m *CostSpendMutation) ResetResetAt() {
 	delete(m.clearedFields, costspend.FieldResetAt)
 }
 
+// SetClearedAt sets the "cleared_at" field.
+func (m *CostSpendMutation) SetClearedAt(t time.Time) {
+	m.cleared_at = &t
+}
+
+// ClearedAt returns the value of the "cleared_at" field in the mutation.
+func (m *CostSpendMutation) ClearedAt() (r time.Time, exists bool) {
+	v := m.cleared_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClearedAt returns the old "cleared_at" field's value of the CostSpend entity.
+// If the CostSpend object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CostSpendMutation) OldClearedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClearedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClearedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClearedAt: %w", err)
+	}
+	return oldValue.ClearedAt, nil
+}
+
+// ClearClearedAt clears the value of the "cleared_at" field.
+func (m *CostSpendMutation) ClearClearedAt() {
+	m.cleared_at = nil
+	m.clearedFields[costspend.FieldClearedAt] = struct{}{}
+}
+
+// ClearedAtCleared returns if the "cleared_at" field was cleared in this mutation.
+func (m *CostSpendMutation) ClearedAtCleared() bool {
+	_, ok := m.clearedFields[costspend.FieldClearedAt]
+	return ok
+}
+
+// ResetClearedAt resets all changes to the "cleared_at" field.
+func (m *CostSpendMutation) ResetClearedAt() {
+	m.cleared_at = nil
+	delete(m.clearedFields, costspend.FieldClearedAt)
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (m *CostSpendMutation) SetUpdatedAt(t time.Time) {
 	m.updated_at = &t
@@ -1977,7 +2409,7 @@ func (m *CostSpendMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CostSpendMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.cost_key != nil {
 		fields = append(fields, costspend.FieldCostKey)
 	}
@@ -1989,6 +2421,9 @@ func (m *CostSpendMutation) Fields() []string {
 	}
 	if m.reset_at != nil {
 		fields = append(fields, costspend.FieldResetAt)
+	}
+	if m.cleared_at != nil {
+		fields = append(fields, costspend.FieldClearedAt)
 	}
 	if m.updated_at != nil {
 		fields = append(fields, costspend.FieldUpdatedAt)
@@ -2009,6 +2444,8 @@ func (m *CostSpendMutation) Field(name string) (ent.Value, bool) {
 		return m.Spend()
 	case costspend.FieldResetAt:
 		return m.ResetAt()
+	case costspend.FieldClearedAt:
+		return m.ClearedAt()
 	case costspend.FieldUpdatedAt:
 		return m.UpdatedAt()
 	}
@@ -2028,6 +2465,8 @@ func (m *CostSpendMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldSpend(ctx)
 	case costspend.FieldResetAt:
 		return m.OldResetAt(ctx)
+	case costspend.FieldClearedAt:
+		return m.OldClearedAt(ctx)
 	case costspend.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
 	}
@@ -2066,6 +2505,13 @@ func (m *CostSpendMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResetAt(v)
+		return nil
+	case costspend.FieldClearedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClearedAt(v)
 		return nil
 	case costspend.FieldUpdatedAt:
 		v, ok := value.(time.Time)
@@ -2122,6 +2568,9 @@ func (m *CostSpendMutation) ClearedFields() []string {
 	if m.FieldCleared(costspend.FieldResetAt) {
 		fields = append(fields, costspend.FieldResetAt)
 	}
+	if m.FieldCleared(costspend.FieldClearedAt) {
+		fields = append(fields, costspend.FieldClearedAt)
+	}
 	return fields
 }
 
@@ -2138,6 +2587,9 @@ func (m *CostSpendMutation) ClearField(name string) error {
 	switch name {
 	case costspend.FieldResetAt:
 		m.ClearResetAt()
+		return nil
+	case costspend.FieldClearedAt:
+		m.ClearClearedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown CostSpend nullable field %s", name)
@@ -2158,6 +2610,9 @@ func (m *CostSpendMutation) ResetField(name string) error {
 		return nil
 	case costspend.FieldResetAt:
 		m.ResetResetAt()
+		return nil
+	case costspend.FieldClearedAt:
+		m.ResetClearedAt()
 		return nil
 	case costspend.FieldUpdatedAt:
 		m.ResetUpdatedAt()

@@ -9,6 +9,9 @@ import (
 // APIKey is the predicate function for apikey builders.
 type APIKey func(*sql.Selector)
 
+// CostBatch is the predicate function for costbatch builders.
+type CostBatch func(*sql.Selector)
+
 // CostLimit is the predicate function for costlimit builders.
 type CostLimit func(*sql.Selector)
 

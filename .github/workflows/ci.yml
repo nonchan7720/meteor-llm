@@ -104,7 +104,8 @@ jobs:
             ~/.cache/golangci-lint
           key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
-  # the key store on the database servers it supports (SQLite runs in the job above)
+  # the key store on the database servers it supports (SQLite runs in the ci job), and the spend
+  # queues on the brokers they support (miniredis runs in the ci job): one job, as each job's setup takes most of a minute
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
@@ -128,6 +129,11 @@ jobs:
         ports: ["53306:3306"]
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -pmeteor" --health-interval 2s --health-timeout 3s --health-retries 60
+      redis:
+        image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ["56379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,9 +155,10 @@ jobs:
           restore-keys: |
             go-${{ hashFiles('go.sum') }}-
             go-
-      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/keystore/...
+      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/keystore/... ./pkg/infrastructure/spendqueue/...
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
+          METEOR_TEST_REDIS_URL: redis://127.0.0.1:56379
 
   # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)

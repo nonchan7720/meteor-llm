@@ -28,12 +28,14 @@ docker run --rm -p 4000:4000 -v "$PWD/config.yaml:/config.yaml:ro" \
 mise run build
 CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM proxy（:4000）
 ./bin/meteor-llm guardrail serve -c config.example.yaml --port 4001     # ガードレール専用サーバー
+./bin/meteor-llm cost-worker -c config.example.yaml --port 4002         # 集計のキューを DB に書くワーカー
 ```
 
 | コマンド | 内容 |
 | --- | --- |
 | `meteor-llm proxy` | LLM proxy。ガードレール・コールバック・`/guardrails/apply_guardrail` を含む |
 | `meteor-llm guardrail serve` | 設定したガードレールだけを `/guardrails/apply_guardrail` で提供（モデルの転送はしない） |
+| `meteor-llm cost-worker` | `general_settings.cost_queue` のキューからコストの集計を読み、DB に書く（提供するのはヘルスチェックだけ）。「集計のキュー」を参照 |
 
 共通フラグ: `--config` / `-c`（省略時は `CONFIG_FILE_PATH`）、`--host`（既定 `0.0.0.0`）、`--port`（既定 `4000`）、`--log-level`（`debug` / `info` / `warn` / `error`）。ログは標準エラーに JSON で出力します。SIGINT / SIGTERM でグレースフルに停止し、処理中のリクエストを最大 30 秒待ってから（終わらないストリームはそこで切ります）、別に最大 30 秒かけてコールバックのキューを送り切ります。2 回目のシグナルですぐに終了します。DB の障害などプロキシ自身が説明しないエラーは、クライアントには `Internal Server Error` だけを返し、詳細はログに出します。
 
@@ -153,11 +155,11 @@ x-meteor-cost-session: s-123
 
 上限は master key で `/cost/*` から設定します。`database_url` があれば DB（テーブル `cost_limits` / `cost_spends`）に、なければプロセスのメモリに保存します（再起動で消えます）。
 
-- プロキシが集計に渡すのは、呼び出しごとの記録だけです。記録の中身は、API、デプロイメント（と、その単価の設定）、呼び先、レスポンスの usage・モデル名・サービスティア・Web 検索の回数で、プロンプトや応答の本文は含みません（`cost.Record`）。価格を計算するのは集計の側で、`litellm_settings` の割引・マージンを使い、プロキシがヘッダとログに書くのと同じ計算をします。
-- 集計の書き込みはレスポンスを待たせません。記録はそのままプロセスのメモリに積み、バックグラウンドで約 1 秒ごとに価格を計算して、単位ごとにまとめて DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。DB に書けないときは金額を残して次回に書き、シャットダウン時にも書き出します。
-- 呼び出しの前に、各単位の DB の集計が `max_budget` に達していないか確かめます。上限と集計は単位ごとに 5 秒キャッシュします（上限の変更や、そのプロセスが書いた集計は、そのプロセスにはすぐ反映）。まだ DB に書いていない分は数えず、確かめる側は書き込みも待ちません。集計は非同期なので、上限は厳密ではなく、書き込みとキャッシュの読み直しまでの間（約 1 秒 + 最大 5 秒）に通った呼び出しの分だけ超えることがあります。DB が遅くても呼び出しは待たされません。DB を読めないときは呼び出しを止めずにエラーを記録します。
-- メモリに持つのは、まだ書いていない記録（と、書けなかった金額）と、単位ごとのキャッシュだけです。キャッシュは切れたら捨てるので、セッション ID のように値が増え続けるキーでもメモリは増え続けません。まだ書いていない記録と金額は合わせて 10 万件までで、DB に長く書けずに超えたときは、古いものから捨ててエラーを記録します（捨てた分は集計から漏れます）。
-- `POST /cost/spend/reset` はまだ書いていない分を書き出してから 0 に戻します。書き出せなかったときは戻さずにエラーを返します（書いていない分が後から加算されないように）。
+- プロキシが集計に渡すのは、呼び出しごとの記録だけです。記録の中身は、API、デプロイメント（と、その単価の設定）、呼び先、レスポンスの usage・モデル名・サービスティア・Web 検索の回数で、プロンプトや応答の本文は含みません（`cost.Record`）。価格を計算するのは集計の側（キューを読むプロセス）で、`litellm_settings` の割引・マージンを使い、プロキシがヘッダとログに書くのと同じ計算をします。
+- 集計の書き込みはレスポンスを待たせません。記録はそのままプロセスのメモリに積み、バックグラウンドで約 1 秒ごとにセッション（下記）ごとのバッチにまとめてキューに送ります。キューを読むプロセスが価格を計算して DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。`general_settings.cost_queue` を設定しなければ、キューはプロセスの中のもので、同じプロセスの goroutine が読んで DB に書きます（このときはそのプロセスの分しか書かないので、外のキューのようにワーカーを分けて増やすことはできません）。設定すると Redis に送ります（「集計のキュー」）。送れない（書けない）ときはバッチを残して次回に同じ ID で送り（書き）、シャットダウン時にも書き出します。
+- 呼び出しの前に、各単位の DB の集計が `max_budget` に達していないか確かめます。上限と集計は単位ごとに 5 秒キャッシュします（上限の変更や、プロセスの中のキューからそのプロセスが書いた集計は、そのプロセスにはすぐ反映）。まだ DB に書いていない分は数えず、確かめる側は書き込みも待ちません。集計は非同期なので、上限は厳密ではなく、書き込みとキャッシュの読み直しまでの間（約 1 秒 + 最大 5 秒、外のキューではさらにキューを読むプロセスの遅れの分）に通った呼び出しの分だけ超えることがあります。DB が遅くても呼び出しは待たされません。DB を読めないときは呼び出しを止めずにエラーを記録します。
+- メモリに持つのは、まだ送っていない記録と、単位ごとのキャッシュだけです（プロセスの中のキューでは、送ってまだ書いていない記録も）。キャッシュは切れたら捨てるので、セッション ID のように値が増え続けるキーでもメモリは増え続けません。まだ送っていない記録は 10 万件まで（プロセスの中のキューもそれとは別に 10 万件まで）で、キューや DB に長く書けずに超えたときは、古いものから捨ててエラーを記録します（捨てた分は集計から漏れます）。
+- `POST /cost/spend/reset` は集計を 0 に戻し、その時刻を記録します（`cost_spends.cleared_at`）。リセットより前に作られたバッチは、キューから遅れて届いても加算しません。リセットの前に、そのプロセスがまだ送っていない記録をバッチにして送るので、その分も加算されません（ほかのプロセスがリセットの前に受けて、リセットの後にバッチにした分は加算されます）。
 - 上限に達した単位の呼び出しは、LiteLLM の `BudgetExceededError` と同じく 400（Responses API では `type: budget_exceeded`、Messages API では `invalid_request_error`。メッセージは `Budget has been exceeded! ...`）で断り、失敗としてログに記録します。上流には送りません。
 - `budget_duration`（`30d`、`1mo`、`daily` など）を付けると、その単位の最初の支出から期間ごとに集計を 0 に戻します。
 
@@ -174,6 +176,31 @@ x-meteor-cost-session: s-123
 curl -s localhost:4000/cost/limit/set -H "Authorization: Bearer $MASTER_KEY" \
   -d '{"key": "project", "value": "proj-a", "max_budget": 50, "budget_duration": "30d"}'
 ```
+
+#### 集計のキュー
+
+`general_settings.cost_queue` を設定すると、プロキシは呼び出しの記録のバッチをキューに送り、キューを読むプロセスが価格を計算して DB に書きます。キューに載るのは記録だけで、金額は載りません。DB の負荷や障害をプロキシから切り離し、多数のプロキシの書き込みを少数のワーカーにまとめられます。DB（`database_url`）が必要です。
+
+```yaml
+general_settings:
+  master_key: os.environ/MASTER_KEYS
+  database_url: os.environ/DATABASE_URL
+  cost_queue:
+    type: redis
+    redis_url: os.environ/REDIS_URL
+    # consume: false            # このプロキシはキューに送るだけにし、meteor-llm cost-worker が書く
+```
+
+| `type` | 送り方と読み方 | 設定 |
+| --- | --- | --- |
+| `redis` | Redis Stream に `XADD`（`MAXLEN ~ 1000000`）し、コンシューマグループで読む。書いたエントリは `XACK` して `XDEL` する。1 分以上 ACK されないエントリ（止まったプロセスが読んだもの）は `XAUTOCLAIM` で引き取る | `redis_url`（`redis://` / `rediss://`）、`stream`（既定 `meteor-llm-cost-spends`）、`group`（既定 `meteor-llm`） |
+
+- **読むプロセス**: `consume` を省くか `true` にすると、プロキシ自身もキューを読んで DB に書きます。`consume: false` のプロキシは送るだけです。そのときは `meteor-llm cost-worker` を同じ設定で動かします（プロキシと一緒に動かしても構いません）。ワーカーは設定の `litellm_settings`（割引・マージン）で価格を計算するので、プロキシと同じ設定にしてください。ワーカーは `--port` で `/health/liveliness` と `/health/readiness` を提供し、キューの読み取りがエラーで止まったときは、再起動されるように両方とも 503 を返します。
+- **バッチとセッション**: バッチは 1 つのセッションの記録だけをまとめます。セッションは LiteLLM の `get_chain_id_from_headers` と同じ順にヘッダから読みます（`x-litellm-trace-id`、`x-litellm-session-id`、Claude Code の `x-claude-code-session-id` などの `x-<vendor>-session-id`、Codex の `session-id` / `thread-id`、`x-session-id`）。セッションの無い呼び出しは、それだけで 1 つのバッチにします。メッセージをグループに分けるキューでは、セッション（無ければバッチ ID）をグループにします（Redis Stream にはグループがありません）。1 つのバッチの記録は 128 KiB までで、超える分は別のバッチにします。
+- **一度だけ数える**: どのキューも「少なくとも 1 回」届けるので、同じバッチが 2 回届くことがあります。DB にはバッチ ID を記録し（テーブル `cost_batches`）、加算と同じトランザクションで書くので、何回届いても 1 回だけ数えます。ID は 14 日（SQS がメッセージを保持する最長期間）残して消します。
+- **上限の確認**: 上限の確認に数えるのは DB の集計だけです。キューに送ってまだ書かれていない分は、送ったプロセスでも数えません。反映されるのは DB に書かれ、キャッシュ（5 秒）が切れてからです。
+- **リセット**: リセットの時刻より前に作られたバッチは、キューから遅れて届いても加算しません（上の `POST /cost/spend/reset`）。
+- 読めないメッセージ（バッチでないもの）はログに出して捨てます。
 
 #### 集計する呼び出し
 
@@ -351,7 +378,7 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 | --- | --- | --- |
 | domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
 | usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
-| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、Bedrock、各コールバック |
+| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
 | shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |
@@ -364,6 +391,8 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 mise install          # ツールチェーン
 mise run ci           # tidy / vet / lint / test / test:bedrock / test:scripts / build / licenses:check / release:check（GitHub Actions でも同じものを実行）
 mise run test:bedrock # MiniStack（AWS エミュレータ）上の Bedrock への実通信テスト（Docker が必要）
+mise run test:db      # 仮想キーとコストの DB のテストを PostgreSQL と MySQL でも実行（Docker が必要）
+mise run test:queue   # 集計のキューのテストを Redis でも実行（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
 mise run gen:cost        # LiteLLM からコストマップ（model_prices_gen.json）とゴールデン（golden.json）を作り直す（uv とインターネットが必要）

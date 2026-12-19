@@ -191,7 +191,8 @@ func (c *call) charge() {
 
 // hand hands r, a response of the call, to the tracker.
 func (c *call) hand(r cost.Record) {
-	c.s.spend.Record(spend.Call{ID: c.req.CallID, At: time.Now(), Scopes: c.scopes, Record: r.Strip()})
+	c.s.spend.Record(spend.Call{ID: c.req.CallID, At: time.Now(), Session: spend.SessionOf(c.in.Header),
+		Scopes: c.scopes, Record: r.Strip()})
 }
 
 // unbilled is whether the call reads or manages a stored response, which LiteLLM prices at zero:

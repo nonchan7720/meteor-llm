@@ -31,7 +31,8 @@ const MaxLength = 255
 
 // Scope is what spend is tracked by: a cost key and its value.
 type Scope struct {
-	Key, Value string
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 func (s Scope) String() string { return s.Key + "=" + s.Value }
@@ -140,9 +141,16 @@ type Spend struct {
 	// Amount is the spend in USD since it was last reset.
 	Amount float64
 	// ResetAt is when the spend is reset (its budget's duration ends); nil for never.
-	ResetAt   *time.Time
+	ResetAt *time.Time
+	// ClearedAt is when the spend was last reset by hand (ResetSpend); nil for never. What was spent
+	// before it is not added, however late it is written (a batch a queue delivers late).
+	ClearedAt *time.Time
 	UpdatedAt time.Time
 }
+
+// Cleared reports whether an amount spent at at was spent before the spend was last reset by hand,
+// and so is not added to it.
+func (s Spend) Cleared(at time.Time) bool { return s.ClearedAt != nil && at.Before(*s.ClearedAt) }
 
 // Current is the spend at now: none once it is past its reset.
 func (s Spend) Current(now time.Time) float64 {

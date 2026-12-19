@@ -55,6 +55,8 @@ func (CostSpend) Fields() []ent.Field {
 		field.String("cost_value").MaxRuneLen(255).NotEmpty(),
 		field.Float("spend").Default(0),
 		field.Time("reset_at").Optional().Nillable().SchemaType(precise),
+		// cleared_at is when the spend was last reset by hand: what was spent before is not added
+		field.Time("cleared_at").Optional().Nillable().SchemaType(precise),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
 	}
 }
@@ -62,4 +64,28 @@ func (CostSpend) Fields() []ent.Field {
 // Indexes of the spends.
 func (CostSpend) Indexes() []ent.Index {
 	return []ent.Index{index.Fields("cost_key", "cost_value").Unique()}
+}
+
+// CostBatch is a batch of spends applied (spend.Batch), kept to apply it once however often a queue
+// delivers it.
+type CostBatch struct {
+	ent.Schema
+}
+
+// Annotations names the table.
+func (CostBatch) Annotations() []schema.Annotation {
+	return []schema.Annotation{entsql.Annotation{Table: "cost_batches"}}
+}
+
+// Fields of a batch.
+func (CostBatch) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("batch_id").MaxLen(64).NotEmpty().Unique().Immutable(),
+		field.Time("applied_at").Default(time.Now).Immutable().SchemaType(precise),
+	}
+}
+
+// Indexes of the batches.
+func (CostBatch) Indexes() []ent.Index {
+	return []ent.Index{index.Fields("applied_at")}
 }

@@ -233,10 +233,9 @@ func (s *Service) ResetSpend(ctx context.Context, key, value string) error {
 		return err
 	}
 	if s.tracker != nil {
-		// what is queued was spent before the reset
-		if err := s.tracker.Flush(ctx); err != nil {
-			return internal(err)
-		}
+		// the calls kept were spent before the reset: batched now, they are dated before it, and not
+		// added after it however late they are written (a failure to publish them changes nothing)
+		_ = s.tracker.Flush(ctx)
 	}
 	if err := s.repo.ResetSpend(ctx, sc, s.Now()); err != nil {
 		if errors.Is(err, spend.ErrNotFound) {

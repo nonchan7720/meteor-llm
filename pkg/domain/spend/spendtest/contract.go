@@ -117,11 +117,66 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 		must(t, repo.ResetSpend(ctx, b, after))
 		got, err = repo.Spends(ctx, []spend.Scope{b})
 		must(t, err)
-		if len(got) != 1 || got[0].Amount != 0 {
+		if len(got) != 1 || got[0].Amount != 0 || got[0].ClearedAt == nil || !got[0].ClearedAt.Equal(after.UTC()) {
 			t.Fatalf("reset spend: %+v", got)
+		}
+		// what was spent before the reset, written late (a batch delivered late), is not added; what
+		// was spent after is
+		must(t, repo.AddSpend(ctx, b, 1, after.Add(-time.Second)))
+		must(t, repo.Apply(ctx, spend.Tally{ID: key + "late", At: after.Add(-time.Second), Amounts: []spend.Amount{{Key: project, Value: "b", Amount: 1}}}))
+		must(t, repo.AddSpend(ctx, b, 0.5, after.Add(time.Second)))
+		got, err = repo.Spends(ctx, []spend.Scope{b})
+		must(t, err)
+		if len(got) != 1 || !near(got[0].Amount, 0.5) {
+			t.Fatalf("spend after the reset: %+v", got)
 		}
 		if err := repo.ResetSpend(ctx, spend.Scope{Key: project, Value: "none"}, after); !errors.Is(err, spend.ErrNotFound) {
 			t.Fatalf("reset of no spend: %v", err)
+		}
+	})
+
+	t.Run("batches", func(t *testing.T) {
+		team := key + "team"
+		a, b := spend.Scope{Key: team, Value: "a"}, spend.Scope{Key: team, Value: "b"}
+		batch := spend.Tally{ID: key + "batch-1", At: at, Amounts: []spend.Amount{
+			{Key: team, Value: "a", Amount: 1}, {Key: team, Value: "b", Amount: 2},
+		}}
+		// a queue delivers a batch at least once: it counts once
+		for range 3 {
+			must(t, repo.Apply(ctx, batch))
+		}
+		other := spend.Tally{ID: key + "batch-2", At: at.Add(time.Second), Amounts: []spend.Amount{{Key: team, Value: "a", Amount: 0.5}}}
+		must(t, repo.Apply(ctx, other))
+		got, err := repo.Spends(ctx, []spend.Scope{a, b})
+		must(t, err)
+		byScope := map[spend.Scope]float64{}
+		for _, s := range got {
+			byScope[s.Scope] = s.Amount
+		}
+		if !near(byScope[a], 1.5) || !near(byScope[b], 2) {
+			t.Fatalf("batch spends: %v", byScope)
+		}
+
+		// consumers that get the same batches at once count each once
+		const n = 10
+		errs := make(chan error, 2*n)
+		for i := range n {
+			b := spend.Tally{ID: fmt.Sprintf("%sconcurrent-%d", key, i), At: at, Amounts: []spend.Amount{
+				{Key: team, Value: "a", Amount: 1}, {Key: team, Value: "c", Amount: 1},
+			}}
+			for range 2 {
+				go func() { errs <- repo.Apply(context.WithoutCancel(ctx), b) }()
+			}
+		}
+		for range 2 * n {
+			must(t, <-errs)
+		}
+		got, err = repo.Spends(ctx, []spend.Scope{a, {Key: team, Value: "c"}})
+		must(t, err)
+		for _, s := range got {
+			if want := map[string]float64{"a": 1.5 + n, "c": n}[s.Value]; !near(s.Amount, want) {
+				t.Errorf("%s spent %v, want %v", s.Scope, s.Amount, want)
+			}
 		}
 	})
 
