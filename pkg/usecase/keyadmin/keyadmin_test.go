@@ -340,3 +340,23 @@ func TestUpdateKeepsAConcurrentChange(t *testing.T) {
 		t.Errorf("deleted meanwhile: %+v %v", e, err)
 	}
 }
+
+// TestCostScopesMetadataIsValidated: a key's metadata that binds cost scopes the proxy cannot read
+// is refused when the key is made or changed, not when it is used.
+func TestCostScopesMetadataIsValidated(t *testing.T) {
+	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-my-own-key-123"), KeyAlias: "ci"})
+	bad := map[string]any{"cost_scopes": map[string]any{"team": 1}}
+	if _, err := s.Generate(t.Context(), keyadmin.GenerateInput{Metadata: bad}); asProxyError(err).status != 400 || asProxyError(err).param != "metadata" {
+		t.Errorf("generate: %v", err)
+	}
+	if _, err := s.Update(t.Context(), keyadmin.UpdateInput{Key: "sk-my-own-key-123", Metadata: bad}); asProxyError(err).status != 400 || asProxyError(err).param != "metadata" {
+		t.Errorf("update: %v", err)
+	}
+	good := map[string]any{"cost_scopes": map[string]any{"team": "t1"}, "cost_header_keys": []any{"session"}}
+	if _, err := s.Generate(t.Context(), keyadmin.GenerateInput{Metadata: good}); err != nil {
+		t.Errorf("generate: %v", err)
+	}
+	if _, err := s.Update(t.Context(), keyadmin.UpdateInput{Key: "sk-my-own-key-123", Metadata: good}); err != nil {
+		t.Errorf("update: %v", err)
+	}
+}

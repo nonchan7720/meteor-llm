@@ -20,6 +20,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 )
 
 // generatedKeyBytes is LiteLLM's LENGTH_OF_LITELLM_GENERATED_KEY: the random bytes of a key it makes.
@@ -96,6 +97,9 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 		return Generated{}, detailError(http.StatusBadRequest, fmt.Sprintf("Invalid key format. LiteLLM Virtual Key must be at least %d characters long.", minimumKeyLength))
 	}
 	if err := s.aliasFree(ctx, in.KeyAlias, ""); err != nil {
+		return Generated{}, err
+	}
+	if err := costBinding(in.Metadata); err != nil {
 		return Generated{}, err
 	}
 	for _, master := range s.MasterKeys {
@@ -220,6 +224,9 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 		return apikey.Key{}, err
 	}
 	if err := fitting(map[string]*string{"key_alias": in.NewKeyAlias, "user_id": in.UserID, "team_id": in.TeamID}); err != nil {
+		return apikey.Key{}, err
+	}
+	if err := costBinding(in.Metadata); err != nil {
 		return apikey.Key{}, err
 	}
 	now := s.now()
@@ -457,4 +464,12 @@ func masked(key string) string {
 		return key[:4] + "****" + key[len(key)-4:]
 	}
 	return "****"
+}
+
+// costBinding refuses metadata whose cost scopes (see spend.Binding) cannot be read.
+func costBinding(metadata map[string]any) error {
+	if _, err := spend.BindingOf(metadata); err != nil {
+		return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "metadata", Message: err.Error()}
+	}
+	return nil
 }
