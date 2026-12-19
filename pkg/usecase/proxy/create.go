@@ -87,9 +87,13 @@ type call struct {
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
-	// scopes are what the call's cost counts against; costed is set once it was counted
-	scopes []spend.Scope
-	costed bool
+	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
+	// once its cost was counted against them
+	scopes  []spend.Scope
+	costed  bool
+	charged bool
+	// whole is set while response is the whole answer of the provider, which bills it
+	whole bool
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
@@ -699,7 +703,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
-	c.response = body
+	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
 
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
@@ -751,6 +755,11 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	}
 	if block.OriginalResponse == nil {
 		block.OriginalResponse = c.response
+	}
+	if c.whole {
+		// the provider billed the answer the block replaces
+		c.charge()
+		c.whole = false
 	}
 	if block.Model == "" {
 		block.Model = c.req.Model

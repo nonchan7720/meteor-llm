@@ -12,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -37,6 +40,12 @@ type costEnv struct {
 
 func newCostEnv(t *testing.T, opts ...proxy.Option) *costEnv {
 	t.Helper()
+	return newCostEnvWith(t, nil, opts...)
+}
+
+// newCostEnvWith is newCostEnv with the guardrails gs.
+func newCostEnvWith(t *testing.T, gs []guardrail.Guardrail, opts ...proxy.Option) *costEnv {
+	t.Helper()
 	e := newEnv(t)
 	repo := spend.NewMemory()
 	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
@@ -46,7 +55,7 @@ func newCostEnv(t *testing.T, opts ...proxy.Option) *costEnv {
 		t.Fatal(err)
 	}
 	opts = append([]proxy.Option{proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders())}, opts...)
-	e.svc = proxy.New(pricedDeployments, e.gw, nil, e.cbs, opts...)
+	e.svc = proxy.New(pricedDeployments, e.gw, gs, e.cbs, opts...)
 	return &costEnv{env: e, repo: repo, tracker: tracker}
 }
 
@@ -362,5 +371,165 @@ func TestFailedCallAnswersACostOfZero(t *testing.T) {
 	e.flush(t)
 	if len(e.rec.failures) == 0 || e.rec.failures[0].Payload.CostBreakdown != nil {
 		t.Errorf("failure logged with a breakdown")
+	}
+}
+
+// refusing is a post-call hook that refuses every response.
+type refusing struct{}
+
+func (refusing) PostCallSuccess(context.Context, *hook.Request, map[string]any) error {
+	return &hook.HTTPError{StatusCode: http.StatusForbidden, Detail: "no"}
+}
+
+// A response the proxy does not hand over was still billed by the provider: its cost counts.
+func TestRefusedResponseIsCounted(t *testing.T) {
+	const usage = `"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}`
+	body := `{"id":"resp_1","object":"response","model":"gpt-4o","output":[],` + usage + `}`
+	stream := "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"status\":\"completed\",\"output\":[]," + usage + "}}\n\n"
+	block := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}},
+		apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+			return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "blocked"}
+		}}
+	for _, c := range []struct {
+		name    string
+		gs      []guardrail.Guardrail
+		hook    bool
+		stream  bool
+		wantErr bool
+	}{
+		{name: "guardrail", gs: []guardrail.Guardrail{block}},
+		{name: "guardrail-stream", gs: []guardrail.Guardrail{block}, stream: true},
+		{name: "hook", hook: true, wantErr: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newCostEnvWith(t, c.gs)
+			if c.hook {
+				e.cbs.Add(refusing{}, callback.EventBoth)
+			}
+			req := `{"model":"gpt","input":"hi"}`
+			e.gw.reply = reply(200, "application/json", body)
+			if c.stream {
+				req = `{"model":"gpt","input":"hi","stream":true}`
+				e.gw.reply = reply(200, "text/event-stream", stream)
+			}
+			err := e.call(t.Context(), hook.CallTypeResponses, req, costHeader(), httptest.NewRecorder())
+			if (err != nil) != c.wantErr {
+				t.Fatalf("err = %v", err)
+			}
+			e.flush(t)
+			if got := e.spent(t, projectA); !near(got, 0.0035) {
+				t.Errorf("spent %v, want 0.0035", got)
+			}
+		})
+	}
+}
+
+// A stream a fallback continued after its text costs what both deployments streamed: the cut's
+// prompt and text as counted, on its deployment, and the fallback's answer.
+func TestContinuedStreamCountsEveryDeployment(t *testing.T) {
+	e := newCostEnv(t, proxy.WithTokenCounter(tokens.NewCounter(func(s string) int { return len(s) })))
+	e.gw.reply = replies(
+		reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...)),
+		reply(200, "text/event-stream", responsesBackup),
+	)
+	body := `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["custom"]}`
+	if err := e.call(t.Context(), hook.CallTypeResponses, body, costHeader(), httptest.NewRecorder()); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	// the fallback's own prices: 7 input tokens at 1, 2 output tokens at 2
+	const fallback = 11.0
+	// gpt-4o's text, "Hello", is 5 tokens at 1e-5 on top of the prompt's
+	got := e.spent(t, projectA)
+	if cut := got - fallback; cut < 5e-5-1e-12 || cut > 1e-3 {
+		t.Errorf("spent %v: the cut stream cost %v", got, cut)
+	}
+}
+
+// A read of a stored response costs nothing, as LiteLLM prices it: its usage is the create's. A
+// background response's create billed nothing, so its read is priced, and charged once.
+func TestStoredResponseReadsAreChargedOnce(t *testing.T) {
+	e := newCostEnv(t)
+	const usage = `"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}`
+	read := func(t *testing.T, ct hook.CallType, body string) {
+		t.Helper()
+		e.gw.reply = reply(200, "application/json", body)
+		id := llm.EncodeResponseID("openai", "gpt-dep", "resp_1")
+		in := proxy.OpInput{CallType: ct, Method: http.MethodGet, ResponseID: id, Header: costHeader()}
+		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(t, hook.CallTypeGetResponses, `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","output":[],`+usage+`}`)
+	background := `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","background":true,"output":[],` + usage + `}`
+	read(t, hook.CallTypeGetResponses, background)
+	read(t, hook.CallTypeGetResponses, background)
+	e.flush(t)
+	if len(e.rec.successes) != 3 {
+		t.Fatalf("%d reads logged", len(e.rec.successes))
+	}
+	if p := e.rec.successes[0].Payload; p.ResponseCost != 0 || p.CostBreakdown != nil {
+		t.Errorf("a read logged at %v with %+v", p.ResponseCost, p.CostBreakdown)
+	}
+	for _, ev := range e.rec.successes[1:] {
+		if p := ev.Payload; !near(p.ResponseCost, 0.0035) || p.CostBreakdown == nil {
+			t.Errorf("a background read logged at %v with %+v", p.ResponseCost, p.CostBreakdown)
+		}
+	}
+	if got := e.spent(t, projectA); !near(got, 0.0035) {
+		t.Errorf("spent %v, want the background response's 0.0035 once", got)
+	}
+}
+
+// TestKeyBoundScopesAreCounted: a virtual key whose metadata binds cost scopes counts every call
+// against them, and a call may not name another value for them, nor a key the binding does not list.
+func TestKeyBoundScopesAreCounted(t *testing.T) {
+	team := spend.Scope{Key: "team", Value: "t1"}
+	auth := hook.UserAPIKeyAuth{KeyMetadata: map[string]any{
+		spend.MetadataScopes:     map[string]any{"team": "t1"},
+		spend.MetadataHeaderKeys: []any{"session", "team"},
+	}}
+	e := newCostEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"gpt-4o-2024-08-06","output":[],`+
+		`"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}`)
+	call := func(h http.Header) error {
+		return e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Route: "/route",
+			Body: []byte(`{"model":"gpt","input":"hi"}`), Header: h, Auth: auth}, httptest.NewRecorder())
+	}
+	// without cost headers, and naming the session
+	if err := call(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(http.Header{"X-Meteor-Cost-Keys": {"session, team"}, "X-Meteor-Cost-Session": {"s1"}, "X-Meteor-Cost-Team": {"t1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.spent(t, team); !near(got, 0.007) {
+		t.Errorf("team spent %v, want 0.007", got)
+	}
+	if got := e.spent(t, sessionS); !near(got, 0.0035) {
+		t.Errorf("session spent %v, want 0.0035", got)
+	}
+	for name, h := range map[string]http.Header{
+		"another team": {"X-Meteor-Cost-Keys": {"team"}, "X-Meteor-Cost-Team": {"t2"}},
+		"unlisted key": {"X-Meteor-Cost-Keys": {"project"}, "X-Meteor-Cost-Project": {"a"}},
+	} {
+		err := call(h)
+		if pe, ok := errors.AsType[*hook.ProxyError](err); !ok || pe.StatusCode != http.StatusForbidden || pe.Type != "auth_error" {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	e.gw.mu.Lock()
+	sent := len(e.gw.reqs)
+	e.gw.mu.Unlock()
+	if sent != 2 {
+		t.Errorf("%d calls sent upstream, want 2", sent)
+	}
+	// a team over its budget refuses the key's calls, whatever they name
+	if _, err := e.repo.SetLimit(t.Context(), spend.Limit{Key: "team", Value: "t1", MaxBudget: 0.007}); err != nil {
+		t.Fatal(err)
+	}
+	e.tracker.Forget(team)
+	if pe, ok := errors.AsType[*hook.ProxyError](call(nil)); !ok || pe.Type != "budget_exceeded" {
+		t.Errorf("over budget: %v", pe)
 	}
 }

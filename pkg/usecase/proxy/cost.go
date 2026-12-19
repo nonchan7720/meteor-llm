@@ -35,9 +35,9 @@ func (c *call) budget(ctx context.Context) error {
 	if c.s.spend == nil {
 		return nil
 	}
-	scopes, err := c.s.spendHeaders.Scopes(c.in.Header)
+	scopes, err := c.costScopes()
 	if err != nil {
-		return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: "bad_request_error", Message: err.Error()}
+		return err
 	}
 	c.scopes = scopes
 	if err := c.s.spend.Check(ctx, scopes); err != nil {
@@ -48,6 +48,25 @@ func (c *call) budget(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// costScopes are the scopes the call counts against: its key's (see spend.Binding), and those its
+// headers name that the key lets them name.
+func (c *call) costScopes() ([]spend.Scope, error) {
+	named, err := c.s.spendHeaders.Scopes(c.in.Header)
+	if err != nil {
+		return nil, &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: "bad_request_error", Message: err.Error()}
+	}
+	binding, err := spend.BindingOf(c.in.Auth.KeyMetadata)
+	if err != nil {
+		return nil, &hook.ProxyError{StatusCode: http.StatusInternalServerError, Type: "internal_server_error",
+			Message: "the key's cost scopes cannot be read: " + err.Error()}
+	}
+	scopes, err := binding.Apply(named)
+	if err != nil {
+		return nil, &hook.ProxyError{StatusCode: http.StatusForbidden, Type: "auth_error", Message: err.Error()}
+	}
+	return scopes, nil
 }
 
 // cost is what the call's response cost, as LiteLLM's completion_cost prices it (discounted and
@@ -113,19 +132,24 @@ func setHeaders(h http.Header, headers []cost.Header) {
 	}
 }
 
-// priced sets the cost of the call's response in its log, and counts it against the call's scopes
-// (once): a success's, and the cost of a response the client left before it ended (the provider
-// bills it whole). A success no price is known for is logged with a breakdown of zeros. A failure
-// is logged with no cost, as LiteLLM's; a stream's (counted, the usage it had so far) with the
-// breakdown of what it used.
+// priced sets the cost of the call's response in its log (once): a success's, and the cost of a
+// response the client left before it ended (the provider bills it whole). A success no price is
+// known for is logged with a breakdown of zeros. A failure is logged with no cost, as LiteLLM's; a
+// stream's (counted, the usage it had so far) with the breakdown of what it used.
+//
+// The cost a call's scopes are charged is what the provider billed: a priced log's, and a whole
+// response the proxy answered with an error all the same (a post_call hook refused it).
 func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.CountedUsage, err error) {
-	if c.costed {
+	if c.costed || c.unbilled() {
 		return
 	}
 	var gone *clientGone
 	if err != nil && !errors.As(err, &gone) {
 		if c.streamFailed {
 			p.CostBreakdown = c.countedBreakdown(counted)
+		}
+		if c.whole {
+			c.charge()
 		}
 		return
 	}
@@ -137,16 +161,79 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 	c.costed = true
 	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
 	p.CostBreakdown = priced.Breakdown()
-	if c.s.spend != nil {
-		c.s.spend.Record(c.scopes, priced.Cost)
+	c.chargeCost(priced.Cost)
+}
+
+// charge counts the cost of the call's response against its scopes, once.
+func (c *call) charge() {
+	if priced, ok := c.cost(); ok {
+		c.chargeCost(priced.Cost)
 	}
+}
+
+func (c *call) chargeCost(amount float64) {
+	if c.charged || c.s.spend == nil {
+		return
+	}
+	c.charged = true
+	if id, ok := backgroundID(c.response); ok && !c.s.background.add(id) {
+		// charged already: by the stream that made it, or by an earlier read
+		return
+	}
+	c.s.spend.Record(c.scopes, amount)
+}
+
+// unbilled is whether the call reads or manages a stored response, which LiteLLM prices at zero:
+// the usage it reports is that of the call that made the response. A background response is the
+// exception, as its create billed nothing: its read is priced.
+func (c *call) unbilled() bool {
+	switch c.in.CallType {
+	case hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems:
+		_, background := backgroundID(c.response)
+		return !background
+	}
+	return false
+}
+
+// backgroundID is the provider's id of resp, a response made with background=true.
+func backgroundID(resp map[string]any) (string, bool) {
+	if inner, ok := resp["response"].(map[string]any); ok {
+		resp = inner
+	}
+	id, _ := resp["id"].(string)
+	if resp["background"] != true || id == "" {
+		return "", false
+	}
+	return llm.OriginalResponseID(id), true
 }
 
 // countedBreakdown is the cost breakdown LiteLLM logs for a stream that failed: what the usage it
 // counted so far (none: nothing) would cost, all zeros when no price is known.
 func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
-	if u == nil {
+	priced, ok := c.priceCounted(u)
+	if !ok {
 		return cost.UnpricedBreakdown()
+	}
+	return priced.Breakdown()
+}
+
+// chargeCut counts against the call's scopes what u, the usage of a stream a fallback took over
+// after it sent text, cost on the deployment that streamed it: the provider billed it as the
+// fallback's answer is billed.
+func (c *call) chargeCut(u *callback.CountedUsage) {
+	if c.s.spend == nil {
+		return
+	}
+	if priced, ok := c.priceCounted(u); ok {
+		c.s.spend.Record(c.scopes, priced.Cost)
+	}
+}
+
+// priceCounted prices u, the usage the proxy counted of a stream of the call, on the call's
+// deployment.
+func (c *call) priceCounted(u *callback.CountedUsage) (cost.Priced, bool) {
+	if u == nil {
+		return cost.Priced{}, false
 	}
 	var usage map[string]any
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
@@ -160,11 +247,7 @@ func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 			"input_tokens_details": map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
 		}
 	}
-	priced, ok := c.priceOf(map[string]any{"usage": usage})
-	if !ok {
-		return cost.UnpricedBreakdown()
-	}
-	return priced.Breakdown()
+	return c.priceOf(map[string]any{"usage": usage})
 }
 
 // stampCost writes what the call cost into the usage of a Responses stream's last event
