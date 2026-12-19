@@ -18,6 +18,8 @@ type StreamAssembler struct {
 	// whether the stream sent its final response, which then has the whole output.
 	output []any
 	final  bool
+	// chat are the choices of a Chat Completions stream, by their index
+	chat map[int]*chatChoice
 }
 
 // NewStreamAssembler returns an assembler of a stream of callType.
@@ -36,6 +38,8 @@ func (a *StreamAssembler) Add(data []byte) {
 		a.addResponses(ev)
 	case hook.CallTypeAnthropicMessages:
 		a.addAnthropic(ev)
+	case hook.CallTypeCompletion:
+		a.addChat(ev)
 	}
 }
 

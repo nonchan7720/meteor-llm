@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"time"
 
@@ -93,8 +94,11 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 		return cost.Record{}, false
 	}
 	api := cost.ResponsesAPI
-	if c.in.CallType == hook.CallTypeAnthropicMessages {
+	switch c.in.CallType {
+	case hook.CallTypeAnthropicMessages:
 		api = cost.MessagesAPI
+	case hook.CallTypeCompletion:
+		api = cost.ChatAPI
 	}
 	d := c.deployment
 	// the model the deployment serves, else the one the provider says answered (a translated
@@ -110,6 +114,10 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 		models = append(models, c.answeredModel)
 	}
 	models = append(models, d.UpstreamModel)
+	if c.billStamped {
+		// the bill written into the usage is not what the provider stated (upstream_usage_cost)
+		resp = withUsageCost(resp, c.upstreamCost)
+	}
 	req := c.req.Body
 	if c.continued != nil {
 		req = c.continued
@@ -124,6 +132,23 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 		r.Region = d.AWS.Region
 	}
 	return r, true
+}
+
+// withUsageCost is resp with the cost of its usage replaced by cost (left out when nil).
+func withUsageCost(resp map[string]any, cost any) map[string]any {
+	usage, ok := resp["usage"].(map[string]any)
+	if !ok {
+		return resp
+	}
+	usage = maps.Clone(usage)
+	if cost == nil {
+		delete(usage, "cost")
+	} else {
+		usage["cost"] = cost
+	}
+	resp = maps.Clone(resp)
+	resp["usage"] = usage
+	return resp
 }
 
 // costHeaders sets the x-litellm-response-cost headers of a priced response, as LiteLLM's proxy
@@ -257,12 +282,18 @@ func countedResponse(ct hook.CallType, u *callback.CountedUsage) map[string]any 
 		return nil
 	}
 	var usage map[string]any
-	if ct == hook.CallTypeAnthropicMessages {
+	switch ct {
+	case hook.CallTypeAnthropicMessages:
 		usage = map[string]any{
 			"input_tokens": u.Prompt - u.CacheRead - u.CacheWrite, "output_tokens": u.Completion,
 			"cache_read_input_tokens": u.CacheRead, "cache_creation_input_tokens": u.CacheWrite,
 		}
-	} else {
+	case hook.CallTypeCompletion:
+		usage = map[string]any{
+			"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
+			"prompt_tokens_details": map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
+		}
+	default:
 		usage = map[string]any{
 			"input_tokens": u.Prompt, "output_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
 			"input_tokens_details": map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
@@ -273,7 +304,7 @@ func countedResponse(ct hook.CallType, u *callback.CountedUsage) map[string]any 
 
 // stampCost writes what the call cost into the usage of a Responses stream's last event
 // (response.completed, response.incomplete or response.failed), as LiteLLM's
-// stamp_responses_usage_cost does: the client reads the bill (usage.cost) the log records. An event
+// stamp_responses_usage_cost does, or of a Chat Completions stream's usage chunk: the client reads the bill (usage.cost) the log records. An event
 // whose response is not priced, or priced at 0, is left as it is; the cost is written as orjson
 // writes a float.
 func (c *call) stampCost(data []byte) []byte {
@@ -286,12 +317,20 @@ func (c *call) stampCost(data []byte) []byte {
 	if dec.Decode(&ev) != nil {
 		return data
 	}
-	switch ev["type"] {
-	case "response.completed", "response.incomplete", "response.failed":
-	default:
-		return data
+	resp := ev
+	if c.in.CallType == hook.CallTypeCompletion {
+		// a Chat Completions stream's usage chunk (_stamp_usage_cost)
+		if choices, _ := ev["choices"].([]any); len(choices) > 0 {
+			return data
+		}
+	} else {
+		switch ev["type"] {
+		case "response.completed", "response.incomplete", "response.failed":
+		default:
+			return data
+		}
+		resp, _ = ev["response"].(map[string]any)
 	}
-	resp, _ := ev["response"].(map[string]any)
 	usage, _ := resp["usage"].(map[string]any)
 	if usage == nil {
 		return data
@@ -300,6 +339,9 @@ func (c *call) stampCost(data []byte) []byte {
 	if _, reported := usage["cost"].(json.Number); !ok || priced.Cost <= 0 && !reported {
 		// a bill of 0 is written only over a cost the provider stated
 		return data
+	}
+	if c.in.CallType == hook.CallTypeCompletion {
+		c.billStamped, c.upstreamCost = true, usage["cost"]
 	}
 	usage["cost"] = json.Number(pytext.OrjsonFloat(priced.Cost))
 	out, err := translate.Marshal(ev)

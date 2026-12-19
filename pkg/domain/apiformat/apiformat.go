@@ -1,7 +1,8 @@
 // Package apiformat knows where the texts are in the requests and responses of the APIs the proxy
-// serves (the OpenAI Responses API and the Anthropic Messages API), so a guardrail can read them and
-// write masked texts back. It is the Go port of LiteLLM's guardrail_translation handlers
-// (OpenAIResponsesHandler, AnthropicMessagesHandler).
+// serves (the OpenAI Responses and Chat Completions APIs and the Anthropic Messages API), so a
+// guardrail can read them and write masked texts back. It is the Go port of LiteLLM's
+// guardrail_translation handlers (OpenAIResponsesHandler, OpenAIChatCompletionsHandler,
+// AnthropicMessagesHandler).
 package apiformat
 
 import "github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -20,6 +21,8 @@ func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string
 		return responsesRequestSlots(body)
 	case hook.CallTypeAnthropicMessages:
 		return anthropicRequestSlots(body)
+	case hook.CallTypeCompletion:
+		return chatRequestSlots(body)
 	default:
 		return nil, nil
 	}
@@ -34,6 +37,8 @@ func RequestAttachments(callType hook.CallType, body map[string]any) []string {
 		return responsesAttachments(body)
 	case hook.CallTypeAnthropicMessages:
 		return anthropicAttachments(body)
+	case hook.CallTypeCompletion:
+		return chatAttachments(body)
 	default:
 		return nil
 	}
@@ -46,6 +51,8 @@ func ResponseSlots(callType hook.CallType, resp map[string]any) []Slot {
 		return responsesResponseSlots(resp)
 	case hook.CallTypeAnthropicMessages:
 		return anthropicResponseSlots(resp)
+	case hook.CallTypeCompletion:
+		return chatResponseSlots(resp)
 	default:
 		return nil
 	}

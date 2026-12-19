@@ -4,7 +4,7 @@
 
 ## 特徴
 
-- **LLM proxy**: OpenAI Responses API と Anthropic Messages API を、OpenAI・Anthropic・AWS Bedrock・Azure OpenAI へ転送します。どちらの API からもすべてのモデルを呼べます（形式は自動で相互変換）。
+- **LLM proxy**: OpenAI Responses API と Anthropic Messages API を、OpenAI・Anthropic・AWS Bedrock・Azure OpenAI へ転送します。どちらの API からもすべてのモデルを呼べます（形式は自動で相互変換）。OpenAI Chat Completions API も OpenAI・Azure OpenAI・Bedrock（Converse）のモデルへ送れます。
 - **ルーター**: LiteLLM の Router と同じ規則での振り分け・リトライ・フォールバック・クールダウン。Redis で LiteLLM のプロセスと状態を共有できます。
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
@@ -65,7 +65,7 @@ curl -s localhost:4000/v1/messages -H "x-api-key: $MASTER_KEY" \
 | [使い方](docs/usage.md) | コマンド、共通フラグ、エンドポイント、認証 |
 | [設定](docs/configuration.md) | `config.yaml` の書き方、環境変数、タイムアウト |
 | [ルーター](docs/router.md) | 振り分け方式、リトライ、フォールバック、クールダウン、Redis での共有 |
-| [API 形式の相互変換](docs/api-translation.md) | Responses API と Messages API の変換、`drop_params` |
+| [API 形式の相互変換](docs/api-translation.md) | Responses API・Messages API・Chat Completions API の変換、`drop_params` |
 | [AWS Bedrock](docs/bedrock.md) | InvokeModel / Converse、認証、エラー、未対応のもの |
 | [Azure OpenAI](docs/azure.md) | Responses API と Chat Completions への送り先、認証、エラー、コスト、未対応のもの |
 | [ガードレール](docs/guardrails.md) | 実行のタイミング、ブロック、Bedrock Guardrails |

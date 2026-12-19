@@ -128,13 +128,15 @@ func (p Pricer) Price(r Record) (Priced, bool) {
 	return m.Price(r.Input(p.Adjustments))
 }
 
-// MarshalText names the API: responses or messages.
+// MarshalText names the API: responses, messages or chat.
 func (a API) MarshalText() ([]byte, error) {
 	switch a {
 	case ResponsesAPI:
 		return []byte("responses"), nil
 	case MessagesAPI:
 		return []byte("messages"), nil
+	case ChatAPI:
+		return []byte("chat"), nil
 	}
 	return nil, fmt.Errorf("cost: unknown API %d", int(a))
 }
@@ -146,6 +148,8 @@ func (a *API) UnmarshalText(b []byte) error {
 		*a = ResponsesAPI
 	case "messages":
 		*a = MessagesAPI
+	case "chat":
+		*a = ChatAPI
 	default:
 		return fmt.Errorf("cost: unknown API %q", b)
 	}

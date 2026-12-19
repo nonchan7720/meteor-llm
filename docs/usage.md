@@ -41,6 +41,7 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `GET` / `DELETE /v1/responses/{id}`、`POST /v1/responses/{id}/cancel`、`GET /v1/responses/{id}/input_items` | レスポンス ID を作ったデプロイメントへ転送 |
 | `GET /v1/models` | 設定したモデル名の一覧 |
 | `POST /v1/messages` | Anthropic Messages API。ストリーミング対応 |
+| `POST /v1/chat/completions`（`/chat/completions` も可） | OpenAI Chat Completions API。ストリーミング対応。OpenAI・Azure OpenAI・Bedrock（Converse で呼ぶモデル）のデプロイメントへ送ります（[API 形式の相互変換](api-translation.md#chat-completions-api)） |
 | `POST /v1/messages/count_tokens` | Anthropic のトークン数計測 |
 | `POST /guardrails/apply_guardrail`（`/apply_guardrail` も可） | ガードレールを単体で適用 |
 | `GET /health/liveliness`、`GET /health/readiness` | ヘルスチェック |

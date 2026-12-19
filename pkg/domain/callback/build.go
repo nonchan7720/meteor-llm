@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
@@ -143,6 +145,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// key-value pairs)
 	requesterMetadata, _ := req.Body["metadata"].(map[string]any)
 	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]))
+	if req.CallType == hook.CallTypeCompletion {
+		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
+	}
 	p := &StandardLoggingPayload{
 		ID:                 req.CallID,
 		TraceID:            req.CallID,
@@ -208,8 +213,13 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 				p.ModelParameters[k] = v
 			}
 		}
-		if _, ok := p.ModelParameters["stream"]; !ok && req.CallType == hook.CallTypeAnthropicMessages && refused == hook.RefusedLate {
+		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
+			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
+		}
+		if req.CallType == hook.CallTypeCompletion && req.Stream {
+			// the proxy asks a Chat Completions stream for its usage (stream_usage_tracking_updates)
+			p.ModelParameters["stream_options"] = ChatStreamOptions(req.Body["stream_options"])
 		}
 	}
 	if req.Stream || in.Err != nil {
@@ -220,6 +230,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 
 	if in.Response != nil {
 		p.Response = in.Response
+		if req.CallType == hook.CallTypeCompletion {
+			p.Response = chatLoggedResponse(in.Response)
+		}
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
 			p.PromptTokens = intOf(u["prompt_tokens"])
@@ -285,6 +298,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 // prompt_tokens (with the cache, on the Messages API), completion_tokens, total_tokens and their
 // details.
 func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
+	if ct == hook.CallTypeCompletion {
+		return apiformat.ChatUsage(usage)
+	}
 	input, output := intOf(usage["input_tokens"]), intOf(usage["output_tokens"])
 	if ct == hook.CallTypeResponses {
 		in, _ := usage["input_tokens_details"].(map[string]any)
@@ -524,4 +540,113 @@ func providerErrorCode(err error) string {
 		return e.ProviderCode()
 	}
 	return ""
+}
+
+// chatRequesterMetadata is the requester metadata LiteLLM logs for a Chat Completions call. Its
+// "metadata" is the proxy's own metadata there, so the snapshot carries what the proxy wrote into
+// it before (add_litellm_data_to_request): the client's request headers and whether a client OAuth
+// token was used, next to the client's own keys less the ones the proxy owns.
+func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range client {
+		if !strings.HasPrefix(k, "user_api_key_") && !slices.Contains(untrustedMetadataFields, k) {
+			out[k] = v
+		}
+	}
+	out["headers"] = loggedHeaders(req.Headers, req.Host)
+	out["used_client_oauth_token"] = false
+	return out
+}
+
+// untrustedMetadataFields are the metadata keys LiteLLM strips from a client's metadata
+// (_UNTRUSTED_METADATA_CONTROL_FIELDS) before it snapshots the rest.
+var untrustedMetadataFields = []string{
+	"used_client_oauth_token", "claude_subscription_usage", "disable_global_guardrails",
+	"disable_global_guardrail", "opted_out_global_guardrails", "pillar_response_headers",
+	"_pillar_response_headers_trusted", "pillar_flagged", "pillar_scanners", "pillar_evidence",
+	"pillar_evidence_truncated", "pillar_session_id_response",
+}
+
+// keyHeaders are the headers LiteLLM reads a key from (SpecialHeaders), which clean_headers
+// leaves out of the headers it keeps.
+var keyHeaders = []string{
+	"authorization", "api-key", "x-api-key", "x-goog-api-key", "ocp-apim-subscription-key",
+	"x-litellm-api-key", "x-mcp-auth", "x-mcp-servers", "x-mcp-access-groups",
+}
+
+// credentialHeaders are the headers whose values LiteLLM masks in the logged copy
+// (redact_credential_headers), with or without an x-pass- prefix.
+var credentialHeaders = []string{
+	"authorization", "api-key", "x-api-key", "x-goog-api-key", "ocp-apim-subscription-key",
+	"x-litellm-api-key", "cookie", "proxy-authorization", "x-amz-security-token",
+}
+
+// loggedHeaders are the request headers as LiteLLM logs them (clean_headers, then
+// redact_credential_headers): lowercased, one value each (the last), without the key headers, the
+// message redaction opt-out and the MCP credential headers, and with credentials masked.
+func loggedHeaders(h http.Header, host string) map[string]any {
+	out := map[string]any{}
+	if host != "" {
+		out["host"] = host
+	}
+	for name, values := range h {
+		name = strings.ToLower(name)
+		if len(values) == 0 || slices.Contains(keyHeaders, name) || name == "litellm-disable-message-redaction" ||
+			strings.HasPrefix(name, "x-mcp-") {
+			continue
+		}
+		v := values[len(values)-1]
+		if slices.Contains(credentialHeaders, strings.TrimPrefix(name, "x-pass-")) {
+			v = "***REDACTED***"
+		}
+		out[name] = v
+	}
+	return out
+}
+
+// ChatStreamOptions is the stream_options LiteLLM's proxy sends a Chat Completions stream with
+// (stream_usage_tracking_updates): the client's, with include_usage turned on, so the proxy learns
+// what the stream used whether the client asked for it or not.
+func ChatStreamOptions(client any) map[string]any {
+	opts := map[string]any{}
+	if m, ok := client.(map[string]any); ok {
+		maps.Copy(opts, m)
+	}
+	opts["include_usage"] = true
+	return opts
+}
+
+// chatLoggedResponse is a Chat Completions response as LiteLLM logs its ModelResponse: its
+// system_fingerprint, and each message's function_call and tool_calls, are null when it has none.
+func chatLoggedResponse(resp map[string]any) map[string]any {
+	out := maps.Clone(resp)
+	if _, ok := out["system_fingerprint"]; !ok {
+		out["system_fingerprint"] = nil
+	}
+	choices, ok := out["choices"].([]any)
+	if !ok {
+		return out
+	}
+	list := make([]any, len(choices))
+	for i, c := range choices {
+		list[i] = c
+		choice, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		msg, ok := choice["message"].(map[string]any)
+		if !ok {
+			continue
+		}
+		choice, msg = maps.Clone(choice), maps.Clone(msg)
+		for _, k := range []string{"function_call", "tool_calls"} {
+			if _, ok := msg[k]; !ok {
+				msg[k] = nil
+			}
+		}
+		choice["message"] = msg
+		list[i] = choice
+	}
+	out["choices"] = list
+	return out
 }

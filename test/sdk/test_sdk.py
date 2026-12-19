@@ -71,7 +71,7 @@ def test_responses_unknown_model(oai):
 def test_models_list(oai):
     # the router-* groups are the router's differential test's
     ids = [m.id for m in oai.models.list() if not m.id.startswith("router-")]
-    assert set(ids) == {"gpt-native", "gpt-pair", "gpt-native-timeout", "claude-native", "claude-native-timeout", "claude-sonnet", "claude-bedrock", "claude-bedrock-timeout", "claude-bedrock-invoke", "nova-bedrock", "nova-bedrock-timeout", "gpt-azure", "gpt-azure-v1", "gpt-azure-chat-v1"}
+    assert set(ids) == {"gpt-native", "gpt-pair", "gpt-native-timeout", "claude-native", "claude-native-timeout", "claude-sonnet", "claude-bedrock", "claude-bedrock-timeout", "claude-bedrock-invoke", "nova-bedrock", "nova-bedrock-timeout", "gpt-azure", "gpt-azure-v1", "gpt-azure-chat-v1", "gpt-mini-chat"}
 
 
 def test_wrong_key(target):
