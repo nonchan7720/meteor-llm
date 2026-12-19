@@ -211,8 +211,12 @@ func TestBudgetExceededRefusesTheCall(t *testing.T) {
 	}
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","output":[],"usage":{"input_tokens":4000,"output_tokens":0,"total_tokens":4000}}`)
 	body := `{"model":"gpt","input":"hi"}`
-	// 0.01 of the session's 0.01: the first call is let through, the next is not
+	// 0.01 of the session's 0.01: the first call is let through, the next, once the spend is
+	// written, is not
 	if err := e.call(t.Context(), hook.CallTypeResponses, body, costHeader(), httptest.NewRecorder()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.tracker.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	err := e.call(t.Context(), hook.CallTypeResponses, body, costHeader(), httptest.NewRecorder())

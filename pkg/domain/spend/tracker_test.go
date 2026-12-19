@@ -36,10 +36,12 @@ func TestTrackerChecksBudgets(t *testing.T) {
 	free := spend.Scope{Key: "session", Value: "s"}
 	must(t, tr.Check(ctx, []spend.Scope{a, big, free}))
 
-	// queued amounts count before they are written
+	// the calls count once written, not before
 	tr.Record(spendtest.Call(0.6, a, big, free))
-	must(t, tr.Check(ctx, []spend.Scope{a}))
 	tr.Record(spendtest.Call(0.4, a, big, free))
+	must(t, tr.Check(ctx, []spend.Scope{a}))
+	// once written, the stored spend counts (the cache is dropped by the write)
+	must(t, tr.Flush(ctx))
 	var exceeded *spend.ExceededError
 	if err := tr.Check(ctx, []spend.Scope{free, big, a}); !errors.As(err, &exceeded) || exceeded.Scope != a || exceeded.MaxBudget != 1 {
 		t.Fatalf("check at the budget: %v", err)
@@ -48,9 +50,6 @@ func TestTrackerChecksBudgets(t *testing.T) {
 		t.Fatalf("error %q, want %q", exceeded.Error(), want)
 	}
 	must(t, tr.Check(ctx, []spend.Scope{big, free}))
-
-	// once written, the stored spend counts (the cache is dropped by the write)
-	must(t, tr.Flush(ctx))
 	spends, err := repo.Spends(ctx, []spend.Scope{a, free})
 	must(t, err)
 	if len(spends) != 2 || spends[0].Amount != 1 || spends[1].Amount != 1 {
@@ -137,9 +136,8 @@ func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
 		t.Fatalf("written while down: %+v", s)
 	}
 	repo.fail.Store(false)
-	if err := tr.Check(ctx, a); err == nil {
-		t.Fatal("the amount not written does not count")
-	}
+	// what is not written does not count
+	must(t, tr.Check(ctx, a))
 	must(t, tr.Close(ctx))
 	if s, _ := mem.Spends(ctx, a); len(s) != 1 || s[0].Amount != 2 {
 		t.Fatalf("written on close: %+v", s)
@@ -173,25 +171,50 @@ func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
 		must(t, tr.Check(ctx, s))
 		tr.Record(spendtest.Call(0.01, s...))
 	}
-	queued := []spend.Scope{{Key: "session", Value: "late"}}
-	tr.Record(spendtest.Call(0.01, queued...))
-	if n := spend.HeldScopes(tr); n != 101 {
+	if n := spend.HeldScopes(tr); n != 100 {
 		t.Fatalf("%d scopes held", n)
 	}
-	must(t, tr.Flush(ctx))
-	// written, but cached for a minute
+	// cached for a minute
 	spend.Sweep(tr, now)
 	if n := spend.HeldScopes(tr); n != 100 {
 		t.Fatalf("%d scopes held before the cache expires", n)
 	}
 	spend.Sweep(tr, now.Add(time.Minute))
 	if n := spend.HeldScopes(tr); n != 0 {
-		t.Fatalf("%d scopes held once nothing is pending", n)
+		t.Fatalf("%d scopes held once nothing is cached", n)
 	}
 	// dropping what it held does not lose what was spent
+	must(t, tr.Flush(ctx))
 	must(t, set(mem, spend.Limit{Key: "session", MaxBudget: 0.01}))
-	if err := tr.Check(ctx, queued); err == nil {
+	if err := tr.Check(ctx, []spend.Scope{{Key: "session", Value: "7"}}); err == nil {
 		t.Fatal("the written spend does not count")
+	}
+}
+
+// Past the pending bound, the oldest calls are dropped (and the amounts a failed write left).
+func TestTrackerBoundsWhatItKeeps(t *testing.T) {
+	ctx := t.Context()
+	mem := spend.NewMemory()
+	repo := &failing{Repository: mem}
+	tr := newTracker(t, repo, spend.WithMaxPending(3))
+	scope := func(i int) spend.Scope { return spend.Scope{Key: "session", Value: strconv.Itoa(i)} }
+	for i := range 5 {
+		tr.Record(spendtest.Call(1, scope(i)))
+	}
+	repo.fail.Store(true)
+	if err := tr.Flush(ctx); err == nil {
+		t.Fatal("Flush hid the failure to write")
+	}
+	// the 3 amounts left take the bound: a new call is dropped until they are written
+	tr.Record(spendtest.Call(1, scope(5)))
+	repo.fail.Store(false)
+	must(t, tr.Flush(ctx))
+	for i := range 6 {
+		got, err := mem.Spends(ctx, []spend.Scope{scope(i)})
+		must(t, err)
+		if kept := i >= 2 && i <= 4; (len(got) == 1) != kept {
+			t.Fatalf("call %d: written %+v, kept %v", i, got, kept)
+		}
 	}
 }
 
@@ -209,15 +232,16 @@ func (c *committing) AddSpend(ctx context.Context, s spend.Scope, amount float64
 	return err
 }
 
-// A check does not wait for a write in flight; once the write lands, the amount counts once.
+// A check does not wait for a write in flight, and sees it once it lands.
 func TestTrackerDoesNotWaitForAWrite(t *testing.T) {
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	a := []spend.Scope{{Key: "project", Value: "a"}}
 	must(t, mem.AddSpend(ctx, a[0], 9.9, time.Now()))
-	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10.2}))
+	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10}))
 	repo := &committing{Repository: mem, committed: make(chan struct{}, 10), release: make(chan struct{})}
-	tr := newTracker(t, repo, spend.WithCacheTTL(0))
+	tr := newTracker(t, repo, spend.WithCacheTTL(time.Hour))
+	must(t, tr.Check(ctx, a))
 	tr.Record(spendtest.Call(0.2, a...))
 	flushed := make(chan error, 1)
 	go func() { flushed <- tr.Flush(ctx) }()
@@ -226,20 +250,16 @@ func TestTrackerDoesNotWaitForAWrite(t *testing.T) {
 	go func() { checked <- tr.Check(ctx, a) }()
 	select {
 	case err := <-checked:
-		// while the write is in flight it may count twice, which only errs on the side of refusing
-		t.Logf("check during the write: %v", err)
+		// the cached spend, from before the write
+		must(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the check waited for the write")
 	}
 	close(repo.release)
 	must(t, <-flushed)
-	// 9.9 stored and 0.2 written: 10.1 of 10.2, not 10.3
-	if err := tr.Check(ctx, a); err != nil {
-		t.Fatalf("the amount written counted twice: %v", err)
-	}
-	tr.Record(spendtest.Call(0.1, a...))
+	// the write dropped the cache: 10.1 of 10
 	if err := tr.Check(ctx, a); err == nil {
-		t.Fatal("10.2 of 10.2 let through")
+		t.Fatal("the written spend does not count")
 	}
 }
 
