@@ -20,9 +20,12 @@ forbidden:
 rules:
   layer-violation: {severity: error}
   unused-dependency:
-    # test/live/codex_test.go runs the CLI as codex/node_modules/.bin/codex, from outside the package's
-    # directory, which depgraph does not count as a use (it only counts files the manifest governs)
-    ignore: ["npm:test/live/codex/package\\.json:@openai/codex"]
+    # test/live/codex_test.go and claude_test.go run the CLIs from codex/node_modules and
+    # claude/node_modules, outside the packages' directories, which depgraph does not count as a use
+    # (it only counts files the manifest governs)
+    ignore:
+      - "npm:test/live/codex/package\\.json:@openai/codex"
+      - "npm:test/live/claude/package\\.json:@anthropic-ai/claude-code"
   # Go names a package's own type or option with the package (redisstore.Store, keystore.Store,
   # redisstore.WithClock): depgraph 0.1.17 reports these as duplicates, and leaves no test code out
   # (TestStore). Both are fixed in depgraph (test code: #115; Go signatures: the next fix); remove

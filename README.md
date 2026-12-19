@@ -397,13 +397,13 @@ mise run test:bedrock # MiniStack（AWS エミュレータ）上の Bedrock へ�
 mise run test:db      # 仮想キーとコストの DB のテストを PostgreSQL と MySQL でも実行（Docker が必要）
 mise run test:queue   # 集計のキューのテストを Redis・Kafka・MiniStack（SQS / SNS）でも実行（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
-mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
+mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI・Claude Code のテスト、Bedrock のテスト（インターネットと Docker が必要）
 mise run gen:cost        # LiteLLM からコストマップ（model_prices_gen.json）とゴールデン（golden.json）を作り直す（uv とインターネットが必要）
 mise run gen:cost:check  # その 2 つが LiteLLM から作ったものと同じか確かめる（CI でも、関係するファイルを変えた PR で実行）
 mise run gen:cost:update # LiteLLM の main のコストマップが変わっていれば、それに固定し直して作り直す
 ```
 
-draft の PR では CI を実行しません（PR タイトルの検査と `cost-map` の確認も含みます）。ジョブは skip になり、必須チェックでは成功として扱われます。ready for review にした時点で全部のジョブが走り、それ以降は push のたびに走ります。draft の間は、push の前に手元で `mise run ci` などを実行してください。
+CI は draft の PR でも、push のたびに全部のジョブを実行します（PR タイトルの検査と `cost-map` の確認も含みます）。
 
 Go のビルドとテストのキャッシュ、モジュール、golangci-lint のキャッシュは、main で実行した `ci` ジョブ（push か、Actions の画面からの手動実行）が保存し、PR の各ジョブはそれを読みます。変わっていないパッケージは、コンパイルも lint もし直しません。テストの結果も再利用します（`go test` の `(cached)`）。
 
@@ -447,6 +447,7 @@ Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につ�
 - 上流は [freellmpool](https://pypi.org/project/freellmpool/)（`test/live/pool`、バージョンとハッシュを `uv.lock` で固定）です。無料の LLM プロバイダをまとめて 1 つの OpenAI 互換エンドポイントにします。モデルは既定で `kilo/openrouter/free` で、`METEOR_LIVE_MODEL` で変えられます。
 - meteor-llm を仮想キー付きで起動し、Responses API（通常・ストリーム・ツール呼び出しとその結果を返す 2 往復）と、Messages API を Responses に相互変換する 3 種（通常・ストリーム・ツール）を送ります。generic_api コールバックが仮想キーの alias と user で記録することも確かめます。
 - [Codex CLI](https://github.com/openai/codex)（`test/live/codex`、`package-lock.json` で固定）を meteor-llm に向け、シェルのツールでファイルを読み書きする複数ターンのタスクを実行させ、最後の返答（`--output-last-message`）とできたファイルを確かめます（このプロバイダでは Codex はパッチのツールを出さないため、ファイルはシェルで書かれます）。freellmpool の Responses API は function 型のツールしか受け付けないため、Codex の Web 検索とサブエージェントは無効にしています。
+- [Claude Code](https://www.npmjs.com/package/@anthropic-ai/claude-code)（`test/live/claude`、`package-lock.json` で固定）も同じように、Codex と同じタスクを `claude --print` で実行させ、最後の返答（`--output-format json` の `result`）とできたファイルを確かめます。Claude Code は Messages API を呼ぶので、meteor-llm が無料のモデルの Responses API に相互変換します。認証は Claude Agent SDK と同じく仮想キーを `x-api-key`（`ANTHROPIC_API_KEY`）で送ります。無料のモデルでも扱えるように組み込みのツールは `Bash`・`Read`・`Write` に絞り、補助の呼び出しに使う小さいモデル（`ANTHROPIC_DEFAULT_HAIKU_MODEL`）も同じモデルにします。テストを Claude Code の中で実行しても、その Claude Code の認証や設定が使われないように、`ANTHROPIC_*`・`CLAUDE*` の環境変数は引き継ぎません。npm のインストールスクリプトは実行しない（`.npmrc`）ため、ネイティブのバイナリはパッケージのラッパー（`cli-wrapper.cjs`）を node で起動して探させます。
 - Bedrock は [MiniStack](https://github.com/ministackorg/ministack)（AWS エミュレータ、digest で固定したコンテナをテストが起動。`METEOR_LIVE_MINISTACK_URL` で起動済みのものも使えます）に送ります。MiniStack の bedrock-runtime は Claude の InvokeModel と Nova の Converse に決まった文面で答え、本物と同じイベントストリーム形式でストリームを返すので、SigV4 で署名した要求・ストリームの変換・コールバックの記録を毎回同じ結果で確かめられます。インターネットは不要で、`mise run test:bedrock`（`METEOR_LIVE_POOL=off` で freellmpool を起動しない）として `mise run ci` にも入っています。[AWS 公式のエミュレータ](https://aws.amazon.com/jp/blogs/news/test-your-applications-against-aws-locally-with-aws-emulator/)は現時点で bedrock-runtime を持たないため使っていません。
 - 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎週の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
 

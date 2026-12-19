@@ -3,10 +3,9 @@ name: ci
 on:
   push:
     branches: [main]
-  # A draft runs nothing (its checks read as skipped, which a required check takes as passed): its
-  # CI runs when it is marked ready for review, and on each push after that.
+  # a draft runs CI as well, on each push
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   # the live tests depend on free providers: run them weekly too (Sundays), to notice when one goes away (only
   # the live job runs then, and a test the upstream fails is a failure, not a skip)
   schedule:
@@ -33,7 +32,6 @@ jobs:
   # base can be changed to main without a new run (an "edited" event), and its green checks would
   # then stand for its base's code too. Every other event runs them. The ci job always runs.
   changes:
-    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -65,7 +63,7 @@ jobs:
           echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
 
   ci:
-    if: github.event_name != 'schedule' && github.event.pull_request.draft != true
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -109,7 +107,7 @@ jobs:
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -189,7 +187,7 @@ jobs:
   compat:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -215,12 +213,12 @@ jobs:
             go-
       - run: mise run test:compat
 
-  # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI (test/live).
+  # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI and Claude Code (test/live).
   # A test whose request fails at freellmpool too is skipped with a warning: the free provider is down
   # (in the scheduled run it fails instead).
   live:
     needs: changes
-    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     # past go test's own -timeout 30m, so a hung upstream ends with go test's report
     timeout-minutes: 45
