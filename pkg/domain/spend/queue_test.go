@@ -69,8 +69,8 @@ func TestTrackerThroughAQueue(t *testing.T) {
 	// a queue that is down keeps the batch, sent again with its ID
 	q.down.Store(true)
 	tr.Record(a, 0.6)
-	if err := tr.Flush(ctx); err != nil {
-		t.Fatal(err)
+	if err := tr.Flush(ctx); err == nil {
+		t.Fatal("Flush hid the failure to publish")
 	}
 	must(t, tr.Check(ctx, a))
 	q.down.Store(false)
@@ -129,5 +129,26 @@ func TestBatchEncoding(t *testing.T) {
 		if _, err := spend.DecodeBatch([]byte(bad)); err == nil {
 			t.Errorf("%s decoded", bad)
 		}
+	}
+}
+
+// Through a queue, an amount sent is remembered for the checks for a while, then dropped.
+func TestTrackerForgetsWhatItPublishedLongAgo(t *testing.T) {
+	ctx := t.Context()
+	var mu sync.Mutex
+	now := time.Now()
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	q := newChanQueue()
+	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q), spend.WithCacheTTL(time.Second), spend.WithClock(clock))
+	a := []spend.Scope{{Key: "session", Value: "s1"}}
+	tr.Record(a, 0.5)
+	must(t, tr.Flush(ctx))
+	spend.Sweep(tr, now.Add(30*time.Second))
+	if n := spend.HeldScopes(tr); n != 1 {
+		t.Fatalf("%d scopes held while the amount sent is remembered", n)
+	}
+	spend.Sweep(tr, now.Add(2*time.Minute))
+	if n := spend.HeldScopes(tr); n != 0 {
+		t.Fatalf("%d scopes held long after", n)
 	}
 }

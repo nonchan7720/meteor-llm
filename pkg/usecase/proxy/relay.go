@@ -761,6 +761,7 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 	// the router logs the cut as it falls back, whatever the fallbacks do
 	in, p := c.streamFailure(h, cut)
 	c.logFailure(ctx, in, p, failedStream)
+	c.chargeCut(in.Counted)
 	partial := h.partial
 	if h.bridged() {
 		n := int64(c.countTokens(text))
@@ -811,6 +812,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		h.gone = err
 		return cs.left(ctx, h)
 	}
+	c.whole = h.failure == nil
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, cs.w, err)
 	}
