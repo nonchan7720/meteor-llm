@@ -15,6 +15,7 @@ import (
 // are LiteLLM's, the message is meteor-llm's own but keeps Bedrock's, and the logs group the failure
 // as LiteLLM's, even where only the status and message reach them (a stream's failure event).
 func TestMapError(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/golden/errors.json")
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +57,7 @@ func TestMapError(t *testing.T) {
 
 // TestMapErrorMessages: what each kind of Bedrock error says.
 func TestMapErrorMessages(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		status  int
 		message string

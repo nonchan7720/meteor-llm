@@ -48,6 +48,7 @@ func canonical(t *testing.T, v any) string {
 }
 
 func TestResponsesRequest(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{
 	  "model": "gpt-4o",
 	  "instructions": "be nice",
@@ -79,6 +80,7 @@ func TestResponsesRequest(t *testing.T) {
 }
 
 func TestResponsesRequestStringInput(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{"model": "gpt-4o", "input": "hello"}`)
 	slots, _ := apiformat.RequestSlots(hook.CallTypeResponses, body)
 	upper(slots)
@@ -88,6 +90,7 @@ func TestResponsesRequestStringInput(t *testing.T) {
 }
 
 func TestResponsesResponse(t *testing.T) {
+	t.Parallel()
 	resp := decode(t, `{"id": "resp_1", "output": [
 	  {"type": "reasoning", "summary": []},
 	  {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "answer", "annotations": []}, {"type": "output_text", "text": ""}]},
@@ -105,6 +108,7 @@ func TestResponsesResponse(t *testing.T) {
 }
 
 func TestAnthropicRequest(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{
 	  "model": "claude",
 	  "system": [{"type": "text", "text": "sys"}],
@@ -136,6 +140,7 @@ func TestAnthropicRequest(t *testing.T) {
 }
 
 func TestAnthropicSystemString(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{"system": "sys", "messages": []}`)
 	slots, _ := apiformat.RequestSlots(hook.CallTypeAnthropicMessages, body)
 	upper(slots)
@@ -145,6 +150,7 @@ func TestAnthropicSystemString(t *testing.T) {
 }
 
 func TestAnthropicResponse(t *testing.T) {
+	t.Parallel()
 	resp := decode(t, `{"type": "message", "content": [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "answer"}, {"type": "tool_use", "name": "f", "input": {}}]}`)
 	slots := apiformat.ResponseSlots(hook.CallTypeAnthropicMessages, resp)
 	if got := strings.Join(texts(slots), "|"); got != "answer" {
@@ -153,6 +159,7 @@ func TestAnthropicResponse(t *testing.T) {
 }
 
 func TestUnknownCallType(t *testing.T) {
+	t.Parallel()
 	slots, images := apiformat.RequestSlots(hook.CallTypeGetResponses, map[string]any{"input": "x"})
 	if len(slots) != 0 || len(images) != 0 {
 		t.Fatalf("slots = %v images = %v", slots, images)
@@ -163,6 +170,7 @@ func TestUnknownCallType(t *testing.T) {
 // it rather than let it through unchecked; images and document texts inside tool results and
 // documents are checked too.
 func TestAnthropicAttachments(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{
 	  "messages": [
 	    {"role": "user", "content": [
@@ -192,6 +200,7 @@ func TestAnthropicAttachments(t *testing.T) {
 }
 
 func TestResponsesAttachments(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{
 	  "input": [
 	    {"role": "user", "content": [

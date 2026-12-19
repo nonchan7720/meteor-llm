@@ -48,6 +48,8 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `POST /v1/messages/count_tokens` | Anthropic のトークン数計測 |
 | `POST /guardrails/apply_guardrail`（`/apply_guardrail` も可） | ガードレールを単体で適用 |
 | `GET /health/liveliness`、`GET /health/readiness` | ヘルスチェック |
+| `/key/*` | 仮想キーの管理（下記） |
+| `/cost/*` | コスト上限の設定と集計の参照（下記） |
 
 認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization`（`Bearer` / `Basic` / AWS SigV4 の `Credential=`）、`API-Key`、`x-api-key`、`x-goog-api-key`、`Ocp-Apim-Subscription-Key` の順にキーを読みます。空のヘッダはないものとして扱います。キーがない・形式が違う・見つからない・期限切れ・停止中の 401 は、メッセージ・`type`・`param` とも LiteLLM と同じです。`master_key` が未設定ならすべてのリクエストを通します（起動時に警告）。
 
@@ -85,6 +87,103 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
   -d '{"key_alias": "ci-bot", "user_id": "alice", "duration": "30d"}'
 ```
+
+### コスト集計と上限
+
+呼び出しのコストを LiteLLM の `completion_cost` と同じ計算で求め、コールバックのログ（StandardLoggingPayload の `response_cost` と `hidden_params.response_cost`）に記録します。さらに、クライアントがヘッダで指定した「コストキー」の単位でコストを集計し、上限を超えた単位の呼び出しを止めます。
+
+- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎週（月曜）、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **コストマップの上書き**: `general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
+
+  ```yaml
+  general_settings:
+    cost_map:
+      gpt-4o:                      # 同梱の行の入力単価だけを置き換える
+        input_cost_per_token: 0.000002
+      my-finetuned-model:          # 同梱に無いモデルを追加する
+        litellm_provider: openai
+        input_cost_per_token: 0.000003
+        output_cost_per_token: 0.000012
+    # cost_map: ./prices.json      # ファイルにしてもよい
+  ```
+- **計算**: モダリティ別のトークン単価（テキスト・音声・画像・動画の入力と出力、推論、モダリティ別のキャッシュ読み取りと明示キャッシュ（`cache_type: ephemeral`）、5 分 / 1 時間 / 30 分 / 12 時間のキャッシュ書き込み。単価の無いモダリティは LiteLLM と同じくテキストの単価で計算）、サービスティア（`priority` / `flex` など。応答が示したティアを優先）、プロンプト長の段階（`_above_200k_tokens` など）、Anthropic の `fast` と地域（`inference_geo`）、Bedrock の地域（`inference_geo`）とデプロイメントの `aws_region_name` のリージョン別単価（`bedrock/us-east-1/...` の行があればそれを使う）、OpenAI のデータレジデンシー（`eu.api.openai.com` など）の割増、Web 検索の回数課金に対応しています。プロバイダが usage に自分でコストを書いてきたとき（`usage.cost`。数値か `total_cost` を持つオブジェクト）は、LiteLLM と同じくその値を使います（デプロイメントが単価を設定しているときを除く）。モデル名はデプロイメントの `base_model`、応答のモデル名（変換なしのとき）、上流のモデル名の順に探します。価格の分からないモデルのコストは 0 です。
+- **割引・マージン**: LiteLLM と同じく `litellm_settings.cost_discount_config`（プロバイダ、または `プロバイダ/モデルのパターン` ごとの割引率）と `cost_margin_config`（プロバイダごと、または `global` のマージン。数値なら率、`{percentage, fixed_amount}` なら率と固定額）を、割引→マージンの順に適用します。集計・ログ・ヘッダのコストは適用後の値です。
+
+  ```yaml
+  litellm_settings:
+    cost_discount_config:
+      openai: 0.05            # OpenAI は 5% 引き
+      openai/gpt-5*: 0.1      # gpt-5 系は 10% 引き（完全一致 → 最も具体的なパターン → プロバイダの順）
+    cost_margin_config:
+      anthropic: 0.1          # Anthropic は 10% 上乗せ
+      global: {percentage: 0.05, fixed_amount: 0.0001}
+  ```
+
+- **内訳**: LiteLLM と同じく、価格の分かったストリーミングでない応答には `x-litellm-response-cost`（適用後のコスト）と `x-litellm-response-cost-{original,discount-amount,margin-amount,margin-percent,input,output,cache-read,cache-creation,reasoning,tool-usage}` ヘッダを付けます。ストリームはコストが決まる前にヘッダを送るため、LiteLLM と同じく内訳がすべて `0.0` のヘッダ（`x-litellm-response-cost` 自体は無し）を付け、Responses API では最後のイベント（`response.completed` など）の `usage.cost` にコストを書きます。失敗した呼び出しには `x-litellm-response-cost: 0` を付けます。ログには `cost_breakdown` を記録します（価格の分からない成功はすべて 0、失敗は `null`）。
+- **検証**: LiteLLM の `completion_cost` で計算したゴールデン（`pkg/domain/cost/testdata`、217 ケース）とビット単位で一致することをテストしています。生成方法は `pkg/domain/cost/testdata/gen/golden.py` の冒頭にあります。
+
+#### コストキーのヘッダ
+
+クライアントは集計の単位を次のヘッダで指定します。
+
+```http
+x-meteor-cost-keys: project,session
+x-meteor-cost-project: proj-a
+x-meteor-cost-session: s-123
+```
+
+`x-meteor-cost-keys` にキーをカンマ区切りで並べ、各キーの値を `x-meteor-cost-<キー>` で送ります。呼び出しのコストは `(project, proj-a)` と `(session, s-123)` のそれぞれに加算されます。
+
+- キーは英小文字・数字・`-`・`_`（大文字は小文字として扱います）、値は 255 文字までです。キーを並べたのに値のヘッダがなければ 400 にします（意図した上限をすり抜けないように）。
+- ヘッダ名は `general_settings.cost_keys_header`（既定 `x-meteor-cost-keys`）と `general_settings.cost_header_prefix`（既定 `x-meteor-cost-`）で変えられます。
+
+#### 仮想キーへの紐付け
+
+ヘッダはクライアントが自由に書けるので、上限を逃れられては困る単位は仮想キーの `metadata` に固定できます（`/key/generate`・`/key/update`）。
+
+```json
+{"metadata": {"cost_scopes": {"team": "t1"}, "cost_header_keys": ["session"]}}
+```
+
+- `cost_scopes`: そのキーの呼び出しは、ヘッダに何が書いてあっても必ずこの単位に加算し、上限を確かめます。ヘッダで同じキーに別の値を書いた呼び出しは 403（`auth_error`）で断ります（同じ値なら問題ありません）。
+- `cost_header_keys`: ヘッダで指定してよいキーの一覧です。ほかのキーを書いた呼び出しは 403 です。省くとどのキーでも指定でき、`[]` なら何も指定できません。
+- 読めない値（`cost_scopes` がオブジェクトでない、値が空文字列など）はキーの作成・更新時に 400（`param: metadata`）にします。
+
+#### 上限と集計の保存
+
+上限は master key で `/cost/*` から設定します。`database_url` があれば DB（テーブル `cost_limits` / `cost_spends`）に、なければプロセスのメモリに保存します（再起動で消えます）。
+
+- プロキシが集計に渡すのは、呼び出しごとの記録だけです。記録の中身は、API、デプロイメント（と、その単価の設定）、呼び先、レスポンスの usage・モデル名・サービスティア・Web 検索の回数で、プロンプトや応答の本文は含みません（`cost.Record`）。価格を計算するのは集計の側で、`litellm_settings` の割引・マージンを使い、プロキシがヘッダとログに書くのと同じ計算をします。
+- 集計の書き込みはレスポンスを待たせません。記録はそのままプロセスのメモリに積み、バックグラウンドで約 1 秒ごとに価格を計算して、単位ごとにまとめて DB に加算します（`spend = spend + x` の加算なので、複数のプロセスから書いても失われません）。DB に書けないときは金額を残して次回に書き、シャットダウン時にも書き出します。
+- 呼び出しの前に、各単位の DB の集計が `max_budget` に達していないか確かめます。上限と集計は単位ごとに 5 秒キャッシュします（上限の変更や、そのプロセスが書いた集計は、そのプロセスにはすぐ反映）。まだ DB に書いていない分は数えず、確かめる側は書き込みも待ちません。集計は非同期なので、上限は厳密ではなく、書き込みとキャッシュの読み直しまでの間（約 1 秒 + 最大 5 秒）に通った呼び出しの分だけ超えることがあります。DB が遅くても呼び出しは待たされません。DB を読めないときは呼び出しを止めずにエラーを記録します。
+- メモリに持つのは、まだ書いていない記録（と、書けなかった金額）と、単位ごとのキャッシュだけです。キャッシュは切れたら捨てるので、セッション ID のように値が増え続けるキーでもメモリは増え続けません。まだ書いていない記録と金額は合わせて 10 万件までで、DB に長く書けずに超えたときは、古いものから捨ててエラーを記録します（捨てた分は集計から漏れます）。
+- `POST /cost/spend/reset` はまだ書いていない分を書き出してから 0 に戻します。書き出せなかったときは戻さずにエラーを返します（書いていない分が後から加算されないように）。
+- 上限に達した単位の呼び出しは、LiteLLM の `BudgetExceededError` と同じく 400（Responses API では `type: budget_exceeded`、Messages API では `invalid_request_error`。メッセージは `Budget has been exceeded! ...`）で断り、失敗としてログに記録します。上流には送りません。
+- `budget_duration`（`30d`、`1mo`、`daily` など）を付けると、その単位の最初の支出から期間ごとに集計を 0 に戻します。
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `POST /cost/limit/set` | 上限を設定（`key`、`value`、`max_budget`（USD）、`budget_duration`）。`value` を省くとそのキーのすべての値の既定の上限（個別の上限がある値はそちらを優先） |
+| `POST /cost/limit/delete` | 上限を削除（`key`、`value`） |
+| `GET /cost/limit/list` | 上限の一覧（`key`、`value`、`page`、`size`） |
+| `GET /cost/spend/info?key=...&value=...` | 単位の集計・適用される上限・残り（`remaining_budget`）・次のリセット時刻 |
+| `GET /cost/spend/list` | 集計の一覧（`key`、`value`、`page`、`size`） |
+| `POST /cost/spend/reset` | 単位の集計を 0 に戻す（`key`、`value`） |
+
+```sh
+curl -s localhost:4000/cost/limit/set -H "Authorization: Bearer $MASTER_KEY" \
+  -d '{"key": "project", "value": "proj-a", "max_budget": 50, "budget_duration": "30d"}'
+```
+
+#### 集計する呼び出し
+
+- プロバイダが課金した応答は、ガードレールやコールバック（`async_post_call_success_hook`）が断ってクライアントに返さなかったときも集計します（ログは LiteLLM と同じく失敗として記録します）。
+- Responses API のストリームが途中で切れてフォールバック先が続きを書いたとき（「フォールバック」）は、切れたデプロイメントが生成した分も、その usage（なければ受け取ったテキストのトークン数）から計算して集計します。
+- 保存したレスポンスの取得・削除・キャンセル・`input_items` は、LiteLLM と同じく課金しない呼び出しとして扱い、コストは 0 です。ただし `background: true` のレスポンスは、LiteLLM と同じくその取得の応答から価格を計算し、集計はレスポンスごとに 1 回だけにします（重複の判定はプロセスごとなので、同じレスポンスを複数のプロセスから取得するとそれぞれで 1 回ずつ数えます）。集計の単位は取得のヘッダ（とキーの紐付け）で決まり、ヘッダが不正なら通常の呼び出しと同じく 400 / 403 で断ります。
+
+#### クライアントが途中で切断したとき
+
+エージェントがリクエストを中断しても、プロバイダは応答を最後まで生成して課金します。そのため meteor-llm は、クライアントが切断しても上流への呼び出しを取り消さず、ストリームは誰にも送らずに最後まで読み、応答全体の usage からコストを計算して集計します（ログはクライアント起因の失敗として、そのコスト付きで記録します）。LiteLLM は切断で上流を閉じ、何も記録しません。
 
 ### API 形式の相互変換
 
@@ -211,12 +310,12 @@ model_list:
 - Converse のボディは LiteLLM と同じく、クライアントの要求を Chat Completions に変換してから Converse の要求にします（メッセージ・システム・ツール・tool_choice・thinking と reasoning_effort・構造化出力・stop・推論パラメータ・キャッシュポイント・画像と文書）。モデルが受け付けないパラメータは LiteLLM と同じく 400 にし、OpenAI のパラメータでないフィールド（`top_k` など）はそのまま `additionalModelRequestFields` に入れます（LiteLLM が自分で使うキーワード、`tags`・`num_retries`・`fallbacks` などは送りません）。Responses API では、LiteLLM と同じく `litellm.responses()` が引数として受けないフィールドも Chat Completions の呼び出しに渡します。Chat Completions に変換できない Responses のフィールド（`max_tool_calls`・`partial_images` など）は 400 にし、`client_metadata` は送りません。応答・ストリームも LiteLLM と同じくクライアントの API の形にします。
 - Bedrock のエラーはクライアントの API のエラー形式で返します。InvokeModel ではステータスをそのまま返し（`error.type` は LiteLLM の対応表どおりで、503 は `api_error`）、ストリームの途中の例外は LiteLLM と同じステータスの `error` イベント（例外の payload を文面に引用）で、最初のチャンクより前の例外はそのステータスの JSON エラーで返します。InvokeModel のストリームで JSON として読めないチャンク（構文エラー、オブジェクトでない値）は、LiteLLM と同じく `api_error` でストリームを終え、最初のチャンクなら 500 の JSON エラーで返します。Converse では LiteLLM の例外の対応付けと同じく、500 を 503、タイムアウトを 408、スロットリングを 429 にします。文面は `Bedrock: rate limited: <Bedrock の文面>` のように Bedrock の文面を含めます。ストリームの途中で Bedrock が例外（`throttlingException` など）を返したときは、LiteLLM の例外の対応付けと同じステータスで、Messages API は `error` イベント、Responses API は `response.failed` にして終えます。イベントストリームの `error` メッセージは、botocore と同じくステータス 400、payload を文面にします。ストリームの本文が途中で壊れた場合（イベントの途中で終わる・チェックサムが合わない・イベントが 1 つもない）は LiteLLM と同じ 502（`BadGatewayError`）、接続が途中で切れた場合は 500（`APIConnectionError`）、`timeout` を超えて何も届かない場合は 408（`Timeout`）で、同じく `error` イベント／`response.failed` にして終えます。JSON として読めないイベントは、LiteLLM と同じく 500（`APIConnectionError`）で終えます。ログの `error_class` と `normalized_error` は、これらの LiteLLM の例外クラスで記録します。ただし接続が切れた・止まった場合は、LiteLLM と同じく httpx の `ReadError` / `ReadTimeout`（`error_code` と `llm_provider` は空）で、そこまでの usage を付けて記録します（InvokeModel は `message_start` の入力トークンと生成した分、Converse は送った chat メッセージから見積もったプロンプトと生成した分）。ストリームの途中で Bedrock が例外を返した場合と、Converse の本文を読めなかった場合は、LiteLLM と同じく `BedrockError`（`error_code` はステータス、`llm_provider` は空）として、同じくそこまでの usage を付けて記録します（生成トークンは `message_delta` の `output_tokens`、届いていなければ生成した分の見積もり）。JSON として読めないチャンク・イベントは、LiteLLM は Python の例外（`JSONDecodeError` / `AttributeError` など）のまま記録しますが、meteor-llm はプロバイダの失敗として記録します。Converse の応答を Messages API に変換した呼び出しは、LiteLLM と同じく Bedrock が返した `totalTokens` を `total_tokens` に記録します。Bedrock でも `timeout` は他のプロバイダと同じく、応答ヘッダまでと本文の読み取り 1 回ごとの上限です。InvokeModel のストリームが途中で切れたり止まったりしたときも、`error` イベントで終えます。Bedrock の応答ヘッダ（`x-amzn-requestid` など）は他のプロバイダと同じく `llm_provider-` を付けて返します。STS などで認証情報を得られなかった場合は Bedrock のエラーではないので 500 になります。SDK のリトライはしません（LiteLLM も botocore のリトライを使いません）。
 - まだ対応していないもの（400 を返します）: `count_tokens`、`invoke/` 経路の Claude 以外のモデル（Titan・Llama など。LiteLLM はモデルごとの InvokeModel 形式に変換します）と `invoke/` 経路への Responses API、Bedrock の OpenAI 互換の Responses API（`openai.gpt-oss` など、LiteLLM が bedrock-runtime の `/openai/v1/responses` に送るモデル）、Claude Platform（`claude_platform/`）と bedrock-mantle（`mantle/`）、Converse の `guardrailConfig`、URL で渡した画像・文書・動画（`http(s)://` は LiteLLM がダウンロードして埋め込みますが、meteor-llm は外部へ取りに行きません。base64 で渡してください。`s3://` も未対応です）。
-- Converse での LiteLLM との違い: ストリームに対応しないモデルで LiteLLM が行う疑似ストリーム（fake stream）はせず、ConverseStream を呼びます。`/v1/models` のコンテキスト長と `usage.cost` は LiteLLM のモデル情報（コストマップ）を移植していないため返しません。Messages API では `context_management` のポリフィル、`message_start` の入力トークンの見積もり、advisor ツールと MCP ゲートウェイのツールを移植していません。一覧は `pkg/domain/translate/converse/doc.go`・`pkg/domain/translate/messageschat/doc.go`・`test/compat/known_test.go` にあります。
+- Converse での LiteLLM との違い: ストリームに対応しないモデルで LiteLLM が行う疑似ストリーム（fake stream）はせず、ConverseStream を呼びます。`/v1/models` のコンテキスト長は LiteLLM のモデル情報を移植していないため返しません。Messages API では `context_management` のポリフィル、`message_start` の入力トークンの見積もり、advisor ツールと MCP ゲートウェイのツールを移植していません。一覧は `pkg/domain/translate/converse/doc.go`・`pkg/domain/translate/messageschat/doc.go`・`test/compat/known_test.go` にあります。
 - InvokeModel での LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
 
 ### ガードレール
 
-`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。途中で切れたストリーム（最後のイベントが来ないもの、上流のエラーで終わったもの）も、届いた分を検査します。フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを閉じ、そのデプロイメントの失敗には数えません。
+`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。途中で切れたストリーム（最後のイベントが来ないもの、上流のエラーで終わったもの）も、届いた分を検査します。フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを最後まで読んでコストを集計し（「コスト集計と上限」）、そのデプロイメントの失敗には数えません。
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
 
@@ -250,8 +349,8 @@ LiteLLM との差分（未移植の機能）は各パッケージのドキュメ
 
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
-| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F。フレームワークに依存しない |
-| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理 |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
+| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
@@ -267,7 +366,14 @@ mise run ci           # tidy / vet / lint / test / test:bedrock / test:scripts /
 mise run test:bedrock # MiniStack（AWS エミュレータ）上の Bedrock への実通信テスト（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
+mise run gen:cost        # LiteLLM からコストマップ（model_prices_gen.json）とゴールデン（golden.json）を作り直す（uv とインターネットが必要）
+mise run gen:cost:check  # その 2 つが LiteLLM から作ったものと同じか確かめる（CI でも、関係するファイルを変えた PR で実行）
+mise run gen:cost:update # LiteLLM の main のコストマップが変わっていれば、それに固定し直して作り直す
 ```
+
+draft の PR では CI を実行しません（PR タイトルの検査と `cost-map` の確認も含みます）。ジョブは skip になり、必須チェックでは成功として扱われます。ready for review にした時点で全部のジョブが走り、それ以降は push のたびに走ります。draft の間は、push の前に手元で `mise run ci` などを実行してください。
+
+Go のビルドとテストのキャッシュ、モジュール、golangci-lint のキャッシュは、main で実行した `ci` ジョブ（push か、Actions の画面からの手動実行）が保存し、PR の各ジョブはそれを読みます。変わっていないパッケージは、コンパイルも lint もし直しません。テストの結果も再利用します（`go test` の `(cached)`）。
 
 GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
 
@@ -279,7 +385,13 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 
 ### LiteLLM との互換性の検証
 
-`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、どちらの向きでも次のことを確かめます。一方が外したデプロイメントを他方も呼ばないこと。`least-busy` で一方が処理中のデプロイメントを他方が避けること。`usage-based-routing-v2` で一方が rpm を使い切ったデプロイメントを他方が呼ばないこと。`latency-based-routing` で他方が一方の記録から始めること。また、両方が数えた失敗が 1 つの `allowed_fails` に足されることも確かめます。
+`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。時間を短くするため、次のように並列に実行します。
+
+- 各ケースは、LiteLLM と meteor-llm に同時に送ります。
+- データベースも Redis も使わないテストには、LiteLLM と meteor-llm の組を 2 組起動し、空いている組で実行します。
+- キーのテストと Redis 共有のテストは、それぞれ自分の組で、ほかのテストと同時に実行します。
+
+Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、どちらの向きでも次のことを確かめます。一方が外したデプロイメントを他方も呼ばないこと。`least-busy` で一方が処理中のデプロイメントを他方が避けること。`usage-based-routing-v2` で一方が rpm を使い切ったデプロイメントを他方が呼ばないこと。`latency-based-routing` で他方が一方の記録から始めること。また、両方が数えた失敗が 1 つの `allowed_fails` に足されることも確かめます。
 
 - **差分テスト**（`test/compat`）: 同じリクエストを両方に送り、上流が受け取ったリクエスト（パス・ヘッダ・ボディ）、クライアントへの応答（ステータス・ヘッダ・ボディ・ストリームのイベント列）、generic_api コールバックが送ったログを比較します。呼び出しごとに変わる値（ID・時刻）は型だけを比べます。エラーの文面（`error.message` とログの `error_str` など）も型だけを比べます。エラーの種類（`type` / `code`）とステータスは LiteLLM と同じにしますが、文面は Python の例外の文面をなぞらず meteor-llm の言葉で書くためです。
 - **変換のユニットテスト**（`pkg/domain/translate/*`）: LiteLLM のコードを公式イメージの中で動かして記録したゴールデン（`testdata/gen`）と、変換結果を比べます。失敗するケースでは、ステータス・例外クラス・ログの `normalized_error` が LiteLLM と同じかを比べます。meteor-llm の文面は `testdata/messages.golden.json` と比べます（そのパッケージで `go test -update` を実行すると書き直します）。Python や LiteLLM の例外の文面（`litellm.BadRequestError:` や `'dict' object has no attribute` など）が残っていないことも検査します。
@@ -287,15 +399,24 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 
 分かっている差分は `test/compat/known_test.go`（SDK テストは `test/sdk/conftest.py` の `KNOWN`）に理由付きで列挙しています。新しい差分が出るとテストが失敗し、直った差分が一覧に残っていても失敗します。
 
+### コストマップの更新
+
+`pkg/domain/cost/model_prices_gen.json`（同梱のコストマップ）と `pkg/domain/cost/testdata/golden.json`（ゴールデン）は、`scripts/cost-map.sh` が LiteLLM から作ります。手で編集しないでください。何を元にするかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。
+
+- `LITELLM_VERSION`: 価格の計算を移植した LiteLLM の版。ゴールデンはこの版のコード（PyPI の wheel を、`LITELLM_RESOLVED_AT` 時点の依存で入れたもの）で計算します。`test/compat` の LiteLLM のイメージも同じ版です。
+- `LITELLM_COST_MAP_REF` / `LITELLM_COST_MAP_SHA256`: コストマップ（`model_prices_and_context_window.json`）を取る LiteLLM のコミットと、そのファイルの SHA-256。ゴールデンの計算と `test/compat` の LiteLLM（同梱のコストマップの代わりにマウントする）も、このコストマップを使います。
+
+毎週（月曜）の `cost-map` workflow が `mise run gen:cost:update` を実行し、LiteLLM の main のコストマップから作り直します。同梱の `model_prices_gen.json` かゴールデンと違えば（同梱していないモデルの行だけが変わったときは、ピンも動かしません）、作り直したものを `chore/litellm-cost-map` ブランチに push して PR を作ります（開いた PR があれば更新します）。PR を作るには、リポジトリの設定で GitHub Actions による PR の作成を許可するか、PR を作れるトークンを secret `COST_MAP_TOKEN` に入れてください。既定の `GITHUB_TOKEN` で作った PR では、GitHub は CI を起動しません。そのため workflow の中で `go test ./pkg/domain/cost/...` を実行し、その結果を PR の本文に書きます。`COST_MAP_TOKEN` があれば、通常の PR と同じく CI が走ります。`litellm.env` やゴールデンのケースを変えた PR では、`mise run gen:cost:check` で、ファイルが LiteLLM から作ったものと同じかを確かめます。LiteLLM の版を上げるときは、`LITELLM_VERSION` と `test/compat/harness_test.go` のイメージの digest を一緒に変えます。
+
 ### 実モデルでの検証
 
-`mise run test:live`（CI の `live` ジョブ。毎日の定期実行もあります）は、本物のモデルに API キーなしで通信して確かめます（`test/live`）。
+`mise run test:live`（CI の `live` ジョブ。毎週日曜の定期実行もあります）は、本物のモデルに API キーなしで通信して確かめます（`test/live`）。
 
 - 上流は [freellmpool](https://pypi.org/project/freellmpool/)（`test/live/pool`、バージョンとハッシュを `uv.lock` で固定）です。無料の LLM プロバイダをまとめて 1 つの OpenAI 互換エンドポイントにします。モデルは既定で `kilo/openrouter/free` で、`METEOR_LIVE_MODEL` で変えられます。
 - meteor-llm を仮想キー付きで起動し、Responses API（通常・ストリーム・ツール呼び出しとその結果を返す 2 往復）と、Messages API を Responses に相互変換する 3 種（通常・ストリーム・ツール）を送ります。generic_api コールバックが仮想キーの alias と user で記録することも確かめます。
 - [Codex CLI](https://github.com/openai/codex)（`test/live/codex`、`package-lock.json` で固定）を meteor-llm に向け、シェルのツールでファイルを読み書きする複数ターンのタスクを実行させ、最後の返答（`--output-last-message`）とできたファイルを確かめます（このプロバイダでは Codex はパッチのツールを出さないため、ファイルはシェルで書かれます）。freellmpool の Responses API は function 型のツールしか受け付けないため、Codex の Web 検索とサブエージェントは無効にしています。
 - Bedrock は [MiniStack](https://github.com/ministackorg/ministack)（AWS エミュレータ、digest で固定したコンテナをテストが起動。`METEOR_LIVE_MINISTACK_URL` で起動済みのものも使えます）に送ります。MiniStack の bedrock-runtime は Claude の InvokeModel と Nova の Converse に決まった文面で答え、本物と同じイベントストリーム形式でストリームを返すので、SigV4 で署名した要求・ストリームの変換・コールバックの記録を毎回同じ結果で確かめられます。インターネットは不要で、`mise run test:bedrock`（`METEOR_LIVE_POOL=off` で freellmpool を起動しない）として `mise run ci` にも入っています。[AWS 公式のエミュレータ](https://aws.amazon.com/jp/blogs/news/test-your-applications-against-aws-locally-with-aws-emulator/)は現時点で bedrock-runtime を持たないため使っていません。
-- 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎日の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
+- 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎週の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
 
 ### リリース
 

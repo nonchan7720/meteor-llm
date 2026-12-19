@@ -11,17 +11,22 @@ package config
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 
 	"go.yaml.in/yaml/v3"
 
@@ -50,6 +55,9 @@ const envPrefix = "os.environ/"
 
 // Config is the proxy's configuration.
 type Config struct {
+	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
+	costMap *cost.Map
+
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
 	GeneralSettings GeneralSettings  `yaml:"general_settings"`
@@ -135,9 +143,13 @@ type LiteLLMSettings struct {
 	Fallbacks        []any    `yaml:"fallbacks"`
 	DefaultFallbacks []string `yaml:"default_fallbacks"`
 
-	ContextWindowFallbacks []any          `yaml:"context_window_fallbacks"`
-	ContentPolicyFallbacks []any          `yaml:"content_policy_fallbacks"`
-	Unsupported            map[string]any `yaml:",inline"`
+	ContextWindowFallbacks []any `yaml:"context_window_fallbacks"`
+	ContentPolicyFallbacks []any `yaml:"content_policy_fallbacks"`
+	// CostDiscountConfig and CostMarginConfig discount and mark up the cost of a call (see
+	// Config.CostAdjustments).
+	CostDiscountConfig yaml.Node      `yaml:"cost_discount_config"`
+	CostMarginConfig   yaml.Node      `yaml:"cost_margin_config"`
+	Unsupported        map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
@@ -146,7 +158,16 @@ type GeneralSettings struct {
 	MasterKey StringList `yaml:"master_key"`
 	// DatabaseURL is the database of the virtual keys (sqlite://path, mysql://..., postgresql://...);
 	// DATABASE_URL when empty. Without one only master keys authenticate.
-	DatabaseURL string         `yaml:"database_url"`
+	DatabaseURL string `yaml:"database_url"`
+	// CostKeysHeader names the header a client lists its cost keys in (x-meteor-cost-keys when
+	// empty); CostHeaderPrefix starts the header of each key's value (x-meteor-cost-). meteor-llm's
+	// own settings: see pkg/domain/spend.
+	CostKeysHeader   string `yaml:"cost_keys_header"`
+	CostHeaderPrefix string `yaml:"cost_header_prefix"`
+	// CostMap lays rows over the bundled model cost map (see Config.CostMap): the path of a file of
+	// them (JSON, or YAML when it is named .yaml / .yml), or the rows themselves. meteor-llm's own
+	// setting.
+	CostMap     yaml.Node      `yaml:"cost_map"`
 	Unsupported map[string]any `yaml:",inline"`
 }
 
@@ -339,7 +360,78 @@ func Parse(b []byte) (*Config, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	m, err := cfg.GeneralSettings.readCostMap()
+	if err != nil {
+		return nil, err
+	}
+	cfg.costMap = m
 	return cfg, nil
+}
+
+// CostMap is the model cost map calls are priced with: the one bundled (LiteLLM's), with the rows of
+// general_settings.cost_map laid over it as LiteLLM's register_model lays them (a row's fields
+// replace those of the bundled row of its key, whose others are kept; a row of a new key is added,
+// and must name its litellm_provider). A deployment's own prices (litellm_params / model_info) still
+// come first.
+func (c *Config) CostMap() *cost.Map {
+	if c.costMap == nil {
+		return cost.Default()
+	}
+	return c.costMap
+}
+
+// readCostMap reads general_settings.cost_map; nil when it is not set. A relative path is from the
+// working directory.
+func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
+	n := &g.CostMap
+	var data []byte
+	switch n.Kind {
+	case 0:
+		return nil, nil
+	case yaml.ScalarNode:
+		path := n.Value
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		data = b
+		if ext := strings.ToLower(filepath.Ext(path)); ext == ".yaml" || ext == ".yml" {
+			var v map[string]any
+			if err := yaml.Unmarshal(b, &v); err != nil {
+				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+			}
+			if data, err = json.Marshal(v); err != nil {
+				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+			}
+		}
+	case yaml.MappingNode:
+		var v map[string]any
+		if err := n.Decode(&v); err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		data = b
+	default:
+		return nil, fmt.Errorf("general_settings.cost_map (line %d): a file's path or rows by model", n.Line)
+	}
+	rows, err := cost.ParseRows(data)
+	if err != nil {
+		return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+	}
+	base := cost.Default()
+	var errs []error
+	for _, key := range slices.Sorted(maps.Keys(rows)) {
+		if _, ok := rows[key]["litellm_provider"].(string); !ok && base.Row(key) == nil {
+			errs = append(errs, fmt.Errorf("general_settings.cost_map: %s is no model of the bundled cost map: its row needs litellm_provider", key))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return base.With(rows), nil
 }
 
 // resolveEnv replaces every "os.environ/NAME" string with the value of NAME.
@@ -410,6 +502,18 @@ func (c *Config) validate() error {
 	return errors.Join(errs...)
 }
 
+// SpendHeaders are the headers clients name the scopes of their calls' cost with.
+func (c *Config) SpendHeaders() spend.Headers {
+	h := spend.DefaultHeaders()
+	if v := strings.TrimSpace(c.GeneralSettings.CostKeysHeader); v != "" {
+		h.Keys = strings.ToLower(v)
+	}
+	if v := strings.TrimSpace(c.GeneralSettings.CostHeaderPrefix); v != "" {
+		h.Prefix = strings.ToLower(v)
+	}
+	return h
+}
+
 // DatabaseURL is the database of the virtual keys, or "" for none.
 func (c *Config) DatabaseURL() string {
 	return c.GeneralSettings.DatabaseURL
@@ -468,6 +572,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
+		out[len(out)-1].Prices = m.prices()
 		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
 			out[len(out)-1].AssistantPrefill = &v
 		}
@@ -545,6 +650,23 @@ func seconds[N ~float64](s N) time.Duration {
 	return time.Duration(float64(s) * float64(time.Second))
 }
 
+// prices are the deployment's own prices: those of its model_info, and of its litellm_params, which
+// win (LiteLLM registers both as the deployment's cost map row).
+func (m ModelEntry) prices() map[string]any {
+	var out map[string]any
+	for _, from := range []map[string]any{m.ModelInfo, m.LiteLLMParams.Unsupported} {
+		for k, v := range from {
+			if cost.PriceField(k) && v != nil {
+				if out == nil {
+					out = map[string]any{}
+				}
+				out[k] = v
+			}
+		}
+	}
+	return out
+}
+
 func (p ModelParams) aws() llm.AWS {
 	return llm.AWS{
 		Region: p.AWSRegionName, AccessKeyID: p.AWSAccessKeyID, SecretAccessKey: p.AWSSecretAccessKey,
@@ -566,7 +688,10 @@ func (c *Config) UnsupportedKeys() []string {
 	add("general_settings.", c.GeneralSettings.Unsupported)
 	add("router_settings.", c.RouterSettings.Unsupported)
 	for _, m := range c.ModelList {
-		add("model_list["+m.ModelName+"].litellm_params.", m.LiteLLMParams.Unsupported)
+		params := maps.Clone(m.LiteLLMParams.Unsupported)
+		// a price is read (see ModelEntry.prices)
+		maps.DeleteFunc(params, func(k string, _ any) bool { return cost.PriceField(k) })
+		add("model_list["+m.ModelName+"].litellm_params.", params)
 	}
 	sort.Strings(out)
 	return out

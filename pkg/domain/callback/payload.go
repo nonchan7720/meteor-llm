@@ -3,6 +3,7 @@ package callback
 import (
 	"encoding/json"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -17,7 +18,8 @@ const (
 // StandardLoggingPayload is what every logging callback receives (LiteLLM's StandardLoggingPayload),
 // with the same JSON field names so a consumer of LiteLLM's payload reads it unchanged.
 //
-// Cost tracking is not ported yet: response_cost is always 0.
+// response_cost is the cost of a call whose response the proxy read (see pkg/domain/cost), 0 for a
+// failure, as LiteLLM's.
 type StandardLoggingPayload struct {
 	ID            string       `json:"id"`
 	TraceID       string       `json:"trace_id"`
@@ -25,8 +27,10 @@ type StandardLoggingPayload struct {
 	CallType      string       `json:"call_type"`
 	Stream        OptionalBool `json:"stream"`
 	ResponseCost  float64      `json:"response_cost"`
-	Status        Status       `json:"status"`
-	StatusFields  StatusFields `json:"status_fields"`
+	// CostBreakdown itemizes response_cost (null when the call was not priced).
+	CostBreakdown *cost.Breakdown `json:"cost_breakdown"`
+	Status        Status          `json:"status"`
+	StatusFields  StatusFields    `json:"status_fields"`
 	// CustomLLMProvider is null for a call no deployment was picked for.
 	CustomLLMProvider   OptionalString              `json:"custom_llm_provider"`
 	TotalTokens         int                         `json:"total_tokens"`

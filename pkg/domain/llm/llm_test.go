@@ -10,6 +10,7 @@ import (
 )
 
 func TestResponseID(t *testing.T) {
+	t.Parallel()
 	id := llm.EncodeResponseID("openai", "dep-1", "resp_abc")
 	raw := "litellm:custom_llm_provider:openai;model_id:dep-1;response_id:resp_abc"
 	if id != "resp_"+base64.StdEncoding.EncodeToString([]byte(raw)) {
@@ -33,6 +34,7 @@ func TestResponseID(t *testing.T) {
 // TestResponseIDModelIDWithSeparators: a model_info.id holding the separators of the encoded id
 // still comes back whole.
 func TestResponseIDModelIDWithSeparators(t *testing.T) {
+	t.Parallel()
 	for _, modelID := range []string{"team;a", "x;response_id:y", "a:b;model_id:c"} {
 		got, ok := llm.DecodeResponseID(llm.EncodeResponseID("anthropic", modelID, "msg_1"))
 		if !ok || got.Provider != "anthropic" || got.ModelID != modelID || got.ResponseID != "msg_1" {
@@ -42,6 +44,7 @@ func TestResponseIDModelIDWithSeparators(t *testing.T) {
 }
 
 func TestDeployments(t *testing.T) {
+	t.Parallel()
 	ds := llm.NewDeployments([]llm.Deployment{
 		{ModelName: "gpt", ID: "a", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 		{ModelName: "gpt", ID: "b", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
@@ -65,6 +68,7 @@ func TestDeployments(t *testing.T) {
 }
 
 func TestProviderFor(t *testing.T) {
+	t.Parallel()
 	if llm.ProviderOf("aresponses") != llm.ProviderOpenAI || llm.ProviderOf("anthropic_messages") != llm.ProviderAnthropic || llm.ProviderOf("x") != "" {
 		t.Error("ProviderOf")
 	}
@@ -74,6 +78,7 @@ func TestProviderFor(t *testing.T) {
 // whose id names Claude to InvokeModel in the Messages API's format, and the others (and the
 // converse/ route) to Converse, which this proxy does not speak yet.
 func TestDeploymentAPI(t *testing.T) {
+	t.Parallel()
 	const (
 		ant      = llm.ProviderAnthropic
 		converse = llm.ProviderBedrockConverse

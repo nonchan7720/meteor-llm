@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,6 +51,19 @@ var ignoredResponseHeaders = map[string]bool{
 }
 
 // snapshot is everything compared for one proxy.
+// onBoth runs f on two proxies at once, as each has its own upstream, log receiver and router: neither
+// sees the other's requests. f reports a failure with t.Errorf: t.Fatal may only be called from the
+// test's own goroutine.
+func onBoth[T any](a, b *proxy, f func(*proxy) T) (T, T) {
+	var x T
+	var wg sync.WaitGroup
+	wg.Go(func() { x = f(a) })
+	y := f(b)
+	wg.Wait()
+	return x, y
+}
+
+// snapshot runs c on p: nil when its request failed (and the test with it).
 func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	t.Helper()
 	p.upstream.script(c.replies...)
@@ -58,7 +72,8 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	defer cancel()
 	resp, err := p.do(ctx, c.req)
 	if err != nil {
-		t.Fatalf("%s: %v", p.name, err)
+		t.Errorf("%s: %v", p.name, err)
+		return nil
 	}
 	header := map[string]any{}
 	for k, vs := range resp.Header {
@@ -127,11 +142,13 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	return normalize(v).(map[string]any)
 }
 
-func runCases(t *testing.T, cases []compatCase) {
+func (pr pair) runCases(t *testing.T, cases []compatCase) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			want := snapshot(t, litellm, c)
-			got := snapshot(t, meteor, c)
+			want, got := onBoth(pr.litellm, pr.meteor, func(p *proxy) map[string]any { return snapshot(t, p, c) })
+			if want == nil || got == nil {
+				return
+			}
 			if os.Getenv("COMPAT_DUMP") != "" {
 				w, _ := json.Marshal(want["body"])
 				g, _ := json.Marshal(got["body"])
@@ -163,7 +180,8 @@ func runCases(t *testing.T, cases []compatCase) {
 }
 
 func TestNative(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{
 			name:    "responses/text",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
@@ -278,7 +296,8 @@ func TestNative(t *testing.T) {
 }
 
 func TestCrossFormat(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{
 			name:    "messages-to-openai/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}],"temperature":0.2}`},
@@ -392,7 +411,8 @@ var refusedLog = []string{
 }
 
 func TestProxyEdges(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
@@ -411,7 +431,8 @@ func TestProxyEdges(t *testing.T) {
 
 // TestBedrockClaude compares the Messages API sent to Bedrock's InvokeModel for Claude.
 func TestBedrockClaude(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{
 			name: "messages/text",
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "context-1m-2025-08-07,files-api-2025-04-14"},
@@ -684,7 +705,8 @@ func TestBedrockClaude(t *testing.T) {
 // TestBedrockConverse: the Responses API on Bedrock deployments goes to Converse, for Claude and for
 // a model LiteLLM reaches through Converse alone.
 func TestBedrockConverse(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{
 			name: "responses-claude/text",
 			req: clientRequest{Path: "/v1/responses",
@@ -965,11 +987,12 @@ func TestBedrockConverse(t *testing.T) {
 // TestDropParams: a call whose parameters the deployment has no equivalent for is refused, unless
 // it drops them: by asking for it, or by coming from a coding agent, which does so by default.
 func TestDropParams(t *testing.T) {
+	pr := mainPair(t)
 	const claudeCode, codex = "claude-cli/2.1.0 (external, cli)", "codex_cli_rs/0.50.0 (Linux; x86_64)"
 	messages := func(model, extra string) string {
 		return `{"model":"` + model + `",` + extra + `"max_tokens":256,"messages":[{"role":"user","content":"Say hello"}]}`
 	}
-	runCases(t, []compatCase{
+	pr.runCases(t, []compatCase{
 		{
 			name: "messages-to-openai/top-k",
 			logs: 1,

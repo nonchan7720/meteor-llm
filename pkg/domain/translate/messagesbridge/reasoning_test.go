@@ -35,6 +35,7 @@ func reasoning(t *testing.T, messages, thinking, outputConfig string) map[string
 
 // Ported from TestTranslateThinkingToReasoning (with reasoning_auto_summary off, LiteLLM's default).
 func TestMessagesBridgeThinkingBudgetToEffort(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, thinking, want string }{
 		{"budget_high_effort", `{"type": "enabled", "budget_tokens": 10000}`, `{"effort": "high"}`},
 		{"budget_above_threshold_high_effort", `{"type": "enabled", "budget_tokens": 50000}`, `{"effort": "high"}`},
@@ -56,6 +57,7 @@ func TestMessagesBridgeThinkingBudgetToEffort(t *testing.T) {
 
 // Ported from test_translate_request_turns_thinking_and_output_effort_into_reasoning.
 func TestMessagesBridgeThinkingAndOutputEffortIntoReasoning(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, thinking, outputConfig, messages, want string }{
 		{"disabled", `{"type": "disabled"}`, `{"effort": "high"}`, freshTurn, `{"effort": "none"}`},
 		{"between-fresh", `{"type": "between_tools"}`, `{"effort": "high"}`, freshTurn, `{"effort": "none"}`},
@@ -88,6 +90,7 @@ func TestMessagesBridgeThinkingAndOutputEffortIntoReasoning(t *testing.T) {
 // Ported from test_translate_thinking_to_reasoning_asks_for_the_summary_the_client_shows: the cases whose
 // expectation does not depend on reasoning_auto_summary being on.
 func TestMessagesBridgeReasoningSummaryTheClientShows(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, thinking, outputConfig, want string }{
 		{"summarized", `{"type": "adaptive", "display": "summarized"}`, ``, `{"effort": "high", "summary": "auto"}`},
 		{"updates", `{"type": "adaptive", "display": "updates"}`, ``, `{"effort": "high", "summary": "auto"}`},
@@ -108,6 +111,7 @@ func TestMessagesBridgeReasoningSummaryTheClientShows(t *testing.T) {
 
 // Ported from the non-numeric budget tests of LiteLLM's reasoning_effort_utils (drop_params off).
 func TestMessagesBridgeNonNumericThinkingBudgetAnswers400(t *testing.T) {
+	t.Parallel()
 	for budget, typeName := range map[string]string{
 		`"4096"`: "string", `null`: "null", `true`: "boolean", `{}`: "object", `[1]`: "array",
 	} {

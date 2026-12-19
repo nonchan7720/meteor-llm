@@ -124,6 +124,7 @@ func sendConverse(t *testing.T, g *upstream.Gateway, d llm.Deployment, body stri
 // TestBedrockConverse: a Converse request goes to the model's converse, signed for bedrock, with the
 // body as it is but model and stream; Bedrock's answer comes back as it is.
 func TestBedrockConverseText(t *testing.T) {
+	t.Parallel()
 	answer := `{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn","usage":{"inputTokens":3,"outputTokens":1,"totalTokens":4}}`
 	f := &fakeConverse{message: answer}
 	srv := httptest.NewServer(f)
@@ -165,6 +166,7 @@ func TestBedrockConverseText(t *testing.T) {
 // TestBedrockConverseStream: ConverseStream's events are written as server-sent events named by
 // their type, and an exception as an exception event.
 func TestBedrockConverseStream(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{events: []converseEvent{
 		{event: "messageStart", payload: `{"p":"abc","role":"assistant"}`},
 		{event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"hi"},"p":"abcd"}`},
@@ -197,6 +199,7 @@ func TestBedrockConverseStream(t *testing.T) {
 
 // TestBedrockConverseError: Bedrock's error is the provider's response as Bedrock gave it.
 func TestBedrockConverseError(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusBadRequest, http.StatusTooManyRequests, http.StatusInternalServerError} {
 		f := &fakeConverse{status: status}
 		srv := httptest.NewServer(f)
@@ -214,6 +217,7 @@ func TestBedrockConverseError(t *testing.T) {
 // TestBedrockConverseAPIKey: a Bedrock API key is a bearer token instead of a signature, sent over
 // HTTPS alone (as the SDK does for InvokeModel).
 func TestBedrockConverseAPIKey(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{message: `{}`}
 	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
@@ -239,6 +243,7 @@ func TestBedrockConverseAPIKey(t *testing.T) {
 
 // TestBedrockConverseHeaders: Bedrock's response headers come back, also on a stream.
 func TestBedrockConverseHeaders(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{message: `{}`, events: []converseEvent{{event: "messageStop", payload: `{"stopReason":"end_turn"}`}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Amzn-Requestid", "req-1")
@@ -259,6 +264,7 @@ func TestBedrockConverseHeaders(t *testing.T) {
 // TestBedrockConverseModel: as LiteLLM's converse handler, one routing prefix, a region path and a
 // nova spec are not part of the model id; the region of a path or an ARN is the model's.
 func TestBedrockConverseModel(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ model, id, region string }{
 		{"amazon.nova-lite-v1:0", "amazon.nova-lite-v1:0", ""},
 		{"bedrock/converse/amazon.nova-lite-v1:0", "amazon.nova-lite-v1:0", ""},
@@ -278,6 +284,7 @@ func TestBedrockConverseModel(t *testing.T) {
 // TestBedrockConverseEndpointSuffix: as LiteLLM, the endpoint drops an OpenAI route it ends with
 // (bedrock-runtime's OpenAI-compatible base) and its trailing slashes before the model's route.
 func TestBedrockConverseEndpointSuffix(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{message: `{}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -313,6 +320,7 @@ func TestBedrockConverseEndpointSuffix(t *testing.T) {
 // as an exception without a type, its payload the body, as LiteLLM reads it (botocore's status 400,
 // the payload as the message).
 func TestBedrockConverseErrorMessage(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{events: []converseEvent{
 		{event: "messageStart", payload: `{"role":"assistant"}`},
 		{errorCode: "InternalFailure", payload: `{"message":"internal failure"}`},
@@ -329,6 +337,7 @@ func TestBedrockConverseErrorMessage(t *testing.T) {
 
 // TestBedrockConverseBrokenStream: a stream whose body breaks ends with a "broken" event saying how.
 func TestBedrockConverseBrokenStream(t *testing.T) {
+	t.Parallel()
 	start := converseEvent{event: "messageStart", payload: `{"role":"assistant"}`}
 	delta := converseEvent{event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"Hel"}}`}
 	for _, tt := range []struct {
@@ -348,6 +357,7 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 			500 * time.Millisecond, converse.BrokenStream{Reason: converse.BrokenTimeout, Events: 3}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel() // each case has its own server
 			f := &fakeConverse{events: tt.events}
 			srv := httptest.NewServer(f)
 			defer srv.Close()
@@ -392,6 +402,7 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 // TestBedrockConverseExtraHeaders: a deployment's extra_headers go to Converse as LiteLLM sends them:
 // AWS's own headers signed, the others after signing; with an API key, the key stays.
 func TestBedrockConverseExtraHeaders(t *testing.T) {
+	t.Parallel()
 	f := &fakeConverse{message: `{}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()

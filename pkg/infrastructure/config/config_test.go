@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -151,6 +153,7 @@ func TestDatabaseURL(t *testing.T) {
 }
 
 func TestMissingEnvIsAnError(t *testing.T) {
+	t.Parallel()
 	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))
 	if err == nil || !strings.Contains(err.Error(), "METEOR_TEST_UNSET") {
 		t.Errorf("err = %v", err)
@@ -158,6 +161,7 @@ func TestMissingEnvIsAnError(t *testing.T) {
 }
 
 func TestUnknownKeysAreAnError(t *testing.T) {
+	t.Parallel()
 	_, err := config.Load(write(t, "model_list:\n  - model_nme: x\n"))
 	if err == nil {
 		t.Error("a misspelt key was accepted")
@@ -165,6 +169,7 @@ func TestUnknownKeysAreAnError(t *testing.T) {
 }
 
 func TestGuardrailMode(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, mode: during_call}\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +230,7 @@ func TestDeployment(t *testing.T) {
 // A deployment's base_model (model_info's, else litellm_params') and model_info's
 // supports_assistant_prefill say what model it serves, as LiteLLM reads them.
 func TestDeploymentModelInfo(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`model_list:
   - {model_name: a, litellm_params: {model: openai/x, api_key: k, base_model: claude-p}, model_info: {base_model: claude-i, supports_assistant_prefill: false}}
   - {model_name: b, litellm_params: {model: openai/y, api_key: k, base_model: claude-p}}
@@ -440,6 +446,7 @@ func TestEmptyMasterKeyIsAnError(t *testing.T) {
 // TestAccessSettingsAreAnError: a LiteLLM setting that restricts who gets in cannot be left to a
 // warning: ignoring it would let in callers it is meant to keep out.
 func TestAccessSettingsAreAnError(t *testing.T) {
+	t.Parallel()
 	for _, setting := range []string{"allowed_ips: [10.0.0.1]", "custom_auth: my.auth", "enable_jwt_auth: true",
 		"litellm_jwtauth: {admin_jwt_scope: x}", "enable_oauth2_auth: true", "allowed_routes: [/v1/messages]",
 		"admin_only_routes: [/key/generate]", "role_permissions: [{role: x}]"} {
@@ -491,5 +498,100 @@ guardrails:
 	t.Setenv("METEOR_TEST_TIMEOUT", "soon")
 	if _, err := config.Parse([]byte("litellm_settings:\n  request_timeout: os.environ/METEOR_TEST_TIMEOUT\n")); err == nil {
 		t.Error("a timeout that is not a number was accepted")
+	}
+}
+
+// A deployment's prices (of litellm_params, which win, and model_info) price its calls; they are no
+// setting the proxy ignores.
+func TestDeploymentPrices(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte(`model_list:
+  - {model_name: a, litellm_params: {model: openai/x, api_key: k, input_cost_per_token: 0.5, output_cost_per_token: "1e-6"}, model_info: {input_cost_per_token: 9, cache_read_input_token_cost: 0.1, id: a1}}
+  - {model_name: b, litellm_params: {model: openai/y, api_key: k}}
+general_settings:
+  cost_keys_header: X-Cost-Keys
+  cost_header_prefix: X-Cost-
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"input_cost_per_token": 0.5, "output_cost_per_token": "1e-6", "cache_read_input_token_cost": 0.1}
+	if !reflect.DeepEqual(ds[0].Prices, want) || ds[1].Prices != nil {
+		t.Errorf("prices %v, %v", ds[0].Prices, ds[1].Prices)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+	if h := cfg.SpendHeaders(); h.Keys != "x-cost-keys" || h.Prefix != "x-cost-" {
+		t.Errorf("headers %+v", h)
+	}
+	if h := (&config.Config{}).SpendHeaders(); h.Keys != "x-meteor-cost-keys" || h.Prefix != "x-meteor-cost-" {
+		t.Errorf("default headers %+v", h)
+	}
+}
+
+// general_settings.cost_map lays rows over the bundled cost map: written in the config, or in a file
+// (JSON, or YAML by its name).
+func TestCostMap(t *testing.T) {
+	t.Parallel()
+	priced := func(t *testing.T, cfg *config.Config, model string) float64 {
+		t.Helper()
+		p, ok := cost.Pricer{Map: cfg.CostMap()}.Price(cost.Record{API: cost.ResponsesAPI, Provider: "openai", Models: []string{model},
+			Response: map[string]any{"model": model, "usage": map[string]any{"input_tokens": 1000, "output_tokens": 0}}})
+		if !ok {
+			t.Fatalf("%s is not priced", model)
+		}
+		return p.Cost
+	}
+	dir := t.TempDir()
+	rows := `{"gpt-4o": {"input_cost_per_token": 0.000001}, "my-model": {"litellm_provider": "openai", "input_cost_per_token": 0.000002}}`
+	json := filepath.Join(dir, "prices.json")
+	yml := filepath.Join(dir, "prices.yaml")
+	if err := os.WriteFile(json, []byte(rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(yml, []byte("gpt-4o:\n  input_cost_per_token: 0.000001\nmy-model:\n  litellm_provider: openai\n  input_cost_per_token: 0.000002\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, setting := range map[string]string{
+		"inline": "\n    gpt-4o:\n      input_cost_per_token: 0.000001\n    my-model:\n      litellm_provider: openai\n      input_cost_per_token: 0.000002",
+		"json":   " " + json,
+		"yaml":   " " + yml,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte("general_settings:\n  cost_map:" + setting + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := priced(t, cfg, "gpt-4o"); math.Abs(got-0.001) > 1e-12 {
+				t.Errorf("gpt-4o: %v", got)
+			}
+			if got := priced(t, cfg, "my-model"); math.Abs(got-0.002) > 1e-12 {
+				t.Errorf("my-model: %v", got)
+			}
+		})
+	}
+
+	// without it, the bundled map
+	cfg, err := config.Parse([]byte("general_settings: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CostMap() != cost.Default() {
+		t.Error("not the bundled cost map")
+	}
+	for setting, want := range map[string]string{
+		" " + filepath.Join(dir, "none.json"):             "no such file",
+		"\n    new-model:\n      input_cost_per_token: 1": "needs litellm_provider",
+		" [1]":            "a file's path or rows by model",
+		"\n    gpt-4o: 1": "reading the model cost map",
+	} {
+		if _, err := config.Parse([]byte("general_settings:\n  cost_map:" + setting + "\n")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("cost_map:%s: %v, want %q", setting, err, want)
+		}
 	}
 }

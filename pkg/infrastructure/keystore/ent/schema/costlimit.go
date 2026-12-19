@@ -1,0 +1,65 @@
+package schema
+
+import (
+	"time"
+
+	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
+	"entgo.io/ent/schema"
+	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
+)
+
+// CostLimit is the budget of a cost scope (a cost key and its value), or the default of every value
+// of a key (value "").
+type CostLimit struct {
+	ent.Schema
+}
+
+// Annotations names the table.
+func (CostLimit) Annotations() []schema.Annotation {
+	return []schema.Annotation{entsql.Annotation{Table: "cost_limits"}}
+}
+
+// Fields of a limit.
+func (CostLimit) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("cost_key").MaxLen(255).NotEmpty(),
+		field.String("cost_value").MaxRuneLen(255).Default(""),
+		field.Float("max_budget"),
+		field.String("budget_duration").MaxLen(64).Default(""),
+		field.Time("created_at").Default(time.Now).Immutable().SchemaType(precise),
+		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
+	}
+}
+
+// Indexes of the limits.
+func (CostLimit) Indexes() []ent.Index {
+	return []ent.Index{index.Fields("cost_key", "cost_value").Unique()}
+}
+
+// CostSpend is what a cost scope spent since its last reset.
+type CostSpend struct {
+	ent.Schema
+}
+
+// Annotations names the table.
+func (CostSpend) Annotations() []schema.Annotation {
+	return []schema.Annotation{entsql.Annotation{Table: "cost_spends"}}
+}
+
+// Fields of a spend.
+func (CostSpend) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("cost_key").MaxLen(255).NotEmpty(),
+		field.String("cost_value").MaxRuneLen(255).NotEmpty(),
+		field.Float("spend").Default(0),
+		field.Time("reset_at").Optional().Nillable().SchemaType(precise),
+		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
+	}
+}
+
+// Indexes of the spends.
+func (CostSpend) Indexes() []ent.Index {
+	return []ent.Index{index.Fields("cost_key", "cost_value").Unique()}
+}

@@ -47,6 +47,7 @@ func errorMessage(out map[string]any) string {
 }
 
 func TestKeyLifecycle(t *testing.T) {
+	t.Parallel()
 	e := newKeysEnv(t)
 	code, gen := e.do(t, "sk-master", "POST", "/key/generate", `{"key_alias":"ci","user_id":"bob","team_id":"t1","duration":"30d","metadata":{"env":"prod"},"models":[],"key_type":"default"}`)
 	key, _ := gen["key"].(string)
@@ -99,6 +100,7 @@ func TestKeyLifecycle(t *testing.T) {
 }
 
 func TestKeyRoutesNeedTheMasterKey(t *testing.T) {
+	t.Parallel()
 	e := newKeysEnv(t)
 	code, out := e.do(t, "sk-user-key-0001", "POST", "/key/generate", `{}`)
 	want := "Authentication Error, Only proxy admin can be used to generate, delete, update info for new keys/users/teams. Route=/key/generate. Your role=unknown. Your user_id=alice-**er"
@@ -111,6 +113,7 @@ func TestKeyRoutesNeedTheMasterKey(t *testing.T) {
 }
 
 func TestKeyRoutesForAVirtualKey(t *testing.T) {
+	t.Parallel()
 	e := newKeysEnv(t)
 	own := apikey.Hash("sk-user-key-0001")
 	// a key reads its own info, by default or by name
@@ -138,6 +141,7 @@ func TestKeyRoutesForAVirtualKey(t *testing.T) {
 }
 
 func TestKeyRequestErrors(t *testing.T) {
+	t.Parallel()
 	e := newKeysEnv(t)
 	for _, tt := range []struct {
 		method, target, body, want string
@@ -175,6 +179,7 @@ func TestKeyRequestErrors(t *testing.T) {
 }
 
 func TestKeyRoutesWithoutDatabase(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	handler.NewKeys(auth.New([]string{"sk-master"}, nil), nil).Register(mux)
 	r := httptest.NewRequest("GET", "/key/list", nil)

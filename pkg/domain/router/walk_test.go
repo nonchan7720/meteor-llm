@@ -15,6 +15,7 @@ import (
 
 // A fallback target walks its own fallbacks, and every target the walk tried is skipped after.
 func TestFallbackChainsNest(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `[{"a": ["b"]}, {"b": ["c", "a"]}]`)
 	r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c")}, s)
@@ -31,6 +32,7 @@ func TestFallbackChainsNest(t *testing.T) {
 
 // The request's num_retries of 0 returns the failure at once, without the last wait.
 func TestNoRetriesNoWait(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a")}, router.DefaultSettings())
 	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"30"}}}
 	sc := &script{errs: []error{err429}}
@@ -44,6 +46,7 @@ func TestNoRetriesNoWait(t *testing.T) {
 
 // The retry budget is the first failure's, whatever the later ones are.
 func TestBudgetOfTheFirstFailure(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.DisableCooldowns = true
 	s.RetryPolicy = router.RetryPolicy{"RateLimitErrorRetries": 3, "InternalServerErrorRetries": 0}
@@ -57,6 +60,7 @@ func TestBudgetOfTheFirstFailure(t *testing.T) {
 // A retry policy's lookup: the group's replaces the router's; a 404 reads NotFoundErrorRetries, then
 // DefaultRetries; a class reads the field of its most specific class the policy sets.
 func TestRetryPolicyLookup(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		router router.RetryPolicy
@@ -90,6 +94,7 @@ func TestRetryPolicyLookup(t *testing.T) {
 
 // Along a group's order tiers, the call answers with the last failure, its fallbacks' included.
 func TestOrderTiersAnswerTheLastFailure(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `[{"g": ["x"]}]`)
 	primary, secondary := dep("g", "primary"), dep("g", "secondary")
@@ -105,6 +110,7 @@ func TestOrderTiersAnswerTheLastFailure(t *testing.T) {
 
 // A request's keyed list is looked up by group; a target's parameters carry over to the later ones.
 func TestRequestFallbackLists(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x"), dep("y", "y")}, router.DefaultSettings())
 	sc := &script{errs: []error{fail(500)}}
 	call := router.Call{Group: "g", NumRetries: new(0), Fallbacks: new(list(t, `[{"other": ["x"]}, {"g": ["y"]}]`))}
@@ -130,6 +136,7 @@ func TestRequestFallbackLists(t *testing.T) {
 
 // disable_fallbacks keeps the call within its group.
 func TestDisableFallbacks(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `["x"]`)
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x")}, s)
@@ -140,6 +147,7 @@ func TestDisableFallbacks(t *testing.T) {
 }
 
 func TestFallbackOnUnsupportedParams(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `["x"]`)
 	s.FallbackOnUnsupportedParams = false
@@ -156,6 +164,7 @@ func TestFallbackOnUnsupportedParams(t *testing.T) {
 }
 
 func TestAllowedFails(t *testing.T) {
+	t.Parallel()
 	cooled := func(r *router.Router) bool { return cooling(r, "a") }
 	// a group's only deployment without fallbacks never cools down by its own allowed_fails
 	a := dep("g", "a")
@@ -191,6 +200,7 @@ func TestAllowedFails(t *testing.T) {
 
 // A provider's retry-after under a second still cools the deployment down for that long.
 func TestFractionalRetryAfter(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"0.5"}}}
 	s := &script{errs: []error{err429}}
@@ -206,6 +216,7 @@ func TestFractionalRetryAfter(t *testing.T) {
 
 // The request's cooldown_time replaces the router's, but not the deployment's model_info.
 func TestRequestCooldownTime(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	s := &script{errs: []error{fail(429)}}
 	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a", CooldownTime: new(60 * time.Second)}, s.attempt)

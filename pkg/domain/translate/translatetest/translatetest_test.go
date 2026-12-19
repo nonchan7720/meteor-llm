@@ -7,6 +7,7 @@ import (
 )
 
 func TestPythonisms(t *testing.T) {
+	t.Parallel()
 	for _, msg := range []string{
 		"litellm.BadRequestError: x",
 		"'dict' object has no attribute 'get'",

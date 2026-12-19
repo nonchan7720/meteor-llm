@@ -3,6 +3,11 @@
 // deployment the router picks. When that deployment speaks another API (the Messages API, the
 // Responses API, Bedrock Converse or InvokeModel), the request, the response and the stream are
 // translated on the way.
+//
+// Each call is priced as LiteLLM prices it (pkg/domain/cost) and, with WithSpend, counted against
+// the cost keys its client names (pkg/domain/spend); a call to a scope that spent its budget is
+// refused. The provider answers a call whether its client waits or not: a client that leaves does not
+// cancel the call, whose answer is read to the end and counted.
 package proxy
 
 import (
@@ -12,10 +17,12 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 )
 
@@ -47,7 +54,18 @@ type Proxy struct {
 	callbacks   *callback.Manager
 	// tokens estimates a request's input tokens for the router's tpm limits; nil for none.
 	tokens *tokens.Counter
+	// costs prices the calls; spend counts their cost against the scopes their headers name (nil
+	// for none)
+	costs        *cost.Map
+	adjustments  cost.Adjustments
+	spend        *spend.Tracker
+	spendHeaders spend.Headers
+	// background are the background responses charged lately: a later read of one is not charged
+	background *recentSet
 }
+
+// chargedBackground is how many background responses a proxy remembers it charged.
+const chargedBackground = 100_000
 
 // Option sets up a Proxy.
 type Option func(*Proxy)
@@ -63,7 +81,8 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // New returns the proxy of the deployments. Guardrails run in their order; callbacks log every call
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
-	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks}
+	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
+		background: newRecentSet(chargedBackground)}
 	for _, o := range opts {
 		o(s)
 	}

@@ -33,6 +33,6 @@ rules:
              "default", "index", "setup", "teardown", "handler", "render", "App",
              "Store", "Options", "WithClock", "TestStore"]
 # Code ent generates from its schema (go generate ./pkg/infrastructure/keystore/...).
-# testdata/gen: scripts that generate golden data by running LiteLLM inside its image (docker run --network none);
-# they import LiteLLM, which is no dependency of this repository.
+# testdata/gen: scripts that generate golden data by running LiteLLM inside its image (docker run --network none),
+# or a build of its cloned repository (pkg/domain/cost); they import LiteLLM, which is no dependency of this repository.
 ignore: ["pkg/infrastructure/keystore/ent/**", "pkg/**/testdata/gen/**"]

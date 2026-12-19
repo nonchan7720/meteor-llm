@@ -9,6 +9,7 @@ import (
 
 // TestReadTimeout: stream_timeout replaces timeout for a live stream only.
 func TestReadTimeout(t *testing.T) {
+	t.Parallel()
 	d := llm.Deployment{Timeout: 10 * time.Second}
 	if got := d.ReadTimeout(true); got != 10*time.Second {
 		t.Errorf("stream without stream_timeout: %s", got)

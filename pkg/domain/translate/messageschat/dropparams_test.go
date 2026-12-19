@@ -11,6 +11,7 @@ import (
 // instead of refusing the call. A thread to continue is still refused: dropping it would lose the
 // conversation.
 func TestRequestToChatDropParams(t *testing.T) {
+	t.Parallel()
 	const model = "bedrock/amazon.nova-pro-v1:0"
 	base := `"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]`
 	for _, tt := range []struct {

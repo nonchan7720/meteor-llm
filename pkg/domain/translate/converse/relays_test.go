@@ -7,6 +7,7 @@ import (
 )
 
 func TestRelays(t *testing.T) {
+	t.Parallel()
 	chunk := func(choice map[string]any) map[string]any {
 		return map[string]any{"choices": []any{choice}}
 	}
@@ -38,6 +39,7 @@ func TestRelays(t *testing.T) {
 }
 
 func TestStreamException(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		typ, body   string
 		wantStatus  int

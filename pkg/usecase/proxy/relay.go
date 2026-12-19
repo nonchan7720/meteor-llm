@@ -14,6 +14,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -57,6 +58,8 @@ type clientStream struct {
 	// tried is the last attempt at the call; attempts counts them
 	tried    router.Result
 	attempts int
+	// detached is set once the client went away: the rest of the stream is read, not sent
+	detached bool
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -326,12 +329,12 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 			h.delivered = n
 		}
 		if err := h.tr.event(ev); err != nil && !errors.Is(err, errCut) {
-			h.ended = true
 			if gone, ok := errors.AsType[*clientGone](err); ok {
+				// the provider's stream goes on: see clientStream.left
 				h.gone = gone
-			} else {
-				h.readErr = err
+				return
 			}
+			h.ended, h.readErr = true, err
 			return
 		}
 	}
@@ -535,10 +538,13 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	c := cs.c
 	raw := ev.Raw
 	if c.in.CallType == hook.CallTypeResponses {
-		if data := cs.stitch.Event([]byte(ev.Data)); string(data) != ev.Data {
+		if data := c.stampCost(cs.stitch.Event([]byte(ev.Data))); string(data) != ev.Data {
 			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
 		}
 		cs.ending.see(ev.Data)
+	}
+	if cs.detached {
+		return nil
 	}
 	if len(cs.postCall) > 0 {
 		cs.guarded = append(cs.guarded, raw)
@@ -561,6 +567,7 @@ func (cs *clientStream) start(h *hop) {
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}
+	setHeaders(cs.w.Header(), cost.StreamHeaders())
 	cs.c.writeHeader(context.Background(), cs.w, h.resp.Header, nil, http.StatusOK)
 }
 
@@ -685,10 +692,13 @@ func prependText(resp map[string]any, text string) {
 	resp["output"] = append([]any{msg}, output...)
 }
 
-// left ends a call whose client went away: the rest of the provider's stream is dropped, and the
-// call logged with the client's failure (the deployment did its part).
+// left ends a call whose client went away. The provider goes on and bills the whole response, so the
+// rest of its stream is read (to no one) for the usage it ends with; the call is logged with the
+// client's failure (the deployment did its part) and the cost of the whole response.
 func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	c := cs.c
+	cs.detached, h.held = true, nil
+	h.read(ctx, false)
 	_ = h.resp.Body.Close()
 	c.response = h.assembler.Response()
 	c.deployment, c.endpoint = h.deployment, h.resp.URL
@@ -709,10 +719,10 @@ func (cs *clientStream) run(ctx context.Context, res router.Result) error {
 		if h.gone == nil {
 			h.read(ctx, false)
 		}
-		_ = h.resp.Body.Close()
 		if h.gone != nil {
 			return cs.left(ctx, h)
 		}
+		_ = h.resp.Body.Close()
 		cut := h.cut
 		if _, read := errors.AsType[*llm.ReadError](h.readErr); cut == nil && read && h.bridged() {
 			cut = h.readFailure(ctx)
@@ -751,6 +761,7 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 	// the router logs the cut as it falls back, whatever the fallbacks do
 	in, p := c.streamFailure(h, cut)
 	c.logFailure(ctx, in, p, failedStream)
+	c.chargeCut(in.Counted)
 	partial := h.partial
 	if h.bridged() {
 		n := int64(c.countTokens(text))
@@ -801,6 +812,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		h.gone = err
 		return cs.left(ctx, h)
 	}
+	c.whole = h.failure == nil
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, cs.w, err)
 	}
@@ -824,6 +836,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	if !cs.started {
 		cs.started = true
+		setHeaders(cs.w.Header(), cost.StreamHeaders())
 		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
 	}
 	for _, raw := range cs.guarded {

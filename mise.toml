@@ -45,7 +45,7 @@ env = { METEOR_TEST_DATABASE_URLS = "postgresql://postgres:meteor@127.0.0.1:5543
 
 [tasks."test:compat"]
 description = "Compare meteor-llm with LiteLLM's container image and run the official SDKs against both (needs Docker)"
-run = "go test -tags compat -count=1 -timeout 20m ./test/compat/"
+run = "go test -tags compat -count=1 -timeout 20m -parallel 16 ./test/compat/"
 
 [tasks."test:live"]
 description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI, and to Bedrock on MiniStack (needs the internet and Docker)"
@@ -59,6 +59,18 @@ run = [
 description = "Send the Messages API through meteor-llm to Bedrock on MiniStack, an AWS emulator (needs Docker, not the internet)"
 run = "go test -tags live -count=1 -timeout 10m -run '^TestBedrock' ./test/live/"
 env = { METEOR_LIVE_POOL = "off" }
+
+[tasks."gen:cost"]
+description = "Generate package cost's model cost map and golden cases from LiteLLM, as pkg/domain/cost/testdata/gen/litellm.env pins it (needs uv and the internet)"
+run = "scripts/cost-map.sh"
+
+[tasks."gen:cost:check"]
+description = "Fail if package cost's model cost map or golden cases are not what LiteLLM generates"
+run = "scripts/cost-map.sh --check"
+
+[tasks."gen:cost:update"]
+description = "Pin the model cost map of LiteLLM's main, and generate package cost's from it, when that changes them"
+run = "scripts/cost-map.sh --update"
 
 [tasks.vet]
 description = "go vet"

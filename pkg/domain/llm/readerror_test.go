@@ -11,6 +11,7 @@ import (
 )
 
 func TestReadError(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		err     *llm.ReadError
 		message string

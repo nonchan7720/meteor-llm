@@ -74,6 +74,9 @@ type Deployment struct {
 	// BaseModel is the model the deployment serves, when its name does not say (model_info's
 	// base_model, else litellm_params'); empty for none.
 	BaseModel string
+	// Prices are the deployment's own prices (input_cost_per_token, ... of its litellm_params and
+	// model_info), which price its calls instead of LiteLLM's cost map; nil for none.
+	Prices map[string]any
 	// AssistantPrefill is model_info.supports_assistant_prefill: whether the model takes a trailing
 	// assistant turn as the start of its answer. Nil for unset (the model's capabilities say).
 	AssistantPrefill *bool

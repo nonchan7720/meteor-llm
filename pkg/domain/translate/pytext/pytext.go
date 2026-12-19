@@ -69,6 +69,23 @@ func FloatRepr(f float64) string {
 	return s
 }
 
+// OrjsonFloat is how orjson writes a float, as LiteLLM's proxy serializes the events of a stream:
+// the shortest form that reads back, with ".0" on an integral value, and an exponent (signed,
+// unpadded: 1e-7, 1e+16) outside 1e-5 to 1e16.
+func OrjsonFloat(f float64) string {
+	abs := math.Abs(f)
+	if abs != 0 && (abs >= 1e16 || abs < 1e-5) {
+		s := strconv.FormatFloat(f, 'e', -1, 64)
+		mant, exp, _ := strings.Cut(s, "e")
+		return mant + "e" + exp[:1] + strings.TrimLeft(exp[1:], "0")
+	}
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
 // Repr is Python's repr() of a JSON value, used where LiteLLM formats a value into a message;
 // dict keys come out sorted.
 func Repr(v any) string {

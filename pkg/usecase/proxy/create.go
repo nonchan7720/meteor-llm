@@ -17,11 +17,13 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -85,6 +87,16 @@ type call struct {
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
+	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
+	// once its cost was counted against them
+	scopes  []spend.Scope
+	costed  bool
+	charged bool
+	// whole is set while response is the whole answer of the provider, which bills it
+	whole bool
+	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
+	// breakdown of what the stream used, which its logging object has from the stream
+	streamFailed bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -126,6 +138,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		return err
 	}
 	w.Header().Set("x-litellm-model-id", c.deployment.ID)
+	if err := c.budget(ctx); err != nil {
+		return err
+	}
 
 	if err := c.preCall(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
@@ -228,7 +243,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
-	resp, err := c.send(ctx, body)
+	// the provider answers the call, and bills it, whether the client waits or not: its answer is read
+	// to the end to count what it cost
+	resp, err := c.send(context.WithoutCancel(ctx), body)
 	if err != nil {
 		return nil, err
 	}
@@ -686,7 +703,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
-	c.response = body
+	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
 
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
@@ -706,6 +723,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			return err
 		}
 	}
+	c.costHeaders(w.Header())
 	c.writeHeader(ctx, w, resp.Header, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
@@ -737,6 +755,11 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	}
 	if block.OriginalResponse == nil {
 		block.OriginalResponse = c.response
+	}
+	if c.whole {
+		// the provider billed the answer the block replaces
+		c.charge()
+		c.whole = false
 	}
 	if block.Model == "" {
 		block.Model = c.req.Model
@@ -781,9 +804,38 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	out := c.failureHooks(ctx, err)
+	switch {
+	case isStreamFailure(err):
+		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
+		// logging object, which the stream's start gave a breakdown of zeros
+		c.streamFailed = true
+		setHeaders(w.Header(), cost.StreamHeaders())
+	case c.reachedHandler(err):
+		setHeaders(w.Header(), cost.FailedHeaders())
+	}
 	c.hookHeaders(ctx, w, nil)
 	c.log(ctx, err)
 	return out
+}
+
+// isStreamFailure is whether err is the failure of a stream the provider opened, before its output.
+func isStreamFailure(err error) bool {
+	if _, ok := errors.AsType[*cutError](err); ok {
+		return true
+	}
+	_, ok := errors.AsType[*streamStartFailure](err)
+	return ok
+}
+
+// reachedHandler is whether LiteLLM's proxy fails the call in its request processing, whose
+// exception handler answers with the cost headers: not a key that did not authenticate, a body that
+// is not JSON, or a required parameter its route checks before (ProxyMissingRequiredParamError).
+func (c *call) reachedHandler(err error) bool {
+	if c.refused || c.unreadable {
+		return false
+	}
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	return !ok || he.Class != "ProxyMissingRequiredParamError"
 }
 
 // failureHooks runs the failure hooks and returns the error for the client: err, or the first
@@ -814,6 +866,7 @@ func (c *call) log(ctx context.Context, err error) {
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
 	}
+	c.priced(p, in.Counted, err)
 	if err != nil {
 		if !c.ended {
 			c.logFailure(ctx, in, p, failedCall)
@@ -893,6 +946,12 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	in.Request = c.snapshot()
 	p := c.payload(in)
 	p.ModelGroup = c.deployment.ModelName
+	if isStreamFailure(err) {
+		c.streamFailed = true
+	}
+	if c.streamFailed {
+		p.CostBreakdown = cost.UnpricedBreakdown()
+	}
 	c.logFailure(ctx, in, p, failedAttempt)
 }
 
@@ -914,6 +973,7 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 		// LiteLLM logs the usage of a Bedrock stream that failed as it counted it so far
 		c.counted = h.counted()
 	}
+	c.streamFailed = c.streamFailed || err != nil
 	c.log(ctx, err)
 }
 
@@ -930,6 +990,8 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	in.Counted = h.counted()
 	p := c.payload(in)
 	p.ModelGroup = h.deployment.ModelName
+	c.streamFailed = true
+	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
 }
 

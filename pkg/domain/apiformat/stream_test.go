@@ -28,6 +28,7 @@ func assemble(t *testing.T, ct hook.CallType, events ...string) map[string]any {
 }
 
 func TestAssembleResponsesStream(t *testing.T) {
+	t.Parallel()
 	got := assemble(t, hook.CallTypeResponses,
 		`{"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`,
 		`{"type":"response.output_text.delta","delta":"Hel"}`,
@@ -42,6 +43,7 @@ func TestAssembleResponsesStream(t *testing.T) {
 }
 
 func TestAssembleAnthropicStream(t *testing.T) {
+	t.Parallel()
 	got := assemble(t, hook.CallTypeAnthropicMessages,
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
@@ -69,6 +71,7 @@ func TestAssembleAnthropicStream(t *testing.T) {
 }
 
 func TestAssembleEmptyStream(t *testing.T) {
+	t.Parallel()
 	if got := assemble(t, hook.CallTypeAnthropicMessages); got != nil {
 		t.Errorf("empty stream assembled to %v", got)
 	}
@@ -80,6 +83,7 @@ func TestAssembleEmptyStream(t *testing.T) {
 // A Responses stream that ends before its final event is assembled from the items it streamed, so
 // what reached the client is what a post_call guardrail checks.
 func TestAssembleResponsesStreamWithoutTheFinalEvent(t *testing.T) {
+	t.Parallel()
 	got := assemble(t, hook.CallTypeResponses,
 		`{"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`,
 		`{"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`,
@@ -109,6 +113,7 @@ func TestAssembleResponsesStreamWithoutTheFinalEvent(t *testing.T) {
 
 // An Anthropic stream without message_start is still assembled from its content blocks.
 func TestAssembleAnthropicStreamWithoutMessageStart(t *testing.T) {
+	t.Parallel()
 	got := assemble(t, hook.CallTypeAnthropicMessages,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"secret"}}`,

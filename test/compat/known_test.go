@@ -98,9 +98,8 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "cost tracking is not ported (response_cost is 0 and spend is not tracked; a Responses stream " +
-			"through a chat backend carries no usage.cost)",
-		paths: []string{"$.header.x-litellm-response-cost*", "$.header.x-litellm-key-spend", "$.body[*].data.response.usage.cost"},
+		reason: "a key's spend is not sent: the proxy counts spend by the cost keys a client names instead",
+		paths:  []string{"$.header.x-litellm-key-spend"},
 	},
 	{
 		reason: "the model cost map is not ported: LiteLLM lists a model it knows with its context window " +
@@ -202,7 +201,7 @@ var known = []knownDiff{
 			"prompt-management or model-map tracking: LiteLLM's fields for those are not logged",
 		within: "$.log[",
 		absent: []string{
-			"autorouter_baseline_observation", "autorouter_savings", "autorouter_savings_estimate", "cost_breakdown",
+			"autorouter_baseline_observation", "autorouter_savings", "autorouter_savings_estimate",
 			"cost_finalized", "error_budget_entity_id", "error_budget_entity_type", "error_budget_limit",
 			"error_budget_spend", "error_cooldown_deployments", "error_provider_request_id",
 			"error_rate_limit_category", "error_rate_limit_type", "additional_headers", "batch_failed_requests",
@@ -222,8 +221,10 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "cost tracking is not ported: response_cost is 0",
-		paths:  []string{"$.log[*].response_cost", "$.log[*].hidden_params.response_cost"},
+		reason: "response_cost is priced as LiteLLM's completion_cost (pkg/domain/cost), from the usage of the " +
+			"response in the client's format: a translated call, a failure LiteLLM still prices, and the prices " +
+			"package cost does not port (audio, images, discounts, margins) differ",
+		paths: []string{"$.log[*].response_cost", "$.log[*].hidden_params.response_cost"},
 	},
 	{
 		reason: "a deployment without model_info.id is named by its model name, LiteLLM's by a hash of its " +

@@ -8,6 +8,7 @@ import (
 )
 
 func TestReportedTotal(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		resp map[string]any
 		want int
