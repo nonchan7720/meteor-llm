@@ -22,7 +22,7 @@ type knownDiff struct {
 }
 
 // proxyTests are the tests of the LLM routes.
-var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/", "TestBedrockConverse/"}
+var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/", "TestBedrockConverse/", "TestAzure/"}
 
 var known = []knownDiff{
 	{
@@ -256,11 +256,26 @@ var known = []knownDiff{
 		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
 			"translated for the provider",
 		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
-		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestDropParams/messages-to-openai/",
+		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestAzure/messages/", "TestDropParams/messages-to-openai/",
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
 			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
+	},
+	{
+		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
+			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
+		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
+			"$.log[*].metadata.usage_object.completion_tokens_details"},
+		tests: []string{"TestAzure/messages/"},
+	},
+	{
+		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
+			"the Messages-to-Responses translation LiteLLM has for OpenAI; LiteLLM's completion bridges its chat " +
+			"translation to the Responses API instead, which asks for no encrypted reasoning and ends the " +
+			"stream's message_delta without stop_sequence",
+		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
+		tests: []string{"TestAzure/messages/stream"},
 	},
 	{
 		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",

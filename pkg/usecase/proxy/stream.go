@@ -17,6 +17,10 @@ func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream
 	if c.bridge != nil {
 		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
+		if m, ok := t.stream.(answeredModeler); ok {
+			// the call is priced by the model the stream names so far
+			t.answered = func() { c.answeredModel = m.AnsweredModel() }
+		}
 	}
 	return t
 }
@@ -29,6 +33,8 @@ type streamTranslation struct {
 	service string
 	// passErr is the first error of sending a translated event
 	passErr error
+	// answered, if set, keeps the model the provider's stream named for the call
+	answered func()
 }
 
 func (t *streamTranslation) emit(name string, data []byte) {
@@ -42,7 +48,11 @@ func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {
 		return t.pass(ev)
 	}
-	if err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit); err != nil {
+	err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit)
+	if t.answered != nil {
+		t.answered()
+	}
+	if err != nil {
 		return t.failed(err)
 	}
 	return t.passErr
@@ -70,6 +80,9 @@ func (t *streamTranslation) fail(status int, message string) {
 		_ = f.Fail(t.emit, status, message)
 	}
 }
+
+// answeredModeler is a translation that keeps the model the provider's stream named.
+type answeredModeler interface{ AnsweredModel() string }
 
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }

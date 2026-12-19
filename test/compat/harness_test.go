@@ -388,6 +388,24 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       timeout: 1
       extra_headers:
         x-team: compat
+  - model_name: gpt-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+  - model_name: gpt-azure-chat-v1
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}/openai/v1
+      azure_ad_token: ey-upstream-azure
+  - model_name: gpt-azure-v1
+    litellm_params:
+      model: azure/responses/gpt-azure-dep
+      api_base: {{.Upstream}}/openai/v1
+      azure_ad_token: ey-upstream-azure
+      extra_headers:
+        x-team: compat
   # the router's groups: each case has its own, as a cooldown outlives the case
   - model_name: router-retry
     litellm_params:

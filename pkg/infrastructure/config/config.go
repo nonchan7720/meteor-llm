@@ -81,12 +81,31 @@ type ModelEntry struct {
 // ModelParams is where a deployment's requests go.
 type ModelParams struct {
 	// Model is "<provider>/<model>": openai/... (OpenAI-compatible, the Responses API),
-	// anthropic/... (the Anthropic Messages API) or bedrock/... (Claude on Amazon Bedrock).
-	Model   string `yaml:"model"`
+	// anthropic/... (the Anthropic Messages API), bedrock/... (Amazon Bedrock) or azure/<deployment>
+	// (Azure OpenAI: its Responses API, and its Chat Completions for the Messages API).
+	Model string `yaml:"model"`
+	// APIBase is the provider's base URL; of an Azure deployment, its resource's endpoint
+	// (AZURE_API_BASE when empty).
 	APIBase string `yaml:"api_base"`
 	// APIKey is the provider's key; of a Bedrock deployment, a Bedrock API key (sent as a bearer
-	// token instead of signing the request).
+	// token instead of signing the request); of an Azure one, its resource's key (sent as api-key).
 	APIKey string `yaml:"api_key"`
+	// the Azure settings of an Azure deployment (LiteLLM's names; see llm.Azure)
+	APIVersion          string `yaml:"api_version"`
+	ResponsesAPIVersion string `yaml:"responses_api_version"`
+	AzureADToken        string `yaml:"azure_ad_token"`
+	TenantID            string `yaml:"tenant_id"`
+	ClientID            string `yaml:"client_id"`
+	ClientSecret        string `yaml:"client_secret"`
+	AzureScope          string `yaml:"azure_scope"`
+	// MessagesAPI is the API an Azure deployment's /v1/messages calls are sent in: chat_completions
+	// (the default, as LiteLLM: its Messages adapter to Azure's Chat Completions) or responses (the
+	// Messages to Responses API bridge LiteLLM uses for OpenAI). meteor-llm's own setting.
+	MessagesAPI string `yaml:"messages_api"`
+	// AzureUsername and AzurePassword are LiteLLM's username / password sign-in to Microsoft Entra
+	// ID, which this proxy refuses (Microsoft retires it: use a service principal).
+	AzureUsername string `yaml:"azure_username"`
+	AzurePassword string `yaml:"azure_password"`
 	// the AWS settings of a Bedrock deployment (LiteLLM's names)
 	AWSRegionName             string `yaml:"aws_region_name"`
 	AWSAccessKeyID            string `yaml:"aws_access_key_id"`
@@ -136,6 +155,9 @@ type LiteLLMSettings struct {
 	// DropParams, when true, sends every call without the parameters its provider has no equivalent
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
 	DropParams any `yaml:"drop_params"`
+	// EnableAzureADTokenRefresh gets the Microsoft Entra ID tokens of the Azure deployments with no
+	// credential of their own from DefaultAzureCredential.
+	EnableAzureADTokenRefresh Flag `yaml:"enable_azure_ad_token_refresh"`
 	// The router settings LiteLLM also reads from litellm_settings; router_settings wins.
 	NumRetries       *int     `yaml:"num_retries"`
 	MaxFallbacks     *int     `yaml:"max_fallbacks"`
@@ -634,9 +656,20 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
-		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic && p != llm.ProviderBedrock {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model> and bedrock/<model> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic && p != llm.ProviderBedrock && p != llm.ProviderAzure {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model> and azure/<deployment> are supported", i, m.ModelName, m.LiteLLMParams.Model))
 			continue
+		}
+		apiBase := m.LiteLLMParams.APIBase
+		var az llm.Azure
+		if p == llm.ProviderAzure {
+			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("AZURE_API_BASE"))
+			az = m.LiteLLMParams.azure(bool(c.LiteLLMSettings.EnableAzureADTokenRefresh))
+			if err := m.LiteLLMParams.azureErr(apiBase, az); err != nil {
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			}
+		} else if m.LiteLLMParams.MessagesAPI != "" {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
 		}
 		id, _ := m.ModelInfo["id"].(string)
 		if id == "" {
@@ -655,13 +688,14 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			ID:            id,
 			Provider:      p,
 			UpstreamModel: model,
-			APIBase:       m.LiteLLMParams.APIBase,
+			APIBase:       apiBase,
 			APIKey:        providerKey(p, m.LiteLLMParams.APIKey),
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
 			DropParams:    drop,
 			AWS:           m.LiteLLMParams.aws(),
+			Azure:         az,
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
@@ -688,16 +722,23 @@ var providerKeyEnv = map[llm.Provider]string{
 }
 
 // providerKey is the key a deployment of p authenticates with: the configured one, else the
-// provider's environment variable. A blank key counts as unset.
+// provider's environment variable (an Azure deployment's AZURE_OPENAI_API_KEY, else AZURE_API_KEY,
+// as LiteLLM's base_validate_azure_environment). A blank key counts as unset.
 func providerKey(p llm.Provider, configured string) string {
 	if key := strings.TrimSpace(configured); key != "" {
 		return key
 	}
-	if env, ok := providerKeyEnv[p]; ok {
-		return strings.TrimSpace(os.Getenv(env))
+	if p == llm.ProviderAzure {
+		return cmp.Or(env("AZURE_OPENAI_API_KEY"), env("AZURE_API_KEY"))
+	}
+	if name, ok := providerKeyEnv[p]; ok {
+		return env(name)
 	}
 	return ""
 }
+
+// env is the environment variable's value, "" when it is unset or blank.
+func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 
 // defaultRequestTimeout is the timeout LiteLLM gives a completion when none is configured
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
@@ -766,6 +807,40 @@ func (p ModelParams) aws() llm.AWS {
 		SessionToken: p.AWSSessionToken, ProfileName: p.AWSProfileName, RoleName: p.AWSRoleName,
 		SessionName: p.AWSSessionName, ExternalID: p.AWSExternalID, RuntimeEndpoint: p.AWSBedrockRuntimeEndpoint,
 	}
+}
+
+// azure are the Azure settings of the deployment, its environment variables filling those it leaves
+// unset, as LiteLLM's get_azure_ad_token reads them.
+func (p ModelParams) azure(tokenRefresh bool) llm.Azure {
+	return llm.Azure{
+		APIVersion:          strings.TrimSpace(p.APIVersion),
+		EnvAPIVersion:       env("AZURE_API_VERSION"),
+		MessagesAPI:         llm.AzureMessagesAPI(strings.TrimSpace(p.MessagesAPI)),
+		ResponsesAPIVersion: strings.TrimSpace(p.ResponsesAPIVersion),
+		ADToken:             cmp.Or(strings.TrimSpace(p.AzureADToken), env("AZURE_AD_TOKEN")),
+		TenantID:            cmp.Or(strings.TrimSpace(p.TenantID), env("AZURE_TENANT_ID")),
+		ClientID:            cmp.Or(strings.TrimSpace(p.ClientID), env("AZURE_CLIENT_ID")),
+		ClientSecret:        cmp.Or(strings.TrimSpace(p.ClientSecret), env("AZURE_CLIENT_SECRET")),
+		Scope:               cmp.Or(strings.TrimSpace(p.AzureScope), env("AZURE_SCOPE")),
+		TokenRefresh:        tokenRefresh,
+	}
+}
+
+// azureErr is what keeps an Azure deployment from being sent: no endpoint, or a sign-in this proxy
+// does not do.
+func (p ModelParams) azureErr(apiBase string, az llm.Azure) error {
+	switch {
+	case az.MessagesAPI != "" && az.MessagesAPI != llm.AzureMessagesChat && az.MessagesAPI != llm.AzureMessagesResponses:
+		return fmt.Errorf("messages_api %q: not chat_completions or responses", az.MessagesAPI)
+	case apiBase == "":
+		return errors.New("an azure/ deployment needs api_base (or AZURE_API_BASE): its resource's endpoint, such as https://<resource>.openai.azure.com")
+	case strings.HasPrefix(az.ADToken, "oidc/"):
+		return errors.New("azure_ad_token: oidc/ tokens (workload identity federation through LiteLLM's OIDC providers) are not supported; " +
+			"use tenant_id / client_id / client_secret, or litellm_settings.enable_azure_ad_token_refresh with AZURE_FEDERATED_TOKEN_FILE")
+	case p.AzureUsername != "" || p.AzurePassword != "":
+		return errors.New("azure_username / azure_password: signing in to Microsoft Entra ID with a password is not supported; use a service principal (tenant_id / client_id / client_secret)")
+	}
+	return nil
 }
 
 // UnsupportedKeys lists the settings of a LiteLLM config this proxy ignores, to warn about them.

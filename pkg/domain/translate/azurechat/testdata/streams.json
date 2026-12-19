@@ -1,0 +1,956 @@
+[
+ {
+  "name": "text",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": "",
+       "refusal": null
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hel"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "lo"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "stop",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "chunks": [
+    {
+     "id": "",
+     "created": 1797695050,
+     "model": "",
+     "object": "chat.completion.chunk",
+     "choices": [],
+     "prompt_filter_results": [
+      {
+       "prompt_index": 0,
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "",
+        "role": "assistant"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "Hel"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "lo"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "finish_reason": "stop",
+       "index": 0,
+       "delta": {}
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [],
+     "usage": {
+      "completion_tokens": 5,
+      "prompt_tokens": 9,
+      "total_tokens": 14,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 5
+      },
+      "cost": 5.8e-05
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "tool_calls",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": null,
+       "tool_calls": [
+        {
+         "index": 0,
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": ""
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 0,
+         "function": {
+          "arguments": "{\"city\":"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 0,
+         "function": {
+          "arguments": "\"Paris\"}"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 1,
+         "id": "call_2",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Oslo\"}"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "tool_calls",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "chunks": [
+    {
+     "id": "",
+     "created": 1797695050,
+     "model": "",
+     "object": "chat.completion.chunk",
+     "choices": [],
+     "prompt_filter_results": [
+      {
+       "prompt_index": 0,
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "role": "assistant",
+        "tool_calls": [
+         {
+          "id": "call_1",
+          "function": {
+           "arguments": "",
+           "name": "get_weather"
+          },
+          "type": "function",
+          "index": 0
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "tool_calls": [
+         {
+          "function": {
+           "arguments": "{\"city\":"
+          },
+          "type": "function",
+          "index": 0
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "tool_calls": [
+         {
+          "function": {
+           "arguments": "\"Paris\"}"
+          },
+          "type": "function",
+          "index": 0
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "tool_calls": [
+         {
+          "id": "call_2",
+          "function": {
+           "arguments": "{\"city\":\"Oslo\"}",
+           "name": "get_weather"
+          },
+          "type": "function",
+          "index": 1
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "finish_reason": "tool_calls",
+       "index": 0,
+       "delta": {}
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [],
+     "usage": {
+      "completion_tokens": 5,
+      "prompt_tokens": 9,
+      "total_tokens": 14,
+      "cost": 5.8e-05
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "reasoning_usage",
+  "deployment": "gpt-5-mini",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "events": [
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "ok"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "stop",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 300,
+     "total_tokens": 2300,
+     "prompt_tokens_details": {
+      "cached_tokens": 1024
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 256
+     }
+    }
+   }
+  ],
+  "want": {
+   "chunks": [
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-5-mini-2025-08-07",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "",
+        "role": "assistant"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-5-mini-2025-08-07",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "ok"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-5-mini-2025-08-07",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "finish_reason": "stop",
+       "index": 0,
+       "delta": {}
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-5-mini",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [],
+     "usage": {
+      "completion_tokens": 300,
+      "prompt_tokens": 2000,
+      "total_tokens": 2300,
+      "completion_tokens_details": {
+       "reasoning_tokens": 256
+      },
+      "prompt_tokens_details": {
+       "cached_tokens": 1024
+      },
+      "cost": 0.0008695999999999999
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "content_filter",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hel"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "content_filter",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "chunks": [
+    {
+     "id": "",
+     "created": 1797695050,
+     "model": "",
+     "object": "chat.completion.chunk",
+     "choices": [],
+     "prompt_filter_results": [
+      {
+       "prompt_index": 0,
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "",
+        "role": "assistant"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "index": 0,
+       "delta": {
+        "content": "Hel"
+       }
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1-2025-04-14",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [
+      {
+       "content_filter_results": {},
+       "finish_reason": "content_filter",
+       "index": 0,
+       "delta": {}
+      }
+     ]
+    },
+    {
+     "id": "chatcmpl-azure-1",
+     "created": 1797695050,
+     "model": "gpt-4.1",
+     "object": "chat.completion.chunk",
+     "system_fingerprint": "fp_1",
+     "choices": [],
+     "usage": {
+      "completion_tokens": 5,
+      "prompt_tokens": 9,
+      "total_tokens": 14,
+      "completion_tokens_details": {
+       "reasoning_tokens": 0,
+       "text_tokens": 5
+      },
+      "cost": 5.8e-05
+     }
+    }
+   ]
+  }
+ }
+]

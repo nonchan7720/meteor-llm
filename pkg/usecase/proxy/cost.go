@@ -106,6 +106,9 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	if model, _ := resp["model"].(string); model != "" && c.bridge == nil {
 		models = append(models, model)
 	}
+	if c.bridge != nil && c.answeredModel != "" {
+		models = append(models, c.answeredModel)
+	}
 	models = append(models, d.UpstreamModel)
 	req := c.req.Body
 	if c.continued != nil {

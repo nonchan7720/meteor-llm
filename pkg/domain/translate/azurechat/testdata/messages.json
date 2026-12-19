@@ -1,0 +1,3824 @@
+[
+ {
+  "name": "reply/text",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "Hello!",
+      "refusal": null,
+      "annotations": []
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Hello!"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/tool_calls",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       },
+       {
+        "id": "call_2",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Oslo\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "call_1",
+      "name": "get_weather",
+      "input": {
+       "city": "Paris"
+      }
+     },
+     {
+      "type": "tool_use",
+      "id": "call_2",
+      "name": "get_weather",
+      "input": {
+       "city": "Oslo"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/refusal",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "refusal": "I can't."
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "I can't."
+     }
+    ],
+    "stop_reason": "refusal",
+    "stop_details": {
+     "type": "refusal",
+     "category": null,
+     "explanation": "I can't."
+    }
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/length",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "length",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "Hel"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "Hel"
+     }
+    ],
+    "stop_reason": "max_tokens",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/content_filter",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "content_filter",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [],
+    "stop_reason": "refusal",
+    "stop_details": {
+     "type": "refusal",
+     "category": null,
+     "explanation": null
+    }
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/usage_details",
+  "deployment": "gpt-5-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-5-mini-2025-08-07",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 2000,
+    "completion_tokens": 300,
+    "total_tokens": 2300,
+    "prompt_tokens_details": {
+     "cached_tokens": 1024,
+     "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 256,
+     "audio_tokens": 0,
+     "accepted_prediction_tokens": 0,
+     "rejected_prediction_tokens": 0
+    }
+   }
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 976,
+     "output_tokens": 300,
+     "cache_read_input_tokens": 1024
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-5-mini/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-5-mini",
+     "max_completion_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/no_usage",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     }
+    }
+   ]
+  },
+  "status": 200,
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 0,
+     "output_tokens": 0
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "x"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/400/content_filter",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "content_filter",
+    "message": "The response was filtered",
+    "param": "prompt",
+    "status": 400,
+    "innererror": {
+     "code": "ResponsibleAIPolicyViolation",
+     "content_filter_result": {
+      "hate": {
+       "filtered": true,
+       "severity": "high"
+      }
+     }
+    }
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "detail": "litellm.BadRequestError: litellm.ContentPolicyViolationError: The response was filtered"
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/400/context_length_exceeded",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "context_length_exceeded",
+    "message": "This model's maximum context length is 8192 tokens.",
+    "param": "messages",
+    "type": "invalid_request_error"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContextWindowExceededError",
+    "status": 400,
+    "detail": "litellm.ContextWindowExceededError: litellm.BadRequestError: AzureException ContextWindowExceededError - This model's maximum context length is 8192 tokens."
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/400/BadRequest",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "BadRequest",
+    "message": "Unsupported parameter: 'max_tokens'",
+    "param": "max_tokens",
+    "type": "invalid_request_error"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "detail": "litellm.BadRequestError: AzureException BadRequestError - Unsupported parameter: 'max_tokens'"
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/401/401",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "401",
+    "message": "Access denied due to invalid subscription key or wrong API endpoint."
+   }
+  },
+  "status": 401,
+  "want": {
+   "error": {
+    "class": "AuthenticationError",
+    "status": 401,
+    "detail": "litellm.AuthenticationError: AzureException AuthenticationError - Access denied due to invalid subscription key or wrong API endpoint."
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/404/DeploymentNotFound",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "DeploymentNotFound",
+    "message": "The API deployment for this resource does not exist."
+   }
+  },
+  "status": 404,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 404,
+    "detail": "litellm.NotFoundError: AzureException NotFoundError - The API deployment for this resource does not exist."
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/429/429",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "429",
+    "message": "Requests to the ChatCompletions_Create Operation have exceeded call rate limit."
+   }
+  },
+  "status": 429,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "detail": "litellm.RateLimitError: AzureException RateLimitError - Requests to the ChatCompletions_Create Operation have exceeded call rate limit."
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/500/InternalServerError",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "InternalServerError",
+    "message": "Internal server error"
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "detail": "litellm.InternalServerError: AzureException Internal server error - Internal server error"
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "reply/error/503/ServiceUnavailable",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "error": {
+    "code": "ServiceUnavailable",
+    "message": "The service is temporarily unavailable."
+   }
+  },
+  "status": 503,
+  "want": {
+   "error": {
+    "class": "ServiceUnavailableError",
+    "status": 503,
+    "detail": "litellm.ServiceUnavailableError: AzureException ServiceUnavailableError - The service is temporarily unavailable."
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "stream/text",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "stream": true
+  },
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": "",
+       "refusal": null
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hel"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "lo"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "stop",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "events": [
+    {
+     "event": "message_start",
+     "data": {
+      "type": "message_start",
+      "message": {
+       "id": "msg_0c249c5e-de04-492c-b861-14d6cce80328",
+       "type": "message",
+       "role": "assistant",
+       "content": [],
+       "model": "client-model",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+       }
+      }
+     }
+    },
+    {
+     "event": "content_block_start",
+     "data": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+       "type": "text",
+       "text": ""
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "text_delta",
+       "text": "Hel"
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "text_delta",
+       "text": "lo"
+      }
+     }
+    },
+    {
+     "event": "content_block_stop",
+     "data": {
+      "type": "content_block_stop",
+      "index": 0
+     }
+    },
+    {
+     "event": "message_delta",
+     "data": {
+      "type": "message_delta",
+      "delta": {
+       "stop_reason": "end_turn"
+      },
+      "usage": {
+       "input_tokens": 9,
+       "output_tokens": 5
+      }
+     }
+    },
+    {
+     "event": "message_stop",
+     "data": {
+      "type": "message_stop"
+     }
+    }
+   ],
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "stream/tool_calls",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "stream": true
+  },
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": null,
+       "tool_calls": [
+        {
+         "index": 0,
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": ""
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 0,
+         "function": {
+          "arguments": "{\"city\":"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 0,
+         "function": {
+          "arguments": "\"Paris\"}"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "tool_calls": [
+        {
+         "index": 1,
+         "id": "call_2",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Oslo\"}"
+         }
+        }
+       ]
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "tool_calls",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "events": [
+    {
+     "event": "message_start",
+     "data": {
+      "type": "message_start",
+      "message": {
+       "id": "msg_e3147c9e-dfcf-4ec9-b597-f9d27e0f755d",
+       "type": "message",
+       "role": "assistant",
+       "content": [],
+       "model": "client-model",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+       }
+      }
+     }
+    },
+    {
+     "event": "content_block_start",
+     "data": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "get_weather",
+       "input": {}
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "input_json_delta",
+       "partial_json": "{\"city\":"
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "input_json_delta",
+       "partial_json": "\"Paris\"}"
+      }
+     }
+    },
+    {
+     "event": "content_block_stop",
+     "data": {
+      "type": "content_block_stop",
+      "index": 0
+     }
+    },
+    {
+     "event": "content_block_start",
+     "data": {
+      "type": "content_block_start",
+      "index": 1,
+      "content_block": {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "get_weather",
+       "input": {}
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 1,
+      "delta": {
+       "type": "input_json_delta",
+       "partial_json": "{\"city\":\"Oslo\"}"
+      }
+     }
+    },
+    {
+     "event": "content_block_stop",
+     "data": {
+      "type": "content_block_stop",
+      "index": 1
+     }
+    },
+    {
+     "event": "message_delta",
+     "data": {
+      "type": "message_delta",
+      "delta": {
+       "stop_reason": "tool_use"
+      },
+      "usage": {
+       "input_tokens": 9,
+       "output_tokens": 5
+      }
+     }
+    },
+    {
+     "event": "message_stop",
+     "data": {
+      "type": "message_stop"
+     }
+    }
+   ],
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "stream/reasoning_usage",
+  "deployment": "gpt-5-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "stream": true
+  },
+  "events": [
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "ok"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "stop",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 2000,
+     "completion_tokens": 300,
+     "total_tokens": 2300,
+     "prompt_tokens_details": {
+      "cached_tokens": 1024
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 256
+     }
+    }
+   }
+  ],
+  "want": {
+   "events": [
+    {
+     "event": "message_start",
+     "data": {
+      "type": "message_start",
+      "message": {
+       "id": "msg_7b5ada34-e0e9-4050-95db-61ca9f6c23d0",
+       "type": "message",
+       "role": "assistant",
+       "content": [],
+       "model": "client-model",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+       }
+      }
+     }
+    },
+    {
+     "event": "content_block_start",
+     "data": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+       "type": "text",
+       "text": ""
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "text_delta",
+       "text": "ok"
+      }
+     }
+    },
+    {
+     "event": "content_block_stop",
+     "data": {
+      "type": "content_block_stop",
+      "index": 0
+     }
+    },
+    {
+     "event": "message_delta",
+     "data": {
+      "type": "message_delta",
+      "delta": {
+       "stop_reason": "end_turn"
+      },
+      "usage": {
+       "input_tokens": 976,
+       "output_tokens": 300,
+       "cache_read_input_tokens": 1024
+      }
+     }
+    },
+    {
+     "event": "message_stop",
+     "data": {
+      "type": "message_stop"
+     }
+    }
+   ],
+   "upstream": {
+    "path": "/openai/deployments/gpt-5-mini/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-5-mini",
+     "max_completion_tokens": 256,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "stream/content_filter",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "stream": true
+  },
+  "events": [
+   {
+    "id": "",
+    "object": "",
+    "created": 0,
+    "model": "",
+    "choices": [],
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {
+       "content": "Hel"
+      },
+      "finish_reason": null,
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "index": 0,
+      "delta": {},
+      "finish_reason": "content_filter",
+      "logprobs": null,
+      "content_filter_results": {}
+     }
+    ]
+   },
+   {
+    "id": "chatcmpl-azure-1",
+    "object": "chat.completion.chunk",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "system_fingerprint": "fp_1",
+    "choices": [],
+    "usage": {
+     "prompt_tokens": 9,
+     "completion_tokens": 5,
+     "total_tokens": 14
+    }
+   }
+  ],
+  "want": {
+   "events": [
+    {
+     "event": "message_start",
+     "data": {
+      "type": "message_start",
+      "message": {
+       "id": "msg_d49ba578-fa16-4acd-874c-741e962be326",
+       "type": "message",
+       "role": "assistant",
+       "content": [],
+       "model": "client-model",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+       }
+      }
+     }
+    },
+    {
+     "event": "content_block_start",
+     "data": {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+       "type": "text",
+       "text": ""
+      }
+     }
+    },
+    {
+     "event": "content_block_delta",
+     "data": {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+       "type": "text_delta",
+       "text": "Hel"
+      }
+     }
+    },
+    {
+     "event": "content_block_stop",
+     "data": {
+      "type": "content_block_stop",
+      "index": 0
+     }
+    },
+    {
+     "event": "message_delta",
+     "data": {
+      "type": "message_delta",
+      "delta": {
+       "stop_reason": "refusal"
+      },
+      "usage": {
+       "input_tokens": 9,
+       "output_tokens": 5
+      }
+     }
+    },
+    {
+     "event": "message_stop",
+     "data": {
+      "type": "message_stop"
+     }
+    }
+   ],
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/tools",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "tool_choice": {
+    "type": "auto"
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "tool_choice": "auto",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        },
+        "description": "Get the weather"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/tool_choice_any",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "tool_choice": {
+    "type": "any"
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "tool_choice": "required",
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "get_weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        },
+        "description": "Get the weather"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/system_temperature",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "system": "be brief",
+   "temperature": 0.3,
+   "stop_sequences": [
+    "END"
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "system",
+       "content": "be brief"
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "stop": [
+      "END"
+     ],
+     "temperature": 0.3
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/thinking",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "thinking": {
+    "type": "enabled",
+    "budget_tokens": 2048
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "error": {
+    "class": "UnsupportedParamsError",
+    "status": 400,
+    "detail": "litellm.UnsupportedParamsError: azure does not support parameters: ['reasoning_effort'], for model=gpt-4.1. To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n. \n If you want to use these params dynamically send allowed_openai_params=['reasoning_effort'] in your request."
+   }
+  }
+ },
+ {
+  "name": "request/gpt-5-mini/thinking",
+  "deployment": "gpt-5-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "thinking": {
+    "type": "enabled",
+    "budget_tokens": 2048
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-5-mini/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-5-mini",
+     "max_completion_tokens": 256,
+     "reasoning_effort": "medium"
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-5-mini/temperature",
+  "deployment": "gpt-5-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "temperature": 0.3
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "error": {
+    "class": "UnsupportedParamsError",
+    "status": 400,
+    "detail": "litellm.UnsupportedParamsError: gpt-5-mini doesn't support temperature=0.3 while reasoning is active. Only temperature=1 is supported unless reasoning_effort resolves to 'none', either set explicitly on the request or declared as the model's default_reasoning_effort. To drop unsupported params set `litellm.drop_params = True`"
+   }
+  }
+ },
+ {
+  "name": "request/gpt-5-mini/max_tokens",
+  "deployment": "gpt-5-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 99,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-5-mini/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-5-mini",
+     "max_completion_tokens": 99
+    }
+   }
+  }
+ },
+ {
+  "name": "request/o3-mini/system",
+  "deployment": "o3-mini",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "system": "be brief"
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/o3-mini/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "model": "o3-mini",
+     "messages": [
+      {
+       "content": "be brief",
+       "role": "user"
+      },
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "max_completion_tokens": 256
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/output_format",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "output_format": {
+    "type": "json_schema",
+    "schema": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+       "name": "structured_output",
+       "schema": {
+        "type": "object",
+        "properties": {
+         "a": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "a"
+        ],
+        "additionalProperties": false
+       },
+       "strict": true
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-35-turbo/output_format",
+  "deployment": "gpt-35-turbo",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "output_format": {
+    "type": "json_schema",
+    "schema": {
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "json_tool_call",
+         "arguments": "{\"a\":\"x\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"a\":\"x\"}"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-35-turbo/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-35-turbo",
+     "max_tokens": 256,
+     "tool_choice": {
+      "type": "function",
+      "function": {
+       "name": "json_tool_call"
+      }
+     },
+     "tools": [
+      {
+       "type": "function",
+       "function": {
+        "name": "json_tool_call",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "a"
+         ],
+         "additionalProperties": false
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/metadata_user",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "metadata": {
+    "user_id": "{\"device_id\":\"d\",\"session_id\":\"sess-1\"}"
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/deployments/gpt-4.1/chat/completions?api-version=2025-02-01-preview",
+    "headers": {
+     "api-key": "sk-azure",
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256,
+     "prompt_cache_key": "sess-1",
+     "user": "{\"device_id\":\"d\",\"session_id\":\"sess-1\"}"
+    }
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/old_api_version_tool_choice",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "tools": [
+    {
+     "name": "get_weather",
+     "description": "Get the weather",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   ],
+   "tool_choice": {
+    "type": "any"
+   }
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "api_version": "2024-02-01",
+  "want": {
+   "error": {
+    "class": "UnsupportedParamsError",
+    "status": 400,
+    "detail": "litellm.UnsupportedParamsError: Azure does not support 'required' as a tool_choice param, for api_version=2024-02-01. To drop 'tool_choice=required' for calls with this Azure API version, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\nAzure API Reference: https://learn.microsoft.com/en-us/azure/ai-services/openai/reference#chat-completions"
+   }
+  }
+ },
+ {
+  "name": "request/gpt-4.1/v1",
+  "deployment": "gpt-4.1",
+  "body": {
+   "model": "client-model",
+   "max_tokens": 256,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ]
+  },
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "api_version": "v1",
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "type": "message",
+    "role": "assistant",
+    "model": "client-model",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 9,
+     "output_tokens": 5
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ok"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_details": null
+   },
+   "upstream": {
+    "path": "/openai/v1/chat/completions",
+    "headers": {
+     "authorization": "Bearer sk-azure"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hello"
+      }
+     ],
+     "model": "gpt-4.1",
+     "max_tokens": 256
+    }
+   }
+  }
+ }
+]

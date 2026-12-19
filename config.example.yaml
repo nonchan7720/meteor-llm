@@ -17,6 +17,13 @@ model_list:
     litellm_params:
       model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0  # bedrock/<Claude> → InvokeModel（Messages API のみ）
       aws_region_name: us-east-1             # 認証は SDK の既定（環境変数・共有設定・ロール）か aws_* で指定
+  - model_name: gpt-azure
+    litellm_params:
+      model: azure/my-gpt-4o                 # azure/<デプロイメント名> → Responses API、/v1/messages は Chat Completions
+      api_base: https://my-resource.openai.azure.com
+      api_key: os.environ/AZURE_API_KEY      # または azure_ad_token / tenant_id・client_id・client_secret
+      api_version: 2025-04-01-preview
+      # messages_api: responses              # /v1/messages を Responses API へ送る（既定 chat_completions）
 
 router_settings:                             # 同じ model_name のデプロイメントへの振り分け（README の「ルーター」）
   # routing_strategy: least-busy             # 処理中の少ないデプロイメントへ（既定 simple-shuffle）

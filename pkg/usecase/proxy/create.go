@@ -25,6 +25,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
@@ -87,6 +88,8 @@ type call struct {
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
+	// answeredModel is the model the upstream's translated response named, if the bridge tells it
+	answeredModel string
 	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
 	// once its cost was counted against them
 	scopes  []spend.Scope
@@ -426,8 +429,12 @@ func (c *call) use(d llm.Deployment) error {
 	if !ok {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment; %s cannot be served by it", model, d.Provider, c.in.Route))
 	}
+	if b != nil && b.bind != nil {
+		b = b.bind(d)
+	}
 	c.bridge = b
 	c.deployment = d
+	c.answeredModel = ""
 	return nil
 }
 
@@ -472,9 +479,13 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
-	body["model"] = c.deployment.UpstreamModel
+	model := c.deployment.UpstreamModel
+	if c.deployment.Provider == llm.ProviderAzure {
+		model = llm.AzureDeploymentName(model)
+	}
+	body["model"] = model
 	if c.bridge != nil {
-		translated, err := c.bridge.request(body, c.deployment.UpstreamModel, translate.RequestOptions{DropParams: c.dropsParams()})
+		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
 		}
@@ -486,6 +497,14 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		if c.req.Stream {
 			body["stream"] = true
 		}
+	}
+	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
+		// what Azure's Responses API refuses, as LiteLLM leaves it out
+		azure, err := azureresponses.Request(body, model, c.dropsParams())
+		if err != nil {
+			return nil, err
+		}
+		body = azure
 	}
 	return json.Marshal(body)
 }
@@ -590,9 +609,13 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 }
 
 // unreachable is the error of a provider that did not answer; a request the gateway refused to send
-// (a *hook.HTTPError) reaches the client as it is.
+// (a *hook.HTTPError), or failed to authenticate (a *hook.ServiceError: Azure's Microsoft Entra ID
+// token), reaches the client as it is.
 func unreachable(ctx context.Context, p llm.Provider, err error) error {
 	if _, ok := errors.AsType[*hook.HTTPError](err); ok {
+		return err
+	}
+	if _, ok := errors.AsType[*hook.ServiceError](err); ok {
 		return err
 	}
 	switch {
@@ -645,6 +668,9 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		// the router waits as the provider asks; the client's answer does not say it (LiteLLM's)
 		svc.Header.Del("Retry-After")
 	}
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge == nil && c.deployment.Provider == llm.ProviderAzure {
+		azureError(svc)
+	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
 		if c.bridge.upstreamError != nil {
 			svc.StatusCode, svc.Class, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
@@ -656,6 +682,37 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		svc.Class = resp.Class
 	}
 	return err
+}
+
+// azureError makes an Azure OpenAI error response the OpenAI error LiteLLM's proxy answers it with,
+// instead of passing it on as OpenAI's is: the status as its code, Azure's param, and Azure's code in
+// provider_specific_fields; a content filter's also carries Azure's error and its inner error
+// (AzureOpenAIExceptionMapping.create_content_policy_violation_error). The logs keep Azure's code
+// only for a content filter, as LiteLLM's _keep_logged_error_code does.
+func azureError(svc *hook.ServiceError) {
+	var body struct {
+		Error map[string]any `json:"error"`
+	}
+	_ = json.Unmarshal(svc.Body, &body)
+	azure := body.Error
+	code, _ := azure["code"].(string)
+	svc.Param, _ = azure["param"].(string)
+	svc.Code, svc.Body, svc.Fields = "", nil, nil
+	if code != "" {
+		svc.Fields = map[string]any{"code": code}
+	}
+	if svc.Class == "ContentPolicyViolationError" {
+		inner, ok := azure["inner_error"]
+		if !ok {
+			inner = azure["innererror"]
+		}
+		var azureErr any
+		if len(azure) > 0 {
+			azureErr = azure
+		}
+		svc.Fields = map[string]any{"code": cmp.Or(code, "content_policy_violation"), "azure_error": azureErr, "inner_error": inner, "innererror": inner}
+		svc.Code = code
+	}
 }
 
 // errorMessage is the message of a provider's error body (OpenAI's and Anthropic's
@@ -694,6 +751,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if c.bridge != nil {
 		if c.bridge.reportedTotal != nil {
 			c.reportedTotal = c.bridge.reportedTotal(body)
+		}
+		if c.bridge.answeredModel != nil {
+			c.answeredModel = c.bridge.answeredModel(body)
 		}
 		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return err
@@ -1042,6 +1102,9 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 func (c *call) apiBase() string {
 	if c.refused {
 		return ""
+	}
+	if c.bridge != nil && c.bridge.logsAPIBase {
+		return c.deployment.APIBase
 	}
 	return cmp.Or(c.endpoint, c.deployment.APIBase)
 }

@@ -2,7 +2,7 @@
 
 軽量 LLM proxy。[LiteLLM Proxy](https://github.com/BerriAI/litellm) の **LLM proxy・ガードレール・コールバック** を Go に移植したもので、LiteLLM の `config.yaml` をそのまま（対応範囲内で）読めます。
 
-- **LLM proxy**: OpenAI Responses API と Anthropic Messages API をプロバイダ（OpenAI・Anthropic・AWS Bedrock）へ転送します。
+- **LLM proxy**: OpenAI Responses API と Anthropic Messages API をプロバイダ（OpenAI・Anthropic・AWS Bedrock・Azure OpenAI）へ転送します。
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と、AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 
@@ -94,8 +94,8 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 
 呼び出しのコストを LiteLLM の `completion_cost` と同じ計算で求め、コールバックのログ（StandardLoggingPayload の `response_cost` と `hidden_params.response_cost`）に記録します。さらに、クライアントがヘッダで指定した「コストキー」の単位でコストを集計し、上限を超えた単位の呼び出しを止めます。
 
-- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎週（月曜）、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
-- **コストマップの上書き**: `general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
+- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock / Azure の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎週（月曜）、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **コストマップの上書き**: `general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse` / `azure`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
 
   ```yaml
   general_settings:
@@ -248,11 +248,11 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 - `os.environ/NAME` は環境変数 NAME の値に置き換わります（未設定はエラー）。数値（`timeout` など）や真偽値（`default_on` など）の項目にも書けます。置き換えるのは値だけで、マッピングのキーは置き換えません。
 - リスト項目（`master_key`、`callbacks`、`success_callback`、`failure_callback`）はカンマ区切りの文字列も受け付けるので、`master_key: os.environ/MASTER_KEYS`（`MASTER_KEYS=sk-a,sk-b`）のように 1 つの環境変数で複数の値を渡せます。
 - `master_key` がなければ `LITELLM_MASTER_KEY`（カンマ区切り可）を使います。`master_key` や `LITELLM_MASTER_KEY` を書いたのに中身が空（空の環境変数など）のときは、全員を通す「master key なし」として扱わず起動時にエラーにします。
-- 対応していない設定は起動時に警告します。ただし、アクセスを制限する `general_settings`（`allowed_ips`、`custom_auth`、`enable_jwt_auth`、`litellm_jwtauth`、`enable_oauth2_auth`、`allowed_routes`、`admin_only_routes`、`role_permissions`）は、無視すると締め出すはずの呼び出しを通してしまうため起動時にエラーにします。`model_list` と `guardrails` の各項目の知らないキー（`model_nme` のような綴り間違い）もエラーです。`model_list` は `openai/...`、`anthropic/...`、`bedrock/...`（Claude のみ。下記）です。
+- 対応していない設定は起動時に警告します。ただし、アクセスを制限する `general_settings`（`allowed_ips`、`custom_auth`、`enable_jwt_auth`、`litellm_jwtauth`、`enable_oauth2_auth`、`allowed_routes`、`admin_only_routes`、`role_permissions`）は、無視すると締め出すはずの呼び出しを通してしまうため起動時にエラーにします。`model_list` と `guardrails` の各項目の知らないキー（`model_nme` のような綴り間違い）もエラーです。`model_list` は `openai/...`、`anthropic/...`、`bedrock/...`（下記）、`azure/<デプロイメント名>`（下記）です。
 - `timeout`（秒）は LiteLLM と同じく、応答ヘッダが届くまでと、本文の読み取り 1 回ごとの上限です。呼び出し全体の上限ではないため、少しずつ届く長いストリームは途中で切れません。`stream_timeout` を書くと、ストリームではそちらを使います。`timeout` のないデプロイメントは `litellm_settings.request_timeout`、なければ環境変数 `REQUEST_TIMEOUT`、なければ 600 秒です。
 - ストリームの途中で上流の接続が切れたり、`timeout` を超えて何も届かなくなったりしたときは、LiteLLM と同じく、クライアントの API のエラーイベントでストリームを終えます（Messages API は `error` イベント、Responses API は `response.failed`。タイムアウトは `request_timeout`、それ以外は `server_error` / `api_error`）。
 - 上流がストリームの中でエラーを返したとき（Messages API の `error` イベント、Responses API の `response.failed` / `error`）は、クライアントの形式で流したうえで、コールバックには失敗として記録します。LiteLLM は Anthropic のストリームをそのまま流すときだけ成功として記録しますが、meteor-llm はどの経路でも失敗にそろえます。
-- `api_key` のないデプロイメントは、LiteLLM と同じく環境変数 `OPENAI_API_KEY`（`openai/...`）/ `ANTHROPIC_API_KEY`（`anthropic/...`）のキーを使います。空白だけのキーは未設定として扱います。
+- `api_key` のないデプロイメントは、LiteLLM と同じく環境変数 `OPENAI_API_KEY`（`openai/...`）/ `ANTHROPIC_API_KEY`（`anthropic/...`）/ `AZURE_OPENAI_API_KEY`・`AZURE_API_KEY`（`azure/...`）のキーを使います。空白だけのキーは未設定として扱います。
 
 ### ルーター
 
@@ -342,6 +342,37 @@ model_list:
 - まだ対応していないもの（400 を返します）: `count_tokens`、`invoke/` 経路の Claude 以外のモデル（Titan・Llama など。LiteLLM はモデルごとの InvokeModel 形式に変換します）と `invoke/` 経路への Responses API、Bedrock の OpenAI 互換の Responses API（`openai.gpt-oss` など、LiteLLM が bedrock-runtime の `/openai/v1/responses` に送るモデル）、Claude Platform（`claude_platform/`）と bedrock-mantle（`mantle/`）、Converse の `guardrailConfig`、URL で渡した画像・文書・動画（`http(s)://` は LiteLLM がダウンロードして埋め込みますが、meteor-llm は外部へ取りに行きません。base64 で渡してください。`s3://` も未対応です）。
 - Converse での LiteLLM との違い: ストリームに対応しないモデルで LiteLLM が行う疑似ストリーム（fake stream）はせず、ConverseStream を呼びます。`/v1/models` のコンテキスト長は LiteLLM のモデル情報を移植していないため返しません。Messages API では `context_management` のポリフィル、`message_start` の入力トークンの見積もり、advisor ツールと MCP ゲートウェイのツールを移植していません。一覧は `pkg/domain/translate/converse/doc.go`・`pkg/domain/translate/messageschat/doc.go`・`test/compat/known_test.go` にあります。
 - InvokeModel での LiteLLM との違い: `cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
+
+### Azure OpenAI
+
+`azure/<デプロイメント名>` へは、LiteLLM と同じ経路で、素の HTTP で送ります（Microsoft Entra ID のトークンだけ Azure SDK の `azidentity` で取ります）。
+
+| クライアントの API | 送り先 |
+| --- | --- |
+| Responses API（`/v1/responses`、保存した応答の取得・削除・キャンセル・`input_items`） | Azure の Responses API（OpenAI と同じくボディはそのまま。Azure が拒否するもの（入力アイテムの `status` など）だけ LiteLLM と同じく外します） |
+| Messages API（`/v1/messages`） | 既定は Azure の Chat Completions（LiteLLM の Messages → Chat Completions アダプタ → Azure の Chat Completions 変換。`pkg/domain/translate/messageschat` と `pkg/domain/translate/azurechat`）。`messages_api: responses` で Responses API（LiteLLM が OpenAI に使う Messages → Responses ブリッジ）に切り替えられます |
+
+```yaml
+model_list:
+  - model_name: gpt-azure
+    litellm_params:
+      model: azure/my-gpt-4o-deployment      # Azure のデプロイメント名
+      api_base: https://my-resource.openai.azure.com
+      api_key: os.environ/AZURE_API_KEY
+      api_version: 2025-04-01-preview        # 省略時は LiteLLM の既定
+      # messages_api: responses              # /v1/messages を Responses API へ（既定 chat_completions）
+    model_info:
+      base_model: azure/gpt-4o               # デプロイメント名からモデルが分からないとき（パラメータの判定とコスト）
+```
+
+- 送り先: `api_base`（なければ `AZURE_API_BASE`）が必須です。Chat Completions は、`api_version` が日付の版なら `<api_base>/openai/deployments/<デプロイメント名>/chat/completions?api-version=<版>`、`preview` / `latest` / `v1`（と `none`、`/openai/v1` で終わる `api_base` で `api_version` なし、Foundry プロジェクトの v1）なら `<リソース>/openai/v1/chat/completions` です。`api_version` がなければ `AZURE_API_VERSION`、なければ `2025-02-01-preview`。Responses API は LiteLLM の `AzureOpenAIResponsesAPIConfig` と同じく、`responses_api_version`、v1 API（`preview`）への読み替え、`/openai/v1/responses` を決めます。
+- 認証: `api_key`（なければ `AZURE_OPENAI_API_KEY`、`AZURE_API_KEY`）、`azure_ad_token`（`AZURE_AD_TOKEN`）、サービスプリンシパル（`tenant_id` / `client_id` / `client_secret`、`AZURE_TENANT_ID` などの環境変数）、`litellm_settings.enable_azure_ad_token_refresh: true` で `DefaultAzureCredential`（環境変数・ワークロード ID・マネージド ID・Azure CLI）。トークンのスコープは `azure_scope`（`AZURE_SCOPE`、既定 `https://cognitiveservices.azure.com/.default`）。ヘッダは LiteLLM が使う openai SDK のクライアントと同じです（日付の版の Chat Completions は `api-key` と Bearer、v1 API は Bearer、Responses API は `api-key`。`azure_ad_token` があれば日付の版では Bearer のトークン）。`extra_headers` の `api-key` はそのまま使います。Microsoft Entra ID がトークンを拒否したとき（AADSTS のコード）は LiteLLM と同じく 401 です。
+- モデルの判定: Chat Completions のパラメータは、LiteLLM と同じく `base_model`（なければデプロイメント名）から o シリーズ（`o1`・`o3`・`o4`、`o_series/`）、GPT-5 の推論モデル（`gpt5_series/`）、それ以外を判定して変換します（`max_tokens` → `max_completion_tokens`、推論モデルの `temperature`、`reasoning_effort` の上限、api-version による `tool_choice` / `response_format` の可否など）。受け付けないパラメータは LiteLLM と同じく 400（`UnsupportedParamsError`）で、`drop_params` で外せます。`o_series/` と `gpt5_series/` は送るデプロイメント名からは外します。
+- 応答・エラー: Chat Completions の応答（`content_filter_results`・`prompt_filter_results` を含む）とストリームは Messages API の形にして返します。エラーは LiteLLM の `_map_azure_exception` と同じクラスと文面（`litellm.BadRequestError: AzureException BadRequestError - ...`、コンテンツフィルタは `ContentPolicyViolationError`、`context_length_exceeded` は `ContextWindowExceededError`）です。Responses API のエラーは LiteLLM の proxy と同じく、ステータスを code に、Azure の code を `provider_specific_fields` にした OpenAI のエラーで返します。
+- コスト: LiteLLM と同じく Azure が応答で名乗ったモデル（`gpt-4.1-2025-04-14` など）の `azure/` の行で計算します（`base_model` があればそちら）。ログの `api_base` は Chat Completions では `api_base` のまま（LiteLLM と同じ）です。
+- LiteLLM との違い: `azure/responses/<デプロイメント>` の Messages API は Responses API へ送りますが、LiteLLM は Chat Completions 変換の後に Responses API へブリッジするため、上流のボディ（`include`）とストリームの `message_delta` が少し違います。Messages API の呼び出しのログの usage は、変換後の Messages API の usage から作ります（LiteLLM は Azure の usage にトークンの内訳がなければ null）。ほかの違いは `pkg/domain/translate/azurechat` のパッケージ文書にあります。
+- まだ対応していないもの: `count_tokens`（400）、`azure_ad_token` の `oidc/` と `azure_username` / `azure_password`（起動時にエラー）、Azure AI Foundry のモデル（`azure_ai/`）。
+- 実機テストはありません（無料の API キーがなく、個人と組織でデプロイメントの形も違うため）。代わりに、LiteLLM 自身を公式イメージで動かして作った期待値（送る URL・ヘッダ・ボディと返す応答・エラー）と、`mise run test:compat` での LiteLLM との突き合わせで確かめています。
 
 ### ガードレール
 

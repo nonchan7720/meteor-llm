@@ -1,0 +1,1264 @@
+[
+ {
+  "name": "text",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "Hello!",
+      "refusal": null,
+      "annotations": []
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "Hello!",
+       "role": "assistant",
+       "annotations": []
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "tool_calls",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       },
+       {
+        "id": "call_2",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Oslo\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\":\"Paris\"}",
+          "name": "get_weather"
+         },
+         "id": "call_1",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{\"city\":\"Oslo\"}",
+          "name": "get_weather"
+         },
+         "id": "call_2",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "refusal",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "refusal": "I can't."
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "refusal": "I can't."
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "length",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "length",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "Hel"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "length",
+      "index": 0,
+      "message": {
+       "content": "Hel",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "content_filter",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "content_filter",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": null
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "content_filter",
+      "index": 0,
+      "message": {
+       "role": "assistant"
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "usage_details",
+  "deployment": "gpt-5-mini",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-5-mini-2025-08-07",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 2000,
+    "completion_tokens": 300,
+    "total_tokens": 2300,
+    "prompt_tokens_details": {
+     "cached_tokens": 1024,
+     "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 256,
+     "audio_tokens": 0,
+     "accepted_prediction_tokens": 0,
+     "rejected_prediction_tokens": 0
+    }
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "ok",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 300,
+     "prompt_tokens": 2000,
+     "total_tokens": 2300,
+     "completion_tokens_details": {
+      "accepted_prediction_tokens": 0,
+      "audio_tokens": 0,
+      "reasoning_tokens": 256,
+      "rejected_prediction_tokens": 0
+     },
+     "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cached_tokens": 1024
+     }
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "no_usage",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-azure-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "prompt_filter_results": [
+    {
+     "prompt_index": 0,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     }
+    }
+   ],
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "content_filter_results": {
+      "hate": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "self_harm": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "sexual": {
+       "filtered": false,
+       "severity": "safe"
+      },
+      "violence": {
+       "filtered": false,
+       "severity": "safe"
+      }
+     },
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     }
+    }
+   ]
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-azure-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {
+       "content_filter_results": {
+        "hate": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "self_harm": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "sexual": {
+         "filtered": false,
+         "severity": "safe"
+        },
+        "violence": {
+         "filtered": false,
+         "severity": "safe"
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 0,
+     "prompt_tokens": 0,
+     "total_tokens": 0
+    },
+    "prompt_filter_results": [
+     {
+      "prompt_index": 0,
+      "content_filter_results": {
+       "hate": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "self_harm": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "sexual": {
+        "filtered": false,
+        "severity": "safe"
+       },
+       "violence": {
+        "filtered": false,
+        "severity": "safe"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "error/400/content_filter",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "content_filter",
+    "message": "The response was filtered",
+    "param": "prompt",
+    "status": 400,
+    "innererror": {
+     "code": "ResponsibleAIPolicyViolation",
+     "content_filter_result": {
+      "hate": {
+       "filtered": true,
+       "severity": "high"
+      }
+     }
+    }
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: The response was filtered"
+   }
+  }
+ },
+ {
+  "name": "error/400/context_length_exceeded",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "context_length_exceeded",
+    "message": "This model's maximum context length is 8192 tokens.",
+    "param": "messages",
+    "type": "invalid_request_error"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContextWindowExceededError",
+    "status": 400,
+    "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: AzureException ContextWindowExceededError - This model's maximum context length is 8192 tokens."
+   }
+  }
+ },
+ {
+  "name": "error/400/BadRequest",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "BadRequest",
+    "message": "Unsupported parameter: 'max_tokens'",
+    "param": "max_tokens",
+    "type": "invalid_request_error"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: AzureException BadRequestError - Unsupported parameter: 'max_tokens'"
+   }
+  }
+ },
+ {
+  "name": "error/401/401",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "401",
+    "message": "Access denied due to invalid subscription key or wrong API endpoint."
+   }
+  },
+  "status": 401,
+  "want": {
+   "error": {
+    "class": "AuthenticationError",
+    "status": 401,
+    "message": "litellm.AuthenticationError: AzureException AuthenticationError - Access denied due to invalid subscription key or wrong API endpoint."
+   }
+  }
+ },
+ {
+  "name": "error/404/DeploymentNotFound",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "DeploymentNotFound",
+    "message": "The API deployment for this resource does not exist."
+   }
+  },
+  "status": 404,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 404,
+    "message": "litellm.NotFoundError: AzureException NotFoundError - The API deployment for this resource does not exist."
+   }
+  }
+ },
+ {
+  "name": "error/429/429",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "429",
+    "message": "Requests to the ChatCompletions_Create Operation have exceeded call rate limit."
+   }
+  },
+  "status": 429,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: AzureException RateLimitError - Requests to the ChatCompletions_Create Operation have exceeded call rate limit."
+   }
+  }
+ },
+ {
+  "name": "error/500/InternalServerError",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "InternalServerError",
+    "message": "Internal server error"
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: AzureException Internal server error - Internal server error"
+   }
+  }
+ },
+ {
+  "name": "error/503/ServiceUnavailable",
+  "deployment": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "ServiceUnavailable",
+    "message": "The service is temporarily unavailable."
+   }
+  },
+  "status": 503,
+  "want": {
+   "error": {
+    "class": "ServiceUnavailableError",
+    "status": 503,
+    "message": "litellm.ServiceUnavailableError: AzureException ServiceUnavailableError - The service is temporarily unavailable."
+   }
+  }
+ }
+]

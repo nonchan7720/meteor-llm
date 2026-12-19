@@ -65,7 +65,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 		Method:     in.Method,
 		Path:       "/responses/" + original + in.Suffix,
 		Query:      in.Query,
-		Header:     forwardHeaders(dep.Provider, in.Header),
+		Header:     forwardHeaders(dep.API(in.CallType), in.Header),
 	})
 	if err != nil {
 		return err
@@ -102,7 +102,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
 		if dep, ok := s.deployments.FindByID(d.ModelID); ok {
-			if dep.Provider != llm.ProviderOpenAI {
+			if !dep.StoresResponses() {
 				// a response translated from another API: nothing stores it
 				return llm.Deployment{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
 					Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}

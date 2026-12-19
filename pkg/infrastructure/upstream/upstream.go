@@ -23,6 +23,7 @@ const (
 type Gateway struct {
 	client  *http.Client
 	bedrock bedrockClients
+	azure   azureTokens
 }
 
 var _ llm.Gateway = (*Gateway)(nil)
@@ -48,7 +49,26 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 	if req.Body != nil {
 		body = bytes.NewReader(req.Body)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, req.Method, URL(req.Deployment, req.Path, req.Query), body)
+	target, logged := URL(req.Deployment, req.Path, req.Query), URL(req.Deployment, req.Path, "")
+	azureChat := req.Deployment.Provider == llm.ProviderAzure && req.Path == llm.AzureChatPath
+	switch {
+	case azureChat:
+		model := azureChatModel(req.Body, req.Deployment)
+		var err error
+		if target, err = AzureChatURL(req.Deployment, model, req.Query); err != nil {
+			idle.cancel()
+			return nil, err
+		}
+		logged, _ = AzureChatURL(req.Deployment, model, "")
+	case req.Deployment.Provider == llm.ProviderAzure:
+		var err error
+		if target, err = AzureURL(req.Deployment, req.Path, req.Query); err != nil {
+			idle.cancel()
+			return nil, err
+		}
+		logged, _ = AzureURL(req.Deployment, req.Path, "")
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, req.Method, target, body)
 	if err != nil {
 		idle.cancel()
 		return nil, err
@@ -61,9 +81,24 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 	if req.Body != nil {
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
-	setAuth(httpReq.Header, req.Deployment)
-	for k, v := range req.Deployment.ExtraHeaders {
-		httpReq.Header.Set(k, v)
+	if req.Deployment.Provider == llm.ProviderAzure {
+		// the deployment's extra_headers come first: an api-key among them is the call's credential,
+		// as LiteLLM keeps one it is given
+		setExtraHeaders(httpReq.Header, req.Deployment)
+		auth := g.azureAuth
+		if azureChat {
+			auth = func(ctx context.Context, h http.Header, d llm.Deployment) error {
+				_, v1 := azureChatAPIVersion(azureBasePath(d.APIBase), d.Azure)
+				return g.azureChatAuth(ctx, h, d, v1)
+			}
+		}
+		if err := auth(ctx, httpReq.Header, req.Deployment); err != nil {
+			idle.cancel()
+			return nil, err
+		}
+	} else {
+		setAuth(httpReq.Header, req.Deployment)
+		setExtraHeaders(httpReq.Header, req.Deployment)
 	}
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
@@ -77,8 +112,14 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		StatusCode: resp.StatusCode,
 		Header:     resp.Header,
 		Body:       newReadErrorBody(resp.Body, idle),
-		URL:        URL(req.Deployment, req.Path, ""),
+		URL:        logged,
 	}, nil
+}
+
+func setExtraHeaders(h http.Header, d llm.Deployment) {
+	for k, v := range d.ExtraHeaders {
+		h.Set(k, v)
+	}
 }
 
 func setAuth(h http.Header, d llm.Deployment) {

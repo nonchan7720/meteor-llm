@@ -29,7 +29,19 @@ const (
 	// ProviderBedrockConverse is Bedrock's Converse API: never a deployment's provider, the API a
 	// Bedrock deployment's call is sent in.
 	ProviderBedrockConverse Provider = "bedrock_converse"
+	// ProviderAzure is Azure OpenAI (LiteLLM's azure provider): its calls are sent in the API
+	// Deployment.API names (the OpenAI Responses API, or ProviderAzureChat's), at the URL and with
+	// the credentials of an Azure resource (see Azure).
+	ProviderAzure Provider = "azure"
+	// ProviderAzureChat is Azure OpenAI's Chat Completions API: never a deployment's provider, the
+	// API an Azure deployment's Messages API call is sent in, as LiteLLM's /v1/messages adapter
+	// sends it (see Azure.MessagesAPI).
+	ProviderAzureChat Provider = "azure_chat"
 )
+
+// AzureChatPath is the path of a call in Azure OpenAI's Chat Completions API: the gateway sends it
+// to the deployment's chat/completions URL.
+const AzureChatPath = "/chat/completions"
 
 // BedrockConversePath is the path of a call in Bedrock's Converse API (its body a Converse request,
 // "stream" naming ConverseStream): the gateway sends it to the deployment's model.
@@ -69,6 +81,8 @@ type Deployment struct {
 	DropParams DropParams
 	// AWS are the AWS settings of a Bedrock deployment.
 	AWS AWS
+	// Azure are the Azure settings of an Azure OpenAI deployment.
+	Azure Azure
 	// Routing is how the router weighs and treats the deployment within its group.
 	Routing Routing
 	// BaseModel is the model the deployment serves, when its name does not say (model_info's
@@ -138,6 +152,66 @@ type AWS struct {
 	RuntimeEndpoint string
 }
 
+// Azure are LiteLLM's Azure parameters of a deployment (litellm_params, else their environment
+// variables, as the config resolves them). The deployment's APIKey is sent as the api-key header;
+// without one, the call authenticates with a Microsoft Entra ID token, as LiteLLM's
+// get_azure_ad_token takes it: from the client credentials (TenantID, ClientID, ClientSecret), else
+// ADToken, else DefaultAzureCredential when TokenRefresh is set.
+type Azure struct {
+	// APIVersion is api_version: the api-version of the call, which LiteLLM resolves for each API
+	// (see pkg/infrastructure/upstream's AzureURL); empty for LiteLLM's default.
+	APIVersion string
+	// EnvAPIVersion is AZURE_API_VERSION, which LiteLLM reads for a Chat Completions call when the
+	// deployment has no api_version (and not for the Responses API).
+	EnvAPIVersion string
+	// ResponsesAPIVersion is responses_api_version: the api-version the Responses API is sent with,
+	// whatever APIVersion says.
+	ResponsesAPIVersion string
+	// ADToken is azure_ad_token (AZURE_AD_TOKEN): a Microsoft Entra ID token sent as it is.
+	ADToken string
+	// TenantID, ClientID and ClientSecret are tenant_id, client_id and client_secret
+	// (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET): a service principal whose tokens are
+	// requested from Microsoft Entra ID.
+	TenantID, ClientID, ClientSecret string
+	// Scope is azure_scope (AZURE_SCOPE): the scope tokens are requested for.
+	Scope string
+	// TokenRefresh is litellm_settings.enable_azure_ad_token_refresh: a deployment with no other
+	// credential gets its tokens from DefaultAzureCredential (environment, workload identity,
+	// managed identity, Azure CLI, ...).
+	TokenRefresh bool
+	// MessagesAPI is messages_api: the API the deployment's Messages API calls are sent in,
+	// AzureMessagesChat (LiteLLM's) when it is empty.
+	MessagesAPI AzureMessagesAPI
+}
+
+// AzureMessagesAPI is an API an Azure deployment's Messages API calls are sent in.
+type AzureMessagesAPI string
+
+const (
+	// AzureMessagesChat sends them to Azure's Chat Completions through LiteLLM's /v1/messages
+	// adapter, as LiteLLM does (azure is none of its RESPONSES_API_PROVIDERS).
+	AzureMessagesChat AzureMessagesAPI = "chat_completions"
+	// AzureMessagesResponses sends them to Azure's Responses API, as LiteLLM sends them to OpenAI.
+	AzureMessagesResponses AzureMessagesAPI = "responses"
+)
+
+// DefaultAzureScope is the scope Microsoft Entra ID tokens are requested for when the deployment
+// names none, as LiteLLM's.
+const DefaultAzureScope = "https://cognitiveservices.azure.com/.default"
+
+// azureRoutes are LiteLLM's routing prefixes of an Azure model, not part of the deployment name
+// (AzureOpenAIResponsesAPIConfig.get_stripped_model_name).
+var azureRoutes = []string{"responses/", "o_series/", "azure_ai/", "gpt5_series/"}
+
+// AzureDeploymentName is the deployment name an Azure model is sent as: the model without LiteLLM's
+// routing prefixes.
+func AzureDeploymentName(model string) string {
+	for _, p := range azureRoutes {
+		model = strings.ReplaceAll(model, p, "")
+	}
+	return model
+}
+
 // API is the API a call of the type is sent to the deployment in, "" for one this proxy cannot send
 // it. A Bedrock deployment follows LiteLLM's routing: the Messages API of a model whose id names
 // Claude goes through InvokeModel in the Messages API's own format (AmazonAnthropicClaudeMessagesConfig);
@@ -146,6 +220,16 @@ type AWS struct {
 // models other than Claude, its OpenAI Chat Completions and Responses, the Claude Platform,
 // bedrock-mantle) are not served.
 func (d Deployment) API(ct hook.CallType) Provider {
+	if d.Provider == ProviderAzure {
+		// the Responses API is Azure's own; LiteLLM sends the Messages API to its Chat Completions,
+		// unless the deployment asks for the Responses API, or its model is routed to it
+		// ("responses/", which litellm.completion bridges to the Responses API)
+		if ct == hook.CallTypeAnthropicMessages && d.Azure.MessagesAPI != AzureMessagesResponses &&
+			!strings.HasPrefix(d.UpstreamModel, "responses/") {
+			return ProviderAzureChat
+		}
+		return ProviderOpenAI
+	}
 	if d.Provider != ProviderBedrock {
 		return d.Provider
 	}
@@ -179,6 +263,12 @@ func (d Deployment) Serves(ct hook.CallType) bool {
 		return d.API(ct) != ""
 	}
 	return true
+}
+
+// StoresResponses reports whether the deployment keeps the responses it makes, for the calls on a
+// stored response (GET, DELETE, cancel, input_items): a deployment of the Responses API itself.
+func (d Deployment) StoresResponses() bool {
+	return d.Provider == ProviderOpenAI || d.Provider == ProviderAzure
 }
 
 // Deployments are the configured deployments, in config order.

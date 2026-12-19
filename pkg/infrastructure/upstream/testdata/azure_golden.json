@@ -1,0 +1,2256 @@
+{
+ "urls": [
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/responses?api-version=2024-10-21",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.openai.azure.com/openai/v1?api-version=preview",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.openai.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.openai.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.openai.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.openai.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=latest",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=v1",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://res.cognitiveservices.azure.com",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.cognitiveservices.azure.com/openai/v1/responses?api-version=preview",
+   "get": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://res.cognitiveservices.azure.com/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses",
+   "get": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "delete": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1",
+   "cancel": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://res.services.ai.azure.com/api/projects/proj/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=latest",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=v1",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/responses?api-version=2025-03-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://gateway.example.com/azure/openai/responses?api-version=2025-04-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure/openai",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=latest",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=latest",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=latest",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=latest",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=latest"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=v1",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=v1",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=v1",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=v1",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=v1"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/responses?team=a&api-version=2025-04-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-04-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-04-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?team=a&api-version=2025-04-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?team=a&api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/responses?team=a&api-version=2025-03-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-03-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-03-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?team=a&api-version=2025-03-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?team=a&api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "https://gateway.example.com/azure/openai/responses?team=a&api-version=2025-04-01-preview",
+   "get": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-04-01-preview",
+   "delete": "https://gateway.example.com/azure/openai/responses/resp_1?team=a&api-version=2025-04-01-preview",
+   "cancel": "https://gateway.example.com/azure/openai/responses/resp_1/cancel?team=a&api-version=2025-04-01-preview",
+   "input_items": "https://gateway.example.com/azure/openai/responses/resp_1/input_items?team=a&api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "https://gateway.example.com/azure?team=a",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "https://gateway.example.com/azure/openai/v1/responses?team=a&api-version=preview",
+   "get": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "delete": "https://gateway.example.com/azure/openai/v1/responses/resp_1?team=a&api-version=preview",
+   "cancel": "https://gateway.example.com/azure/openai/v1/responses/resp_1/cancel?team=a&api-version=preview",
+   "input_items": "https://gateway.example.com/azure/openai/v1/responses/resp_1/input_items?team=a&api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "preview",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "latest",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=latest",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=latest",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=latest",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=latest",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=latest"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "v1",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=v1",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=v1",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=v1",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=v1",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=v1"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "none",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "None",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2025-04-01-preview",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/responses?api-version=2025-04-01-preview",
+   "get": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "http://127.0.0.1:8080/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "http://127.0.0.1:8080/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2025-03-01-preview",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/responses?api-version=2025-03-01-preview",
+   "get": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "delete": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-03-01-preview",
+   "cancel": "http://127.0.0.1:8080/openai/responses/resp_1/cancel?api-version=2025-03-01-preview",
+   "input_items": "http://127.0.0.1:8080/openai/responses/resp_1/input_items?api-version=2025-03-01-preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2025-02-01-preview",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2024-10-21",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2025-04-01",
+   "responses_api_version": "",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "",
+   "responses_api_version": "2025-04-01-preview",
+   "url": "http://127.0.0.1:8080/openai/responses?api-version=2025-04-01-preview",
+   "get": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "delete": "http://127.0.0.1:8080/openai/responses/resp_1?api-version=2025-04-01-preview",
+   "cancel": "http://127.0.0.1:8080/openai/responses/resp_1/cancel?api-version=2025-04-01-preview",
+   "input_items": "http://127.0.0.1:8080/openai/responses/resp_1/input_items?api-version=2025-04-01-preview"
+  },
+  {
+   "api_base": "http://127.0.0.1:8080",
+   "api_version": "2024-10-21",
+   "responses_api_version": "preview",
+   "url": "http://127.0.0.1:8080/openai/v1/responses?api-version=preview",
+   "get": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "delete": "http://127.0.0.1:8080/openai/v1/responses/resp_1?api-version=preview",
+   "cancel": "http://127.0.0.1:8080/openai/v1/responses/resp_1/cancel?api-version=preview",
+   "input_items": "http://127.0.0.1:8080/openai/v1/responses/resp_1/input_items?api-version=preview"
+  }
+ ],
+ "auth": [
+  {
+   "api_key": "sk-az",
+   "azure_ad_token": "",
+   "extra_headers": {},
+   "headers": {
+    "api-key": "sk-az"
+   }
+  },
+  {
+   "api_key": "",
+   "azure_ad_token": "ey-token",
+   "extra_headers": {},
+   "headers": {
+    "authorization": "Bearer ey-token"
+   }
+  },
+  {
+   "api_key": "sk-az",
+   "azure_ad_token": "ey-token",
+   "extra_headers": {},
+   "headers": {
+    "api-key": "sk-az"
+   }
+  },
+  {
+   "api_key": "sk-az",
+   "azure_ad_token": "",
+   "extra_headers": {
+    "api-key": "sk-extra"
+   },
+   "headers": {
+    "api-key": "sk-extra"
+   }
+  },
+  {
+   "api_key": "",
+   "azure_ad_token": "",
+   "extra_headers": {},
+   "headers": {}
+  }
+ ]
+}

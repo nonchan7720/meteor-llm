@@ -34,6 +34,16 @@ type bridge struct {
 	// reportedTotal, if set, is the total of tokens the upstream's response reports, which LiteLLM
 	// logs and the client's response does not carry.
 	reportedTotal func(resp map[string]any) int
+	// answeredModel, if set, is the model the upstream's response names, which the call is priced
+	// by (the translated response names the client's model); a stream of the bridge tells it as an
+	// answeredModeler.
+	answeredModel func(resp map[string]any) string
+	// logsAPIBase is whether the call's log names the deployment's api_base, as LiteLLM logs it,
+	// rather than the URL the call was sent to.
+	logsAPIBase bool
+	// bind, if set, is the bridge for a deployment: the translation depends on the deployment's
+	// settings, not only on its model.
+	bind func(d llm.Deployment) *bridge
 }
 
 // answeredRequest are the options a request that was answered is translated again with, to read its
@@ -57,6 +67,9 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 		},
 		// LiteLLM's Messages to Chat Completions adapter, then its Bedrock Converse transformation
 		llm.ProviderBedrockConverse: messagesConverse,
+		// LiteLLM's Messages to Chat Completions adapter, then its Azure Chat Completions
+		// transformation
+		llm.ProviderAzureChat: messagesAzureChat,
 	},
 	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
 	hook.CallTypeResponses: {
