@@ -7,10 +7,10 @@ on:
   # CI runs when it is marked ready for review, and on each push after that.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # the live tests depend on free providers: run them daily too, to notice when one goes away (only
+  # the live tests depend on free providers: run them weekly too (Sundays), to notice when one goes away (only
   # the live job runs then, and a test the upstream fails is a failure, not a skip)
   schedule:
-    - cron: "17 21 * * *"
+    - cron: "17 21 * * 0"
   workflow_dispatch:
 
 permissions:

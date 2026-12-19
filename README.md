@@ -92,7 +92,7 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 
 呼び出しのコストを LiteLLM の `completion_cost` と同じ計算で求め、コールバックのログ（StandardLoggingPayload の `response_cost` と `hidden_params.response_cost`）に記録します。さらに、クライアントがヘッダで指定した「コストキー」の単位でコストを集計し、上限を超えた単位の呼び出しを止めます。
 
-- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎日、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎週（月曜）、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
 - **コストマップの上書き**: `general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
 
   ```yaml
@@ -398,17 +398,17 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 - `LITELLM_VERSION`: 価格の計算を移植した LiteLLM の版。ゴールデンはこの版のコード（PyPI の wheel を、`LITELLM_RESOLVED_AT` 時点の依存で入れたもの）で計算します。`test/compat` の LiteLLM のイメージも同じ版です。
 - `LITELLM_COST_MAP_REF` / `LITELLM_COST_MAP_SHA256`: コストマップ（`model_prices_and_context_window.json`）を取る LiteLLM のコミットと、そのファイルの SHA-256。ゴールデンの計算と `test/compat` の LiteLLM（同梱のコストマップの代わりにマウントする）も、このコストマップを使います。
 
-毎日の `cost-map` workflow が `mise run gen:cost:update` を実行し、LiteLLM の main のコストマップから作り直します。同梱の `model_prices_gen.json` かゴールデンと違えば（同梱していないモデルの行だけが変わったときは、ピンも動かしません）、作り直したものを `chore/litellm-cost-map` ブランチに push して PR を作ります（開いた PR があれば更新します）。PR を作るには、リポジトリの設定で GitHub Actions による PR の作成を許可するか、PR を作れるトークンを secret `COST_MAP_TOKEN` に入れてください。既定の `GITHUB_TOKEN` で作った PR では、GitHub は CI を起動しません。そのため workflow の中で `go test ./pkg/domain/cost/...` を実行し、その結果を PR の本文に書きます。`COST_MAP_TOKEN` があれば、通常の PR と同じく CI が走ります。`litellm.env` やゴールデンのケースを変えた PR では、`mise run gen:cost:check` で、ファイルが LiteLLM から作ったものと同じかを確かめます。LiteLLM の版を上げるときは、`LITELLM_VERSION` と `test/compat/harness_test.go` のイメージの digest を一緒に変えます。
+毎週（月曜）の `cost-map` workflow が `mise run gen:cost:update` を実行し、LiteLLM の main のコストマップから作り直します。同梱の `model_prices_gen.json` かゴールデンと違えば（同梱していないモデルの行だけが変わったときは、ピンも動かしません）、作り直したものを `chore/litellm-cost-map` ブランチに push して PR を作ります（開いた PR があれば更新します）。PR を作るには、リポジトリの設定で GitHub Actions による PR の作成を許可するか、PR を作れるトークンを secret `COST_MAP_TOKEN` に入れてください。既定の `GITHUB_TOKEN` で作った PR では、GitHub は CI を起動しません。そのため workflow の中で `go test ./pkg/domain/cost/...` を実行し、その結果を PR の本文に書きます。`COST_MAP_TOKEN` があれば、通常の PR と同じく CI が走ります。`litellm.env` やゴールデンのケースを変えた PR では、`mise run gen:cost:check` で、ファイルが LiteLLM から作ったものと同じかを確かめます。LiteLLM の版を上げるときは、`LITELLM_VERSION` と `test/compat/harness_test.go` のイメージの digest を一緒に変えます。
 
 ### 実モデルでの検証
 
-`mise run test:live`（CI の `live` ジョブ。毎日の定期実行もあります）は、本物のモデルに API キーなしで通信して確かめます（`test/live`）。
+`mise run test:live`（CI の `live` ジョブ。毎週日曜の定期実行もあります）は、本物のモデルに API キーなしで通信して確かめます（`test/live`）。
 
 - 上流は [freellmpool](https://pypi.org/project/freellmpool/)（`test/live/pool`、バージョンとハッシュを `uv.lock` で固定）です。無料の LLM プロバイダをまとめて 1 つの OpenAI 互換エンドポイントにします。モデルは既定で `kilo/openrouter/free` で、`METEOR_LIVE_MODEL` で変えられます。
 - meteor-llm を仮想キー付きで起動し、Responses API（通常・ストリーム・ツール呼び出しとその結果を返す 2 往復）と、Messages API を Responses に相互変換する 3 種（通常・ストリーム・ツール）を送ります。generic_api コールバックが仮想キーの alias と user で記録することも確かめます。
 - [Codex CLI](https://github.com/openai/codex)（`test/live/codex`、`package-lock.json` で固定）を meteor-llm に向け、シェルのツールでファイルを読み書きする複数ターンのタスクを実行させ、最後の返答（`--output-last-message`）とできたファイルを確かめます（このプロバイダでは Codex はパッチのツールを出さないため、ファイルはシェルで書かれます）。freellmpool の Responses API は function 型のツールしか受け付けないため、Codex の Web 検索とサブエージェントは無効にしています。
 - Bedrock は [MiniStack](https://github.com/ministackorg/ministack)（AWS エミュレータ、digest で固定したコンテナをテストが起動。`METEOR_LIVE_MINISTACK_URL` で起動済みのものも使えます）に送ります。MiniStack の bedrock-runtime は Claude の InvokeModel と Nova の Converse に決まった文面で答え、本物と同じイベントストリーム形式でストリームを返すので、SigV4 で署名した要求・ストリームの変換・コールバックの記録を毎回同じ結果で確かめられます。インターネットは不要で、`mise run test:bedrock`（`METEOR_LIVE_POOL=off` で freellmpool を起動しない）として `mise run ci` にも入っています。[AWS 公式のエミュレータ](https://aws.amazon.com/jp/blogs/news/test-your-applications-against-aws-locally-with-aws-emulator/)は現時点で bedrock-runtime を持たないため使っていません。
-- 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎日の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
+- 無料のモデルは毎回違う答えを返し、プロバイダが落ちていることもあります。そのため各リクエストは 3 回まで試します。それでも成功しないとき、freellmpool に直接送った単純なリクエストも失敗するなら上流の障害としてテストを skip し（CI では warning を出します）、直接なら成功するのに meteor-llm 経由で失敗するならテストを失敗させます。毎週の定期実行（`METEOR_LIVE_STRICT=true`）は、プロバイダがなくなったことに気づくためのものなので、skip せずに失敗させます。
 
 ### リリース
 
