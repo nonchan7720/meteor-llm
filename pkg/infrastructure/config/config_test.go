@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -523,5 +525,66 @@ general_settings:
 	}
 	if h := (&config.Config{}).SpendHeaders(); h.Keys != "x-meteor-cost-keys" || h.Prefix != "x-meteor-cost-" {
 		t.Errorf("default headers %+v", h)
+	}
+}
+
+// general_settings.cost_map lays rows over the bundled cost map: written in the config, or in a file
+// (JSON, or YAML by its name).
+func TestCostMap(t *testing.T) {
+	priced := func(t *testing.T, cfg *config.Config, model string) float64 {
+		t.Helper()
+		p, ok := cost.Pricer{Map: cfg.CostMap()}.Price(cost.Record{API: cost.ResponsesAPI, Provider: "openai", Models: []string{model},
+			Response: map[string]any{"model": model, "usage": map[string]any{"input_tokens": 1000, "output_tokens": 0}}})
+		if !ok {
+			t.Fatalf("%s is not priced", model)
+		}
+		return p.Cost
+	}
+	dir := t.TempDir()
+	rows := `{"gpt-4o": {"input_cost_per_token": 0.000001}, "my-model": {"litellm_provider": "openai", "input_cost_per_token": 0.000002}}`
+	json := filepath.Join(dir, "prices.json")
+	yml := filepath.Join(dir, "prices.yaml")
+	if err := os.WriteFile(json, []byte(rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(yml, []byte("gpt-4o:\n  input_cost_per_token: 0.000001\nmy-model:\n  litellm_provider: openai\n  input_cost_per_token: 0.000002\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, setting := range map[string]string{
+		"inline": "\n    gpt-4o:\n      input_cost_per_token: 0.000001\n    my-model:\n      litellm_provider: openai\n      input_cost_per_token: 0.000002",
+		"json":   " " + json,
+		"yaml":   " " + yml,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte("general_settings:\n  cost_map:" + setting + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := priced(t, cfg, "gpt-4o"); math.Abs(got-0.001) > 1e-12 {
+				t.Errorf("gpt-4o: %v", got)
+			}
+			if got := priced(t, cfg, "my-model"); math.Abs(got-0.002) > 1e-12 {
+				t.Errorf("my-model: %v", got)
+			}
+		})
+	}
+
+	// without it, the bundled map
+	cfg, err := config.Parse([]byte("general_settings: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CostMap() != cost.Default() {
+		t.Error("not the bundled cost map")
+	}
+	for setting, want := range map[string]string{
+		" " + filepath.Join(dir, "none.json"):             "no such file",
+		"\n    new-model:\n      input_cost_per_token: 1": "needs litellm_provider",
+		" [1]":            "a file's path or rows by model",
+		"\n    gpt-4o: 1": "reading the model cost map",
+	} {
+		if _, err := config.Parse([]byte("general_settings:\n  cost_map:" + setting + "\n")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("cost_map:%s: %v, want %q", setting, err, want)
+		}
 	}
 }

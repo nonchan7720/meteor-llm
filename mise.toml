@@ -60,6 +60,18 @@ description = "Send the Messages API through meteor-llm to Bedrock on MiniStack,
 run = "go test -tags live -count=1 -timeout 10m -run '^TestBedrock' ./test/live/"
 env = { METEOR_LIVE_POOL = "off" }
 
+[tasks."gen:cost"]
+description = "Generate package cost's model cost map and golden cases from LiteLLM, as pkg/domain/cost/testdata/gen/litellm.env pins it (needs uv and the internet)"
+run = "scripts/cost-map.sh"
+
+[tasks."gen:cost:check"]
+description = "Fail if package cost's model cost map or golden cases are not what LiteLLM generates"
+run = "scripts/cost-map.sh --check"
+
+[tasks."gen:cost:update"]
+description = "Pin the model cost map of LiteLLM's main, and generate package cost's from it, when that changes them"
+run = "scripts/cost-map.sh --update"
+
 [tasks.vet]
 description = "go vet"
 run = "go vet ./..."
