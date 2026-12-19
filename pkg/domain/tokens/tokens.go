@@ -40,15 +40,16 @@ func NewCounter(encode func(text string) int) *Counter { return &Counter{encode:
 var errUncountable = errors.New("uncountable content")
 
 // Input is the request's input tokens as LiteLLM's router estimates them for a tpm limit: the text
-// of a Responses call's string input (nothing else of it), the messages of a Messages call (not
-// its system prompt or tools). A request LiteLLM cannot count is 0.
+// of a Responses call's string input (nothing else of it), the messages of a Messages or Chat
+// Completions call (not a Messages call's system prompt, nor the tools). A request LiteLLM cannot
+// count is 0.
 func (c *Counter) Input(ct hook.CallType, body map[string]any) int {
 	switch ct {
 	case hook.CallTypeResponses:
 		if s, ok := body["input"].(string); ok {
 			return c.Count(s)
 		}
-	case hook.CallTypeAnthropicMessages:
+	case hook.CallTypeAnthropicMessages, hook.CallTypeCompletion:
 		messages, ok := body["messages"].([]any)
 		if !ok {
 			return 0

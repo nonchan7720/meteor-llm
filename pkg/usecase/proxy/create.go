@@ -90,6 +90,11 @@ type call struct {
 	reportedTotal int
 	// answeredModel is the model the upstream's translated response named, if the bridge tells it
 	answeredModel string
+	// billStamped is set once the usage chunk of a Chat Completions stream carries the bill
+	// (stampCost); upstreamCost is the cost the provider stated there before, if any, which is what
+	// the call is priced by from then on
+	billStamped  bool
+	upstreamCost any
 	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
 	// once its cost was counted against them
 	scopes  []spend.Scope
@@ -107,6 +112,7 @@ func (s *Proxy) newCall(in CallInput) *call {
 		CallType:  in.CallType,
 		Route:     in.Route,
 		Headers:   in.Header,
+		Host:      in.Host,
 		CallID:    ids.UUID(),
 		Auth:      in.Auth,
 		StartTime: time.Now(),
@@ -396,10 +402,21 @@ func (c *call) parse() error {
 	}
 
 	dep, ok := c.s.deployments.Find(model)
+	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
+		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
+		c.deployment = dep
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
+			Param: "messages", Refused: hook.RefusedBeforeParams,
+			Detail: llm.OpenAIChatPath + ": Missing required parameter: 'messages'."}
+	}
 	if !ok {
 		c.unknownModel = true
-		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError",
-			Detail: fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model)}
+		detail := any(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model))
+		if c.in.CallType == hook.CallTypeCompletion {
+			// the proxy's route refuses it (ProxyModelNotFoundError), naming its endpoint
+			detail = map[string]any{"error": llm.OpenAIChatPath + ": " + detail.(string)}
+		}
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError", Detail: detail}
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
 		// the response id names the deployment that holds the conversation: the call stays on it
@@ -434,7 +451,7 @@ func (c *call) use(d llm.Deployment) error {
 	}
 	c.bridge = b
 	c.deployment = d
-	c.answeredModel = ""
+	c.answeredModel, c.billStamped, c.upstreamCost = "", false, nil
 	return nil
 }
 
@@ -675,7 +692,15 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		if c.bridge.upstreamError != nil {
 			svc.StatusCode, svc.Class, svc.Message = c.bridge.upstreamError(svc.StatusCode, strings.TrimSpace(string(svc.Body)))
 		}
-		svc.Code, svc.Body = svc.ProviderCode(), nil
+		if c.in.CallType == hook.CallTypeCompletion && (c.deployment.Provider == llm.ProviderAzure || c.deployment.Provider == llm.ProviderOpenAI) {
+			// the provider's own Chat Completions API: the openai SDK's error, which the proxy answers
+			// with its param and code (as an Azure error), and logs with the provider's code
+			code := svc.ProviderCode()
+			azureError(svc)
+			svc.Code = cmp.Or(svc.Code, code)
+		} else {
+			svc.Code, svc.Body = svc.ProviderCode(), nil
+		}
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && resp.Class != "" {
 		// a stream that failed before its first event: the exception LiteLLM raises is unmapped
@@ -759,6 +784,11 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			return err
 		}
 		changed = true
+	}
+	if _, named := body["model"]; named && c.in.CallType == hook.CallTypeCompletion && c.servedGroup == "" {
+		// the model the client asked for, unless a fallback served the call
+		// (_override_openai_response_model)
+		body["model"] = c.req.Model
 	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
@@ -895,7 +925,8 @@ func (c *call) reachedHandler(err error) bool {
 		return false
 	}
 	he, ok := errors.AsType[*hook.HTTPError](err)
-	return !ok || he.Class != "ProxyMissingRequiredParamError"
+	// a Chat Completions call lacking its messages is refused in the request processing
+	return !ok || he.Class != "ProxyMissingRequiredParamError" || c.in.CallType == hook.CallTypeCompletion
 }
 
 // failureHooks runs the failure hooks and returns the error for the client: err, or the first

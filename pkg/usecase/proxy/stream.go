@@ -38,9 +38,15 @@ type streamTranslation struct {
 }
 
 func (t *streamTranslation) emit(name string, data []byte) {
-	if t.passErr == nil {
-		t.passErr = t.pass(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
+	if t.passErr != nil {
+		return
 	}
+	if name == translate.Unsent {
+		// read by the proxy, never written to the client
+		t.passErr = t.pass(sse.Event{Data: string(data)})
+		return
+	}
+	t.passErr = t.pass(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
 }
 
 // event handles one event of the provider's stream.

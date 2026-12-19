@@ -87,6 +87,12 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 		// LiteLLM's Responses API bridge to Chat Completions, then its Bedrock Converse transformation
 		llm.ProviderBedrockConverse: responsesConverse,
 	},
+	// litellm.completion: each provider's chat transformation
+	hook.CallTypeCompletion: {
+		llm.ProviderOpenAIChat:      chatOpenAI,
+		llm.ProviderAzureChat:       chatAzure,
+		llm.ProviderBedrockConverse: chatConverse,
+	},
 }
 
 // bridgeFor is the translation a call type needs on a provider's deployment: nil when the

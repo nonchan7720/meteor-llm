@@ -26,6 +26,8 @@ const (
 	CallTypeCancelResponses CallType = "acancel_responses"
 	// CallTypeListInputItems is GET /v1/responses/{id}/input_items.
 	CallTypeListInputItems CallType = "alist_input_items"
+	// CallTypeCompletion is POST /v1/chat/completions.
+	CallTypeCompletion CallType = "acompletion"
 	// CallTypeAnthropicMessages is POST /v1/messages.
 	CallTypeAnthropicMessages CallType = "anthropic_messages"
 	// CallTypeAnthropicCountTokens is POST /v1/messages/count_tokens.
@@ -62,6 +64,8 @@ type Request struct {
 	Body     map[string]any
 	Metadata map[string]any
 	Headers  http.Header
+	// Host is the Host header the client sent, which Go keeps out of Headers.
+	Host string
 	// CallID is the litellm_call_id of this request.
 	CallID string
 	Auth   UserAPIKeyAuth

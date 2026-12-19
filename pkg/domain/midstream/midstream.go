@@ -2,9 +2,10 @@
 // LiteLLM's router does.
 //
 // Until the stream sent output (the Responses API's events past response.created, in_progress and
-// queued; the Messages API's first content_block_delta), its events are held back: a failure is
+// queued; the Messages API's first content_block_delta; the first Chat Completions chunk with
+// content, a tool call or a finish reason), its events are held back: a failure is
 // retried or sent to a fallback as if the deployment had refused the call, and the client never sees
-// the failed stream. Once output went out, a Messages stream ends with its error. A Responses stream
+// the failed stream. Once output went out, a Messages or Chat Completions stream ends with its error. A Responses stream
 // that sent text (and began no tool call) goes on with a fallback asked to continue the text where it
 // stopped: the fallback's events follow the ones already sent (see Stitch).
 package midstream
@@ -80,6 +81,8 @@ func (p *Progress) See(ct hook.CallType, data []byte) {
 				p.toolCall = true
 			}
 		}
+	case hook.CallTypeCompletion:
+		p.seeChat(data)
 	case hook.CallTypeAnthropicMessages:
 		if ev.Type == "content_block_delta" {
 			p.output = true
@@ -95,6 +98,42 @@ func (p *Progress) See(ct hook.CallType, data []byte) {
 	if !p.output {
 		p.held++
 		p.output = p.held >= MaxHeld
+	}
+}
+
+// seeChat reads a chunk of a Chat Completions stream: a delta with content, reasoning or a tool
+// call (or a finish reason) is output.
+func (p *Progress) seeChat(data []byte) {
+	var chunk struct {
+		Choices []struct {
+			FinishReason *string `json:"finish_reason"`
+			Delta        struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+				Refusal          string `json:"refusal"`
+				ToolCalls        []struct {
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(data, &chunk) != nil {
+		return
+	}
+	for _, c := range chunk.Choices {
+		d := c.Delta
+		if d.Content != "" || d.ReasoningContent != "" || d.Refusal != "" || len(d.ToolCalls) > 0 || c.FinishReason != nil {
+			p.output = true
+		}
+		p.text.WriteString(d.Content)
+		p.all.WriteString(d.Content)
+		for _, t := range d.ToolCalls {
+			p.toolCall = true
+			p.all.WriteString(t.Function.Arguments)
+		}
 	}
 }
 

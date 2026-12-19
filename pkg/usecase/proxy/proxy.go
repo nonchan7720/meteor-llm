@@ -40,7 +40,9 @@ type CallInput struct {
 	Route    string
 	Body     []byte
 	// Header is the client's request headers.
-	Header      http.Header
+	Header http.Header
+	// Host is the client's Host header.
+	Host        string
 	Auth        hook.UserAPIKeyAuth
 	RequesterIP string
 }

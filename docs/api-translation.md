@@ -1,11 +1,30 @@
 # API 形式の相互変換
 
-どちらの API からもすべてのデプロイメントを呼べます。形式が違うときは LiteLLM と同じく変換します。
+Responses API と Messages API のどちらからもすべてのデプロイメントを呼べます。形式が違うときは LiteLLM と同じく変換します。
 
 ## 変換の向き
 
 - Messages API（`/v1/messages`）で `openai/...` を呼ぶと、OpenAI Responses API に変換して送ります（LiteLLM の `LiteLLMMessagesToResponsesAPIHandler`）。`pkg/domain/translate/messagesbridge`。
 - Responses API（`/v1/responses`）で `anthropic/...` を呼ぶと、Chat Completions 形式を経由して Anthropic Messages API に変換します（LiteLLM の Responses → Chat Completions ブリッジと Anthropic の変換）。`pkg/domain/translate/responsesbridge`。
+
+## Chat Completions API
+
+Chat Completions API（`/v1/chat/completions`）は、LiteLLM と同じく `litellm.completion` の経路で各プロバイダの変換を通して送ります。
+
+| デプロイメント | 送り先と変換 |
+| --- | --- |
+| `openai/...` | OpenAI の Chat Completions（LiteLLM の OpenAI の変換。`pkg/domain/translate/openaichat`）。モデル名から o シリーズ・GPT-5・それ以外（コストマップにないモデルを含む）を判定してパラメータを変換します |
+| `azure/...` | Azure の Chat Completions（LiteLLM の Azure の変換。`pkg/domain/translate/azurechat`） |
+| `bedrock/...`（Converse で呼ぶモデル。Claude も含む） | Converse / ConverseStream（`AmazonConverseConfig`。`pkg/domain/translate/converse`） |
+
+LiteLLM の proxy と同じく次のように扱います。
+
+- 応答とストリームのチャンクの `model` は、クライアントが指定したモデル名に書き換えます。ストリームは `data: [DONE]` で終わり、途中で失敗したときは `data: {"error": ...}` の後に `[DONE]` を送ります。
+- ストリームでは上流に `stream_options.include_usage: true` を付けて usage を受け取ります。クライアントが `include_usage` を求めていなければ usage のチャンクは返しません（ログには記録します）。求めていれば、最後にコスト（`usage.cost`）入りの usage のチャンクを返します。各チャンクの `finish_reason` は終わるまで `null`、`role` は最初のチャンクだけです。
+- ボディの `metadata` は LiteLLM と同じくプロキシのメタデータとして扱い、上流には送りません。ログの `requester_metadata` には、リクエストヘッダ（キーのヘッダを除き、認証情報は伏せたもの）と `metadata` の内容を記録します。
+- `messages` のない呼び出しは上流に送らず 400（`ProxyMissingRequiredParamError`）にします。OpenAI・Azure のエラーは、LiteLLM の proxy と同じくステータスを `code` に、上流の `param` と `code`（`provider_specific_fields`）を付けた OpenAI のエラーで返します。
+
+まだ対応していないもの: Anthropic（`anthropic/...`）のデプロイメントと Bedrock の `invoke/` 経路への Chat Completions は 400 です。OpenAI で LiteLLM が Responses API に回すモデル（コストマップで `mode: responses` の `o1-pro`・`gpt-5-pro`・codex 系、関数ツールと推論を併用する gpt-5.4 以降など）も、meteor-llm は Chat Completions に送ります。そのほかの違いは `pkg/domain/translate/openaichat` のパッケージ文書にあります。
 
 Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
 

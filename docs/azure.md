@@ -5,6 +5,7 @@
 | クライアントの API | 送り先 |
 | --- | --- |
 | Responses API（`/v1/responses`、保存した応答の取得・削除・キャンセル・`input_items`） | Azure の Responses API（OpenAI と同じくボディはそのまま。Azure が拒否するもの（入力アイテムの `status` など）だけ LiteLLM と同じく外します） |
+| Chat Completions API（`/v1/chat/completions`） | Azure の Chat Completions（LiteLLM の Azure の Chat Completions 変換。`pkg/domain/translate/azurechat`）。応答・ストリーム・エラーは LiteLLM の proxy と同じ形で返します（[API 形式の相互変換](api-translation.md#chat-completions-api)） |
 | Messages API（`/v1/messages`） | 既定は Azure の Chat Completions（LiteLLM の Messages → Chat Completions アダプタ → Azure の Chat Completions 変換。`pkg/domain/translate/messageschat` と `pkg/domain/translate/azurechat`）。`messages_api: responses` で Responses API（LiteLLM が OpenAI に使う Messages → Responses ブリッジ）に切り替えられます |
 
 ```yaml

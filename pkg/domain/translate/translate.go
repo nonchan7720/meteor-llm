@@ -10,6 +10,11 @@ import (
 // Emit writes one server-sent event of the client's stream: its event name and its data.
 type Emit func(event string, data []byte)
 
+// Unsent is the event name of an event the proxy reads (its logging, its cost) but does not send the
+// client: the usage of a Chat Completions stream the client did not ask for, which LiteLLM still
+// logs.
+const Unsent = "\x00unsent"
+
 // Stream translates a provider's event stream into the client's API, event by event.
 type Stream interface {
 	// Event translates one event of the provider's stream (its name, possibly empty, and its data),
