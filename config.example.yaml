@@ -25,7 +25,7 @@ model_list:
       api_version: 2025-04-01-preview
       # messages_api: responses              # /v1/messages を Responses API へ送る（既定 chat_completions）
 
-router_settings:                             # 同じ model_name のデプロイメントへの振り分け（README の「ルーター」）
+router_settings:                             # 同じ model_name のデプロイメントへの振り分け（docs/router.md）
   # routing_strategy: least-busy             # 処理中の少ないデプロイメントへ（既定 simple-shuffle）
   #   latency-based-routing / usage-based-routing-v2 も選べる
   # routing_strategy_args: {ttl: 3600, lowest_latency_buffer: 0.1}

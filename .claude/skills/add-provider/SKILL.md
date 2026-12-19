@@ -36,14 +36,14 @@ meteor-llm は LiteLLM proxy の Go への移植です。**正解は常に LiteL
 | 7 | コストマップの行（`litellm_provider` の追加）と価格に使うモデル名 | `pkg/domain/cost/testdata/gen/costmap.py` の `PROVIDERS`、`costmap.go` の `providerRows`、`mise run gen:cost` |
 | 8 | 単体テスト・golden テスト・proxy 経由の e2e テスト | 下の「テスト」 |
 | 9 | compat ケース（LiteLLM のコンテナとの突き合わせ）と既知の差分 | `test/compat/azure_test.go`、`harness_test.go`（model_list）、`known_test.go` |
-| 10 | ドキュメント | `README.md`（プロバイダーの節・対応していないもの・LiteLLM との違い）、`config.example.yaml`（`TestExampleConfig` が読む）、各パッケージの doc（移植元と移植していないもの） |
+| 10 | ドキュメント | `docs/<プロバイダー>.md`（`docs/azure.md` など。送り先・認証・エラー・対応していないもの・LiteLLM との違い）と `README.md` の特徴・ドキュメント一覧、`docs/configuration.md`（`model_list` の接頭辞・API キーの環境変数）、`docs/cost.md`（コストマップのプロバイダー）、`config.example.yaml`（`TestExampleConfig` が読む）、各パッケージの doc（移植元と移植していないもの） |
 | 11 | CI | `go mod tidy`、`mise run ci`（lint・`licenses` で `THIRD_PARTY_NOTICES.md` 更新） |
 
 細かい注意:
 - 移植したコードのコメントには **移植元の関数名とファイル**（`litellm/llms/azure/common_utils.py` の `get_azure_openai_client` など）を書く。
 - LiteLLM が拒否するリクエストは LiteLLM と同じステータスと例外クラスで拒否する（文面はこのリポジトリの言い回しでよい。
   golden の `*.golden.json` に文面を固定する）。`drop_params` で外せるものは外せるようにする。
-- 移植しないもの・近似したものはパッケージ doc の「Not ported」と README の「LiteLLM との違い」に必ず書く。
+- 移植しないもの・近似したものはパッケージ doc の「Not ported」と `docs/<プロバイダー>.md` の「LiteLLM との違い」に必ず書く。
 
 ## 2. テストの方針
 
@@ -111,7 +111,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTE
   `test/live` に足す（`mise run test:live` / `test:bedrock`）。
 - **Azure OpenAI のように無料キーがなく、個人と組織でデプロイメントの形も違う上流は実機テストを置かない**。
   CI で回せず、誰かの環境でしか通らないテストは保守できないため。代わりに 2.1〜2.4 で
-  「LiteLLM と同じものを送り、同じものを返す」ことを保証し、README にその旨を書く。
+  「LiteLLM と同じものを送り、同じものを返す」ことを保証し、`docs/<プロバイダー>.md` にその旨を書く。
 
 ## 3. 根拠にするドキュメントとソース
 
@@ -152,7 +152,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTE
    4. `go test ./...` が通るまで移植コードを直す。`mise run test:compat` で全項目を突き合わせ、
       `known_test.go` の不要になった項目を消す。
 3. **LiteLLM より先に上流が変わったとき**（LiteLLM が未対応・壊れている）: 上流の公式ドキュメントと
-   OpenAPI 仕様を根拠に直し、LiteLLM と違う挙動になる部分を README の「LiteLLM との違い」と
+   OpenAPI 仕様を根拠に直し、LiteLLM と違う挙動になる部分を `docs/<プロバイダー>.md` の「LiteLLM との違い」と
    `known_test.go` に書く。golden は LiteLLM のままにし、追加のテストケースを Go 側に書く。
 4. 実機テストがない上流でユーザーから不具合報告が来たら、リクエストとレスポンス（キーは伏せる）を
    golden のケースか compat のケースに落としてから直す。
