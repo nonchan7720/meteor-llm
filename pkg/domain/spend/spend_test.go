@@ -12,6 +12,7 @@ import (
 )
 
 func TestScopes(t *testing.T) {
+	t.Parallel()
 	hs := spend.DefaultHeaders()
 	for _, tc := range []struct {
 		name    string
@@ -56,6 +57,7 @@ func TestScopes(t *testing.T) {
 }
 
 func TestSpendCurrent(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	reset := now.Add(time.Hour)
 	s := spend.Spend{Amount: 2, ResetAt: &reset}

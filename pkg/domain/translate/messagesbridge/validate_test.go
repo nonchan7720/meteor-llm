@@ -14,6 +14,7 @@ func toolResultTurnWith(textBlock string) string {
 // Ported from test_malformed_tool_result_text_answers_400_naming_the_block and
 // test_non_string_user_text_answers_400_naming_its_field (drop_params off).
 func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
+	t.Parallel()
 	for name, block := range map[string]string{"null": `{"type": "text", "text": null}`, "number": `{"type": "text", "text": 7}`} {
 		t.Run("tool_result/"+name, func(t *testing.T) {
 			msg := rejected(t, request(t, `{"messages": `+toolResultTurnWith(block)+`}`))
@@ -40,6 +41,7 @@ func TestMessagesBridgeMalformedTextAnswers400(t *testing.T) {
 
 // Ported from test_many_malformed_tool_result_texts_answer_one_bounded_error.
 func TestMessagesBridgeManyMalformedTextsAnswerOneBoundedError(t *testing.T) {
+	t.Parallel()
 	toolUseID := "toolu_" + strings.Repeat("x", 4096)
 	blocks := strings.Repeat(`{"type": "text", "text": null}, `, 2047) + `{"type": "text", "text": null}`
 	msg := rejected(t, request(t, `{"messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "`+toolUseID+`",
@@ -52,12 +54,14 @@ func TestMessagesBridgeManyMalformedTextsAnswerOneBoundedError(t *testing.T) {
 
 // Ported from test_tool_result_text_block_without_text_still_reaches_the_model_as_empty_text.
 func TestMessagesBridgeToolResultTextWithoutTextIsEmpty(t *testing.T) {
+	t.Parallel()
 	sameJSON(t, input(t, toolResultTurnWith(`{"type": "text"}`)),
 		`[{"type": "function_call_output", "call_id": "toolu_log", "output": "build ok\n\ndone"}]`)
 }
 
 // Ported from LiteLLM's messages_with_valid_roles (drop_params off): a malformed role answers 400.
 func TestMessagesBridgeRoleValidation(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, messages, want string }{
 		{"unexpected_role", `[{"role": "tool", "content": "x"}]`, `messages[0].role "tool" is none of user, assistant and system`},
 		// worded so that the logs report a missing parameter, as LiteLLM's "Field required" does
@@ -77,6 +81,7 @@ func TestMessagesBridgeRoleValidation(t *testing.T) {
 
 // Values LiteLLM would crash on answer 400 here instead.
 func TestMessagesBridgeMalformedRequestAnswers400(t *testing.T) {
+	t.Parallel()
 	for name, fields := range map[string]string{
 		"tools_not_a_list":       `{"tools": {"name": "x"}}`,
 		"tool_not_an_object":     `{"tools": ["x"]}`,

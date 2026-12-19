@@ -29,6 +29,7 @@ func answer(t *testing.T, r *router.Router, c *clock, call router.Call, took tim
 // Latency-based routing tries each deployment it has not measured before the measured ones, then
 // keeps to the fastest: by seconds per output token.
 func TestLatencyKeepsToTheFastest(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
 	call := router.Call{Group: "g"}
 	got := []string{
@@ -46,6 +47,7 @@ func TestLatencyKeepsToTheFastest(t *testing.T) {
 
 // The buffer widens the band picked from at random: within lowest*(1+buffer).
 func TestLatencyBuffer(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		buffer float64
 		want   string
@@ -65,6 +67,7 @@ func TestLatencyBuffer(t *testing.T) {
 
 // A streamed call ranks deployments by their time to first token; one with none yet by its latency.
 func TestLatencyStreamByTimeToFirstToken(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
 	stream := router.Call{Group: "g", Stream: true}
 	// a answers its first token late, b early; a is faster over the whole response
@@ -82,6 +85,7 @@ func TestLatencyStreamByTimeToFirstToken(t *testing.T) {
 
 // A timeout sets the deployment back as if it took 1000 seconds.
 func TestLatencyTimeout(t *testing.T) {
+	t.Parallel()
 	s := strategy(router.LatencyBased)
 	s.DisableCooldowns = true
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
@@ -101,6 +105,7 @@ func TestLatencyTimeout(t *testing.T) {
 // minute's answered calls leave no room for; with none left the call is refused for the router's
 // cooldown time. 0 is no limit.
 func TestLatencyLimits(t *testing.T) {
+	t.Parallel()
 	a, b := dep("g", "a"), dep("g", "b")
 	a.Routing.TPM, b.Routing.RPM = new(100.0), new(1.0)
 	r, c := newRouter(t, []llm.Deployment{a, b}, strategy(router.LatencyBased))
@@ -126,6 +131,7 @@ func TestLatencyLimits(t *testing.T) {
 
 // The samples of a group are forgotten ttl after the first.
 func TestLatencyTTL(t *testing.T) {
+	t.Parallel()
 	s := strategy(router.LatencyBased)
 	s.StrategyArgs.TTL = 10 * time.Second
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
@@ -143,6 +149,7 @@ func TestLatencyTTL(t *testing.T) {
 
 // Usage-based routing picks at random among the deployments with the fewest tokens this minute.
 func TestUsagePicksTheFewestTokens(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b"), dep("g", "c")}, strategy(router.UsageBasedV2))
 	call := router.Call{Group: "g"}
 	got := []string{answer(t, r, c, call, 0, router.Outcome{TotalTokens: 100})}
@@ -163,6 +170,7 @@ func TestUsagePicksTheFewestTokens(t *testing.T) {
 // the call is refused with a 429 that asks for a minute, retried as a provider's would be and not
 // cooled down.
 func TestUsageNoRoom(t *testing.T) {
+	t.Parallel()
 	a, b := dep("g", "a"), dep("g", "b")
 	a.Routing.RPM, b.Routing.RPM = new(2.0), new(2.0)
 	s := strategy(router.UsageBasedV2)
@@ -191,6 +199,7 @@ func TestUsageNoRoom(t *testing.T) {
 
 // With one deployment, a retry waits the minute out.
 func TestUsageNoRoomRetry(t *testing.T) {
+	t.Parallel()
 	a := dep("g", "a")
 	a.Routing.RPM = new(1.0)
 	r, c := newRouter(t, []llm.Deployment{a}, strategy(router.UsageBasedV2))
@@ -204,6 +213,7 @@ func TestUsageNoRoomRetry(t *testing.T) {
 // A request alone over the tpm of every deployment of its group, the cooling ones included, is not
 // retried: it goes to the fallbacks.
 func TestUsageRequestOverEveryTPM(t *testing.T) {
+	t.Parallel()
 	a, big := dep("g", "a"), dep("h", "big")
 	a.Routing.TPM, big.Routing.TPM = new(10.0), new(1000.0)
 	s := strategy(router.UsageBasedV2)
@@ -226,6 +236,7 @@ func TestUsageRequestOverEveryTPM(t *testing.T) {
 // Usage-based routing counts the tokens of calls answered under any strategy, so a request that
 // names it picks by them.
 func TestUsageOverride(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	answer(t, r, c, router.Call{Group: "g"}, 0, router.Outcome{TotalTokens: 100})
 	if got := answer(t, r, c, router.Call{Group: "g", Strategy: router.UsageBasedV2}, 0, router.Outcome{}); got != "b" {
@@ -247,6 +258,7 @@ func equal(a, b []string) bool {
 
 // A call given up before its response ended teaches latency-based routing nothing.
 func TestLatencyGivenUpTeachesNothing(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, strategy(router.LatencyBased))
 	res := served(t, r, router.Call{Group: "g"})
 	c.at = c.at.Add(5 * time.Second)
@@ -259,6 +271,7 @@ func TestLatencyGivenUpTeachesNothing(t *testing.T) {
 // The input estimate is made outside the router's locks: an estimate that itself routes a call
 // does not deadlock.
 func TestEstimateOutsideTheLock(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{router.LatencyBased, router.UsageBasedV2} {
 		r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("h", "b")}, strategy(name))
 		done := make(chan error, 1)

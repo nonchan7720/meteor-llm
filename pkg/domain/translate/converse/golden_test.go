@@ -208,6 +208,7 @@ type paramsCase struct {
 }
 
 func TestGoldenParams(t *testing.T) {
+	t.Parallel()
 	messages := goldenMessages(t)
 	for _, c := range loadGolden[paramsCase](t, "params") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -228,6 +229,7 @@ type requestCase struct {
 }
 
 func TestGoldenRequest(t *testing.T) {
+	t.Parallel()
 	messages := goldenMessages(t)
 	for _, c := range loadGolden[requestCase](t, "request") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -248,6 +250,7 @@ type responseCase struct {
 }
 
 func TestGoldenResponse(t *testing.T) {
+	t.Parallel()
 	messages := goldenMessages(t)
 	for _, c := range loadGolden[responseCase](t, "response") {
 		t.Run(c.Name, func(t *testing.T) {
@@ -266,6 +269,7 @@ type streamCase struct {
 }
 
 func TestGoldenStream(t *testing.T) {
+	t.Parallel()
 	messages := goldenMessages(t)
 	for _, c := range loadGolden[streamCase](t, "stream") {
 		t.Run(c.Name, func(t *testing.T) {

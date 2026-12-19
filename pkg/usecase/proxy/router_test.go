@@ -48,6 +48,7 @@ func routedEnv(t *testing.T, s router.Settings, opts ...router.Option) *env {
 
 // A 500 is retried at once within the group (on a deployment picked at random again).
 func TestRouterRetries(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":1,"fallbacks":["gpt-b"]}`)
@@ -73,6 +74,7 @@ func TestRouterRetries(t *testing.T) {
 }
 
 func TestRouterFallsBack(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	var err error
 	if s.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"claude": []any{map[string]any{"model": "gpt-b", "temperature": 0}}}}); err != nil {
@@ -95,6 +97,7 @@ func TestRouterFallsBack(t *testing.T) {
 }
 
 func TestRouterNoDeployments(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	limited := func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		r, _ := reply(429, "application/json", `{"error":{"message":"Rate limit reached"}}`)(nil, llm.UpstreamRequest{})
@@ -121,6 +124,7 @@ func TestRouterNoDeployments(t *testing.T) {
 }
 
 func TestRouterFallsBackFromABadRequest(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = reply(400, "application/json", `{"error":{"message":"bad"}}`)
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","fallbacks":["gpt-b"]}`); err == nil {
@@ -133,6 +137,7 @@ func TestRouterFallsBackFromABadRequest(t *testing.T) {
 }
 
 func TestRouterRefusalBeforeTheCallDoesNotCoolDown(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	// the gateway refuses to send what the provider's API cannot express
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -150,6 +155,7 @@ func TestRouterRefusalBeforeTheCallDoesNotCoolDown(t *testing.T) {
 }
 
 func TestRouterConnectionErrorClass(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		return nil, errors.New("dial tcp: connection refused")
@@ -162,6 +168,7 @@ func TestRouterConnectionErrorClass(t *testing.T) {
 
 // The request's own lists: a keyed one is looked up by group; cooldown_time is a number of seconds.
 func TestRouterRequestLists(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0,"fallbacks":[{"other":["claude"]},{"gpt":["gpt-b"]}]}`); err != nil {
@@ -184,6 +191,7 @@ func TestRouterRequestLists(t *testing.T) {
 // a time, to the group's first deployment again. The request names the strategy, which is the
 // proxy's and not sent upstream.
 func TestRouterLeastBusy(t *testing.T) {
+	t.Parallel()
 	// simple-shuffle would pick gpt-dep-2
 	e := routedEnv(t, router.DefaultSettings(), router.WithRandom(func() float64 { return 0.99 }))
 	for i, stream := range []bool{false, true, false} {
@@ -209,6 +217,7 @@ func TestRouterLeastBusy(t *testing.T) {
 // A strategy LiteLLM lets a request name that this router does not run is refused; others are
 // ignored, as LiteLLM ignores them.
 func TestRouterRequestStrategy(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
 	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","routing_strategy":"cost-based-routing"}`)
@@ -243,6 +252,7 @@ func (n *nested) PostCallSuccess(context.Context, *hook.Request, map[string]any)
 // A response that is not streamed ends its call on the deployment once its body is read, before
 // the post-call hooks run, as LiteLLM's does: least-busy sends the next call to the same deployment.
 func TestRouterCallEndsWithTheBody(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings(), router.WithRandom(func() float64 { return 0.99 }))
 	e.cbs.Add(&nested{e: e, t: t}, callback.EventBoth)
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1"}`)
@@ -257,6 +267,7 @@ func TestRouterCallEndsWithTheBody(t *testing.T) {
 // The tokens of a response reach the router, streamed or not: usage-based routing sends the next
 // call to the deployment that has used fewer this minute.
 func TestRouterUsageCountsTheResponseTokens(t *testing.T) {
+	t.Parallel()
 	for _, stream := range []bool{false, true} {
 		e := routedEnv(t, router.DefaultSettings())
 		if stream {
@@ -280,6 +291,7 @@ func TestRouterUsageCountsTheResponseTokens(t *testing.T) {
 // The token counter's estimate of the request is held against the deployments' tpm; without one a
 // request counts no tokens.
 func TestRouterTokenCounter(t *testing.T) {
+	t.Parallel()
 	deps := deployments.All()
 	deps[0].Routing.TPM = new(10.0) // gpt-dep, which random 0 picks first
 	for _, tc := range []struct {
@@ -291,7 +303,7 @@ func TestRouterTokenCounter(t *testing.T) {
 		{"no counter", nil, "gpt-dep"},
 	} {
 		e := newEnv(t)
-		r, err := router.New(deps, router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
+		r, err := router.New(deps, router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -309,6 +321,7 @@ func TestRouterTokenCounter(t *testing.T) {
 // The tokens counted are the answer's in the client's format: a Converse answer's camelCase usage
 // counts. A body that is not JSON is passed on but teaches the router nothing.
 func TestRouterLearnsFromTheTranslatedAnswer(t *testing.T) {
+	t.Parallel()
 	nova := []llm.Deployment{
 		{ModelName: "nova", ID: "nova-1", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
 		{ModelName: "nova", ID: "nova-2", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0"},
@@ -324,7 +337,7 @@ func TestRouterLearnsFromTheTranslatedAnswer(t *testing.T) {
 		e := newEnv(t)
 		s := router.DefaultSettings()
 		s.Strategy = tc.strategy
-		r, err := router.New(nova, s, router.WithRandom(func() float64 { return 0 }))
+		r, err := router.New(nova, s, router.WithRandom(func() float64 { return 0 }), noWait)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,6 +362,7 @@ func TestRouterLearnsFromTheTranslatedAnswer(t *testing.T) {
 // failed attempt, then the success, of the group that served it. Neither has the router's parameters,
 // and a failure has no stream flag.
 func TestRouterLogsTheFirstFailureThenTheSuccess(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body, group, model string
 	}{
@@ -386,6 +400,7 @@ func TestRouterLogsTheFirstFailureThenTheSuccess(t *testing.T) {
 
 // A call no attempt served is logged with its first attempt's failure.
 func TestRouterLogsTheFirstFailureWhenAllFail(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"first"}}`),
 		reply(503, "application/json", `{"error":{"message":"last"}}`))
@@ -404,6 +419,7 @@ func TestRouterLogsTheFirstFailureWhenAllFail(t *testing.T) {
 // A request the proxy's own checks refuse (LiteLLM's ProxyException family, raised before it routes)
 // ends the call: no other deployment is tried, whatever the fallbacks.
 func TestRouterProxyRefusalIsFinal(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	var err error
 	if s.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"claude": []any{"gpt-b"}}}); err != nil {

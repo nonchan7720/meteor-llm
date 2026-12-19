@@ -15,6 +15,7 @@ import (
 
 // The Anthropic Messages API on an OpenAI deployment goes to the Responses API and back.
 func TestMessagesOnOpenAIDeployment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_up","object":"response","status":"completed","model":"gpt-4o",
 		"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],
@@ -43,6 +44,7 @@ func TestMessagesOnOpenAIDeployment(t *testing.T) {
 
 // The Responses API on an Anthropic deployment goes to the Messages API and back.
 func TestResponsesOnAnthropicDeployment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"msg_up","type":"message","role":"assistant","model":"claude-x",
 		"content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":1}}`)
@@ -67,6 +69,7 @@ func TestResponsesOnAnthropicDeployment(t *testing.T) {
 
 // A provider's error is reported in the client's format, not passed through.
 func TestCrossFormatUpstreamError(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(429, "application/json", `{"error":{"message":"slow down","type":"rate_limit"}}`)
 	_, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`)
@@ -79,6 +82,7 @@ func TestCrossFormatUpstreamError(t *testing.T) {
 // A provider's error code reaches the log through the bridge, as LiteLLM logs the code of the
 // provider's exception, though the client's error does not carry it.
 func TestCrossFormatUpstreamErrorCodeLogged(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(400, "application/json", `{"error":{"message":"bad value","type":"invalid_request_error","code":"invalid_value","param":"input"}}`)
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
@@ -94,6 +98,7 @@ func TestCrossFormatUpstreamErrorCodeLogged(t *testing.T) {
 }
 
 func TestCrossFormatRejects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, tt := range []struct {
 		ct   hook.CallType
@@ -111,6 +116,7 @@ func TestCrossFormatRejects(t *testing.T) {
 
 // A response made through the bridge is stored nowhere, so calls on it answer 404.
 func TestOpsOnTranslatedResponse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := llm.EncodeResponseID("anthropic", "claude-dep", "msg_up")
 	w := httptest.NewRecorder()
@@ -121,6 +127,7 @@ func TestOpsOnTranslatedResponse(t *testing.T) {
 }
 
 func TestCountTokensOnOpenAIDeployment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	w := httptest.NewRecorder()
 	err := e.svc.CountTokens(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt","messages":[]}`)}, w)
@@ -131,6 +138,7 @@ func TestCountTokensOnOpenAIDeployment(t *testing.T) {
 
 // A Messages stream on an OpenAI deployment is the Responses API's stream, translated event by event.
 func TestMessagesStreamOnOpenAIDeployment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", sseBody(
 		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","status":"in_progress","model":"gpt-4o","output":[]}}`,
@@ -169,6 +177,7 @@ func TestMessagesStreamOnOpenAIDeployment(t *testing.T) {
 
 // A Responses stream on an Anthropic deployment is the Messages API's stream, translated event by event.
 func TestResponsesStreamOnAnthropicDeployment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"hi"}`)
@@ -202,6 +211,7 @@ func TestResponsesStreamOnAnthropicDeployment(t *testing.T) {
 
 // Guardrails check a translated stream in the client's format.
 func TestCrossFormatStreamPostCallBlock(t *testing.T) {
+	t.Parallel()
 	var seen []string
 	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, it guardrail.InputType) (guardrail.Inputs, error) {
 		seen = append(seen, in.Texts...)
@@ -220,6 +230,7 @@ func TestCrossFormatStreamPostCallBlock(t *testing.T) {
 
 // A provider's stream that cannot be translated fails the call while nothing was sent.
 func TestCrossFormatStreamUntranslatable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", "event: response.created\ndata: {not json\n\n")
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)

@@ -45,6 +45,7 @@ func looseFormat(schema string) string {
 
 // Ported from TestOutputConfigStructuredOutput.
 func TestMessagesBridgeStructuredOutput(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, fields, want string }{
 		{"output_config_format_json_schema_converted",
 			`{"output_config": {"format": {"type": "json_schema", "schema": ` + contactSchema + `}}}`, strictFormat(contactSchema)},
@@ -111,6 +112,7 @@ func TestMessagesBridgeStructuredOutput(t *testing.T) {
 
 // Ported from test_strict_schema_closes_every_object_like_messages_to_chat_adapter (regression for LiteLLM #51200).
 func TestMessagesBridgeStrictSchemaClosesEveryObject(t *testing.T) {
+	t.Parallel()
 	open := func(properties, required string) string {
 		return `{"type": "object", "properties": ` + properties + `, "required": ` + required + `, "additionalProperties": true}`
 	}
@@ -155,6 +157,7 @@ func TestMessagesBridgeStrictSchemaClosesEveryObject(t *testing.T) {
 
 // Ported from test_schema_that_openai_strict_mode_rejects_goes_up_as_is.
 func TestMessagesBridgeSchemaStrictModeRejectsGoesUpAsIs(t *testing.T) {
+	t.Parallel()
 	for name, field := range map[string]string{
 		"url-format":           `{"type": "string", "format": "uri", "minLength": 1, "maxLength": 2083}`,
 		"all-of-ref":           `{"allOf": [{"$ref": "#/$defs/Answer"}], "description": "The answer"}`,
@@ -174,6 +177,7 @@ func TestMessagesBridgeSchemaStrictModeRejectsGoesUpAsIs(t *testing.T) {
 
 // Ported from test_schema_within_openai_strict_mode_goes_up_strict.
 func TestMessagesBridgeSchemaWithinStrictModeGoesUpStrict(t *testing.T) {
+	t.Parallel()
 	fields := `{
 	  "when": {"type": "string", "format": "date-time", "title": "When", "examples": ["2026-01-01T00:00:00Z"]},
 	  "size": {"enum": ["s", "m"], "description": "Shirt size"},
@@ -188,6 +192,7 @@ func TestMessagesBridgeSchemaWithinStrictModeGoesUpStrict(t *testing.T) {
 
 // Ported from test_translate_request_does_not_mutate_input_schema.
 func TestMessagesBridgeStructuredOutputDoesNotMutateSchema(t *testing.T) {
+	t.Parallel()
 	for _, strict := range []string{``, `, "strict": false`} {
 		t.Run("strict"+strict, func(t *testing.T) {
 			body := request(t, `{"output_format": {"type": "json_schema", "schema": {"type": "object",

@@ -11,6 +11,7 @@ import (
 
 // The failures the golden cases do not reach keep LiteLLM's status and say what is wrong in meteor-llm's words.
 func TestErrorsOutsideTheGoldenCases(t *testing.T) {
+	t.Parallel()
 	longName := make([]any, maxToolNameLength+1)
 	_, nameErr := truncateAnyToolName("tool_choice.name", longName)
 	_, argsErr := parseToolCallArguments(`not json`, "get_weather")

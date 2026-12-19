@@ -20,6 +20,7 @@ func blockErr() *hook.ModifyResponseError {
 }
 
 func TestBlockResponseAnthropic(t *testing.T) {
+	t.Parallel()
 	got := apiformat.BlockResponse(hook.CallTypeAnthropicMessages, blockErr())
 	id, _ := got["id"].(string)
 	if !strings.HasPrefix(id, "msg_") {
@@ -34,6 +35,7 @@ func TestBlockResponseAnthropic(t *testing.T) {
 }
 
 func TestBlockResponseResponses(t *testing.T) {
+	t.Parallel()
 	got := apiformat.BlockResponse(hook.CallTypeResponses, &hook.ModifyResponseError{Message: "no", Model: "m"})
 	if !strings.HasPrefix(got["id"].(string), "resp_") || got["object"] != "response" || got["status"] != "completed" {
 		t.Errorf("envelope: %v", got)
@@ -50,6 +52,7 @@ func TestBlockResponseResponses(t *testing.T) {
 
 // A block stream, assembled again, is the block response.
 func TestBlockStreamRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, ct := range []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages} {
 		t.Run(string(ct), func(t *testing.T) {
 			resp := apiformat.BlockResponse(ct, blockErr())

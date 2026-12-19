@@ -11,6 +11,7 @@ import (
 )
 
 func TestUnsupported(t *testing.T) {
+	t.Parallel()
 	supported := []string{"temperature", "max_tokens", "tools"}
 	tests := []struct {
 		name string
@@ -46,6 +47,7 @@ func TestUnsupported(t *testing.T) {
 }
 
 func TestProviderSpecific(t *testing.T) {
+	t.Parallel()
 	chat := map[string]any{
 		"top_k": 5, "temperature": 0.1, "metadata": map[string]any{}, "skip": nil, "extra": map[string]any{"a": 1},
 		// LiteLLM's own keyword arguments

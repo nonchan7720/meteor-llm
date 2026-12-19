@@ -24,6 +24,7 @@ func decode(t *testing.T, s string) map[string]any {
 }
 
 func TestProgressResponses(t *testing.T) {
+	t.Parallel()
 	var p midstream.Progress
 	steps := []struct {
 		event  string
@@ -47,6 +48,7 @@ func TestProgressResponses(t *testing.T) {
 }
 
 func TestProgressToolCall(t *testing.T) {
+	t.Parallel()
 	for _, ev := range []string{
 		`{"type":"response.output_item.added","item":{"type":"function_call"}}`,
 		`{"type":"response.output_item.done","item":{"type":"custom_tool_call"}}`,
@@ -69,6 +71,7 @@ func TestProgressToolCall(t *testing.T) {
 
 // Generated is what the stream generated, text and tool input alike, on either API.
 func TestProgressGenerated(t *testing.T) {
+	t.Parallel()
 	var r midstream.Progress
 	for _, ev := range []string{
 		`{"type":"response.output_text.delta","delta":"Hi "}`,
@@ -93,6 +96,7 @@ func TestProgressGenerated(t *testing.T) {
 }
 
 func TestProgressMessages(t *testing.T) {
+	t.Parallel()
 	var p midstream.Progress
 	for _, ev := range []string{
 		`{"type":"message_start","message":{}}`,
@@ -111,6 +115,7 @@ func TestProgressMessages(t *testing.T) {
 }
 
 func TestProgressHeldTooLong(t *testing.T) {
+	t.Parallel()
 	var p midstream.Progress
 	for range midstream.MaxHeld {
 		if p.Output() {
@@ -139,6 +144,7 @@ func instructionFor(ending, seam string) string {
 func words(s string) int { return len(strings.Fields(s)) }
 
 func TestContinue(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{"model":"m","input":[{"role":"user","content":"Say hello"}],"stream":true,"max_output_tokens":100,"extra_body":{"max_tokens":50}}`)
 	c := midstream.NewContinuation(body)
 	got, ok := c.Next(body, "Hello there", words)
@@ -179,6 +185,7 @@ func quote(s string) string {
 }
 
 func TestContinueStringInput(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{"input":"Say hello","instructions":"Be brief"}`)
 	got, ok := midstream.NewContinuation(body).Next(body, "Hi", words)
 	if !ok {
@@ -195,6 +202,7 @@ func TestContinueStringInput(t *testing.T) {
 }
 
 func TestContinueEnding(t *testing.T) {
+	t.Parallel()
 	// the last 100 characters, quoted as Python's json.dumps(ensure_ascii=False) does
 	text := strings.Repeat("あ", 120) + "\"\n\u2028"
 	body := decode(t, `{"input":"x"}`)
@@ -211,6 +219,7 @@ func TestContinueEnding(t *testing.T) {
 }
 
 func TestContinueRefused(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"spent":               `{"input":"x","max_output_tokens":2}`,
 		"spent-in-extra-body": `{"input":"x","extra_body":{"max_completion_tokens":1}}`,
@@ -241,6 +250,7 @@ func TestContinueRefused(t *testing.T) {
 }
 
 func TestPrefilled(t *testing.T) {
+	t.Parallel()
 	body := decode(t, `{"input":"Say hello"}`)
 	c := midstream.NewContinuation(body)
 	next, _ := c.Next(body, "Hello", words)
@@ -259,6 +269,7 @@ func TestPrefilled(t *testing.T) {
 }
 
 func TestStitchSequence(t *testing.T) {
+	t.Parallel()
 	s := midstream.NewStitch()
 	seq := func(data string) any {
 		return decode(t, string(s.Event([]byte(data))))["sequence_number"]
@@ -284,6 +295,7 @@ func TestStitchSequence(t *testing.T) {
 }
 
 func TestStitchSeam(t *testing.T) {
+	t.Parallel()
 	s := midstream.NewStitch()
 	s.Adopt("Hello \n", nil)
 	delta := func(d string) any {
@@ -302,6 +314,7 @@ func TestStitchSeam(t *testing.T) {
 
 // The text the client got: every text delta as it was sent, the seam left out.
 func TestStitchText(t *testing.T) {
+	t.Parallel()
 	s := midstream.NewStitch()
 	ev := func(d string) { s.Event([]byte(`{"type":"response.output_text.delta","delta":` + quote(d) + `}`)) }
 	ev("Hello ")
@@ -313,6 +326,7 @@ func TestStitchText(t *testing.T) {
 }
 
 func TestStitchUsage(t *testing.T) {
+	t.Parallel()
 	s := midstream.NewStitch()
 	s.Adopt("", &midstream.Usage{Input: 3, Output: 4, Total: 7})
 	got := decode(t, string(s.Event([]byte(`{"type":"response.completed","response":{"id":"r","usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":20,"total_tokens":30}}}`))))
@@ -328,6 +342,7 @@ func TestStitchUsage(t *testing.T) {
 }
 
 func TestContinuable(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[int]bool{0: true, 500: true, 503: true, 529: true, 429: true, 400: false, 408: false} {
 		if got := midstream.Continuable(status); got != want {
 			t.Errorf("%d: %v", status, got)

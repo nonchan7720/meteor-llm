@@ -10,6 +10,7 @@ import (
 // TestDecodeChunk: a chunk is a JSON object; another chunk fails with an error naming what is wrong
 // with it, which ends the stream.
 func TestDecodeChunk(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ in, err string }{
 		{`{"type":"ping"}`, ""},
 		{` {"type":"ping"} `, ""},

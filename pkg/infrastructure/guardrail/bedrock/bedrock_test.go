@@ -103,6 +103,7 @@ func apply(t *testing.T, g guardrail.Guardrail, texts []string, inputType guardr
 }
 
 func TestAllowSendsInputContent(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[{}]}`)
 	g := newGuardrail(t, srv.URL, nil)
 
@@ -140,6 +141,7 @@ func TestAllowSendsInputContent(t *testing.T) {
 }
 
 func TestResponseUsesOutputSource(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[]}`)
 	g := newGuardrail(t, srv.URL, nil)
 	if _, _, err := apply(t, g, []string{"answer"}, guardrail.InputResponse); err != nil {
@@ -151,6 +153,7 @@ func TestResponseUsesOutputSource(t *testing.T) {
 }
 
 func TestNoTextsSkipsTheCall(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE"}`)
 	g := newGuardrail(t, srv.URL, nil)
 	if _, _, err := apply(t, g, []string{"", ""}, guardrail.InputRequest); err != nil {
@@ -171,6 +174,7 @@ const blockedResponse = `{
 }`
 
 func TestBlockedReturnsHTTPError(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, blockedResponse)
 	g := newGuardrail(t, srv.URL, nil)
 
@@ -199,6 +203,7 @@ func TestBlockedReturnsHTTPError(t *testing.T) {
 }
 
 func TestDisableExceptionOnBlock(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, blockedResponse)
 	g := newGuardrail(t, srv.URL, map[string]any{"disable_exception_on_block": true})
 
@@ -213,6 +218,7 @@ func TestDisableExceptionOnBlock(t *testing.T) {
 }
 
 func TestAnonymizedMasksTexts(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{
 	  "action": "GUARDRAIL_INTERVENED",
 	  "outputs": [{"text": "my email is {EMAIL}"}, {"text": "call {PHONE}"}],
@@ -236,6 +242,7 @@ func TestAnonymizedMasksTexts(t *testing.T) {
 }
 
 func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{
 	  "action": "GUARDRAIL_INTERVENED",
 	  "outputs": [{"text": "{EMAIL} {PHONE}"}],
@@ -248,6 +255,7 @@ func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
 }
 
 func TestProviderErrorIsNotABlock(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 400, `{"message":"The guardrail identifier is invalid."}`)
 	g := newGuardrail(t, srv.URL, nil)
 
@@ -276,6 +284,7 @@ func TestBearerToken(t *testing.T) {
 }
 
 func TestConfigValidation(t *testing.T) {
+	t.Parallel()
 	base := guardrail.Base{Name: "b", Mode: guardrail.Mode{guardrail.PreCall}}
 	if _, err := bedrock.New(base, guardrail.Params{"guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
 		t.Fatal("expected an error without guardrailIdentifier")

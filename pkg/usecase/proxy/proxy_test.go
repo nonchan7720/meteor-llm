@@ -144,13 +144,16 @@ func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
 	gw := &gateway{reply: reply(200, "application/json", `{}`)}
-	// the router picks a group's first deployment: a random 0 always does
-	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
+	// the router picks a group's first deployment (a random 0 always does), and retries at once
+	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &env{svc: proxy.New(deployments, gw, gs, cbs, proxy.WithRouter(r)), gw: gw, rec: rec, cbs: cbs}
 }
+
+// noWait makes a router retry at once: a test waits for no backoff.
+var noWait = router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil })
 
 // flush waits for the callbacks.
 func (e *env) flush(t *testing.T) {
@@ -181,6 +184,7 @@ func decode(t *testing.T, b []byte) map[string]any {
 }
 
 func TestResponsesForward(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_up","object":"response","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`)
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","guardrails":["x"],"litellm_metadata":{"tags":["t"]},"temperature":0.5}`)
@@ -216,6 +220,7 @@ func TestResponsesForward(t *testing.T) {
 }
 
 func TestPreCallGuardrailMasks(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
 	e := newEnv(t, g)
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":10,"messages":[{"role":"user","content":"secret"}]}`); err != nil {
@@ -234,6 +239,7 @@ func TestPreCallGuardrailMasks(t *testing.T) {
 }
 
 func TestGuardrailNotRequested(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}}, apply: upper}
 	e := newEnv(t, g)
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"secret"}`); err != nil {
@@ -251,6 +257,7 @@ func TestGuardrailNotRequested(t *testing.T) {
 }
 
 func TestPreCallBlock(t *testing.T) {
+	t.Parallel()
 	block := &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "Violated guardrail policy"}}
 	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
 		return guardrail.Inputs{}, block
@@ -274,6 +281,7 @@ func TestPreCallBlock(t *testing.T) {
 }
 
 func TestFailureHookReplacesError(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.rec.failWith = &hook.HTTPError{StatusCode: 418, Detail: "teapot"}
 	e.gw.reply = reply(500, "application/json", `{"error":{"message":"down"}}`)
@@ -284,6 +292,7 @@ func TestFailureHookReplacesError(t *testing.T) {
 }
 
 func TestModifyResponseBlock(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
 		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that", Model: "claude"}
 	}}
@@ -327,6 +336,7 @@ func TestModifyResponseBlock(t *testing.T) {
 }
 
 func TestPostCallMasksResponse(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper}
 	e := newEnv(t, g)
 	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","content":[{"type":"text","text":"secret"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
@@ -344,6 +354,7 @@ func TestPostCallMasksResponse(t *testing.T) {
 }
 
 func TestUpstreamErrorPassesThrough(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`)
 	_, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[]}`)
@@ -359,6 +370,7 @@ func TestUpstreamErrorPassesThrough(t *testing.T) {
 }
 
 func TestUpstreamUnreachable(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		return nil, context.DeadlineExceeded
@@ -377,6 +389,7 @@ func TestUpstreamUnreachable(t *testing.T) {
 }
 
 func TestBadRequests(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tests := []struct {
 		ct       hook.CallType
@@ -401,6 +414,7 @@ func TestBadRequests(t *testing.T) {
 // know as ProxyModelNotFoundError, with no model group or parameters; a body it cannot read as
 // ProxyException, without the requester's details.
 func TestBadRequestsLogged(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		ct                hook.CallType
 		body, class       string
@@ -455,6 +469,7 @@ var anthropicStream = sseBody(
 )
 
 func TestStreamPassthrough(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
@@ -472,6 +487,7 @@ func TestStreamPassthrough(t *testing.T) {
 }
 
 func TestResponsesStreamRewritesID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", sseBody(
 		`{"type":"response.created","response":{"id":"resp_up","status":"in_progress","output":[]}}`,
@@ -493,6 +509,7 @@ func TestResponsesStreamRewritesID(t *testing.T) {
 }
 
 func TestStreamPostCallBlock(t *testing.T) {
+	t.Parallel()
 	var seen []string
 	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, it guardrail.InputType) (guardrail.Inputs, error) {
 		seen = append(seen, in.Texts...)
@@ -528,6 +545,7 @@ func TestStreamPostCallBlock(t *testing.T) {
 }
 
 func TestDuringCallBlockCancelsUpstream(t *testing.T) {
+	t.Parallel()
 	block := &hook.HTTPError{StatusCode: 400, Detail: "no"}
 	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
 		return guardrail.Inputs{}, block
@@ -566,6 +584,7 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 // A Responses stream cut off before response.completed is still checked by the post_call
 // guardrails: what it streamed is never released unchecked.
 func TestStreamPostCallChecksAStreamWithoutTheFinalEvent(t *testing.T) {
+	t.Parallel()
 	var seen []string
 	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
 		seen = append(seen, in.Texts...)
@@ -587,6 +606,7 @@ func TestStreamPostCallChecksAStreamWithoutTheFinalEvent(t *testing.T) {
 
 // A during_call passthrough guardrail is answered with the block reply, as a pre_call one is.
 func TestDuringCallPassthroughBlockReplies(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
 		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that"}
 	}}
@@ -632,6 +652,7 @@ func (b *ctxBody) Close() error { return nil }
 // TestDuringCallPassKeepsStream: once the during_call guardrails let a call through, its stream is
 // read to the end: the upstream call is not canceled when the guardrails are done.
 func TestDuringCallPassKeepsStream(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: upper}
 	e := newEnv(t, g)
 	stream := sseBody(
@@ -655,6 +676,7 @@ func TestDuringCallPassKeepsStream(t *testing.T) {
 // deployment that made the response when that deployment is in the model group asked for; another
 // group's deployment is not used, and the call goes to the group asked for.
 func TestPreviousResponseIDRoutes(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, dep, wantDep, wantModel string
 	}{
@@ -676,6 +698,7 @@ func TestPreviousResponseIDRoutes(t *testing.T) {
 }
 
 func TestResponsesOps(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	id := llm.EncodeResponseID("openai", "gpt-b-dep", "resp_1")
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response"}`)
@@ -709,6 +732,7 @@ func TestResponsesOps(t *testing.T) {
 }
 
 func TestCountTokens(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"input_tokens":12}`)
 	w := httptest.NewRecorder()
@@ -723,6 +747,7 @@ func TestCountTokens(t *testing.T) {
 }
 
 func TestModels(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	got := e.svc.Models()
 	if len(got) != 7 || got[0] != "gpt" || got[3] != "bedrock-claude" {
@@ -733,6 +758,7 @@ func TestModels(t *testing.T) {
 // TestBedrock: Claude on Bedrock takes the Messages API as it is (the gateway sends it with
 // InvokeModel); what LiteLLM sends through Converse is refused.
 func TestBedrock(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":3,"output_tokens":1}}`)
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-claude","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
@@ -777,6 +803,7 @@ func TestBedrock(t *testing.T) {
 // A call refused before it ran (its key did not authenticate) goes through the failure hooks and
 // is logged as a failure, as LiteLLM's post_call_failure_hook logs it.
 func TestRefusedCallsAreLogged(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	refusal := &hook.ProxyError{StatusCode: http.StatusUnauthorized, Message: "Authentication Error, No api key passed in."}
 	w := httptest.NewRecorder()
@@ -814,6 +841,7 @@ func TestRefusedCallsAreLogged(t *testing.T) {
 
 // A guardrail sees the request's attachments it cannot read, so that it can refuse them.
 func TestGuardrailSeesAttachments(t *testing.T) {
+	t.Parallel()
 	var seen guardrail.Inputs
 	g := &guard{base: guardrail.Base{Name: "a", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
 		seen = in

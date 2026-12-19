@@ -14,6 +14,7 @@ import (
 // A Responses call with a JSON schema on an Anthropic model with native structured output is sent
 // with the output_format and the beta it needs, after the client's own betas.
 func TestResponsesStructuredOutputBeta(t *testing.T) {
+	t.Parallel()
 	gw := &gateway{reply: reply(200, "application/json", `{"id":"msg_up","type":"message","role":"assistant",
 		"model":"claude-sonnet-4-5-20250929","content":[{"type":"text","text":"{\"a\":\"x\"}"}],"stop_reason":"end_turn",
 		"usage":{"input_tokens":4,"output_tokens":1}}`)}

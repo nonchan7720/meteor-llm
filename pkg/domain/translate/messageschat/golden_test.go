@@ -136,6 +136,7 @@ func checkError(t *testing.T, messages *translatetest.Messages, name string, err
 }
 
 func TestGoldenRequests(t *testing.T) {
+	t.Parallel()
 	var cases []requestCase
 	load(t, "requests.json", &cases)
 	golden := translatetest.LoadMessages(t, messagesGolden)
@@ -164,6 +165,7 @@ func TestGoldenRequests(t *testing.T) {
 }
 
 func TestGoldenResponses(t *testing.T) {
+	t.Parallel()
 	var cases []responseCase
 	load(t, "responses.json", &cases)
 	golden := translatetest.LoadMessages(t, messagesGolden)
@@ -189,6 +191,7 @@ func TestGoldenResponses(t *testing.T) {
 }
 
 func TestGoldenStreams(t *testing.T) {
+	t.Parallel()
 	var cases []streamCase
 	load(t, "streams.json", &cases)
 	for _, c := range cases {

@@ -51,6 +51,7 @@ func attrs(kv []attribute.KeyValue) map[string]attribute.Value {
 }
 
 func TestSuccessSpan(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(nil, exp, slog.Default())
 	if err != nil {
@@ -109,6 +110,7 @@ func TestSuccessSpan(t *testing.T) {
 }
 
 func TestMessageLoggingOff(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(callback.Settings{"message_logging": false}, exp, slog.Default())
 	if err != nil {
@@ -128,6 +130,7 @@ func TestMessageLoggingOff(t *testing.T) {
 }
 
 func TestFailureSpan(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(nil, exp, slog.Default())
 	if err != nil {
@@ -151,6 +154,7 @@ func TestFailureSpan(t *testing.T) {
 }
 
 func TestEndpoint(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"http://collector:4318":           "http://collector:4318/v1/traces",
 		"http://collector:4318/":          "http://collector:4318/v1/traces",
@@ -185,6 +189,7 @@ func TestNewFromEnv(t *testing.T) {
 // The Messages API's system prompt is the span's system instructions, as LiteLLM reads it from the
 // request's `system`.
 func TestAnthropicSystemInstructions(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(nil, exp, slog.Default())
 	if err != nil {
@@ -207,6 +212,7 @@ func TestAnthropicSystemInstructions(t *testing.T) {
 
 // A traceparent header makes the span a child of the caller's trace.
 func TestTraceparentParentsTheSpan(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(nil, exp, slog.Default())
 	if err != nil {
@@ -228,6 +234,7 @@ func TestTraceparentParentsTheSpan(t *testing.T) {
 
 // Each guardrail run is a `guardrail` span under the call's span.
 func TestGuardrailSpan(t *testing.T) {
+	t.Parallel()
 	exp := tracetest.NewInMemoryExporter()
 	l, err := otel.NewWithExporter(nil, exp, slog.Default())
 	if err != nil {
@@ -279,6 +286,7 @@ func TestGuardrailSpan(t *testing.T) {
 
 // The finish reason, the requested tools and the tool calls of the response are on the span.
 func TestFinishReasonsAndTools(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		callType string
 		tools    []any

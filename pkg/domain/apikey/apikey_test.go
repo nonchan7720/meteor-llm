@@ -8,6 +8,7 @@ import (
 )
 
 func TestHash(t *testing.T) {
+	t.Parallel()
 	// LiteLLM's hash_token: SHA-256, hex
 	if got := apikey.Hash("sk-1234"); got != "88dc28d0f030c55ed4ab77ed8faf098196cb1c05df778539800c9f1243fe6b4b" {
 		t.Errorf("Hash = %s", got)
@@ -15,6 +16,7 @@ func TestHash(t *testing.T) {
 }
 
 func TestAbbreviate(t *testing.T) {
+	t.Parallel()
 	// LiteLLM's abbreviate_api_key
 	for key, want := range map[string]string{"sk-abcdefghijklmnop": "sk-...mnop", "sk-short": "sk-..."} {
 		if got := apikey.Abbreviate(key); got != want {
@@ -24,6 +26,7 @@ func TestAbbreviate(t *testing.T) {
 }
 
 func TestExpired(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	past, future := now.Add(-time.Second), now.Add(time.Hour)
 	for _, tt := range []struct {
@@ -37,6 +40,7 @@ func TestExpired(t *testing.T) {
 }
 
 func TestExpiresAfter(t *testing.T) {
+	t.Parallel()
 	from := time.Date(2026, 1, 31, 10, 0, 0, 0, time.UTC)
 	for in, want := range map[string]time.Time{
 		"30s":      from.Add(30 * time.Second),
@@ -74,6 +78,7 @@ func TestExpiresAfter(t *testing.T) {
 }
 
 func TestStatus(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Second)
 	yes, no := true, false
@@ -92,6 +97,7 @@ func TestStatus(t *testing.T) {
 }
 
 func TestFilterMatches(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Second)
 	yes := true
@@ -128,6 +134,7 @@ func TestFilterMatches(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	t1 := t0.Add(time.Hour)
 	a := apikey.Key{Token: "a", KeyAlias: "z", CreatedAt: t0, ExpiresAt: &t1}

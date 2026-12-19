@@ -10,6 +10,7 @@ import (
 // Rows laid over the map replace the fields they set, keep the others, and add the models the map
 // has not: as LiteLLM's register_model.
 func TestMapWith(t *testing.T) {
+	t.Parallel()
 	base := cost.Default()
 	rows, err := cost.ParseRows([]byte(`{
 		"gpt-4o": {"input_cost_per_token": 0.000001},
