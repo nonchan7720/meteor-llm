@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -78,8 +79,18 @@ func (c *call) cost() (cost.Priced, bool) {
 
 // priceOf prices resp, a response of the call in the client's format.
 func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
-	if resp == nil || c.refused || c.s.costs == nil {
+	r, ok := c.record(resp)
+	if !ok {
 		return cost.Priced{}, false
+	}
+	return cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
+}
+
+// record is resp, a response of the call in the client's format, as the call is priced: false when
+// nothing of it is (the call was refused before it was sent, or nothing prices calls).
+func (c *call) record(resp map[string]any) (cost.Record, bool) {
+	if resp == nil || c.refused || c.s.costs == nil {
+		return cost.Record{}, false
 	}
 	api := cost.ResponsesAPI
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
@@ -96,24 +107,20 @@ func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
 		models = append(models, model)
 	}
 	models = append(models, d.UpstreamModel)
-	var row *cost.Row
-	if len(d.Prices) > 0 {
-		if r := cost.NewRow(d.ID, d.Prices); r.Prices() {
-			row = r
-		}
-	}
 	req := c.req.Body
 	if c.continued != nil {
 		req = c.continued
 	}
-	in := cost.Input{
-		API: api, Provider: string(d.Provider), Models: models, Row: row,
-		Request: req, Response: resp, APIBase: c.apiBase(), Adjustments: c.s.adjustments,
+	r := cost.Record{
+		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
+	}
+	if len(d.Prices) > 0 {
+		r.Deployment, r.Prices = d.ID, d.Prices
 	}
 	if d.Provider == llm.ProviderBedrock {
-		in.Region = d.AWS.Region
+		r.Region = d.AWS.Region
 	}
-	return c.s.costs.Price(in)
+	return r, true
 }
 
 // costHeaders sets the x-litellm-response-cost headers of a priced response, as LiteLLM's proxy
@@ -161,18 +168,17 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 	c.costed = true
 	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
 	p.CostBreakdown = priced.Breakdown()
-	c.chargeCost(priced.Cost)
+	c.charge()
 }
 
-// charge counts the cost of the call's response against its scopes, once.
+// charge hands the call's response to the tracker, once, to count what it cost against the call's
+// scopes: the tracker prices it, as the call was priced.
 func (c *call) charge() {
-	if priced, ok := c.cost(); ok {
-		c.chargeCost(priced.Cost)
-	}
-}
-
-func (c *call) chargeCost(amount float64) {
 	if c.charged || c.s.spend == nil {
+		return
+	}
+	r, ok := c.record(c.response)
+	if !ok {
 		return
 	}
 	c.charged = true
@@ -180,7 +186,12 @@ func (c *call) chargeCost(amount float64) {
 		// charged already: by the stream that made it, or by an earlier read
 		return
 	}
-	c.s.spend.Record(c.scopes, amount)
+	c.hand(r)
+}
+
+// hand hands r, a response of the call, to the tracker.
+func (c *call) hand(r cost.Record) {
+	c.s.spend.Record(spend.Call{ID: c.req.CallID, At: time.Now(), Scopes: c.scopes, Record: r.Strip()})
 }
 
 // unbilled is whether the call reads or manages a stored response, which LiteLLM prices at zero:
@@ -224,19 +235,25 @@ func (c *call) chargeCut(u *callback.CountedUsage) {
 	if c.s.spend == nil {
 		return
 	}
-	if priced, ok := c.priceCounted(u); ok {
-		c.s.spend.Record(c.scopes, priced.Cost)
+	if r, ok := c.record(countedResponse(c.in.CallType, u)); ok {
+		c.hand(r)
 	}
 }
 
 // priceCounted prices u, the usage the proxy counted of a stream of the call, on the call's
 // deployment.
 func (c *call) priceCounted(u *callback.CountedUsage) (cost.Priced, bool) {
+	return c.priceOf(countedResponse(c.in.CallType, u))
+}
+
+// countedResponse is a response of the call type whose usage is u, the usage the proxy counted of a
+// stream; nil for none.
+func countedResponse(ct hook.CallType, u *callback.CountedUsage) map[string]any {
 	if u == nil {
-		return cost.Priced{}, false
+		return nil
 	}
 	var usage map[string]any
-	if c.in.CallType == hook.CallTypeAnthropicMessages {
+	if ct == hook.CallTypeAnthropicMessages {
 		usage = map[string]any{
 			"input_tokens": u.Prompt - u.CacheRead - u.CacheWrite, "output_tokens": u.Completion,
 			"cache_read_input_tokens": u.CacheRead, "cache_creation_input_tokens": u.CacheWrite,
@@ -247,7 +264,7 @@ func (c *call) priceCounted(u *callback.CountedUsage) (cost.Priced, bool) {
 			"input_tokens_details": map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
 		}
 	}
-	return c.priceOf(map[string]any{"usage": usage})
+	return map[string]any{"usage": usage}
 }
 
 // stampCost writes what the call cost into the usage of a Responses stream's last event

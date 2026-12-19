@@ -8,12 +8,14 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 )
 
 // Tracker records the spend of calls in the background and checks calls against their budgets.
 //
-// Record never waits for the database: amounts are queued in memory (summed by scope) and a worker
-// writes them every FlushInterval. A check counts the amounts not written yet, so a budget is held in
+// Record never waits for the database: a call is priced (see WithPricer), its cost queued in memory
+// (summed by scope), and a worker writes the amounts every FlushInterval. A check counts the amounts not written yet, so a budget is held in
 // this process at once; other processes see them once written. Limits and stored spends are read at
 // most every CacheTTL per scope. When the database fails, the amounts stay queued for the next flush
 // and checks let calls through (the failure is logged).
@@ -23,6 +25,7 @@ import (
 // tracker holds of a scope is dropped once nothing of it is queued, being written or cached.
 type Tracker struct {
 	repo   Repository
+	pricer cost.Pricer
 	logger *slog.Logger
 	now    func() time.Time
 	ttl    time.Duration
@@ -72,13 +75,17 @@ func WithCacheTTL(d time.Duration) TrackerOption { return func(t *Tracker) { t.t
 // WithClock sets the clock.
 func WithClock(now func() time.Time) TrackerOption { return func(t *Tracker) { t.now = now } }
 
+// WithPricer sets how calls are priced (default: the bundled cost map, with neither discount nor
+// margin): as the proxy prices them, so that a call costs its scopes what its answer says.
+func WithPricer(p cost.Pricer) TrackerOption { return func(t *Tracker) { t.pricer = p } }
+
 // WithLogger sets the logger.
 func WithLogger(l *slog.Logger) TrackerOption { return func(t *Tracker) { t.logger = l } }
 
 // NewTracker starts a tracker over repo; Close stops it.
 func NewTracker(repo Repository, opts ...TrackerOption) *Tracker {
 	t := &Tracker{
-		repo: repo, logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
+		repo: repo, pricer: cost.DefaultPricer(), logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
 		scopes: map[Scope]*scopeState{},
 		flush:  make(chan chan error), stop: make(chan struct{}), stopped: make(chan struct{}),
 	}
@@ -99,15 +106,19 @@ func (t *Tracker) state(s Scope) *scopeState {
 	return st
 }
 
-// Record queues the cost of a call to the scopes. It does not wait.
-func (t *Tracker) Record(scopes []Scope, cost float64) {
-	if cost <= 0 || len(scopes) == 0 {
+// Record prices the call and queues its cost to its scopes. It does not wait for the database.
+func (t *Tracker) Record(c Call) {
+	if len(c.Scopes) == 0 {
+		return
+	}
+	priced, ok := t.pricer.Price(c.Record)
+	if !ok || priced.Cost <= 0 {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, s := range scopes {
-		t.state(s).queued += cost
+	for _, s := range c.Scopes {
+		t.state(s).queued += priced.Cost
 	}
 }
 

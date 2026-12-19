@@ -8,6 +8,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
@@ -59,7 +60,8 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	} else {
 		logger.Info("no database: cost limits and spends are kept in this process (lost on restart)")
 	}
-	a.spend = spend.NewTracker(spends, spend.WithLogger(logger))
+	// the tracker prices the calls as the proxy does: at the same discounts and margins
+	a.spend = spend.NewTracker(spends, spend.WithLogger(logger), spend.WithPricer(pricer(cfg)))
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
 	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks)).Register(a.mux)
 	handler.Health(a.mux)
@@ -75,4 +77,10 @@ func (a *app) close(ctx context.Context) error {
 		err = errors.Join(err, a.keys.Close())
 	}
 	return err
+}
+
+// pricer prices calls as cfg says: at the bundled cost map's prices, with litellm_settings'
+// discounts and margins.
+func pricer(cfg *config.Config) cost.Pricer {
+	return cost.Pricer{Map: cost.Default(), Adjustments: cfg.CostAdjustments()}
 }
