@@ -34,7 +34,7 @@ router_settings:                             # 同じ model_name のデプロイ
 general_settings:
   master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可
   # database_url: sqlite:///var/lib/meteor-llm/keys.db  # 仮想キーの DB（環境変数 DATABASE_URL でも可。mysql:// / postgresql:// も可）
-  # cost_queue:                                # コストの集計を DB の前にキューに送る（redis。database_url が必要）
+  # cost_queue:                                # コストの集計を DB の前にキューに送る（redis / sqs。database_url が必要）
   #   type: redis
   #   redis_url: os.environ/REDIS_URL
   #   consume: false                           # 送るだけにして meteor-llm cost-worker が DB に書く

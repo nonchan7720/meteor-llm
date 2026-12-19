@@ -105,7 +105,7 @@ jobs:
           key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   # the key store on the database servers it supports (SQLite runs in the ci job), and the spend
-  # queues on the brokers they support (miniredis runs in the ci job): one job, as each job's setup takes most of a minute
+  # queues on the brokers they support (miniredis and a fake of SQS run in the ci job): one job, as each job's setup takes most of a minute
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
@@ -134,6 +134,9 @@ jobs:
         ports: ["56379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 30
+      ministack:
+        image: ministackorg/ministack:1.6.0@sha256:002b85c32d9a2ef07d3ee647c04268efdf38dd8967cba6c93d64d78a81de22d5
+        ports: ["54566:4566"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,6 +162,7 @@ jobs:
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
           METEOR_TEST_REDIS_URL: redis://127.0.0.1:56379
+          METEOR_TEST_AWS_ENDPOINT: http://127.0.0.1:54566
 
   # the same requests through LiteLLM's container image and meteor-llm, compared; and the official
   # OpenAI and Anthropic SDKs against both (test/compat, test/sdk)
