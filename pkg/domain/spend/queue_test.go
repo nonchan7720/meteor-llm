@@ -83,11 +83,8 @@ func TestTrackerThroughAQueue(t *testing.T) {
 	if len(q.ids) != 2 || q.ids[0] == q.ids[1] {
 		t.Fatalf("published %v", q.ids)
 	}
-	// sent but not written by a consumer yet: still counted
-	var exceeded *spend.ExceededError
-	if err := tr.Check(ctx, a); !errors.As(err, &exceeded) {
-		t.Fatalf("check after publishing 1.2 of 1: %v", err)
-	}
+	// sent but not written by a consumer yet: not counted
+	must(t, tr.Check(ctx, a))
 	if s, _ := repo.Spends(ctx, a); len(s) != 0 {
 		t.Fatalf("written without a consumer: %+v", s)
 	}
@@ -113,6 +110,12 @@ func TestTrackerThroughAQueue(t *testing.T) {
 	// each batch delivered twice, counted once
 	if s, _ := repo.Spends(ctx, a); s[0].Amount != 1.2 {
 		t.Fatalf("spend %v", s[0].Amount)
+	}
+	// written by another process, the spend counts once the cache is read again
+	tr.Forget(a...)
+	var exceeded *spend.ExceededError
+	if err := tr.Check(ctx, a); !errors.As(err, &exceeded) {
+		t.Fatalf("check after writing 1.2 of 1: %v", err)
 	}
 }
 
@@ -236,25 +239,4 @@ func TestConsumerPricesTheCalls(t *testing.T) {
 	}
 	stop()
 	must(t, <-done)
-}
-
-// Through a queue, an amount sent is remembered for the checks for a while, then dropped.
-func TestTrackerForgetsWhatItPublishedLongAgo(t *testing.T) {
-	ctx := t.Context()
-	var mu sync.Mutex
-	now := time.Now()
-	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	q := newChanQueue()
-	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q), spend.WithCacheTTL(time.Second), spend.WithClock(clock))
-	a := []spend.Scope{{Key: "session", Value: "s1"}}
-	tr.Record(spendtest.Call(0.5, a...))
-	must(t, tr.Flush(ctx))
-	spend.Sweep(tr, now.Add(30*time.Second))
-	if n := spend.HeldScopes(tr); n != 1 {
-		t.Fatalf("%d scopes held while the amount sent is remembered", n)
-	}
-	spend.Sweep(tr, now.Add(2*time.Minute))
-	if n := spend.HeldScopes(tr); n != 0 {
-		t.Fatalf("%d scopes held long after", n)
-	}
 }

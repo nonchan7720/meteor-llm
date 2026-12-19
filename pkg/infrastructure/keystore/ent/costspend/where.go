@@ -74,6 +74,11 @@ func ResetAt(v time.Time) predicate.CostSpend {
 	return predicate.CostSpend(sql.FieldEQ(FieldResetAt, v))
 }
 
+// ClearedAt applies equality check predicate on the "cleared_at" field. It's identical to ClearedAtEQ.
+func ClearedAt(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldEQ(FieldClearedAt, v))
+}
+
 // UpdatedAt applies equality check predicate on the "updated_at" field. It's identical to UpdatedAtEQ.
 func UpdatedAt(v time.Time) predicate.CostSpend {
 	return predicate.CostSpend(sql.FieldEQ(FieldUpdatedAt, v))
@@ -297,6 +302,56 @@ func ResetAtIsNil() predicate.CostSpend {
 // ResetAtNotNil applies the NotNil predicate on the "reset_at" field.
 func ResetAtNotNil() predicate.CostSpend {
 	return predicate.CostSpend(sql.FieldNotNull(FieldResetAt))
+}
+
+// ClearedAtEQ applies the EQ predicate on the "cleared_at" field.
+func ClearedAtEQ(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldEQ(FieldClearedAt, v))
+}
+
+// ClearedAtNEQ applies the NEQ predicate on the "cleared_at" field.
+func ClearedAtNEQ(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldNEQ(FieldClearedAt, v))
+}
+
+// ClearedAtIn applies the In predicate on the "cleared_at" field.
+func ClearedAtIn(vs ...time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldIn(FieldClearedAt, vs...))
+}
+
+// ClearedAtNotIn applies the NotIn predicate on the "cleared_at" field.
+func ClearedAtNotIn(vs ...time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldNotIn(FieldClearedAt, vs...))
+}
+
+// ClearedAtGT applies the GT predicate on the "cleared_at" field.
+func ClearedAtGT(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldGT(FieldClearedAt, v))
+}
+
+// ClearedAtGTE applies the GTE predicate on the "cleared_at" field.
+func ClearedAtGTE(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldGTE(FieldClearedAt, v))
+}
+
+// ClearedAtLT applies the LT predicate on the "cleared_at" field.
+func ClearedAtLT(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldLT(FieldClearedAt, v))
+}
+
+// ClearedAtLTE applies the LTE predicate on the "cleared_at" field.
+func ClearedAtLTE(v time.Time) predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldLTE(FieldClearedAt, v))
+}
+
+// ClearedAtIsNil applies the IsNil predicate on the "cleared_at" field.
+func ClearedAtIsNil() predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldIsNull(FieldClearedAt))
+}
+
+// ClearedAtNotNil applies the NotNil predicate on the "cleared_at" field.
+func ClearedAtNotNil() predicate.CostSpend {
+	return predicate.CostSpend(sql.FieldNotNull(FieldClearedAt))
 }
 
 // UpdatedAtEQ applies the EQ predicate on the "updated_at" field.

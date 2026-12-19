@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -16,43 +15,50 @@ import (
 
 // Tracker records the spend of calls in the background and checks calls against their budgets.
 //
-// Record never waits: calls are queued in memory as they were, and a worker sends them every
-// FlushInterval in Batches, one a session: to the Repository, priced as a queue's consumer prices
-// them, or with WithQueue to a queue whose consumers price them and write what they cost to the
-// Repository. A batch that cannot be sent is sent again, with the same ID, at the next flush (a
-// consumer counts it once). The tracker prices a call itself only to count it in its checks until
-// it is written.
+// Record never waits: a call is kept in memory as it was, and a worker publishes the calls every
+// FlushInterval to a Queue, in Batches, one a session. The queue's consumers price the calls and
+// write what they cost to the Repository (see Consume). With WithQueue, they are other processes;
+// without it, the queue is in the process (a LocalQueue), which the tracker consumes itself, writing
+// to its Repository: such a tracker counts the spend of its process only, and does not scale past
+// it. A batch that cannot be published is published again, with the same ID, at the next flush (a
+// consumer counts it once). At most MaxPending calls are kept: past that, the oldest are dropped,
+// and logged, so that a queue down for long costs the spend of the calls dropped rather than the
+// memory of the process.
 //
-// A check counts the stored spend and the amounts this process has not written yet, so a budget is
-// held in this process at once; other processes see the amounts once written. Limits and stored
-// spends are read at most every CacheTTL per scope, and what the process wrote since a scope's stored
-// spend was read is counted on top of it. A check never waits for a write: one that lands while the
-// stored spend is read may be counted twice until the scope is read again, so a budget holds to
-// within what one write adds (the spends are written in the background, and other processes' are
-// seen once written, so a budget is a bound kept nearly, not exactly). Through a queue, an amount
-// sent after the stored spend was read is counted until the spend is read again; a consumer that
-// lags longer than the amounts are remembered (see publishedTTL) lets a scope overspend by what it
-// has not written. When the Repository cannot be read, checks let calls through (the failure is
-// logged).
-//
-// What the tracker holds of a scope is dropped once nothing of it is queued, being sent, remembered
-// or cached.
+// A check reads the limits and stored spends, at most every CacheTTL per scope, and refuses a call
+// whose scope has spent its budget. It counts nothing not written yet, nor waits for a write: the
+// spends are written in the background, so a budget is a bound kept nearly, not exactly (a scope may
+// overspend by what is spent before its spend is written and read again). When the tracker writes a
+// batch itself, it drops the cache of the scopes written, so the process sees its own spend at its
+// next check. When the database cannot be read, checks let calls through (the failure is logged).
 type Tracker struct {
-	repo   Repository
-	pricer cost.Pricer
-	queue  Queue
-	logger *slog.Logger
-	now    func() time.Time
-	ttl    time.Duration
-	every  time.Duration
+	repo    Repository
+	pricer  cost.Pricer
+	queue   Queue
+	logger  *slog.Logger
+	now     func() time.Time
+	ttl     time.Duration
+	every   time.Duration
+	pending int
+
+	// local is the queue in the process the tracker consumes, without WithQueue; consumed is closed
+	// once its consumer ends, which cancel stops
+	local    *LocalQueue
+	consumed chan struct{}
+	cancel   context.CancelFunc
 
 	mu     sync.Mutex
 	scopes map[Scope]*scopeState
-	// calls are the calls of no batch yet, by session; unsent the batches to send again
-	calls  map[string][]Call
-	unsent []outgoing
-	// forgot counts the calls of Forget and ForgetKey: a read that overlaps one is not cached
-	forgot uint64
+	// changed counts the changes of the stored limits and spends (Forget, ForgetKey and the writes
+	// of the tracker): a read that overlaps one is not cached
+	changed uint64
+	// calls are the calls of no batch yet, and unsent the batches to publish again, oldest first;
+	// unsentCalls counts the calls of unsent
+	calls       []Call
+	unsent      []Batch
+	unsentCalls int
+	// dropped is the number of calls dropped since it was logged
+	dropped int
 
 	flush   chan chan error
 	stop    chan struct{}
@@ -60,14 +66,9 @@ type Tracker struct {
 	closing sync.Once
 }
 
-// scopeState is what the tracker holds of a scope.
+// scopeState is what the tracker holds of a scope: what it read of it.
 type scopeState struct {
-	// queued is what the calls of no batch yet cost (as the tracker prices them); unconfirmed in the batches not sent yet (unsent, or being sent);
-	// committed is what the tracker wrote to the Repository while it held the state
-	queued, unconfirmed, committed float64
-	// published are the amounts sent to the queue lately, by when
-	published []sent
-	cache     *cached
+	cache *cached
 	// checks is the number of checks using the state, which is not dropped meanwhile
 	checks int
 }
@@ -76,25 +77,12 @@ type cached struct {
 	at     time.Time
 	limit  *Limit
 	stored Spend
-	// committed is the scope's committed when stored was read: what was written since is not in it
-	committed float64
-}
-
-// outgoing is a batch to send, and what the tracker counts its calls to cost.
-type outgoing struct {
-	batch   Batch
-	amounts map[Scope]float64
-}
-
-type sent struct {
-	at     time.Time
-	amount float64
 }
 
 // TrackerOption sets up a Tracker.
 type TrackerOption func(*Tracker)
 
-// WithFlushInterval sets how often queued amounts are sent (default 1s).
+// WithFlushInterval sets how often the calls are published (default 1s).
 func WithFlushInterval(d time.Duration) TrackerOption { return func(t *Tracker) { t.every = d } }
 
 // WithCacheTTL sets how long a scope's limit and stored spend are used before they are read again
@@ -104,30 +92,63 @@ func WithCacheTTL(d time.Duration) TrackerOption { return func(t *Tracker) { t.t
 // WithClock sets the clock.
 func WithClock(now func() time.Time) TrackerOption { return func(t *Tracker) { t.now = now } }
 
-// WithPricer sets how calls are priced (default: the bundled cost map, with neither discount nor
-// margin): as the proxy and the queue's consumers price them, so that a call costs its scopes what
-// its answer says.
+// WithPricer sets how the tracker prices the calls it writes itself, without WithQueue (default: the
+// bundled cost map, with neither discount nor margin): as the proxy prices them, so that a call
+// costs its scopes what its answer says.
 func WithPricer(p cost.Pricer) TrackerOption { return func(t *Tracker) { t.pricer = p } }
 
 // WithLogger sets the logger.
 func WithLogger(l *slog.Logger) TrackerOption { return func(t *Tracker) { t.logger = l } }
 
-// WithQueue sends the batches to q instead of writing them to the Repository: q's consumers write
-// them (see Consume).
+// WithMaxPending sets how many calls not published yet are kept at most, and, without WithQueue,
+// how many calls published are kept until they are written (default 100000).
+func WithMaxPending(n int) TrackerOption { return func(t *Tracker) { t.pending = n } }
+
+// WithQueue publishes the batches to q, whose consumers write them (see Consume), instead of a queue
+// in the process the tracker consumes itself.
 func WithQueue(q Queue) TrackerOption { return func(t *Tracker) { t.queue = q } }
 
 // NewTracker starts a tracker over repo; Close stops it.
 func NewTracker(repo Repository, opts ...TrackerOption) *Tracker {
 	t := &Tracker{
 		repo: repo, pricer: cost.DefaultPricer(), logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
-		scopes: map[Scope]*scopeState{}, calls: map[string][]Call{},
+		pending: 100_000, scopes: map[Scope]*scopeState{},
 		flush: make(chan chan error), stop: make(chan struct{}), stopped: make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(t)
 	}
+	if t.queue == nil {
+		t.local = NewLocalQueue(t.pending)
+		t.queue = t.local
+		ctx, cancel := context.WithCancel(context.Background())
+		t.cancel, t.consumed = cancel, make(chan struct{})
+		go func() {
+			defer close(t.consumed)
+			_ = t.local.Consume(ctx, t.apply)
+		}()
+	}
 	go t.run()
 	return t
+}
+
+// apply writes a batch of the queue in the process, priced as a queue's consumer prices it.
+func (t *Tracker) apply(ctx context.Context, b Batch) error {
+	tally := b.Tally(t.pricer)
+	if err := t.repo.Apply(ctx, tally); err != nil {
+		t.logger.ErrorContext(ctx, "spend: writing a batch failed; it is written again later", "batch", b.ID, "error", err)
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.changed++
+	for _, a := range tally.Amounts {
+		// the process sees what it wrote at its next check
+		if st := t.scopes[a.Scope()]; st != nil {
+			st.cache = nil
+		}
+	}
+	return nil
 }
 
 // state is the state of s, made if the tracker holds none; t.mu is held.
@@ -140,25 +161,36 @@ func (t *Tracker) state(s Scope) *scopeState {
 	return st
 }
 
-// Record queues the call, to send it to the Repository or the queue. It does not wait.
+// Record keeps the call to publish it. It does not wait for the queue.
 func (t *Tracker) Record(c Call) {
 	if len(c.Scopes) == 0 {
 		return
 	}
-	// what it costs until it is written, as its consumer will price it
-	priced, ok := t.pricer.Price(c.Record)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.calls[c.Session] = append(t.calls[c.Session], c)
-	if ok && priced.Cost > 0 {
-		for _, s := range c.Scopes {
-			t.state(s).queued += priced.Cost
-		}
+	t.calls = append(t.calls, c)
+	t.trim()
+}
+
+// trim drops the oldest batches not published, then the oldest calls, past the pending bound; t.mu
+// is held.
+func (t *Tracker) trim() {
+	for len(t.calls)+t.unsentCalls > t.pending && len(t.unsent) > 0 {
+		n := len(t.unsent[0].Calls)
+		t.unsent[0] = Batch{}
+		t.unsent = t.unsent[1:]
+		t.unsentCalls -= n
+		t.dropped += n
+	}
+	if over := len(t.calls) + t.unsentCalls - t.pending; over > 0 {
+		clear(t.calls[:over])
+		t.calls = t.calls[over:]
+		t.dropped += over
 	}
 }
 
-// Check returns an *ExceededError when a scope has spent its budget: its stored spend and the amounts
-// not written yet reach its max_budget.
+// Check returns an *ExceededError when a scope has spent its budget: its stored spend reaches its
+// max_budget.
 func (t *Tracker) Check(ctx context.Context, scopes []Scope) error {
 	if len(scopes) == 0 {
 		return nil
@@ -177,7 +209,7 @@ func (t *Tracker) Check(ctx context.Context, scopes []Scope) error {
 	}
 	t.mu.Unlock()
 
-	read, err := t.read(ctx, missing)
+	read, err := t.read(ctx, missing, now)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, st := range states {
@@ -189,22 +221,14 @@ func (t *Tracker) Check(ctx context.Context, scopes []Scope) error {
 		return nil
 	}
 	for i, s := range scopes {
-		st := states[i]
-		c := st.cache
+		c := states[i].cache
 		if r, ok := read[s]; ok {
 			c = &r
 		}
 		if c == nil || c.limit == nil {
 			continue
 		}
-		spent := c.stored.Current(now) + (st.committed - c.committed) + st.unconfirmed + st.queued
-		for _, p := range st.published {
-			if p.at.After(c.at) {
-				// sent after the stored spend was read: not in it
-				spent += p.amount
-			}
-		}
-		if spent >= c.limit.MaxBudget {
+		if spent := c.stored.Current(now); spent >= c.limit.MaxBudget {
 			return &ExceededError{Scope: s, Spend: spent, MaxBudget: c.limit.MaxBudget}
 		}
 	}
@@ -212,16 +236,14 @@ func (t *Tracker) Check(ctx context.Context, scopes []Scope) error {
 }
 
 // read reads the limits and stored spends of the scopes, whose states the caller holds, and caches
-// them unless a Forget overlapped the read.
-func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, error) {
+// them unless a change overlapped the read.
+func (t *Tracker) read(ctx context.Context, scopes []Scope, now time.Time) (map[Scope]cached, error) {
 	if len(scopes) == 0 {
 		return nil, nil
 	}
 	t.mu.Lock()
-	forgot := t.forgot
+	changed := t.changed
 	t.mu.Unlock()
-	// read before the reads: an amount sent to the queue from now on may not be in what they return
-	at := t.now()
 	limits, err := t.repo.Limits(ctx, scopes)
 	if err != nil {
 		return nil, err
@@ -234,9 +256,7 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 	defer t.mu.Unlock()
 	out := make(map[Scope]cached, len(scopes))
 	for _, s := range scopes {
-		st := t.state(s)
-		// what was written so far is in the stored spend (but a write that landed during the read)
-		c := cached{at: at, stored: Spend{Scope: s}, committed: st.committed}
+		c := cached{at: now, stored: Spend{Scope: s}}
 		if l, ok := Effective(limits, s); ok {
 			c.limit = &l
 		}
@@ -245,9 +265,9 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 				c.stored = sp
 			}
 		}
-		if t.forgot == forgot {
+		if t.changed == changed {
 			cc := c
-			st.cache = &cc
+			t.state(s).cache = &cc
 		}
 		out[s] = c
 	}
@@ -259,7 +279,7 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 func (t *Tracker) Forget(scopes ...Scope) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.forgot++
+	t.changed++
 	for _, s := range scopes {
 		if st := t.scopes[s]; st != nil {
 			st.cache = nil
@@ -271,7 +291,7 @@ func (t *Tracker) Forget(scopes ...Scope) {
 func (t *Tracker) ForgetKey(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.forgot++
+	t.changed++
 	for s, st := range t.scopes {
 		if s.Key == key {
 			st.cache = nil
@@ -279,19 +299,12 @@ func (t *Tracker) ForgetKey(key string) {
 	}
 }
 
-// publishedTTL is how long an amount sent to the queue is remembered for the checks: longer than a
-// stored spend is cached.
-func (t *Tracker) publishedTTL() time.Duration { return max(2*t.ttl, time.Minute) }
-
-// sweep forgets the amounts sent to the queue too long ago, and drops the states of the scopes
-// nothing is queued, being sent, remembered, cached or checked of.
+// sweep drops the states of the scopes nothing is cached or checked of.
 func (t *Tracker) sweep(now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for s, st := range t.scopes {
-		st.published = slices.DeleteFunc(st.published, func(p sent) bool { return now.Sub(p.at) > t.publishedTTL() })
-		if st.checks == 0 && st.queued == 0 && st.unconfirmed == 0 && len(st.published) == 0 &&
-			(st.cache == nil || now.Sub(st.cache.at) >= t.ttl) {
+		if st.checks == 0 && (st.cache == nil || now.Sub(st.cache.at) >= t.ttl) {
 			delete(t.scopes, s)
 		}
 	}
@@ -314,8 +327,8 @@ func (t *Tracker) run() {
 	}
 }
 
-// writeTimeout bounds a write of the worker: a database or queue that hangs delays the spend, not
-// the worker for good.
+// writeTimeout bounds a publish of the worker: a queue that hangs delays the spend, not the worker
+// for good.
 const writeTimeout = 30 * time.Second
 
 func (t *Tracker) writeFor(d time.Duration) error {
@@ -324,72 +337,88 @@ func (t *Tracker) writeFor(d time.Duration) error {
 	return t.write(ctx)
 }
 
-// Flush sends the queued amounts now and waits for them, until ctx is done. It returns the failure
-// to send them (they are sent again at the next flush then).
+// Flush publishes the calls now and waits for them, until ctx is done: without WithQueue, until
+// they are written. It returns the failure to publish (or write) them; they are kept then.
 func (t *Tracker) Flush(ctx context.Context) error {
 	done := make(chan error, 1)
+	var err error
 	select {
 	case t.flush <- done:
+		select {
+		case err = <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	case <-t.stopped:
-		return t.write(ctx)
+		err = t.write(ctx)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+	if err == nil && t.local != nil {
+		err = t.local.Wait(ctx)
 	}
+	return err
 }
 
-// maxBatchBytes bounds the JSON of the calls of a batch, below what every queue takes in a message
-// (SNS and SQS 256 KiB, Kafka 1 MB by default): a session's calls past it are sent in more batches.
-const maxBatchBytes = 128 << 10
-
-// write sends the batches not sent yet and batches of the queued calls; those it cannot send are
-// kept for the next write.
+// write publishes the calls, in batches by session; what it cannot publish is published again at
+// the next write.
 func (t *Tracker) write(ctx context.Context) error {
 	t.mu.Lock()
-	batches := t.unsent
-	t.unsent = nil
-	calls := t.calls
-	t.calls = map[string][]Call{}
-	for _, st := range t.scopes {
-		st.unconfirmed += st.queued
-		st.queued = 0
-	}
+	out := append(t.unsent, t.batches(t.calls)...)
+	t.calls, t.unsent, t.unsentCalls = nil, nil, 0
+	dropped := t.dropped
+	t.dropped = 0
 	t.mu.Unlock()
-	batches = append(batches, t.batches(calls)...)
-
-	var errs []error
-	for _, o := range batches {
-		if err := t.send(ctx, o); err != nil {
-			errs = append(errs, err)
-		}
+	if dropped > 0 {
+		t.logger.ErrorContext(ctx, "spend: calls not published were dropped past the pending bound; their spend is lost", "dropped", dropped)
 	}
-	if err := errors.Join(errs...); err != nil {
-		t.logger.ErrorContext(ctx, "spend: sending the spend failed; it is kept for the next flush", "error", err)
-		return err
+	for i, b := range out {
+		if err := t.queue.Publish(ctx, b); err != nil {
+			left := out[i:len(out):len(out)]
+			t.mu.Lock()
+			// kept ahead of the batches failed meanwhile: the oldest
+			t.unsent = append(left, t.unsent...)
+			for _, k := range left {
+				t.unsentCalls += len(k.Calls)
+			}
+			t.trim()
+			t.mu.Unlock()
+			t.logger.ErrorContext(ctx, "spend: publishing the spend failed; it is published again later", "error", err)
+			return err
+		}
 	}
 	return nil
 }
 
-// batches are the batches of the calls, by session, each at most maxBatchBytes of calls.
-func (t *Tracker) batches(calls map[string][]Call) []outgoing {
+// maxBatchBytes bounds the JSON of the calls of a batch, below what every queue takes in a message
+const maxBatchBytes = 128 << 10
+
+// batches are the batches of the calls, by session (in the order a session first appears), each at
+// most maxBatchBytes of calls.
+func (t *Tracker) batches(calls []Call) []Batch {
+	if len(calls) == 0 {
+		return nil
+	}
 	at := t.now()
-	sessions := slices.Sorted(maps.Keys(calls))
-	var out []outgoing
+	var sessions []string
+	bySession := map[string][]Call{}
+	for _, c := range calls {
+		if _, ok := bySession[c.Session]; !ok {
+			sessions = append(sessions, c.Session)
+		}
+		bySession[c.Session] = append(bySession[c.Session], c)
+	}
+	var out []Batch
 	for _, session := range sessions {
 		var part []Call
 		size := 0
 		flush := func() {
 			if len(part) > 0 {
-				out = append(out, t.outgoing(NewBatch(ids.UUID(), at, session, part)))
+				out = append(out, NewBatch(ids.UUID(), at, session, slices.Clip(part)))
 				part, size = nil, 0
 			}
 		}
-		for _, c := range calls[session] {
+		for _, c := range bySession[session] {
 			n := maxBatchBytes
 			if data, err := json.Marshal(c); err == nil {
 				n = len(data)
@@ -405,47 +434,8 @@ func (t *Tracker) batches(calls map[string][]Call) []outgoing {
 	return out
 }
 
-// outgoing is b, with what the tracker counts its calls to cost.
-func (t *Tracker) outgoing(b Batch) outgoing {
-	o := outgoing{batch: b, amounts: map[Scope]float64{}}
-	for _, a := range b.Tally(t.pricer).Amounts {
-		o.amounts[a.Scope()] = a.Amount
-	}
-	return o
-}
-
-// send sends o, whose amounts are unconfirmed: once sent, they count as committed (written) or
-// published (sent to the queue); otherwise o is kept to send again.
-func (t *Tracker) send(ctx context.Context, o outgoing) error {
-	var err error
-	if t.queue != nil {
-		err = t.queue.Publish(ctx, o.batch)
-	} else {
-		// priced here as a queue's consumer prices it
-		err = t.repo.Apply(ctx, o.batch.Tally(t.pricer))
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if err != nil {
-		t.unsent = append(t.unsent, o)
-		return err
-	}
-	at := t.now()
-	for s, amount := range o.amounts {
-		st := t.state(s)
-		if st.unconfirmed -= amount; st.unconfirmed <= 1e-12 {
-			st.unconfirmed = 0
-		}
-		if t.queue != nil {
-			st.published = append(st.published, sent{at: at, amount: amount})
-		} else {
-			st.committed += amount
-		}
-	}
-	return nil
-}
-
-// Close stops the worker and sends what is queued, until ctx is done.
+// Close stops the worker and publishes what is left, until ctx is done: without WithQueue, it writes
+// what was published, and stops the queue in the process.
 func (t *Tracker) Close(ctx context.Context) error {
 	t.closing.Do(func() { close(t.stop) })
 	select {
@@ -453,5 +443,18 @@ func (t *Tracker) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return t.write(ctx)
+	err := t.write(ctx)
+	if t.local == nil {
+		return err
+	}
+	_ = t.local.Close()
+	select {
+	case <-t.consumed:
+	case <-ctx.Done():
+		t.cancel()
+		<-t.consumed
+		return errors.Join(err, ctx.Err())
+	}
+	t.cancel()
+	return err
 }

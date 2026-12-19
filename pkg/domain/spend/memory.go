@@ -114,9 +114,12 @@ func (m *Memory) add(s Scope, amount float64, now time.Time) {
 	now = now.UTC()
 	l, _ := Effective(m.limitsOf([]Scope{s}), s)
 	sp, ok := m.spends[s]
+	if ok && sp.Cleared(now) {
+		return
+	}
 	switch {
 	case !ok || (sp.ResetAt != nil && !now.Before(*sp.ResetAt)):
-		sp = Spend{Scope: s, Amount: amount, ResetAt: NextReset(now, l.BudgetDuration)}
+		sp = Spend{Scope: s, Amount: amount, ResetAt: NextReset(now, l.BudgetDuration), ClearedAt: sp.ClearedAt}
 	default:
 		sp.Amount += amount
 		if sp.ResetAt == nil {
@@ -159,7 +162,8 @@ func (m *Memory) ResetSpend(_ context.Context, s Scope, now time.Time) error {
 	if !ok {
 		return ErrNotFound
 	}
-	sp.Amount, sp.ResetAt, sp.UpdatedAt = 0, nil, now.UTC()
+	cleared := now.UTC()
+	sp.Amount, sp.ResetAt, sp.ClearedAt, sp.UpdatedAt = 0, nil, &cleared, cleared
 	m.spends[s] = sp
 	return nil
 }

@@ -117,8 +117,18 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 		must(t, repo.ResetSpend(ctx, b, after))
 		got, err = repo.Spends(ctx, []spend.Scope{b})
 		must(t, err)
-		if len(got) != 1 || got[0].Amount != 0 {
+		if len(got) != 1 || got[0].Amount != 0 || got[0].ClearedAt == nil || !got[0].ClearedAt.Equal(after.UTC()) {
 			t.Fatalf("reset spend: %+v", got)
+		}
+		// what was spent before the reset, written late (a batch delivered late), is not added; what
+		// was spent after is
+		must(t, repo.AddSpend(ctx, b, 1, after.Add(-time.Second)))
+		must(t, repo.Apply(ctx, spend.Tally{ID: key + "late", At: after.Add(-time.Second), Amounts: []spend.Amount{{Key: project, Value: "b", Amount: 1}}}))
+		must(t, repo.AddSpend(ctx, b, 0.5, after.Add(time.Second)))
+		got, err = repo.Spends(ctx, []spend.Scope{b})
+		must(t, err)
+		if len(got) != 1 || !near(got[0].Amount, 0.5) {
+			t.Fatalf("spend after the reset: %+v", got)
 		}
 		if err := repo.ResetSpend(ctx, spend.Scope{Key: project, Value: "none"}, after); !errors.Is(err, spend.ErrNotFound) {
 			t.Fatalf("reset of no spend: %v", err)
