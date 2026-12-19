@@ -468,6 +468,8 @@ func TestStoredResponseReadsAreChargedOnce(t *testing.T) {
 		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
 			t.Fatal(err)
 		}
+		// logged in the background: in the order of the reads
+		e.flush(t)
 	}
 	read(t, hook.CallTypeGetResponses, `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","output":[],`+usage+`}`)
 	background := `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","background":true,"output":[],` + usage + `}`
@@ -526,6 +528,13 @@ func TestKeyBoundScopesAreCounted(t *testing.T) {
 		if pe, ok := errors.AsType[*hook.ProxyError](err); !ok || pe.StatusCode != http.StatusForbidden || pe.Type != "auth_error" {
 			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+	// a read of a stored response is refused as a call is, not charged to no scope
+	op := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet,
+		ResponseID: llm.EncodeResponseID("openai", "gpt-dep", "resp_1"), Auth: auth,
+		Header: http.Header{"X-Meteor-Cost-Keys": {"team"}, "X-Meteor-Cost-Team": {"t2"}}}
+	if pe, ok := errors.AsType[*hook.ProxyError](e.svc.ResponsesOp(t.Context(), op, httptest.NewRecorder())); !ok || pe.StatusCode != http.StatusForbidden {
+		t.Errorf("read naming another team: %v", pe)
 	}
 	e.gw.mu.Lock()
 	sent := len(e.gw.reqs)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"hash/fnv"
 	"log/slog"
 	"maps"
 	"slices"
@@ -26,12 +25,15 @@ import (
 //
 // A check counts the stored spend and the amounts this process has not written yet, so a budget is
 // held in this process at once; other processes see the amounts once written. Limits and stored
-// spends are read at most every CacheTTL per scope. Written to the Repository, a scope's stored spend
-// is never read while this process writes to it, and what the process wrote since it was read is
-// counted on top of it, so an amount being written counts once. Through a queue, an amount sent after
-// the stored spend was read is counted until the spend is read again; a consumer that lags longer
-// than the amounts are remembered (see publishedTTL) lets a scope overspend by what it has not
-// written. When the Repository cannot be read, checks let calls through (the failure is logged).
+// spends are read at most every CacheTTL per scope, and what the process wrote since a scope's stored
+// spend was read is counted on top of it. A check never waits for a write: one that lands while the
+// stored spend is read may be counted twice until the scope is read again, so a budget holds to
+// within what one write adds (the spends are written in the background, and other processes' are
+// seen once written, so a budget is a bound kept nearly, not exactly). Through a queue, an amount
+// sent after the stored spend was read is counted until the spend is read again; a consumer that
+// lags longer than the amounts are remembered (see publishedTTL) lets a scope overspend by what it
+// has not written. When the Repository cannot be read, checks let calls through (the failure is
+// logged).
 //
 // What the tracker holds of a scope is dropped once nothing of it is queued, being sent, remembered
 // or cached.
@@ -51,8 +53,6 @@ type Tracker struct {
 	unsent []outgoing
 	// forgot counts the calls of Forget and ForgetKey: a read that overlaps one is not cached
 	forgot uint64
-	// stripes keep a read of a scope's stored spend from overlapping a write to it
-	stripes [64]sync.Mutex
 
 	flush   chan chan error
 	stop    chan struct{}
@@ -217,8 +217,6 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 	if len(scopes) == 0 {
 		return nil, nil
 	}
-	unlock := t.lockStripes(scopes)
-	defer unlock()
 	t.mu.Lock()
 	forgot := t.forgot
 	t.mu.Unlock()
@@ -237,7 +235,7 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 	out := make(map[Scope]cached, len(scopes))
 	for _, s := range scopes {
 		st := t.state(s)
-		// no write of s committed since the read began: the stripe is held
+		// what was written so far is in the stored spend (but a write that landed during the read)
 		c := cached{at: at, stored: Spend{Scope: s}, committed: st.committed}
 		if l, ok := Effective(limits, s); ok {
 			c.limit = &l
@@ -254,32 +252,6 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope) (map[Scope]cached, e
 		out[s] = c
 	}
 	return out, nil
-}
-
-func stripeOf(s Scope) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(s.Key))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(s.Value))
-	return int(h.Sum32() % 64)
-}
-
-// lockStripes locks the stripes of the scopes, in order; the func returned unlocks them.
-func (t *Tracker) lockStripes(scopes []Scope) func() {
-	idx := make([]int, 0, len(scopes))
-	for _, s := range scopes {
-		idx = append(idx, stripeOf(s))
-	}
-	slices.Sort(idx)
-	idx = slices.Compact(idx)
-	for _, i := range idx {
-		t.stripes[i].Lock()
-	}
-	return func() {
-		for _, i := range idx {
-			t.stripes[i].Unlock()
-		}
-	}
 }
 
 // Forget drops what the tracker knows of the scopes' limits and spends, which changed: the next check
@@ -449,8 +421,6 @@ func (t *Tracker) send(ctx context.Context, o outgoing) error {
 	if t.queue != nil {
 		err = t.queue.Publish(ctx, o.batch)
 	} else {
-		unlock := t.lockStripes(slices.Collect(maps.Keys(o.amounts)))
-		defer unlock()
 		// priced here as a queue's consumer prices it
 		err = t.repo.Apply(ctx, o.batch.Tally(t.pricer))
 	}
