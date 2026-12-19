@@ -29,8 +29,9 @@ type KafkaOptions struct {
 	Logger *slog.Logger
 }
 
-// Kafka is a queue on a Kafka topic: a batch is a record keyed by its ID, read by a consumer group
-// whose offsets are committed once the batches are written.
+// Kafka is a queue on a Kafka topic: a batch is a record keyed by its group (its session, else its
+// ID: a session's batches go to one partition), read by a consumer group whose offsets are committed
+// once the batches are written.
 type Kafka struct {
 	o    KafkaOptions
 	base []kgo.Opt
@@ -105,7 +106,7 @@ func (k *Kafka) Publish(ctx context.Context, b spend.Batch) error {
 	if err != nil {
 		return err
 	}
-	return cl.ProduceSync(ctx, &kgo.Record{Key: []byte(b.ID), Value: data}).FirstErr()
+	return cl.ProduceSync(ctx, &kgo.Record{Key: []byte(b.Group()), Value: data}).FirstErr()
 }
 
 func (k *Kafka) Consume(ctx context.Context, handle func(context.Context, spend.Batch) error) error {

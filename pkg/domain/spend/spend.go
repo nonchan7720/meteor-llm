@@ -31,7 +31,8 @@ const MaxLength = 255
 
 // Scope is what spend is tracked by: a cost key and its value.
 type Scope struct {
-	Key, Value string
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 func (s Scope) String() string { return s.Key + "=" + s.Value }

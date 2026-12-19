@@ -17,8 +17,9 @@ type snsAPI interface {
 }
 
 // SNS is a queue that publishes to an Amazon SNS topic, and consumes from an SQS queue subscribed to
-// it (raw message delivery or not). On a FIFO topic (.fifo) a batch is its own message group,
-// deduplicated by its ID.
+// it (raw message delivery or not). A batch's message group is its session (else its ID), which a
+// standard topic hands to the fair queues subscribed to it and a FIFO topic (.fifo) orders by; on a
+// FIFO topic it is deduplicated by its ID.
 type SNS struct {
 	client   snsAPI
 	topicARN string
@@ -48,9 +49,10 @@ func (q *SNS) Publish(ctx context.Context, b spend.Batch) error {
 	if err != nil {
 		return err
 	}
-	in := &sns.PublishInput{TopicArn: aws.String(q.topicARN), Message: aws.String(string(data))}
+	in := &sns.PublishInput{TopicArn: aws.String(q.topicARN), Message: aws.String(string(data)),
+		MessageGroupId: aws.String(b.Group())}
 	if fifo(q.topicARN) {
-		in.MessageGroupId, in.MessageDeduplicationId = aws.String(b.ID), aws.String(b.ID)
+		in.MessageDeduplicationId = aws.String(b.ID)
 	}
 	_, err = q.client.Publish(ctx, in)
 	return err

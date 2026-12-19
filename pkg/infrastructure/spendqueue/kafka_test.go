@@ -1,6 +1,7 @@
 package spendqueue_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -69,5 +70,46 @@ func TestKafkaOptions(t *testing.T) {
 	}
 	if _, err := spendqueue.NewKafka(spendqueue.KafkaOptions{Brokers: []string{"b:9092"}, SASLMechanism: "GSSAPI"}); err == nil {
 		t.Error("GSSAPI: no error")
+	}
+}
+
+// A batch's record is keyed by its session (a session's batches go to one partition), else by its ID.
+func TestKafkaKeysBySession(t *testing.T) {
+	topic := unique(t)
+	c, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(3, topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	q, err := spendqueue.NewKafka(spendqueue.KafkaOptions{Brokers: c.ListenAddrs(), Topic: topic, Group: topic, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	at := time.Now()
+	for _, b := range []spend.Batch{spend.NewBatch("b1", at, "s1", nil), spend.NewBatch("b2", at, "", nil)} {
+		if err := q.Publish(t.Context(), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read, err := kgo.NewClient(kgo.SeedBrokers(c.ListenAddrs()...), kgo.ConsumeTopics(topic), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	keys := map[string]string{}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for len(keys) < 2 && ctx.Err() == nil {
+		read.PollFetches(ctx).EachRecord(func(r *kgo.Record) {
+			b, err := spend.DecodeBatch(r.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys[b.ID] = string(r.Key)
+		})
+	}
+	if keys["b1"] != "s1" || keys["b2"] != "b2" {
+		t.Errorf("keys %v", keys)
 	}
 }

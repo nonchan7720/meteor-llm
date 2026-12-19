@@ -135,9 +135,9 @@ func (s *Store) AddSpend(ctx context.Context, sc spend.Scope, amount float64, no
 	return errors.New("add to the spend: it kept changing")
 }
 
-// ApplyBatch adds the batch's amounts in one transaction that also stores its ID: a batch whose ID
-// is stored was applied, and is not again.
-func (s *Store) ApplyBatch(ctx context.Context, b spend.Batch) error {
+// Apply adds the tally's amounts in one transaction that also stores its ID (its batch's): a tally
+// whose ID is stored was applied, and is not again.
+func (s *Store) Apply(ctx context.Context, b spend.Tally) error {
 	s.pruneBatches(ctx)
 	var err error
 	for try := range batchTries {
@@ -171,7 +171,7 @@ func conflict(err error) bool {
 	return false
 }
 
-func (s *Store) applyBatch(ctx context.Context, b spend.Batch) (err error) {
+func (s *Store) applyBatch(ctx context.Context, b spend.Tally) (err error) {
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return err

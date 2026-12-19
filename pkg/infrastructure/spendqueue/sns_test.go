@@ -51,8 +51,10 @@ func TestSNS(t *testing.T) {
 				if aws.ToString(first.TopicArn) != arn {
 					t.Errorf("published to %v", first.TopicArn)
 				}
-				if fifo := strings.HasSuffix(arn, ".fifo"); fifo != (first.MessageGroupId != nil) {
-					t.Errorf("group %v", first.MessageGroupId)
+				// grouped by session on every topic, deduplicated on a FIFO one
+				wantDedup := map[bool]string{true: "batch-0"}[strings.HasSuffix(arn, ".fifo")]
+				if aws.ToString(first.MessageGroupId) != "session-0" || aws.ToString(first.MessageDeduplicationId) != wantDedup {
+					t.Errorf("group %v, deduplication %v", aws.ToString(first.MessageGroupId), aws.ToString(first.MessageDeduplicationId))
 				}
 			})
 		}

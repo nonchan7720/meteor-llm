@@ -46,9 +46,17 @@ func newCostEnv(t *testing.T, opts ...proxy.Option) *costEnv {
 // newCostEnvWith is newCostEnv with the guardrails gs.
 func newCostEnvWith(t *testing.T, gs []guardrail.Guardrail, opts ...proxy.Option) *costEnv {
 	t.Helper()
+	return newCostEnvPricing(t, gs, cost.DefaultPricer(), opts...)
+}
+
+// newCostEnvPricing is newCostEnvWith whose tracker prices the calls with p (as the proxy's config
+// sets the proxy's adjustments).
+func newCostEnvPricing(t *testing.T, gs []guardrail.Guardrail, p cost.Pricer, opts ...proxy.Option) *costEnv {
+	t.Helper()
 	e := newEnv(t)
 	repo := spend.NewMemory()
-	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithPricer(p),
+		spend.WithLogger(slog.New(slog.DiscardHandler)))
 	t.Cleanup(func() { _ = tracker.Close(context.Background()) })
 	r, err := router.New(pricedDeployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
 	if err != nil {
@@ -135,10 +143,11 @@ func TestCallCostIsLoggedAndCounted(t *testing.T) {
 // with LiteLLM's cost headers and logs its breakdown; the scopes count the adjusted cost.
 func TestCostIsAdjustedAndItemized(t *testing.T) {
 	margin := 0.1
-	e := newCostEnv(t, proxy.WithCostAdjustments(cost.Adjustments{
+	adjustments := cost.Adjustments{
 		Discounts: []cost.Discount{{Key: "openai", Fraction: 0.5}},
 		Margins:   []cost.Margin{{Key: "global", Percentage: &margin}},
-	}))
+	}
+	e := newCostEnvPricing(t, nil, cost.Pricer{Map: cost.Default(), Adjustments: adjustments}, proxy.WithCostAdjustments(adjustments))
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"gpt-4o","output":[],`+
 		`"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":400},"output_tokens":100,`+
 		`"output_tokens_details":{"reasoning_tokens":40},"total_tokens":1100}}`)
