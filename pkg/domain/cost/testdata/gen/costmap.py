@@ -2,10 +2,8 @@
 LITELLM_LOCAL_MODEL_COST_MAP=True, the map bundled with LiteLLM), cut down to the rows of the providers the proxy
 calls and the fields package cost prices with.
 
-Run it with LiteLLM v1.113.0 (the version test/compat pins) installed from a clone of its repository, offline, from
-the repository root (see golden.py for setting LiteLLM up):
-
-    LITELLM_LOCAL_MODEL_COST_MAP=True python -I pkg/domain/cost/testdata/gen/costmap.py > pkg/domain/cost/model_prices_gen.json
+scripts/cost-map.sh (mise run gen:cost) runs it, with the LiteLLM and the cost map litellm.env pins: the cost map
+of the pinned commit in place of the one bundled.
 """
 
 import json

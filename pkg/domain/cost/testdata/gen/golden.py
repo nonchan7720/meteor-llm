@@ -4,13 +4,8 @@ provider, the request's parameters, the data residency of its api_base and its r
 it logs (cost_breakdown) and the x-litellm-response-cost* headers its proxy sends for it (cost_headers), under
 the litellm_settings cost_discount_config and cost_margin_config of the case.
 
-LiteLLM v1.113.0 (the version test/compat pins) prices tokens in its Rust core, so it is built from a clone of
-its repository (Rust and uv are needed), then run offline from the repository root:
-
-    git clone --depth 1 --branch v1.113.0 https://github.com/BerriAI/litellm.git /tmp/litellm
-    uv venv --python 3.13 /tmp/litellm-venv && VIRTUAL_ENV=/tmp/litellm-venv uv pip install /tmp/litellm
-    LITELLM_LOCAL_MODEL_COST_MAP=True /tmp/litellm-venv/bin/python -I pkg/domain/cost/testdata/gen/golden.py \
-        > pkg/domain/cost/testdata/golden.json
+scripts/cost-map.sh (mise run gen:cost) installs the LiteLLM litellm.env pins and runs this, offline, with the
+cost map of the pinned commit in place of the one bundled.
 """
 
 import json
