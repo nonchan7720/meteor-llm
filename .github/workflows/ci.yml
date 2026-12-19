@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # each job installs the tools it needs (install_args below), and mise installs no other: the tools
+  # of mise.toml take a minute to set up
+  MISE_AUTO_INSTALL: "false"
+
 concurrency:
   # the scheduled run is on main too: it must neither cancel a push's run nor be cancelled by one
   group: ci-${{ github.ref }}-${{ github.event_name }}
@@ -70,6 +75,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: go golangci-lint aqua:goreleaser/goreleaser
           cache: true
       # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
       # them: what did not change is not compiled, linted or tested again
@@ -128,6 +134,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: go
           cache: true
       # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
       # them: what did not change is not compiled, linted or tested again
@@ -160,6 +167,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: go uv
           cache: true
       # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
       # them: what did not change is not compiled, linted or tested again
@@ -191,6 +199,7 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: go uv node
           cache: true
       # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
       # them: what did not change is not compiled, linted or tested again
