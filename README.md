@@ -182,7 +182,7 @@ general_settings:
 | --- | --- | --- |
 | `redis` | Redis Stream に `XADD`（`MAXLEN ~ 1000000`）し、コンシューマグループで読む。書いたエントリは `XACK` して `XDEL` する。1 分以上 ACK されないエントリ（止まったプロセスが読んだもの）は `XAUTOCLAIM` で引き取る | `redis_url`（`redis://` / `rediss://`）、`stream`（既定 `meteor-llm-cost-spends`）、`group`（既定 `meteor-llm`） |
 
-- **読むプロセス**: `consume` を省くか `true` にすると、プロキシ自身もキューを読んで DB に書きます。`consume: false` のプロキシは送るだけです。そのときは `meteor-llm cost-worker` を同じ設定で動かします（プロキシと一緒に動かしても構いません）。ワーカーは設定の `litellm_settings`（割引・マージン）で価格を計算するので、プロキシと同じ設定にしてください。ワーカーは `--port` で `/health/liveliness` と `/health/readiness` を提供します。
+- **読むプロセス**: `consume` を省くか `true` にすると、プロキシ自身もキューを読んで DB に書きます。`consume: false` のプロキシは送るだけです。そのときは `meteor-llm cost-worker` を同じ設定で動かします（プロキシと一緒に動かしても構いません）。ワーカーは設定の `litellm_settings`（割引・マージン）で価格を計算するので、プロキシと同じ設定にしてください。ワーカーは `--port` で `/health/liveliness` と `/health/readiness` を提供し、キューの読み取りがエラーで止まったときは、再起動されるように両方とも 503 を返します。
 - **バッチとセッション**: バッチは 1 つのセッションの記録だけをまとめます。セッションは LiteLLM の `get_chain_id_from_headers` と同じ順にヘッダから読みます（`x-litellm-trace-id`、`x-litellm-session-id`、Claude Code の `x-claude-code-session-id` などの `x-<vendor>-session-id`、Codex の `session-id` / `thread-id`、`x-session-id`）。セッションの無い呼び出しは、それだけで 1 つのバッチにします。メッセージをグループに分けるキューでは、セッション（無ければバッチ ID）をグループにします（Redis Stream にはグループがありません）。1 つのバッチの記録は 128 KiB までで、超える分は別のバッチにします。
 - **一度だけ数える**: どのキューも「少なくとも 1 回」届けるので、同じバッチが 2 回届くことがあります。DB にはバッチ ID を記録し（テーブル `cost_batches`）、加算と同じトランザクションで書くので、何回届いても 1 回だけ数えます。ID は 14 日（SQS がメッセージを保持する最長期間）残して消します。
 - **上限の確認**: 上限の確認に数えるのは DB の集計だけです。キューに送ってまだ書かれていない分は、送ったプロセスでも数えません。反映されるのは DB に書かれ、キャッシュ（5 秒）が切れてからです。

@@ -75,12 +75,20 @@ func (h *ApplyGuardrail) apply(w http.ResponseWriter, r *http.Request) {
 }
 
 // Health serves LiteLLM's health probes.
-func Health(mux *http.ServeMux) {
-	ok := func(w http.ResponseWriter, _ *http.Request) {
+func Health(mux *http.ServeMux) { HealthOf(mux, func() error { return nil }) }
+
+// HealthOf registers the health probes of a process that is healthy while healthy returns nil:
+// otherwise both probes answer 503 with its error, so that the process is restarted.
+func HealthOf(mux *http.ServeMux, healthy func() error) {
+	probe := func(w http.ResponseWriter, _ *http.Request) {
+		if err := healthy(); err != nil {
+			apierror.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unhealthy", "error": err.Error()})
+			return
+		}
 		apierror.WriteJSON(w, http.StatusOK, map[string]any{"status": "healthy"})
 	}
-	mux.HandleFunc("GET /health/liveliness", ok)
-	mux.HandleFunc("GET /health/readiness", ok)
+	mux.HandleFunc("GET /health/liveliness", probe)
+	mux.HandleFunc("GET /health/readiness", probe)
 }
 
 // ClientIP is the address r came from.

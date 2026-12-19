@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -15,7 +17,9 @@ import (
 	"github.com/alicebob/miniredis/v2"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
+	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
 )
 
 // The proxy publishes its calls to the queue, and what they cost reaches the database: priced and
@@ -139,5 +143,44 @@ func TestCostWorkerNeedsAQueue(t *testing.T) {
 	}
 	if _, _, err := costWorker(t.Context(), cfg, logger); err == nil || !strings.Contains(err.Error(), "cost_queue") {
 		t.Errorf("no queue: %v", err)
+	}
+}
+
+// brokenQueue is a queue whose consumption fails at once.
+type brokenQueue struct{ spend.Queue }
+
+func (brokenQueue) Consume(context.Context, func(context.Context, spend.Batch) error) error {
+	return errors.New("the stream is gone")
+}
+
+// A consumption that stops on its own is reported, which fails the worker's probes; one stopped is
+// not.
+func TestConsumeReportsItsFailure(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	stop, failed := consume(brokenQueue{}, spend.NewMemory(), pricer(&config.Config{}), logger)
+	defer func() { _ = stop(context.Background()) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for failed() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the failure is not reported")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mux := http.NewServeMux()
+	handler.HealthOf(mux, failed)
+	for _, path := range []string{"/health/liveliness", "/health/readiness"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "the stream is gone") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+
+	stop, failed = consume(spend.NewLocalQueue(10), spend.NewMemory(), pricer(&config.Config{}), logger)
+	if err := stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := failed(); err != nil {
+		t.Errorf("a consumption stopped is reported: %v", err)
 	}
 }
