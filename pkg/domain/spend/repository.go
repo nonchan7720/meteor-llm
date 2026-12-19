@@ -37,9 +37,9 @@ type Repository interface {
 	ListSpends(ctx context.Context, f Filter) ([]Spend, int, error)
 	// ResetSpend sets the scope's spend to 0.
 	ResetSpend(ctx context.Context, s Scope, now time.Time) error
-	// ApplyBatch adds the batch's amounts at its time (see AddSpend), all or none, and once: a
-	// batch whose ID was applied in the last MaxDelivered is not applied again.
-	ApplyBatch(ctx context.Context, b Batch) error
+	// Apply adds the tally's amounts at its time (see AddSpend), all or none, and once: a tally
+	// whose ID was applied in the last MaxDelivered is not applied again.
+	Apply(ctx context.Context, t Tally) error
 }
 
 // Effective is the limit that applies to the scope among limits: its own, else its key's default.

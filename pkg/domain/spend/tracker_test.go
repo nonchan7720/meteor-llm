@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend/spendtest"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -36,9 +37,9 @@ func TestTrackerChecksBudgets(t *testing.T) {
 	must(t, tr.Check(ctx, []spend.Scope{a, big, free}))
 
 	// queued amounts count before they are written
-	tr.Record([]spend.Scope{a, big, free}, 0.6)
+	tr.Record(spendtest.Call(0.6, a, big, free))
 	must(t, tr.Check(ctx, []spend.Scope{a}))
-	tr.Record([]spend.Scope{a, big, free}, 0.4)
+	tr.Record(spendtest.Call(0.4, a, big, free))
 	var exceeded *spend.ExceededError
 	if err := tr.Check(ctx, []spend.Scope{free, big, a}); !errors.As(err, &exceeded) || exceeded.Scope != a || exceeded.MaxBudget != 1 {
 		t.Fatalf("check at the budget: %v", err)
@@ -85,7 +86,7 @@ func TestTrackerResetsWithTheBudgetDuration(t *testing.T) {
 	tr := newTracker(t, repo, spend.WithClock(func() time.Time { return *clock.Load() }))
 	a := []spend.Scope{{Key: "project", Value: "a"}}
 
-	tr.Record(a, 2)
+	tr.Record(spendtest.Call(2, a...))
 	must(t, tr.Flush(ctx))
 	if err := tr.Check(ctx, a); err == nil {
 		t.Fatal("spent 2 of 1")
@@ -110,11 +111,11 @@ func (f *failing) Limits(ctx context.Context, s []spend.Scope) ([]spend.Limit, e
 	return f.Repository.Limits(ctx, s)
 }
 
-func (f *failing) ApplyBatch(ctx context.Context, b spend.Batch) error {
+func (f *failing) Apply(ctx context.Context, b spend.Tally) error {
 	if f.fail.Load() {
 		return errDown
 	}
-	return f.Repository.ApplyBatch(ctx, b)
+	return f.Repository.Apply(ctx, b)
 }
 
 func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
@@ -128,7 +129,7 @@ func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
 
 	// a database that cannot tell the budget lets the call through
 	must(t, tr.Check(ctx, a))
-	tr.Record(a, 2)
+	tr.Record(spendtest.Call(2, a...))
 	if err := tr.Flush(ctx); err == nil {
 		t.Fatal("Flush hid the failure to write")
 	}
@@ -150,8 +151,8 @@ func TestTrackerWritesOnItsOwn(t *testing.T) {
 	tr := spend.NewTracker(mem, spend.WithFlushInterval(10*time.Millisecond), spend.WithLogger(quiet))
 	defer func() { _ = tr.Close(context.Background()) }()
 	a := []spend.Scope{{Key: "k", Value: "v"}}
-	tr.Record(a, 0.5)
-	tr.Record(a, 0) // nothing
+	tr.Record(spendtest.Call(0.5, a...))
+	tr.Record(spendtest.Call(0, a...)) // nothing
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if s, _ := mem.Spends(t.Context(), a); len(s) == 1 && s[0].Amount == 0.5 {
@@ -170,10 +171,10 @@ func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
 	for i := range 100 {
 		s := []spend.Scope{{Key: "session", Value: strconv.Itoa(i)}}
 		must(t, tr.Check(ctx, s))
-		tr.Record(s, 0.01)
+		tr.Record(spendtest.Call(0.01, s...))
 	}
 	queued := []spend.Scope{{Key: "session", Value: "late"}}
-	tr.Record(queued, 0.01)
+	tr.Record(spendtest.Call(0.01, queued...))
 	if n := spend.HeldScopes(tr); n != 101 {
 		t.Fatalf("%d scopes held", n)
 	}
@@ -201,8 +202,8 @@ type committing struct {
 	release   chan struct{}
 }
 
-func (c *committing) ApplyBatch(ctx context.Context, b spend.Batch) error {
-	err := c.Repository.ApplyBatch(ctx, b)
+func (c *committing) Apply(ctx context.Context, b spend.Tally) error {
+	err := c.Repository.Apply(ctx, b)
 	c.committed <- struct{}{}
 	<-c.release
 	return err
@@ -218,7 +219,7 @@ func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
 	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10.2}))
 	repo := &committing{Repository: mem, committed: make(chan struct{}, 10), release: make(chan struct{})}
 	tr := newTracker(t, repo, spend.WithCacheTTL(0))
-	tr.Record(a, 0.2)
+	tr.Record(spendtest.Call(0.2, a...))
 	flushed := make(chan error, 1)
 	go func() { flushed <- tr.Flush(ctx) }()
 	<-repo.committed
@@ -235,7 +236,7 @@ func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
 	if err := <-checked; err != nil {
 		t.Fatalf("the amount in flight counted twice: %v", err)
 	}
-	tr.Record(a, 0.1)
+	tr.Record(spendtest.Call(0.1, a...))
 	if err := tr.Check(ctx, a); err == nil {
 		t.Fatal("10.2 of 10.2 let through")
 	}

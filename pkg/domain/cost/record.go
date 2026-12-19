@@ -1,0 +1,153 @@
+package cost
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Record is a finished call as it is priced: what it was (the API, the deployment that answered and
+// its own prices, where it went) and what the provider answered (the response, its usage). It holds
+// no price: Pricer prices it, in the proxy for its answer and log, and where the spends are written
+// (see spend.Call) — so a record a queue carries is priced by its consumer. Its JSON is the record's
+// wire form.
+type Record struct {
+	API API `json:"api"`
+	// Provider is the deployment's provider (openai, anthropic, bedrock).
+	Provider string `json:"provider"`
+	// Models are the names the call is priced under, first first (see Input).
+	Models []string `json:"models,omitempty"`
+	// Deployment is the deployment's id, Prices its own prices (litellm_params / model_info), when its
+	// config sets any.
+	Deployment string         `json:"deployment,omitempty"`
+	Prices     map[string]any `json:"prices,omitempty"`
+	// Request is the request body, Response the response in the API's format (see Input).
+	Request  map[string]any `json:"request,omitempty"`
+	Response map[string]any `json:"response,omitempty"`
+	APIBase  string         `json:"api_base,omitempty"`
+	Region   string         `json:"region,omitempty"`
+}
+
+// Input is the record to price, with the discounts and margins its cost takes.
+func (r Record) Input(a Adjustments) Input {
+	in := Input{
+		API: r.API, Provider: r.Provider, Models: r.Models, Request: r.Request, Response: r.Response,
+		APIBase: r.APIBase, Region: r.Region, Adjustments: a,
+	}
+	if len(r.Prices) > 0 {
+		if row := NewRow(r.Deployment, r.Prices); row.Prices() {
+			in.Row = row
+		}
+	}
+	return in
+}
+
+// Strip is the record without what pricing does not read: of the request its service tier and the
+// search context size of its web search; of the response its model, service tier, usage and the
+// web searches it made. The prompt and the answer are not kept, and it prices as the record does.
+func (r Record) Strip() Record {
+	r.Request = stripRequest(r.Request)
+	r.Response = stripResponse(r.Response)
+	return r
+}
+
+func stripRequest(req map[string]any) map[string]any {
+	out := map[string]any{}
+	if v, ok := req["service_tier"]; ok {
+		out["service_tier"] = v
+	}
+	if tools, ok := req["tools"].([]any); ok {
+		var kept []any
+		for _, t := range tools {
+			tool, _ := t.(map[string]any)
+			typ, _ := tool["type"].(string)
+			if !strings.HasPrefix(typ, "web_search") {
+				continue
+			}
+			k := map[string]any{"type": typ}
+			if v, ok := tool["search_context_size"]; ok {
+				k["search_context_size"] = v
+			}
+			kept = append(kept, k)
+		}
+		if kept != nil {
+			out["tools"] = kept
+		}
+	}
+	if opts, ok := req["web_search_options"].(map[string]any); ok {
+		k := map[string]any{}
+		if v, ok := opts["search_context_size"]; ok {
+			k["search_context_size"] = v
+		}
+		out["web_search_options"] = k
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func stripResponse(resp map[string]any) map[string]any {
+	if resp == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for _, k := range []string{"model", "service_tier", "usage"} {
+		if v, ok := resp[k]; ok {
+			out[k] = v
+		}
+	}
+	if output, ok := resp["output"].([]any); ok {
+		var kept []any
+		for _, it := range output {
+			if item, _ := it.(map[string]any); item["type"] == "web_search_call" {
+				kept = append(kept, map[string]any{"type": "web_search_call"})
+			}
+		}
+		if kept != nil {
+			out["output"] = kept
+		}
+	}
+	return out
+}
+
+// Pricer prices records: at the cost map's prices, with litellm_settings' discounts and margins.
+type Pricer struct {
+	Map         *Map
+	Adjustments Adjustments
+}
+
+// DefaultPricer prices at the bundled cost map's prices, with neither discount nor margin.
+func DefaultPricer() Pricer { return Pricer{Map: Default()} }
+
+// Price prices r (see Map.Price).
+func (p Pricer) Price(r Record) (Priced, bool) {
+	m := p.Map
+	if m == nil {
+		m = Default()
+	}
+	return m.Price(r.Input(p.Adjustments))
+}
+
+// MarshalText names the API: responses or messages.
+func (a API) MarshalText() ([]byte, error) {
+	switch a {
+	case ResponsesAPI:
+		return []byte("responses"), nil
+	case MessagesAPI:
+		return []byte("messages"), nil
+	}
+	return nil, fmt.Errorf("cost: unknown API %d", int(a))
+}
+
+// UnmarshalText reads the name MarshalText writes.
+func (a *API) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "responses":
+		*a = ResponsesAPI
+	case "messages":
+		*a = MessagesAPI
+	default:
+		return fmt.Errorf("cost: unknown API %q", b)
+	}
+	return nil
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey/apikeytest"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend/spendtest"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/costadmin"
@@ -45,7 +46,7 @@ func TestCostRoutes(t *testing.T) {
 
 	// the proxy's spend, once written
 	scope := spend.Scope{Key: "project", Value: "a"}
-	tracker.Record([]spend.Scope{scope}, 1.5)
+	tracker.Record(spendtest.Call(1.5, scope))
 	if err := tracker.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}

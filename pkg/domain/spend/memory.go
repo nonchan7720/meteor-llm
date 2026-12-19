@@ -95,7 +95,7 @@ func (m *Memory) AddSpend(_ context.Context, s Scope, amount float64, now time.T
 	return nil
 }
 
-func (m *Memory) ApplyBatch(_ context.Context, b Batch) error {
+func (m *Memory) Apply(_ context.Context, b Tally) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()

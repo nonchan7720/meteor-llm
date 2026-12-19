@@ -1,24 +1,28 @@
 package spend
 
 import (
-	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"hash/fnv"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // Tracker records the spend of calls in the background and checks calls against their budgets.
 //
-// Record never waits: amounts are queued in memory (summed by scope), and a worker sends them every
-// FlushInterval as one Batch: to the Repository, or with WithQueue to a queue whose consumers write
-// it to the Repository. A batch that cannot be sent is sent again, with the same ID, at the next
-// flush (a consumer counts it once).
+// Record never waits: calls are queued in memory as they were, and a worker sends them every
+// FlushInterval in Batches, one a session: to the Repository, priced as a queue's consumer prices
+// them, or with WithQueue to a queue whose consumers price them and write what they cost to the
+// Repository. A batch that cannot be sent is sent again, with the same ID, at the next flush (a
+// consumer counts it once). The tracker prices a call itself only to count it in its checks until
+// it is written.
 //
 // A check counts the stored spend and the amounts this process has not written yet, so a budget is
 // held in this process at once; other processes see the amounts once written. Limits and stored
@@ -33,6 +37,7 @@ import (
 // or cached.
 type Tracker struct {
 	repo   Repository
+	pricer cost.Pricer
 	queue  Queue
 	logger *slog.Logger
 	now    func() time.Time
@@ -41,8 +46,9 @@ type Tracker struct {
 
 	mu     sync.Mutex
 	scopes map[Scope]*scopeState
-	// unsent are the batches to send again
-	unsent []Batch
+	// calls are the calls of no batch yet, by session; unsent the batches to send again
+	calls  map[string][]Call
+	unsent []outgoing
 	// forgot counts the calls of Forget and ForgetKey: a read that overlaps one is not cached
 	forgot uint64
 	// stripes keep a read of a scope's stored spend from overlapping a write to it
@@ -56,7 +62,7 @@ type Tracker struct {
 
 // scopeState is what the tracker holds of a scope.
 type scopeState struct {
-	// queued is in no batch yet; unconfirmed in the batches not sent yet (unsent, or being sent);
+	// queued is what the calls of no batch yet cost (as the tracker prices them); unconfirmed in the batches not sent yet (unsent, or being sent);
 	// committed is what the tracker wrote to the Repository while it held the state
 	queued, unconfirmed, committed float64
 	// published are the amounts sent to the queue lately, by when
@@ -72,6 +78,12 @@ type cached struct {
 	stored Spend
 	// committed is the scope's committed when stored was read: what was written since is not in it
 	committed float64
+}
+
+// outgoing is a batch to send, and what the tracker counts its calls to cost.
+type outgoing struct {
+	batch   Batch
+	amounts map[Scope]float64
 }
 
 type sent struct {
@@ -92,6 +104,11 @@ func WithCacheTTL(d time.Duration) TrackerOption { return func(t *Tracker) { t.t
 // WithClock sets the clock.
 func WithClock(now func() time.Time) TrackerOption { return func(t *Tracker) { t.now = now } }
 
+// WithPricer sets how calls are priced (default: the bundled cost map, with neither discount nor
+// margin): as the proxy and the queue's consumers price them, so that a call costs its scopes what
+// its answer says.
+func WithPricer(p cost.Pricer) TrackerOption { return func(t *Tracker) { t.pricer = p } }
+
 // WithLogger sets the logger.
 func WithLogger(l *slog.Logger) TrackerOption { return func(t *Tracker) { t.logger = l } }
 
@@ -102,9 +119,9 @@ func WithQueue(q Queue) TrackerOption { return func(t *Tracker) { t.queue = q } 
 // NewTracker starts a tracker over repo; Close stops it.
 func NewTracker(repo Repository, opts ...TrackerOption) *Tracker {
 	t := &Tracker{
-		repo: repo, logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
-		scopes: map[Scope]*scopeState{},
-		flush:  make(chan chan error), stop: make(chan struct{}), stopped: make(chan struct{}),
+		repo: repo, pricer: cost.DefaultPricer(), logger: slog.Default(), now: time.Now, ttl: 5 * time.Second, every: time.Second,
+		scopes: map[Scope]*scopeState{}, calls: map[string][]Call{},
+		flush: make(chan chan error), stop: make(chan struct{}), stopped: make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(t)
@@ -123,15 +140,20 @@ func (t *Tracker) state(s Scope) *scopeState {
 	return st
 }
 
-// Record queues the cost of a call to the scopes. It does not wait.
-func (t *Tracker) Record(scopes []Scope, cost float64) {
-	if cost <= 0 || len(scopes) == 0 {
+// Record queues the call, to send it to the Repository or the queue. It does not wait.
+func (t *Tracker) Record(c Call) {
+	if len(c.Scopes) == 0 {
 		return
 	}
+	// what it costs until it is written, as its consumer will price it
+	priced, ok := t.pricer.Price(c.Record)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, s := range scopes {
-		t.state(s).queued += cost
+	t.calls[c.Session] = append(t.calls[c.Session], c)
+	if ok && priced.Cost > 0 {
+		for _, s := range c.Scopes {
+			t.state(s).queued += priced.Cost
+		}
 	}
 }
 
@@ -349,31 +371,28 @@ func (t *Tracker) Flush(ctx context.Context) error {
 	}
 }
 
-// write sends the batches not sent yet and a batch of the queued amounts; those it cannot send are
+// maxBatchBytes bounds the JSON of the calls of a batch, below what every queue takes in a message
+// (SNS and SQS 256 KiB, Kafka 1 MB by default): a session's calls past it are sent in more batches.
+const maxBatchBytes = 128 << 10
+
+// write sends the batches not sent yet and batches of the queued calls; those it cannot send are
 // kept for the next write.
 func (t *Tracker) write(ctx context.Context) error {
 	t.mu.Lock()
 	batches := t.unsent
 	t.unsent = nil
-	b := Batch{ID: ids.UUID(), At: t.now().UTC()}
-	for s, st := range t.scopes {
-		if st.queued > 0 {
-			b.Amounts = append(b.Amounts, Amount{Key: s.Key, Value: s.Value, Amount: st.queued})
-			st.unconfirmed += st.queued
-			st.queued = 0
-		}
-	}
-	if len(b.Amounts) > 0 {
-		slices.SortFunc(b.Amounts, func(x, y Amount) int {
-			return cmp.Or(cmp.Compare(x.Key, y.Key), cmp.Compare(x.Value, y.Value))
-		})
-		batches = append(batches, b)
+	calls := t.calls
+	t.calls = map[string][]Call{}
+	for _, st := range t.scopes {
+		st.unconfirmed += st.queued
+		st.queued = 0
 	}
 	t.mu.Unlock()
+	batches = append(batches, t.batches(calls)...)
 
 	var errs []error
-	for _, b := range batches {
-		if err := t.send(ctx, b); err != nil {
+	for _, o := range batches {
+		if err := t.send(ctx, o); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -384,37 +403,73 @@ func (t *Tracker) write(ctx context.Context) error {
 	return nil
 }
 
-// send sends b, whose amounts are unconfirmed: once sent, they count as committed (written) or
-// published (sent to the queue); otherwise b is kept to send again.
-func (t *Tracker) send(ctx context.Context, b Batch) error {
+// batches are the batches of the calls, by session, each at most maxBatchBytes of calls.
+func (t *Tracker) batches(calls map[string][]Call) []outgoing {
+	at := t.now()
+	sessions := slices.Sorted(maps.Keys(calls))
+	var out []outgoing
+	for _, session := range sessions {
+		var part []Call
+		size := 0
+		flush := func() {
+			if len(part) > 0 {
+				out = append(out, t.outgoing(NewBatch(ids.UUID(), at, session, part)))
+				part, size = nil, 0
+			}
+		}
+		for _, c := range calls[session] {
+			n := maxBatchBytes
+			if data, err := json.Marshal(c); err == nil {
+				n = len(data)
+			}
+			if size+n > maxBatchBytes {
+				flush()
+			}
+			part = append(part, c)
+			size += n
+		}
+		flush()
+	}
+	return out
+}
+
+// outgoing is b, with what the tracker counts its calls to cost.
+func (t *Tracker) outgoing(b Batch) outgoing {
+	o := outgoing{batch: b, amounts: map[Scope]float64{}}
+	for _, a := range b.Tally(t.pricer).Amounts {
+		o.amounts[a.Scope()] = a.Amount
+	}
+	return o
+}
+
+// send sends o, whose amounts are unconfirmed: once sent, they count as committed (written) or
+// published (sent to the queue); otherwise o is kept to send again.
+func (t *Tracker) send(ctx context.Context, o outgoing) error {
 	var err error
 	if t.queue != nil {
-		err = t.queue.Publish(ctx, b)
+		err = t.queue.Publish(ctx, o.batch)
 	} else {
-		scopes := make([]Scope, len(b.Amounts))
-		for i, a := range b.Amounts {
-			scopes[i] = a.Scope()
-		}
-		unlock := t.lockStripes(scopes)
+		unlock := t.lockStripes(slices.Collect(maps.Keys(o.amounts)))
 		defer unlock()
-		err = t.repo.ApplyBatch(ctx, b)
+		// priced here as a queue's consumer prices it
+		err = t.repo.Apply(ctx, o.batch.Tally(t.pricer))
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err != nil {
-		t.unsent = append(t.unsent, b)
+		t.unsent = append(t.unsent, o)
 		return err
 	}
 	at := t.now()
-	for _, a := range b.Amounts {
-		st := t.state(a.Scope())
-		if st.unconfirmed -= a.Amount; st.unconfirmed <= 1e-12 {
+	for s, amount := range o.amounts {
+		st := t.state(s)
+		if st.unconfirmed -= amount; st.unconfirmed <= 1e-12 {
 			st.unconfirmed = 0
 		}
 		if t.queue != nil {
-			st.published = append(st.published, sent{at: at, amount: a.Amount})
+			st.published = append(st.published, sent{at: at, amount: amount})
 		} else {
-			st.committed += a.Amount
+			st.committed += amount
 		}
 	}
 	return nil
