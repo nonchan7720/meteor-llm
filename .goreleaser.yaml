@@ -40,6 +40,7 @@ archives:
       - LICENSE
       - THIRD_PARTY_NOTICES.md
       - README.md
+      - docs/*.md
       - config.example.yaml
 
 # a multi-arch image of the linux binaries (Dockerfile), pushed to GHCR

@@ -1,0 +1,12 @@
+# アーキテクチャ
+
+軽量 DDD のレイヤードアーキテクチャで、すべて `pkg/` 配下にあります。依存の向きは `.depgraph.yml` で定義し、depgraph が違反を検出します。
+
+| レイヤ | パッケージ | 内容 |
+| --- | --- | --- |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
+| usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
+| infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis / SQS / SNS / Kafka）、Bedrock、各コールバック |
+| presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
+| composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
+| shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |
