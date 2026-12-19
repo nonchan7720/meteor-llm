@@ -109,6 +109,10 @@
    "python": true
   },
   {
+   "pattern": "\\U0010FFFF",
+   "python": true
+  },
+  {
    "pattern": "\\n\\t\\r\\f\\v\\a",
    "python": true
   },
@@ -406,6 +410,14 @@
   },
   {
    "pattern": "\\U0041",
+   "python": false
+  },
+  {
+   "pattern": "\\U00110000",
+   "python": false
+  },
+  {
+   "pattern": "\\UFFFFFFFF",
    "python": false
   },
   {

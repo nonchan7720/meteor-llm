@@ -43,7 +43,14 @@ PKG = sys.argv[1] if len(sys.argv) > 1 else "/pkg"
 OUT = os.path.join(PKG, "testdata")
 MESSAGES_CASES = sys.argv[2] if len(sys.argv) > 2 else None
 
-_state = {"requests": [], "reply": (200, "application/json", b"{}")}
+# What the recorder received and what it answers are kept apart: the answer is only ever set by this
+# script, never from a received request.
+_requests = []
+_reply = {"status": 200, "content_type": "application/json", "body": b"{}"}
+
+
+def _set_reply(status, content_type, body):
+    _reply.update(status=status, content_type=content_type, body=body)
 
 
 class _Recorder(BaseHTTPRequestHandler):
@@ -52,16 +59,16 @@ class _Recorder(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("content-length", 0))
         raw = self.rfile.read(n)
-        _state["requests"].append(
+        _requests.append(
             {
                 "path": self.path,
                 "headers": {k.lower(): v for k, v in self.headers.items()},
                 "body": json.loads(raw) if raw else None,
             }
         )
-        status, ctype, data = _state["reply"]
-        self.send_response(status)
-        self.send_header("content-type", ctype)
+        data = _reply["body"]
+        self.send_response(_reply["status"])
+        self.send_header("content-type", _reply["content_type"])
         self.send_header("content-length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -126,9 +133,9 @@ def _recorded(request):
 
 async def request_case(case):
     stream = "stream_options" in case.get("params", {}) or case.get("stream", False)
-    _state["requests"].clear()
+    _requests.clear()
     if stream:
-        _state["reply"] = (200, "text/event-stream", _sse(
+        _set_reply(200, "text/event-stream", _sse(
                 [
                     dict(
                         TEXT_REPLY,
@@ -138,7 +145,7 @@ async def request_case(case):
                 ]
             ))
     else:
-        _state["reply"] = (200, "application/json", json.dumps(TEXT_REPLY).encode())
+        _set_reply(200, "application/json", json.dumps(TEXT_REPLY).encode())
     kwargs = _kwargs(case)
     if stream:
         kwargs["stream"] = True
@@ -148,17 +155,17 @@ async def request_case(case):
             async for _ in resp:
                 pass
     except Exception as e:  # LiteLLM's refusal
-        if not _state["requests"]:
+        if not _requests:
             return {"error": _error(e)}
         raise
-    assert len(_state["requests"]) == 1, _state["requests"]
-    return _recorded(_state["requests"][0])
+    assert len(_requests) == 1, _requests
+    return _recorded(_requests[0])
 
 
 async def response_case(case):
-    _state["requests"].clear()
+    _requests.clear()
     status = case.get("status", 200)
-    _state["reply"] = (status, "application/json", json.dumps(case["reply"]).encode())
+    _set_reply(status, "application/json", json.dumps(case["reply"]).encode())
     try:
         resp = await litellm.acompletion(**_kwargs(case))
     except Exception as e:
@@ -167,8 +174,8 @@ async def response_case(case):
 
 
 async def stream_case(case):
-    _state["requests"].clear()
-    _state["reply"] = (200, "text/event-stream", _sse(case["events"]))
+    _requests.clear()
+    _set_reply(200, "text/event-stream", _sse(case["events"]))
     kwargs = _kwargs(case)
     kwargs.update(stream=True, stream_options={"include_usage": True})
     chunks = []
@@ -213,13 +220,13 @@ def _frames(raw):
 async def e2e_case(case):
     """A Messages request on an Azure deployment, through litellm.anthropic.messages.acreate as the proxy's /v1/messages
     route makes it: what LiteLLM sends Azure, and what the client gets (the proxy's restamping of the model applied)."""
-    _state["requests"].clear()
+    _requests.clear()
     body = copy.deepcopy(case["body"])
     stream = bool(body.get("stream"))
     if "events" in case:
-        _state["reply"] = (200, "text/event-stream", _sse(case["events"]))
+        _set_reply(200, "text/event-stream", _sse(case["events"]))
     else:
-        _state["reply"] = (case.get("status", 200), "application/json", json.dumps(case["reply"]).encode())
+        _set_reply(case.get("status", 200), "application/json", json.dumps(case["reply"]).encode())
     kwargs = {k: v for k, v in body.items() if k != "model"}
     kwargs.update(model="azure/" + case["deployment"], api_base=BASE, api_key="sk-azure", model_info=dict(MODEL_INFO))
     kwargs.update(case.get("auth", {}))
@@ -246,8 +253,8 @@ async def e2e_case(case):
             want["response"] = out
     except Exception as e:
         want["error"] = _proxy_error(e)
-    if _state["requests"]:
-        want["upstream"] = _recorded(_state["requests"][0])
+    if _requests:
+        want["upstream"] = _recorded(_requests[0])
     return want
 
 

@@ -659,9 +659,9 @@ func (p *parser) codeEscape(c rune) (rune, bool) {
 		if len(text) != n {
 			fail() // incomplete escape
 		}
-		v, _ := strconv.ParseInt(text, 16, 64)
-		if v > unicode.MaxRune {
-			fail()
+		v, err := strconv.ParseInt(text, 16, 32)
+		if err != nil || v < 0 || v > unicode.MaxRune {
+			fail() // beyond U+10FFFF: Python's "bad escape"
 		}
 		return rune(v), true
 	case c == 'N':
