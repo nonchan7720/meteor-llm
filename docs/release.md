@@ -10,4 +10,4 @@
 - **ローカルでの確認:**
   - `mise run release:snapshot`: 公開せずに `dist/` にアーカイブとイメージを作ります（Docker と buildx が必要）。
   - `mise run release:check`: 設定を検査します。
-- **ライセンス表記:** `THIRD_PARTY_NOTICES.md` は `mise run licenses` で作り直します。依存を変えたら更新してください（`mise run ci` が古いままなら失敗させます）。
+- **ライセンス表記:** `THIRD_PARTY_NOTICES.md` は `mise run licenses` で作り直します。依存を変えたら更新してください（`mise run ci` が古いままなら失敗させます）。LiteLLM のライセンスは `third_party/litellm/LICENSE` に LiteLLM のリポジトリから原文のまま置いてあり、これも同じファイルに入ります。LiteLLM 側でライセンスが変わったら、このファイルを差し替えて作り直してください。

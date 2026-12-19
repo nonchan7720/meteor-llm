@@ -19,7 +19,7 @@ LiteLLM との互換性は、LiteLLM の公式コンテナイメージとの差�
 
 - **タグ:** リリースごとに `X.Y.Z`・`X.Y`・`latest`、`main` への push ごとに開発版 `X.Y.Z-dev.g<commit>`（`latest` は付けません）。
 - **イメージ:** [distroless](https://github.com/GoogleContainerTools/distroless) の static がベースで、シェルはなく nonroot ユーザーで動きます。既定のコマンドは `proxy` です。
-- **ライセンス表記:** アーカイブとイメージ（`/usr/share/doc/meteor-llm/`）には `LICENSE` と、同梱する Go モジュールのライセンスをまとめた `THIRD_PARTY_NOTICES.md` を入れています。
+- **ライセンス表記:** アーカイブとイメージ（`/usr/share/doc/meteor-llm/`）には `LICENSE` と `THIRD_PARTY_NOTICES.md` を入れています。後者には、移植元でモデルのコストデータも取り込んでいる LiteLLM のライセンス（MIT）と、同梱する Go モジュールのライセンスをまとめています。
 - **バージョン:** `meteor-llm version`（または `--version`）で表示します。
 
 ## クイックスタート
