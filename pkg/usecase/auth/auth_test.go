@@ -32,6 +32,7 @@ const noDatabase = "Authentication Error, Invalid proxy server token passed. The
 	"database is configured to look up virtual keys. Set DATABASE_URL to use virtual keys."
 
 func TestAuthenticateMasterKey(t *testing.T) {
+	t.Parallel()
 	a := auth.New([]string{"sk-1", "sk-2"}, nil)
 	got, err := a.Authenticate(t.Context(), key("sk-2"))
 	if err != nil || got.APIKeyHash != apikey.Hash("sk-2") || got.UserID != auth.ProxyAdminName || got.UserRole != hook.RoleProxyAdmin {
@@ -51,6 +52,7 @@ func TestAuthenticateMasterKey(t *testing.T) {
 }
 
 func TestNoMasterKeyAllowsAll(t *testing.T) {
+	t.Parallel()
 	a := auth.New(nil, nil)
 	if a.Enabled() {
 		t.Error("enabled without keys")
@@ -63,6 +65,7 @@ func TestNoMasterKeyAllowsAll(t *testing.T) {
 }
 
 func TestAuthenticateVirtualKey(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 16, 13, 44, 35, 654233789, time.UTC)
 	expired := time.Date(2026, 12, 16, 13, 44, 34, 619000000, time.UTC)
 	future := now.Add(time.Hour)
@@ -110,6 +113,7 @@ func TestAuthenticateVirtualKey(t *testing.T) {
 }
 
 func TestExpiryTime(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[time.Time]string{
 		time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC):         "2026-01-02T03:04:05Z",
 		time.Date(2026, 1, 2, 3, 4, 5, 250000000, time.UTC): "2026-01-02T03:04:05.250Z",

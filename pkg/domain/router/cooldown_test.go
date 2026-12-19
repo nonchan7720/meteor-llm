@@ -9,6 +9,7 @@ import (
 // A cooldown is written as LiteLLM's async path writes it (json.dumps of its dict, in its order, a
 // whole cooldown time as an int), and read back from that or from the sync path's repr.
 func TestCooldownEncoding(t *testing.T) {
+	t.Parallel()
 	c := router.Cooldown{
 		ExceptionReceived: "litellm.RateLimitError: RateLimitError: Opeé\"x**********",
 		StatusCode:        "429", Timestamp: 1765976820.4021437, CooldownTime: 5,

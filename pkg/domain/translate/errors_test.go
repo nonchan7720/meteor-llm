@@ -10,6 +10,7 @@ import (
 
 // Each error answers with LiteLLM's status and names LiteLLM's class, with the message as given.
 func TestErrorsCarryStatusAndClass(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err    error
 		status int
@@ -29,6 +30,7 @@ func TestErrorsCarryStatusAndClass(t *testing.T) {
 
 // Every Bedrock route refuses an unknown reasoning_effort with the same message, the value shown as JSON.
 func TestInvalidReasoningEffort(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		effort any
 		want   string
@@ -49,6 +51,7 @@ func TestInvalidReasoningEffort(t *testing.T) {
 // handler refuses either before it prepares the provider's parameters (and a new one before its log
 // names the provider).
 func TestRefuseThread(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name            string
 		continues, drop bool

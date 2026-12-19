@@ -8,5 +8,6 @@ import (
 )
 
 func TestMemory(t *testing.T) {
+	t.Parallel()
 	spendtest.Contract(t, spend.NewMemory(), "")
 }

@@ -9,6 +9,7 @@ import (
 // TestBedrockRouteMatchesLiteLLM compares the routing with LiteLLM's own, recorded by
 // testdata/gen/bedrock.py in LiteLLM's image.
 func TestBedrockRouteMatchesLiteLLM(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("testdata/bedrock_routes.json")
 	if err != nil {
 		t.Fatal(err)

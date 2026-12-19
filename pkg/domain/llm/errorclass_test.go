@@ -8,6 +8,7 @@ import (
 
 // A provider's error gets the class LiteLLM maps it to: by what its body says, then by its status.
 func TestProviderErrorClass(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		provider llm.Provider

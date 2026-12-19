@@ -11,6 +11,7 @@ import (
 // refusing the call; a forced tool choice the model cannot honour becomes auto, and a thinking
 // budget that is no number leaves the effort to the model.
 func TestMapParamsDropParams(t *testing.T) {
+	t.Parallel()
 	const model = "anthropic.claude-fable-5-1"
 	for _, tt := range []struct {
 		name string
@@ -44,6 +45,7 @@ func TestMapParamsDropParams(t *testing.T) {
 }
 
 func TestRequestDropsTopK(t *testing.T) {
+	t.Parallel()
 	const model = "anthropic.claude-fable-5-1"
 	messages := []any{map[string]any{"role": "user", "content": "Hello"}}
 	if _, err := Request(model, messages, map[string]any{"top_k": 5}, translate.RequestOptions{}); err == nil {

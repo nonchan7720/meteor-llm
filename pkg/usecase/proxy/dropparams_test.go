@@ -15,6 +15,7 @@ import (
 // A Messages call with top_k, which the Responses API has no equivalent for, to an OpenAI
 // deployment: refused unless the call drops it, which a coding agent's call does by default.
 func TestDropParamsByCaller(t *testing.T) {
+	t.Parallel()
 	const okResponse = `{"id":"resp_up","object":"response","status":"completed","model":"gpt-4o","output":[],
 		"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 	for _, tt := range []struct {
@@ -65,6 +66,7 @@ func TestDropParamsByCaller(t *testing.T) {
 
 // drop_params is the proxy's: a call that needs no translation is sent without it too.
 func TestDropParamsIsNotSent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","drop_params":true}`); err != nil {
 		t.Fatal(err)

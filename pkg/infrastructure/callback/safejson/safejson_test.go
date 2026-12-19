@@ -17,6 +17,7 @@ func nested(depth int, leaf any) any {
 }
 
 func TestDumpCapsDepth(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		value any
@@ -44,6 +45,7 @@ func TestDumpCapsDepth(t *testing.T) {
 }
 
 func TestDumpDefaultDepth(t *testing.T) {
+	t.Parallel()
 	got, err := safejson.Dump(nested(101, 1))
 	if err != nil {
 		t.Fatal(err)

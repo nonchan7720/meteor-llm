@@ -13,6 +13,7 @@ import (
 // TestStrippedRecordPricesAsTheCall: a record stripped of what pricing does not read, sent as JSON
 // and read back, prices each golden case as the whole call does, to the last bit.
 func TestStrippedRecordPricesAsTheCall(t *testing.T) {
+	t.Parallel()
 	cases, raws := loadGolden(t)
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -49,6 +50,7 @@ func TestStrippedRecordPricesAsTheCall(t *testing.T) {
 }
 
 func TestStripDropsTheContent(t *testing.T) {
+	t.Parallel()
 	r := cost.Record{
 		Request: map[string]any{"input": "secret prompt", "service_tier": "flex",
 			"tools": []any{map[string]any{"type": "function", "name": "f"}, map[string]any{"type": "web_search", "search_context_size": "high", "filters": "x"}}},
@@ -69,6 +71,7 @@ func TestStripDropsTheContent(t *testing.T) {
 }
 
 func TestRecordPricesTheDeploymentsOwnPrices(t *testing.T) {
+	t.Parallel()
 	r := cost.Record{API: cost.MessagesAPI, Provider: "anthropic", Models: []string{"x"}, Deployment: "d",
 		Prices:   map[string]any{"input_cost_per_token": 1.0, "output_cost_per_token": 2.0},
 		Response: map[string]any{"usage": map[string]any{"input_tokens": 3, "output_tokens": 4}}}

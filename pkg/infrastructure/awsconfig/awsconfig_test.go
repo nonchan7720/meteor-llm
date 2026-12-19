@@ -49,6 +49,7 @@ func TestRegion(t *testing.T) {
 }
 
 func TestLoadStatic(t *testing.T) {
+	t.Parallel()
 	cfg, err := awsconfig.FromCredentials(t.Context(), awsconfig.Credentials{Region: "us-east-1", AccessKeyID: "AK", SecretAccessKey: "SK", SessionToken: "ST"})
 	if err != nil {
 		t.Fatal(err)

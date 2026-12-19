@@ -11,6 +11,7 @@ import (
 // With drop_params, what InvokeModel or the model cannot serve is left out instead of refusing the
 // call. A thread to continue is still refused: dropping it would lose the conversation.
 func TestInvokeRequestDropParams(t *testing.T) {
+	t.Parallel()
 	const model = "anthropic.claude-fable-5-1"
 	base := `"max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]`
 	for _, tt := range []struct {

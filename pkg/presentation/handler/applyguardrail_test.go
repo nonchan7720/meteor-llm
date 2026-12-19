@@ -83,6 +83,7 @@ func post(t *testing.T, h http.Handler, path, key, body string) *httptest.Respon
 }
 
 func TestStandardResponse(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) {
 		return guardrail.Inputs{Texts: []string{"my email is [EMAIL]"}}, nil
 	}}
@@ -104,6 +105,7 @@ func TestStandardResponse(t *testing.T) {
 
 // A post_call guardrail checks text as a response, as LiteLLM resolves input_type.
 func TestPostCallGuardrailChecksResponse(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "out", Mode: guardrail.Mode{guardrail.PostCall}}}
 	h, _, _ := newServer(t, g)
 	if w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"out","text":"x"}`); w.Code != 200 {
@@ -121,6 +123,7 @@ func TestPostCallGuardrailChecksResponse(t *testing.T) {
 }
 
 func TestNativeResponse(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "b"}, native: map[string]any{"action": "NONE", "outputs": []any{}}}
 	h, _, _ := newServer(t, g)
 	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"b","text":"x","response_format":"native"}`)
@@ -135,6 +138,7 @@ func TestNativeResponse(t *testing.T) {
 }
 
 func TestBlock(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "b"}, apply: func(guardrail.Inputs) (guardrail.Inputs, error) {
 		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "Violated guardrail policy"}}
 	}}
@@ -157,6 +161,7 @@ func TestBlock(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newServer(t, &fakeGuard{base: guardrail.Base{Name: "b"}})
 	tests := []struct {
 		name, key, body string
@@ -188,6 +193,7 @@ func TestErrors(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newServer(t)
 	for _, path := range []string{"/health/liveliness", "/health/readiness"} {
 		w := httptest.NewRecorder()
@@ -215,6 +221,7 @@ func (s *scanningGuard) ScanImages(_ context.Context, images []string, _ *hook.R
 
 // An image a guardrail cannot check is refused, never let through unchecked.
 func TestImagesNeedAGuardrailThatScansThem(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "b"}}
 	h, _, _ := newServer(t, g)
 	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"b","text":"x","images":["data:image/png;base64,AAAA"]}`)
@@ -227,6 +234,7 @@ func TestImagesNeedAGuardrailThatScansThem(t *testing.T) {
 }
 
 func TestImagesAreScanned(t *testing.T) {
+	t.Parallel()
 	g := &scanningGuard{base: guardrail.Base{Name: "s"}}
 	h, ev, m := newServer(t, g)
 

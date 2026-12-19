@@ -53,6 +53,7 @@ func (f clientFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
 // sent it, and closes the connection if that check fails; with the SDK's body closed by then, the
 // check must end cleanly, or the response being read breaks ("use of closed network connection").
 func TestHTTPClientClosedBody(t *testing.T) {
+	t.Parallel()
 	var sent string
 	var check error
 	inner := clientFunc(func(r *http.Request) (*http.Response, error) {

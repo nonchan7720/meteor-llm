@@ -28,6 +28,7 @@ func newCostsEnv(t *testing.T) (*keysEnv, *spend.Memory, *spend.Tracker) {
 }
 
 func TestCostRoutes(t *testing.T) {
+	t.Parallel()
 	e, repo, tracker := newCostsEnv(t)
 	ctx := t.Context()
 
@@ -89,6 +90,7 @@ func TestCostRoutes(t *testing.T) {
 }
 
 func TestCostRoutesRefuse(t *testing.T) {
+	t.Parallel()
 	e, _, _ := newCostsEnv(t)
 	for _, tc := range []struct {
 		key, method, target, body string

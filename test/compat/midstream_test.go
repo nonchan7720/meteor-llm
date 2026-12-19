@@ -46,9 +46,10 @@ func cutStream(stream string, n int, tail string) string {
 // already streamed text continues on a fallback, asked to go on where the text stopped; a Messages
 // stream is never continued.
 func TestRouterMidStream(t *testing.T) {
+	pr := mainPair(t)
 	const responsesInput = `"input":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0`
 	const messagesInput = `"max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0`
-	runCases(t, []compatCase{
+	pr.runCases(t, []compatCase{
 		{
 			// before any output, the stream's events are held: the fallback's answer the client
 			// gets is the fallback's alone

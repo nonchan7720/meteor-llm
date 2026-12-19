@@ -8,6 +8,7 @@ import (
 // The anthropic-beta header InvokeModel is sent with carries the client's betas Bedrock serves,
 // under Bedrock's names, sorted; the betas the model accepts as sent come after them.
 func TestHeaderBetas(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, model, client, want string
 	}{

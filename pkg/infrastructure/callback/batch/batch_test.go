@@ -38,6 +38,7 @@ func (s *sink) got() [][]int {
 }
 
 func TestFlushOnBatchSize(t *testing.T) {
+	t.Parallel()
 	s := &sink{}
 	b := batch.New(s.send, batch.Options{Size: 2, Interval: time.Hour})
 	ctx := t.Context()
@@ -63,6 +64,7 @@ func TestFlushOnBatchSize(t *testing.T) {
 }
 
 func TestPeriodicFlush(t *testing.T) {
+	t.Parallel()
 	s := &sink{sent: make(chan struct{}, 1)}
 	b := batch.New(s.send, batch.Options{Size: 100, Interval: 10 * time.Millisecond})
 	defer func() { _ = b.Close(context.Background()) }()
@@ -78,6 +80,7 @@ func TestPeriodicFlush(t *testing.T) {
 }
 
 func TestRequeueKeepsOrderAndCap(t *testing.T) {
+	t.Parallel()
 	s := &sink{fail: 1}
 	b := batch.New(s.send, batch.Options{Size: 10, Interval: time.Hour, MaxQueue: 3})
 	ctx := t.Context()
@@ -108,6 +111,7 @@ func TestDefaults(t *testing.T) {
 
 // A send that hangs must not hold Close past its deadline, also when the periodic flush started it.
 func TestCloseKeepsItsDeadline(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 1)
 	hang := func(ctx context.Context, items []int) []int {
 		select {

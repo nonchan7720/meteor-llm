@@ -3,7 +3,7 @@ name: cost-map
 # package cost's model cost map (model_prices_gen.json) and golden cases (golden.json) are generated
 # from LiteLLM as pkg/domain/cost/testdata/gen/litellm.env pins it (scripts/cost-map.sh):
 #   - a pull request that changes them, or what makes them, is checked against what LiteLLM generates;
-#   - daily, the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
+#   - weekly (Mondays), the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
 #     package cost generates.
 on:
   # a draft is not checked (see ci.yml): it is when it is marked ready for review
@@ -16,7 +16,7 @@ on:
       - scripts/cost-map.sh
       - .github/workflows/cost-map.yml
   schedule:
-    - cron: "43 3 * * *"
+    - cron: "43 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -120,7 +120,7 @@ jobs:
             "- 価格の計算は \`pkg/domain/cost/testdata/gen/litellm.env\` の LiteLLM の版のままです。" \
             "- \`go test ./pkg/domain/cost/...\`: **$OUTCOME**（この workflow の実行で確認）" \
             "" \
-            "毎日の workflow（\`.github/workflows/cost-map.yml\`）が作った PR です。")
+            "毎週の workflow（\`.github/workflows/cost-map.yml\`）が作った PR です。")
           number=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open" --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh api -X PATCH "repos/$REPO/pulls/$number" -f title="$title" -f body="$body" >/dev/null

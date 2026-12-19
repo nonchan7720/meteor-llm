@@ -13,6 +13,7 @@ import (
 // LiteLLM wraps the trailing user turns in guardContent when the optional params carry a
 // guardrailConfig; that is not ported, so the request is refused rather than sent unguarded.
 func TestRequestRefusesGuardrailConfig(t *testing.T) {
+	t.Parallel()
 	_, err := Request("amazon.nova-pro-v1:0",
 		[]any{map[string]any{"role": "user", "content": "Hello"}},
 		map[string]any{"guardrailConfig": map[string]any{"guardrailIdentifier": "g", "guardrailVersion": "1"}}, translate.RequestOptions{})
