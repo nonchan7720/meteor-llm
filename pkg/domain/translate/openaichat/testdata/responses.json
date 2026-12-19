@@ -1,0 +1,2103 @@
+[
+ {
+  "name": "text",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "Hello!",
+      "refusal": null,
+      "annotations": []
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "Hello!",
+       "role": "assistant",
+       "annotations": []
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "tool_calls",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       },
+       {
+        "id": "call_2",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Oslo\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\":\"Paris\"}",
+          "name": "get_weather"
+         },
+         "id": "call_1",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{\"city\":\"Oslo\"}",
+          "name": "get_weather"
+         },
+         "id": "call_2",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "tool_calls_finish_stop",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{}",
+          "name": "get_weather"
+         },
+         "id": "call_1",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "custom_tool_call",
+  "model": "gpt-5",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "custom",
+        "custom": {
+         "name": "grammar",
+         "input": "x"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "call_1",
+         "type": "custom",
+         "custom": {
+          "name": "grammar",
+          "input": "x"
+         }
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "refusal",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "refusal": "I can't."
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "refusal": "I can't."
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "length",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "length",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "Hel"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "length",
+      "index": 0,
+      "message": {
+       "content": "Hel",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "content_filter",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "content_filter",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "content_filter",
+      "index": 0,
+      "message": {
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "null_finish",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": null,
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "annotations",
+  "model": "gpt-4o-search-preview",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "See x.",
+      "annotations": [
+       {
+        "type": "url_citation",
+        "url_citation": {
+         "url": "https://x",
+         "title": "X",
+         "start_index": 4,
+         "end_index": 5
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "See x.",
+       "role": "assistant",
+       "annotations": [
+        {
+         "type": "url_citation",
+         "url_citation": {
+          "end_index": 5,
+          "start_index": 4,
+          "title": "X",
+          "url": "https://x"
+         }
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "audio",
+  "model": "gpt-audio",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "audio": {
+       "id": "audio_1",
+       "data": "UklGRg==",
+       "expires_at": 1700003600,
+       "transcript": "hi"
+      }
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "audio": {
+        "id": "audio_1",
+        "data": "UklGRg==",
+        "expires_at": 1700003600,
+        "transcript": "hi"
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "logprobs",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "message": {
+      "role": "assistant",
+      "content": "hi"
+     },
+     "logprobs": {
+      "content": [
+       {
+        "token": "hi",
+        "logprob": -0.1,
+        "bytes": [
+         104,
+         105
+        ],
+        "top_logprobs": []
+       }
+      ],
+      "refusal": null
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "hi",
+       "role": "assistant"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "hi",
+         "bytes": [
+          104,
+          105
+         ],
+         "logprob": -0.1,
+         "top_logprobs": []
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "n_two",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "message": {
+      "role": "assistant",
+      "content": "a"
+     }
+    },
+    {
+     "index": 1,
+     "finish_reason": "length",
+     "message": {
+      "role": "assistant",
+      "content": "b"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "a",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     },
+     {
+      "finish_reason": "length",
+      "index": 1,
+      "message": {
+       "content": "b",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "reasoning_content",
+  "model": "gpt-5",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "ok",
+      "reasoning_content": "thought"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "ok",
+       "role": "assistant",
+       "reasoning_content": "thought"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "extra_message_field",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "ok",
+      "custom_field": {
+       "a": 1
+      }
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "ok",
+       "role": "assistant",
+       "provider_specific_fields": {
+        "custom_field": {
+         "a": 1
+        }
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "multi_tool_use_parallel",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "multi_tool_use.parallel",
+         "arguments": "{\"tool_uses\":[{\"recipient_name\":\"functions.get_weather\",\"parameters\":{\"city\":\"Paris\"}},{\"recipient_name\":\"functions.get_weather\",\"parameters\":{\"city\":\"Oslo\"}}]}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"city\": \"Paris\"}",
+          "name": "get_weather"
+         },
+         "id": "call_1_0",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{\"city\": \"Oslo\"}",
+          "name": "get_weather"
+         },
+         "id": "call_1_1",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "usage_details",
+  "model": "gpt-5-mini",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-5-mini-2025-08-07",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "ok"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 2000,
+    "completion_tokens": 300,
+    "total_tokens": 2300,
+    "prompt_tokens_details": {
+     "cached_tokens": 1024,
+     "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 256,
+     "audio_tokens": 0,
+     "accepted_prediction_tokens": 0,
+     "rejected_prediction_tokens": 0
+    }
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-5-mini-2025-08-07",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "ok",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 300,
+     "prompt_tokens": 2000,
+     "total_tokens": 2300,
+     "completion_tokens_details": {
+      "accepted_prediction_tokens": 0,
+      "audio_tokens": 0,
+      "reasoning_tokens": 256,
+      "rejected_prediction_tokens": 0
+     },
+     "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cached_tokens": 1024
+     }
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "think_tags",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "<think>hmm</think>answer"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "answer",
+       "role": "assistant",
+       "reasoning_content": "hmm"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "reasoning_field",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "ok",
+      "reasoning": "r"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "ok",
+       "role": "assistant",
+       "reasoning_content": "r",
+       "provider_specific_fields": {
+        "reasoning": "r"
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "provider_annotations",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "See x.",
+      "annotations": [
+       {
+        "type": "url_citation",
+        "url_citation": {
+         "url": "https://x",
+         "title": "X",
+         "start_index": 4,
+         "end_index": 5
+        }
+       },
+       {
+        "type": "file_citation",
+        "file_id": "f1"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "See x.",
+       "role": "assistant",
+       "provider_specific_fields": {
+        "annotations": [
+         {
+          "type": "file_citation",
+          "file_id": "f1"
+         }
+        ]
+       },
+       "annotations": [
+        {
+         "type": "url_citation",
+         "url_citation": {
+          "end_index": 5,
+          "start_index": 4,
+          "title": "X",
+          "url": "https://x"
+         }
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "only_provider_annotations",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x",
+      "annotations": [
+       {
+        "type": "file_citation",
+        "file_id": "f1"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant",
+       "provider_specific_fields": {
+        "annotations": [
+         {
+          "type": "file_citation",
+          "file_id": "f1"
+         }
+        ]
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "images",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x",
+      "images": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,AA=="
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant",
+       "images": [
+        {
+         "image_url": {
+          "url": "data:image/png;base64,AA=="
+         },
+         "index": 0,
+         "type": "image_url"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "message_provider_specific_fields",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x",
+      "provider_specific_fields": {
+       "a": 1
+      },
+      "extra": null
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant",
+       "provider_specific_fields": {
+        "a": 1,
+        "extra": null
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "choice_extra_fields",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     },
+     "content_filter_results": {
+      "hate": {
+       "filtered": false
+      }
+     },
+     "seq": null
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {
+       "seq": null,
+       "content_filter_results": {
+        "hate": {
+         "filtered": false
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "multi_tool_use_parallel_mixed",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_0",
+        "type": "function",
+        "function": {
+         "name": "get_time",
+         "arguments": "{\"tz\":\"UTC\"}"
+        }
+       },
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "multi_tool_use.parallel",
+         "arguments": "{\"tool_uses\":[{\"recipient_name\":\"functions.get_weather\",\"parameters\":{\"z\":1.50,\"a\":\"é\",\"n\":[true,null]}},{\"recipient_name\":\"get_time\",\"parameters\":{}}]}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"tz\":\"UTC\"}",
+          "name": "get_time"
+         },
+         "id": "call_0",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{\"z\": 1.5, \"a\": \"\\u00e9\", \"n\": [true, null]}",
+          "name": "get_weather"
+         },
+         "id": "call_1_0",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{}",
+          "name": "get_time"
+         },
+         "id": "call_1_1",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "multi_tool_use_parallel_bad_json",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "tool_calls",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_0",
+        "type": "function",
+        "function": {
+         "name": "get_time",
+         "arguments": "{\"tz\":"
+        }
+       },
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "multi_tool_use.parallel",
+         "arguments": "{\"tool_uses\":[{\"recipient_name\":\"functions.get_weather\",\"parameters\":{\"city\":\"Paris\"}}]}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "function": {
+          "arguments": "{\"tz\":",
+          "name": "get_time"
+         },
+         "id": "call_0",
+         "type": "function"
+        },
+        {
+         "function": {
+          "arguments": "{\"tool_uses\":[{\"recipient_name\":\"functions.get_weather\",\"parameters\":{\"city\":\"Paris\"}}]}",
+          "name": "multi_tool_use.parallel"
+         },
+         "id": "call_1",
+         "type": "function"
+        }
+       ]
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "thinking_blocks",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x",
+      "thinking_blocks": [
+       {
+        "type": "thinking",
+        "thinking": "t",
+        "signature": "s"
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant",
+       "thinking_blocks": [
+        {
+         "type": "thinking",
+         "thinking": "t",
+         "signature": "s"
+        }
+       ],
+       "provider_specific_fields": {
+        "thinking_blocks": [
+         {
+          "type": "thinking",
+          "thinking": "t",
+          "signature": "s"
+         }
+        ]
+       }
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "no_usage",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": "fp_1",
+   "service_tier": "default",
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     }
+    }
+   ]
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "system_fingerprint": "fp_1",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 0,
+     "prompt_tokens": 0,
+     "total_tokens": 0
+    },
+    "service_tier": "default"
+   }
+  }
+ },
+ {
+  "name": "no_system_fingerprint",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "id": "chatcmpl-1",
+   "object": "chat.completion",
+   "created": 1700000000,
+   "model": "gpt-4.1-2025-04-14",
+   "system_fingerprint": null,
+   "service_tier": null,
+   "choices": [
+    {
+     "index": 0,
+     "finish_reason": "stop",
+     "logprobs": null,
+     "message": {
+      "role": "assistant",
+      "content": "x"
+     }
+    }
+   ],
+   "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 5,
+    "total_tokens": 14
+   }
+  },
+  "want": {
+   "response": {
+    "id": "chatcmpl-1",
+    "created": 1700000000,
+    "model": "gpt-4.1-2025-04-14",
+    "object": "chat.completion",
+    "choices": [
+     {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+       "content": "x",
+       "role": "assistant"
+      },
+      "provider_specific_fields": {}
+     }
+    ],
+    "usage": {
+     "completion_tokens": 5,
+     "prompt_tokens": 9,
+     "total_tokens": 14
+    }
+   }
+  }
+ }
+]

@@ -1,0 +1,1232 @@
+[
+ {
+  "name": "error/400/decimal_above_max_value",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Invalid 'temperature': decimal above maximum value.",
+    "type": "invalid_request_error",
+    "param": "temperature",
+    "code": "decimal_above_max_value"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Invalid 'temperature': decimal above maximum value."
+   }
+  }
+ },
+ {
+  "name": "error/400/context_length_exceeded",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "This model's maximum context length is 128000 tokens. However, your messages resulted in 130000 tokens.",
+    "type": "invalid_request_error",
+    "param": "messages",
+    "code": "context_length_exceeded"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContextWindowExceededError",
+    "status": 400,
+    "message": "litellm.ContextWindowExceededError: litellm.BadRequestError: ContextWindowExceededError: OpenAIException - This model's maximum context length is 128000 tokens. However, your messages resulted in 130000 tokens."
+   }
+  }
+ },
+ {
+  "name": "error/400/content_policy_violation",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Your request was rejected as a result of our safety system.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "content_policy_violation"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenAIException - Your request was rejected as a result of our safety system."
+   }
+  }
+ },
+ {
+  "name": "error/400/invalid_prompt",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "invalid_prompt"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenAIException - Invalid prompt: your prompt was flagged as potentially violating our usage policy."
+   }
+  }
+ },
+ {
+  "name": "error/400/cyber_policy",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "This request was flagged.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "cyber_policy"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenaiException - Error code: 400 - {'error': {'message': 'This request was flagged.', 'type': 'invalid_request_error', 'param': None, 'code': 'cyber_policy'}}"
+   }
+  }
+ },
+ {
+  "name": "error/400/invalid_encrypted_content",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "The encrypted content could not be verified.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "invalid_encrypted_content"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - The encrypted content could not be verified.\n\n This error occurs when load balancing Responses API across deployments with different API keys.\n   Encrypted content is tied to the organization that created it and cannot be decrypted by other organizations.\n\n   Solution: Enable 'encrypted_content_affinity' to route follow-up requests to the correct deployment:\n\n   router_settings:\n     enable_pre_call_checks: true\n     optional_pre_call_checks:\n       - encrypted_content_affinity\n\n   Learn more: https://docs.litellm.ai/docs/response_api#encrypted-content-affinity-multi-region-load-balancing"
+   }
+  }
+ },
+ {
+  "name": "error/400/6",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Unsupported value",
+    "type": "bad_request",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Unsupported value"
+   }
+  }
+ },
+ {
+  "name": "error/400/rate_limit_exceeded",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Rate limit reached for requests",
+    "type": "requests",
+    "param": null,
+    "code": "rate_limit_exceeded"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - Rate limit reached for requests"
+   }
+  }
+ },
+ {
+  "name": "error/401/invalid_api_key",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Incorrect API key provided: sk-x. You can find your API key at https://platform.openai.com/account/api-keys.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "invalid_api_key"
+   }
+  },
+  "status": 401,
+  "want": {
+   "error": {
+    "class": "AuthenticationError",
+    "status": 401,
+    "message": "litellm.AuthenticationError: AuthenticationError: OpenAIException - Incorrect API key provided: sk-x. You can find your API key at https://platform.openai.com/account/api-keys."
+   }
+  }
+ },
+ {
+  "name": "error/401/9",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "You didn't provide an API key.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 401,
+  "want": {
+   "error": {
+    "class": "AuthenticationError",
+    "status": 401,
+    "message": "litellm.AuthenticationError: OpenAIException - You didn't provide an API key."
+   }
+  }
+ },
+ {
+  "name": "error/403/model_not_found",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Project does not have access to model gpt-5",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "model_not_found"
+   }
+  },
+  "status": 403,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 403,
+    "message": "litellm.NotFoundError: OpenAIException - Project does not have access to model gpt-5"
+   }
+  }
+ },
+ {
+  "name": "error/403/unsupported_country_region_territory",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Country, region, or territory not supported",
+    "type": "request_forbidden",
+    "param": null,
+    "code": "unsupported_country_region_territory"
+   }
+  },
+  "status": 403,
+  "want": {
+   "error": {
+    "class": "PermissionDeniedError",
+    "status": 403,
+    "message": "litellm.PermissionDeniedError: OpenAIException - Country, region, or territory not supported"
+   }
+  }
+ },
+ {
+  "name": "error/404/model_not_found",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "The model `gpt-9` does not exist or you do not have access to it.",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "model_not_found"
+   }
+  },
+  "status": 404,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 404,
+    "message": "litellm.NotFoundError: OpenAIException - The model `gpt-9` does not exist or you do not have access to it."
+   }
+  }
+ },
+ {
+  "name": "error/404/13",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Not found",
+    "type": "not_found",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 404,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 404,
+    "message": "litellm.NotFoundError: NotFoundError: OpenAIException - Not found"
+   }
+  }
+ },
+ {
+  "name": "error/408/14",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Request timed out",
+    "type": "timeout",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 408,
+  "want": {
+   "error": {
+    "class": "Timeout",
+    "status": 408,
+    "message": "litellm.Timeout: APITimeoutError - Request timed out. Error_str: Error code: 408 - {'error': {'message': 'Request timed out', 'type': 'timeout', 'param': None, 'code': None}}"
+   }
+  }
+ },
+ {
+  "name": "error/409/15",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Conflict",
+    "type": "conflict",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 409,
+  "want": {
+   "error": {
+    "class": "APIError",
+    "status": 409,
+    "message": "litellm.APIError: APIError: OpenAIException - Conflict"
+   }
+  }
+ },
+ {
+  "name": "error/413/rate_limit_exceeded",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Request too large for gpt-4.1 in organization org-x on tokens per min (TPM)",
+    "type": "tokens",
+    "param": null,
+    "code": "rate_limit_exceeded"
+   }
+  },
+  "status": 413,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - Request too large for gpt-4.1 in organization org-x on tokens per min (TPM)"
+   }
+  }
+ },
+ {
+  "name": "error/422/17",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Unprocessable",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 422,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 422,
+    "message": "litellm.BadRequestError: OpenAIException - Unprocessable"
+   }
+  }
+ },
+ {
+  "name": "error/429/insufficient_quota",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "You exceeded your current quota, please check your plan and billing details.",
+    "type": "insufficient_quota",
+    "param": null,
+    "code": "insufficient_quota"
+   }
+  },
+  "status": 429,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - You exceeded your current quota, please check your plan and billing details."
+   }
+  }
+ },
+ {
+  "name": "error/429/19",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Too many",
+    "type": "tokens",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 429,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - Too many"
+   }
+  }
+ },
+ {
+  "name": "error/500/20",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "The server had an error processing your request. Sorry about that!",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: OpenAIException - The server had an error processing your request. Sorry about that!"
+   }
+  }
+ },
+ {
+  "name": "error/500/21",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Internal error",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: InternalServerError: OpenAIException - Internal error"
+   }
+  }
+ },
+ {
+  "name": "error/502/502",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Bad gateway.",
+    "type": "cf_bad_gateway",
+    "param": null,
+    "code": 502
+   }
+  },
+  "status": 502,
+  "want": {
+   "error": {
+    "class": "BadGatewayError",
+    "status": 502,
+    "message": "litellm.BadGatewayError: BadGatewayError: OpenAIException - Bad gateway."
+   }
+  }
+ },
+ {
+  "name": "error/503/23",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "The engine is currently overloaded, please try again later.",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 503,
+  "want": {
+   "error": {
+    "class": "ServiceUnavailableError",
+    "status": 503,
+    "message": "litellm.ServiceUnavailableError: ServiceUnavailableError: OpenAIException - The engine is currently overloaded, please try again later."
+   }
+  }
+ },
+ {
+  "name": "error/504/504",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Gateway timeout.",
+    "type": "cf_gateway_timeout",
+    "param": null,
+    "code": 504
+   }
+  },
+  "status": 504,
+  "want": {
+   "error": {
+    "class": "Timeout",
+    "status": 504,
+    "message": "litellm.Timeout: Timeout Error: OpenAIException - Gateway timeout."
+   }
+  }
+ },
+ {
+  "name": "error/520/520",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Web server is returning an unknown error",
+    "type": "cf_unknown",
+    "param": null,
+    "code": 520
+   }
+  },
+  "status": 520,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: OpenAIException - Web server is returning an unknown error"
+   }
+  }
+ },
+ {
+  "name": "error/529/26",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Overloaded",
+    "type": "overloaded",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 529,
+  "want": {
+   "error": {
+    "class": "APIError",
+    "status": 529,
+    "message": "litellm.APIError: APIError: OpenAIException - Overloaded"
+   }
+  }
+ },
+ {
+  "name": "error/400/27",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "message": "not wrapped in error"
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - not wrapped in error"
+   }
+  }
+ },
+ {
+  "name": "error/500/28",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": "a string error"
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: InternalServerError: OpenAIException - Error code: 500 - {'error': 'a string error'}"
+   }
+  }
+ },
+ {
+  "name": "error/400/x",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": null,
+    "type": "invalid_request_error",
+    "code": "x"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Error code: 400 - {'error': {'message': None, 'type': 'invalid_request_error', 'code': 'x'}}"
+   }
+  }
+ },
+ {
+  "name": "error/400/y",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": {
+     "detail": "nested"
+    },
+    "type": "invalid_request_error",
+    "code": "y"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - {\"message\": {\"detail\": \"nested\"}, \"type\": \"invalid_request_error\", \"code\": \"y\"}"
+   }
+  }
+ },
+ {
+  "name": "error/500/31",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Request timed out while waiting",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "Timeout",
+    "status": 408,
+    "message": "litellm.Timeout: APITimeoutError - Request timed out. Error_str: Error code: 500 - {'error': {'message': 'Request timed out while waiting', 'type': 'server_error', 'param': None, 'code': None}}"
+   }
+  }
+ },
+ {
+  "name": "error/500/32",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "A timeout occurred",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "Timeout",
+    "status": 408,
+    "message": "litellm.Timeout: OpenAIException - A timeout occurred"
+   }
+  }
+ },
+ {
+  "name": "error/400/33",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Request too large",
+    "type": "x",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - Request too large"
+   }
+  }
+ },
+ {
+  "name": "error/400/34",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Error 429 echoed",
+    "type": "x",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Error 429 echoed"
+   }
+  }
+ },
+ {
+  "name": "error/429/35",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "status 429",
+    "type": "x",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 429,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - status 429"
+   }
+  }
+ },
+ {
+  "name": "error/400/string_above_max_length",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Invalid 'user': string too long. Expected a string with maximum length 64",
+    "type": "invalid_request_error",
+    "param": "user",
+    "code": "string_above_max_length"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Invalid 'user': string too long. Expected a string with maximum length 64"
+   }
+  }
+ },
+ {
+  "name": "error/403/37",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Forbidden here",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 403,
+  "want": {
+   "error": {
+    "class": "PermissionDeniedError",
+    "status": 403,
+    "message": "litellm.PermissionDeniedError: OpenAIException - Forbidden here"
+   }
+  }
+ },
+ {
+  "name": "error/404/38",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "No such thing",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 404,
+  "want": {
+   "error": {
+    "class": "NotFoundError",
+    "status": 404,
+    "message": "litellm.NotFoundError: OpenAIException - No such thing"
+   }
+  }
+ },
+ {
+  "name": "error/400/39",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "Your request was rejected as a result of the safety system.",
+    "type": "x",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenAIException - Your request was rejected as a result of the safety system."
+   }
+  }
+ },
+ {
+  "name": "error/400/cyber_policy_40",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "code": "cyber_policy",
+    "message": "Flagged é 'q'",
+    "param": null,
+    "type": "invalid_request_error"
+   }
+  },
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "ContentPolicyViolationError",
+    "status": 400,
+    "message": "litellm.BadRequestError: litellm.ContentPolicyViolationError: ContentPolicyViolationError: OpenaiException - Error code: 400 - {'error': {'code': 'cyber_policy', 'message': \"Flagged é 'q'\", 'param': None, 'type': 'invalid_request_error'}}"
+   }
+  }
+ },
+ {
+  "name": "error/400/41",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": [
+   "a",
+   1,
+   2.5,
+   true,
+   null
+  ],
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - Error code: 400 - ['a', 1, 2.5, True, None]"
+   }
+  }
+ },
+ {
+  "name": "error/500/42",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "reply": {
+   "error": {
+    "message": "openai.OpenAIError boom",
+    "type": "server_error",
+    "param": null,
+    "code": null
+   }
+  },
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: InternalServerError: OpenAIException - openai.openaiError boom"
+   }
+  }
+ },
+ {
+  "name": "error/400/plain_text",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "raw": "upstream said no",
+  "status": 400,
+  "want": {
+   "error": {
+    "class": "BadRequestError",
+    "status": 400,
+    "message": "litellm.BadRequestError: OpenAIException - upstream said no"
+   }
+  }
+ },
+ {
+  "name": "error/500/plain_text",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "raw": "<html>oops</html>",
+  "status": 500,
+  "want": {
+   "error": {
+    "class": "InternalServerError",
+    "status": 500,
+    "message": "litellm.InternalServerError: InternalServerError: OpenAIException - <html>oops</html>"
+   }
+  }
+ },
+ {
+  "name": "error/503/empty",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "raw": "   ",
+  "status": 503,
+  "want": {
+   "error": {
+    "class": "ServiceUnavailableError",
+    "status": 503,
+    "message": "litellm.ServiceUnavailableError: ServiceUnavailableError: OpenAIException - Error code: 503"
+   }
+  }
+ },
+ {
+  "name": "error/502/plain_rate_limit",
+  "model": "gpt-4.1",
+  "messages": [
+   {
+    "role": "user",
+    "content": "hi"
+   }
+  ],
+  "params": {},
+  "raw": "upstream rate-limited",
+  "status": 502,
+  "want": {
+   "error": {
+    "class": "RateLimitError",
+    "status": 429,
+    "message": "litellm.RateLimitError: RateLimitError: OpenAIException - upstream rate-limited"
+   }
+  }
+ }
+]

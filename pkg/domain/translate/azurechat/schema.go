@@ -13,6 +13,11 @@ import (
 // is dropped, and the combinators at the top of an object schema are merged into it, as OpenAI's
 // validator refuses either.
 
+// SanitizedTools is sanitized_tools_update(tools, flatten_combinators_and_drop_non_python_regex_patterns):
+// the tools with each tool's JSON schema sanitized as OpenAI's validator requires. LiteLLM applies the
+// same to the tools it sends api.openai.com (package openaichat).
+func SanitizedTools(tools []any) []any { return sanitizedTools(tools) }
+
 // sanitizedTools is sanitized_tools_update: tools with each tool's schema sanitized.
 func sanitizedTools(tools []any) []any {
 	out := make([]any, len(tools))
