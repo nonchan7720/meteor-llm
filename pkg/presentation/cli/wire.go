@@ -144,8 +144,9 @@ func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.L
 	return stop, failed
 }
 
-// pricer prices calls as cfg says: at the bundled cost map's prices, with litellm_settings'
+// pricer prices calls as cfg says: at the prices of its cost map (general_settings.cost_map over the
+// bundled one), with litellm_settings'
 // discounts and margins.
 func pricer(cfg *config.Config) cost.Pricer {
-	return cost.Pricer{Map: cost.Default(), Adjustments: cfg.CostAdjustments()}
+	return cost.Pricer{Map: cfg.CostMap(), Adjustments: cfg.CostAdjustments()}
 }

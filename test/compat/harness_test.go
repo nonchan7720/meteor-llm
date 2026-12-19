@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -32,6 +33,66 @@ import (
 
 // defaultImage is LiteLLM v1.113.0 (released 2026-12-08), pinned by digest.
 const defaultImage = "ghcr.io/berriai/litellm@sha256:fa0193a7d76e0c23df25d7dc1012724a18e833267242572001a7b470f4e1c982"
+
+// imageCostMap is where defaultImage's LiteLLM reads the model cost map bundled with it (with
+// LITELLM_LOCAL_MODEL_COST_MAP), which the cost map meteor-llm's is cut from replaces. Another image
+// (METEOR_COMPAT_LITELLM_IMAGE) must keep it there too.
+const imageCostMap = "/app/.venv/lib/python3.13/site-packages/litellm/model_prices_and_context_window_backup.json"
+
+// costMapPin is the file that pins the LiteLLM cost map meteor-llm's is cut from.
+const costMapPin = "../../pkg/domain/cost/testdata/gen/litellm.env"
+
+// costMap is the LiteLLM cost map meteor-llm's is cut from (pinned by commit and SHA-256), so that
+// both price alike: downloaded once into the user's cache.
+func costMap() (string, error) {
+	data, err := os.ReadFile(costMapPin)
+	if err != nil {
+		return "", err
+	}
+	pin := map[string]string{}
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if k, v, ok := strings.Cut(line, "="); ok && !strings.HasPrefix(line, "#") {
+			pin[k] = v
+		}
+	}
+	ref, sum := pin["LITELLM_COST_MAP_REF"], pin["LITELLM_COST_MAP_SHA256"]
+	if ref == "" || sum == "" {
+		return "", fmt.Errorf("%s pins no cost map", costMapPin)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		cache = os.TempDir()
+	}
+	path := filepath.Join(cache, "meteor-llm", "litellm", "maps", sum+".json")
+	if b, err := os.ReadFile(path); err == nil && sha256Hex(b) == sum {
+		return path, nil
+	}
+	resp, err := http.Get("https://raw.githubusercontent.com/BerriAI/litellm/" + ref + "/model_prices_and_context_window.json")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK || sha256Hex(b) != sum {
+		return "", fmt.Errorf("the cost map of LiteLLM %s: status %d, not the one pinned (%s)", ref, resp.StatusCode, sum)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
 
 // postgresImage is the database of the LiteLLM that stores keys (the one the databases CI job uses).
 const postgresImage = "postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0"
@@ -609,13 +670,17 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	costs, err := costMap()
+	if err != nil {
+		return nil, err
+	}
 	port, err := freePort()
 	if err != nil {
 		return nil, err
 	}
 	name := fmt.Sprintf("meteor-compat-%s-%d", p.name, os.Getpid())
 	args := []string{"run", "-d", "--rm", "--name", name, "--network", "host",
-		"-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "-v", cfg + ":/app/config.yaml:ro"}
+		"-e", "LITELLM_LOCAL_MODEL_COST_MAP=True", "-v", cfg + ":/app/config.yaml:ro", "-v", costs + ":" + imageCostMap + ":ro"}
 	for _, e := range env(p) {
 		args = append(args, "-e", e)
 	}
