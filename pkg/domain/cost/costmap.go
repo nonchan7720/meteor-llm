@@ -5,14 +5,15 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 )
 
-// modelPrices is LiteLLM's model cost map (model_prices_and_context_window.json of the version
-// test/compat pins), cut down to the rows of the providers the proxy calls and the fields priced
-// here. testdata/gen/costmap.py writes it.
+// modelPrices is LiteLLM's model cost map (model_prices_and_context_window.json of the commit
+// testdata/gen/litellm.env pins), cut down to the rows of the providers the proxy calls and the
+// fields priced here. scripts/cost-map.sh (mise run gen:cost) writes it.
 //
 //go:embed model_prices_gen.json
 var modelPrices []byte
@@ -20,21 +21,50 @@ var modelPrices []byte
 // Map is a model cost map: the rows by key.
 type Map struct {
 	rows map[string]*Row
+	// fields are the rows' fields as read, by key
+	fields map[string]map[string]any
 }
 
 // ParseMap reads a model cost map in LiteLLM's format: an object of rows by key.
 func ParseMap(data []byte) (*Map, error) {
+	raw, err := ParseRows(data)
+	if err != nil {
+		return nil, err
+	}
+	m := &Map{rows: make(map[string]*Row, len(raw)), fields: raw}
+	for k, fields := range raw {
+		m.rows[k] = NewRow(k, fields)
+	}
+	return m, nil
+}
+
+// ParseRows reads rows in the format of LiteLLM's model cost map (an object of rows by key, each an
+// object of fields), its numbers kept as written.
+func ParseRows(data []byte) (map[string]map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var raw map[string]map[string]any
 	if err := dec.Decode(&raw); err != nil {
 		return nil, fmt.Errorf("reading the model cost map: %w", err)
 	}
-	m := &Map{rows: make(map[string]*Row, len(raw))}
-	for k, fields := range raw {
-		m.rows[k] = NewRow(k, fields)
+	return raw, nil
+}
+
+// With is m with the rows laid over it, as LiteLLM's register_model lays them over its map: the
+// fields of a row replace those of m's row of the same key, whose other fields are kept, and a row of
+// a key m has none of is added. m is not changed.
+func (m *Map) With(rows map[string]map[string]any) *Map {
+	out := &Map{rows: maps.Clone(m.rows), fields: maps.Clone(m.fields)}
+	for key, fields := range rows {
+		merged := maps.Clone(m.fields[key])
+		if merged == nil {
+			merged = map[string]any{}
+		}
+		maps.Copy(merged, fields)
+		out.fields[key] = merged
+		out.rows[key] = NewRow(key, merged)
 	}
-	return m, nil
+	return out
 }
 
 var (

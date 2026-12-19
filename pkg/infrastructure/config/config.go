@@ -11,11 +11,13 @@ package config
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -53,6 +55,9 @@ const envPrefix = "os.environ/"
 
 // Config is the proxy's configuration.
 type Config struct {
+	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
+	costMap *cost.Map
+
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
 	GeneralSettings GeneralSettings  `yaml:"general_settings"`
@@ -161,7 +166,11 @@ type GeneralSettings struct {
 	CostHeaderPrefix string `yaml:"cost_header_prefix"`
 	// CostQueue is the queue the calls' spends go through to the database; without one the proxy
 	// writes them itself. meteor-llm's own setting.
-	CostQueue   *CostQueue     `yaml:"cost_queue"`
+	CostQueue *CostQueue `yaml:"cost_queue"`
+	// CostMap lays rows over the bundled model cost map (see Config.CostMap): the path of a file of
+	// them (JSON, or YAML when it is named .yaml / .yml), or the rows themselves. meteor-llm's own
+	// setting.
+	CostMap     yaml.Node      `yaml:"cost_map"`
 	Unsupported map[string]any `yaml:",inline"`
 }
 
@@ -402,7 +411,78 @@ func Parse(b []byte) (*Config, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	m, err := cfg.GeneralSettings.readCostMap()
+	if err != nil {
+		return nil, err
+	}
+	cfg.costMap = m
 	return cfg, nil
+}
+
+// CostMap is the model cost map calls are priced with: the one bundled (LiteLLM's), with the rows of
+// general_settings.cost_map laid over it as LiteLLM's register_model lays them (a row's fields
+// replace those of the bundled row of its key, whose others are kept; a row of a new key is added,
+// and must name its litellm_provider). A deployment's own prices (litellm_params / model_info) still
+// come first.
+func (c *Config) CostMap() *cost.Map {
+	if c.costMap == nil {
+		return cost.Default()
+	}
+	return c.costMap
+}
+
+// readCostMap reads general_settings.cost_map; nil when it is not set. A relative path is from the
+// working directory.
+func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
+	n := &g.CostMap
+	var data []byte
+	switch n.Kind {
+	case 0:
+		return nil, nil
+	case yaml.ScalarNode:
+		path := n.Value
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		data = b
+		if ext := strings.ToLower(filepath.Ext(path)); ext == ".yaml" || ext == ".yml" {
+			var v map[string]any
+			if err := yaml.Unmarshal(b, &v); err != nil {
+				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+			}
+			if data, err = json.Marshal(v); err != nil {
+				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+			}
+		}
+	case yaml.MappingNode:
+		var v map[string]any
+		if err := n.Decode(&v); err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		}
+		data = b
+	default:
+		return nil, fmt.Errorf("general_settings.cost_map (line %d): a file's path or rows by model", n.Line)
+	}
+	rows, err := cost.ParseRows(data)
+	if err != nil {
+		return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+	}
+	base := cost.Default()
+	var errs []error
+	for _, key := range slices.Sorted(maps.Keys(rows)) {
+		if _, ok := rows[key]["litellm_provider"].(string); !ok && base.Row(key) == nil {
+			errs = append(errs, fmt.Errorf("general_settings.cost_map: %s is no model of the bundled cost map: its row needs litellm_provider", key))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return base.With(rows), nil
 }
 
 // resolveEnv replaces every "os.environ/NAME" string with the value of NAME.
