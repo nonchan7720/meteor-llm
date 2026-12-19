@@ -18,7 +18,7 @@ model_list:
       model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0  # bedrock/<Claude> → InvokeModel（Messages API のみ）
       aws_region_name: us-east-1             # 認証は SDK の既定（環境変数・共有設定・ロール）か aws_* で指定
 
-router_settings:                             # 同じ model_name のデプロイメントへの振り分け（README の「ルーター」）
+router_settings:                             # 同じ model_name のデプロイメントへの振り分け（docs/router.md）
   # routing_strategy: least-busy             # 処理中の少ないデプロイメントへ（既定 simple-shuffle）
   #   latency-based-routing / usage-based-routing-v2 も選べる
   # routing_strategy_args: {ttl: 3600, lowest_latency_buffer: 0.1}
