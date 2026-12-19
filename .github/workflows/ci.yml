@@ -3,7 +3,10 @@ name: ci
 on:
   push:
     branches: [main]
+  # A draft runs nothing (its checks read as skipped, which a required check takes as passed): its
+  # CI runs when it is marked ready for review, and on each push after that.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   # the live tests depend on free providers: run them daily too, to notice when one goes away (only
   # the live job runs then, and a test the upstream fails is a failure, not a skip)
   schedule:
@@ -25,6 +28,7 @@ jobs:
   # base can be changed to main without a new run (an "edited" event), and its green checks would
   # then stand for its base's code too. Every other event runs them. The ci job always runs.
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -56,7 +60,7 @@ jobs:
           echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
 
   ci:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -71,11 +75,12 @@ jobs:
       # (THIRD_PARTY_NOTICES.md current, goreleaser configs valid)
       - run: mise run ci
 
-  # the key store on the database servers it supports (SQLite runs in the job above)
+  # the key store on the database servers it supports (SQLite runs in the ci job), and the spend
+  # queues on the brokers they support (miniredis and a fake of SQS run in the ci job): one job, as each job's setup takes most of a minute
   databases:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -95,27 +100,6 @@ jobs:
         ports: ["53306:3306"]
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -pmeteor" --health-interval 2s --health-timeout 3s --health-retries 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install: true
-          cache: true
-      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/keystore/...
-        env:
-          METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
-
-  # the spend queues on the brokers they support (miniredis and a fake of SQS run in
-  # the ci job)
-  queues:
-    needs: changes
-    # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
       redis:
         image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ["56379:6379"]
@@ -132,8 +116,9 @@ jobs:
         with:
           install: true
           cache: true
-      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/spendqueue/...
+      - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/keystore/... ./pkg/infrastructure/spendqueue/...
         env:
+          METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
           METEOR_TEST_REDIS_URL: redis://127.0.0.1:56379
           METEOR_TEST_AWS_ENDPOINT: http://127.0.0.1:54566
 
@@ -142,7 +127,7 @@ jobs:
   compat:
     needs: changes
     # skipped only on an explicit "false": a failed changes job leaves no output, and the tests run
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -160,7 +145,7 @@ jobs:
   # (in the scheduled run it fails instead).
   live:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.changes.outputs.tests != 'false' }}
     runs-on: ubuntu-latest
     # past go test's own -timeout 30m, so a hung upstream ends with go test's report
     timeout-minutes: 45
