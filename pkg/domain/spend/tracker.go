@@ -3,9 +3,7 @@ package spend
 import (
 	"context"
 	"errors"
-	"hash/fnv"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -20,8 +18,11 @@ import (
 // most every CacheTTL per scope. When the database fails, the amounts stay queued for the next flush
 // and checks let calls through (the failure is logged).
 //
-// A scope's stored spend is never read while this process writes to it, and what the process wrote
-// since it was read is counted on top of it, so an amount being written counts once. What the
+// What the process wrote since a scope's stored spend was read is counted on top of it. A check
+// never waits for a write: one that lands while the stored spend is read may be counted twice or
+// not at all until the scope is read again, so a budget holds to within what one write adds (the
+// spends are written in the background, and other processes' are seen once written, so a budget is
+// a bound kept nearly, not exactly). What the
 // tracker holds of a scope is dropped once nothing of it is queued, being written or cached.
 type Tracker struct {
 	repo   Repository
@@ -35,8 +36,6 @@ type Tracker struct {
 	scopes map[Scope]*scopeState
 	// forgot counts the calls of Forget and ForgetKey: a read that overlaps one is not cached
 	forgot uint64
-	// stripes keep a read of a scope's stored spend from overlapping a write to it
-	stripes [64]sync.Mutex
 
 	flush   chan chan error
 	stop    chan struct{}
@@ -176,8 +175,6 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope, now time.Time) (map[
 	if len(scopes) == 0 {
 		return nil, nil
 	}
-	unlock := t.lockStripes(scopes)
-	defer unlock()
 	t.mu.Lock()
 	forgot := t.forgot
 	t.mu.Unlock()
@@ -194,7 +191,7 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope, now time.Time) (map[
 	out := make(map[Scope]cached, len(scopes))
 	for _, s := range scopes {
 		st := t.state(s)
-		// no write of s committed since the read began: the stripe is held
+		// what was written so far is in the stored spend (but a write that landed during the read)
 		c := cached{at: now, stored: Spend{Scope: s}, committed: st.committed}
 		if l, ok := Effective(limits, s); ok {
 			c.limit = &l
@@ -211,32 +208,6 @@ func (t *Tracker) read(ctx context.Context, scopes []Scope, now time.Time) (map[
 		out[s] = c
 	}
 	return out, nil
-}
-
-func stripeOf(s Scope) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(s.Key))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(s.Value))
-	return int(h.Sum32() % 64)
-}
-
-// lockStripes locks the stripes of the scopes, in order; the func returned unlocks them.
-func (t *Tracker) lockStripes(scopes []Scope) func() {
-	idx := make([]int, 0, len(scopes))
-	for _, s := range scopes {
-		idx = append(idx, stripeOf(s))
-	}
-	slices.Sort(idx)
-	idx = slices.Compact(idx)
-	for _, i := range idx {
-		t.stripes[i].Lock()
-	}
-	return func() {
-		for _, i := range idx {
-			t.stripes[i].Unlock()
-		}
-	}
 }
 
 // Forget drops what the tracker knows of the scopes' limits and spends, which changed: the next check
@@ -354,9 +325,6 @@ func (t *Tracker) write(ctx context.Context) error {
 // add writes amount, being written, to the stored spend of s: once written, it counts as committed;
 // otherwise it is queued again.
 func (t *Tracker) add(ctx context.Context, s Scope, amount float64, now time.Time) error {
-	stripe := &t.stripes[stripeOf(s)]
-	stripe.Lock()
-	defer stripe.Unlock()
 	err := t.repo.AddSpend(ctx, s, amount, now)
 	t.mu.Lock()
 	defer t.mu.Unlock()

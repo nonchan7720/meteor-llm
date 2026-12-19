@@ -209,9 +209,8 @@ func (c *committing) AddSpend(ctx context.Context, s spend.Scope, amount float64
 	return err
 }
 
-// A check while an amount is written counts it once: the stored spend is not read until the write
-// returns, which counts it then as written.
-func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
+// A check does not wait for a write in flight; once the write lands, the amount counts once.
+func TestTrackerDoesNotWaitForAWrite(t *testing.T) {
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	a := []spend.Scope{{Key: "project", Value: "a"}}
@@ -227,14 +226,16 @@ func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
 	go func() { checked <- tr.Check(ctx, a) }()
 	select {
 	case err := <-checked:
-		t.Fatalf("checked while the write was in flight: %v", err)
-	case <-time.After(50 * time.Millisecond):
+		// while the write is in flight it may count twice, which only errs on the side of refusing
+		t.Logf("check during the write: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check waited for the write")
 	}
 	close(repo.release)
 	must(t, <-flushed)
 	// 9.9 stored and 0.2 written: 10.1 of 10.2, not 10.3
-	if err := <-checked; err != nil {
-		t.Fatalf("the amount in flight counted twice: %v", err)
+	if err := tr.Check(ctx, a); err != nil {
+		t.Fatalf("the amount written counted twice: %v", err)
 	}
 	tr.Record(spendtest.Call(0.1, a...))
 	if err := tr.Check(ctx, a); err == nil {
