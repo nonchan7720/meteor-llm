@@ -61,7 +61,7 @@ func costWorker(ctx context.Context, cfg *config.Config, logger *slog.Logger) (h
 	if err != nil {
 		return nil, nil, errors.Join(err, store.Close())
 	}
-	stop := consume(queue, store, logger)
+	stop := consume(queue, store, pricer(cfg), logger)
 	logger.Info("writing the spend queue's batches to the database", "type", q.Type)
 	mux := http.NewServeMux()
 	handler.Health(mux)

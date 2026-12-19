@@ -19,8 +19,9 @@ type sqsAPI interface {
 }
 
 // SQS is a queue on Amazon SQS: a batch is a message, deleted once written (a message not deleted
-// is delivered again once its visibility timeout passes). On a FIFO queue (.fifo) a batch is its own
-// message group, deduplicated by its ID.
+// is delivered again once its visibility timeout passes). A batch's message group is its session
+// (else its ID): what a fair queue shares its deliveries out by, and a FIFO queue (.fifo) orders by;
+// on a FIFO queue it is deduplicated by its ID.
 type SQS struct {
 	client   sqsAPI
 	queueURL string
@@ -53,9 +54,12 @@ func (q *SQS) Publish(ctx context.Context, b spend.Batch) error {
 	if err != nil {
 		return err
 	}
-	in := &sqs.SendMessageInput{QueueUrl: aws.String(q.queueURL), MessageBody: aws.String(string(data))}
+	// the group is the batch's session: a FIFO queue orders a session's batches and a fair queue
+	// shares out its deliveries between the sessions
+	in := &sqs.SendMessageInput{QueueUrl: aws.String(q.queueURL), MessageBody: aws.String(string(data)),
+		MessageGroupId: aws.String(b.Group())}
 	if fifo(q.queueURL) {
-		in.MessageGroupId, in.MessageDeduplicationId = aws.String(b.ID), aws.String(b.ID)
+		in.MessageDeduplicationId = aws.String(b.ID)
 	}
 	_, err = q.client.SendMessage(ctx, in)
 	return err

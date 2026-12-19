@@ -1,28 +1,75 @@
 package spend
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 )
 
-// Batch is the spend of a flush: the amounts a process queued for each scope since its last one.
-// Its ID makes it count once, however often a queue delivers it.
+// Batch is what a process publishes at a flush: the calls of one session (or of none) it recorded
+// since its last flush, as they were. Who consumes it prices them (see Batch.Tally): the queue
+// carries no cost. Its ID makes it count once, however often a queue delivers it.
 type Batch struct {
 	ID string `json:"id"`
-	// At is when the amounts were spent (the flush): a spend past its reset then starts over.
-	At      time.Time `json:"at"`
-	Amounts []Amount  `json:"spends"`
+	// At is when the batch was made: a spend past its reset then starts over.
+	At time.Time `json:"at"`
+	// Session is the session of the batch's calls (see SessionOf), empty for calls of none.
+	Session string `json:"session,omitempty"`
+	Calls   []Call `json:"calls"`
+}
+
+// NewBatch is a batch of the calls, all of the session.
+func NewBatch(id string, at time.Time, session string, calls []Call) Batch {
+	return Batch{ID: id, At: at.UTC(), Session: session, Calls: calls}
+}
+
+// Group is what a queue that orders or shares out its messages by group (an SQS FIFO or fair
+// queue, an SNS topic, a Kafka partition) groups the batch by: its session, else its own ID.
+func (b Batch) Group() string { return cmp.Or(b.Session, b.ID) }
+
+// Tally is what the batch adds to the scopes' spends, its calls priced by p: what its consumer
+// writes (see Repository.Apply).
+func (b Batch) Tally(p cost.Pricer) Tally {
+	sums := map[Scope]float64{}
+	for _, c := range b.Calls {
+		priced, ok := p.Price(c.Record)
+		if !ok || priced.Cost <= 0 {
+			continue
+		}
+		for _, s := range c.Scopes {
+			sums[s] += priced.Cost
+		}
+	}
+	t := Tally{ID: b.ID, At: b.At}
+	for s, a := range sums {
+		t.Amounts = append(t.Amounts, Amount{Key: s.Key, Value: s.Value, Amount: a})
+	}
+	slices.SortFunc(t.Amounts, func(x, y Amount) int {
+		return cmp.Or(cmp.Compare(x.Key, y.Key), cmp.Compare(x.Value, y.Value))
+	})
+	return t
+}
+
+// Tally is what a batch adds to the scopes' spends. Its ID (the batch's) makes it count once.
+type Tally struct {
+	ID string
+	// At is when the amounts were spent: a spend past its reset then starts over.
+	At      time.Time
+	Amounts []Amount
 }
 
 // Amount is what a scope spent.
 type Amount struct {
-	Key    string  `json:"key"`
-	Value  string  `json:"value"`
-	Amount float64 `json:"amount"`
+	Key, Value string
+	Amount     float64
 }
 
 // Scope is the amount's scope.
@@ -41,10 +88,13 @@ func (b Batch) Encode() ([]byte, error) {
 	return json.Marshal(batchJSON{Version: batchVersion, Batch: b})
 }
 
-// DecodeBatch reads a batch a queue delivered.
+// DecodeBatch reads a batch a queue delivered. Numbers are kept as they were written, so its calls
+// price as they did where they were made.
 func DecodeBatch(data []byte) (Batch, error) {
 	var b batchJSON
-	if err := json.Unmarshal(data, &b); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&b); err != nil {
 		return Batch{}, fmt.Errorf("spend batch: %w", err)
 	}
 	if b.Version != batchVersion {
@@ -53,12 +103,15 @@ func DecodeBatch(data []byte) (Batch, error) {
 	if b.ID == "" || b.At.IsZero() {
 		return Batch{}, errors.New("spend batch: no id or time")
 	}
+	for i := range b.Calls {
+		b.Calls[i].Session = b.Session
+	}
 	return b.Batch, nil
 }
 
 // Queue carries the batches of the processes that publish them to those that consume them, which
-// write them to the Repository. Delivery is at least once: Repository.ApplyBatch counts a batch
-// once.
+// price their calls and write what they cost to the Repository. Delivery is at least once:
+// Repository.Apply counts a batch once.
 type Queue interface {
 	// Publish sends a batch. An error leaves it to be sent again (with the same ID).
 	Publish(ctx context.Context, b Batch) error
@@ -69,11 +122,12 @@ type Queue interface {
 	Close() error
 }
 
-// Consume writes the batches of q to repo until ctx is done: what a process that consumes the
-// queue runs. A batch that fails to be written is delivered again by the queue.
-func Consume(ctx context.Context, q Queue, repo Repository, logger *slog.Logger) error {
+// Consume prices the calls of the batches of q with p and writes what they cost to repo, until ctx
+// is done: what a process that consumes the queue runs. A batch that fails to be written is
+// delivered again by the queue.
+func Consume(ctx context.Context, q Queue, repo Repository, p cost.Pricer, logger *slog.Logger) error {
 	err := q.Consume(ctx, func(ctx context.Context, b Batch) error {
-		if err := repo.ApplyBatch(ctx, b); err != nil {
+		if err := repo.Apply(ctx, b.Tally(p)); err != nil {
 			logger.ErrorContext(ctx, "spend: writing a batch from the queue failed; it will be delivered again",
 				"batch", b.ID, "error", err)
 			return err

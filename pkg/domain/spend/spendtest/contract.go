@@ -128,15 +128,15 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 	t.Run("batches", func(t *testing.T) {
 		team := key + "team"
 		a, b := spend.Scope{Key: team, Value: "a"}, spend.Scope{Key: team, Value: "b"}
-		batch := spend.Batch{ID: key + "batch-1", At: at, Amounts: []spend.Amount{
+		batch := spend.Tally{ID: key + "batch-1", At: at, Amounts: []spend.Amount{
 			{Key: team, Value: "a", Amount: 1}, {Key: team, Value: "b", Amount: 2},
 		}}
 		// a queue delivers a batch at least once: it counts once
 		for range 3 {
-			must(t, repo.ApplyBatch(ctx, batch))
+			must(t, repo.Apply(ctx, batch))
 		}
-		other := spend.Batch{ID: key + "batch-2", At: at.Add(time.Second), Amounts: []spend.Amount{{Key: team, Value: "a", Amount: 0.5}}}
-		must(t, repo.ApplyBatch(ctx, other))
+		other := spend.Tally{ID: key + "batch-2", At: at.Add(time.Second), Amounts: []spend.Amount{{Key: team, Value: "a", Amount: 0.5}}}
+		must(t, repo.Apply(ctx, other))
 		got, err := repo.Spends(ctx, []spend.Scope{a, b})
 		must(t, err)
 		byScope := map[spend.Scope]float64{}
@@ -151,11 +151,11 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 		const n = 10
 		errs := make(chan error, 2*n)
 		for i := range n {
-			b := spend.Batch{ID: fmt.Sprintf("%sconcurrent-%d", key, i), At: at, Amounts: []spend.Amount{
+			b := spend.Tally{ID: fmt.Sprintf("%sconcurrent-%d", key, i), At: at, Amounts: []spend.Amount{
 				{Key: team, Value: "a", Amount: 1}, {Key: team, Value: "c", Amount: 1},
 			}}
 			for range 2 {
-				go func() { errs <- repo.ApplyBatch(context.WithoutCancel(ctx), b) }()
+				go func() { errs <- repo.Apply(context.WithoutCancel(ctx), b) }()
 			}
 		}
 		for range 2 * n {

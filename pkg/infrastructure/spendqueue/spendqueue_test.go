@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend/spendtest"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -30,7 +32,7 @@ type flaky struct {
 	fails  atomic.Int64
 }
 
-func (f *flaky) ApplyBatch(ctx context.Context, b spend.Batch) error {
+func (f *flaky) Apply(ctx context.Context, b spend.Tally) error {
 	f.mu.Lock()
 	first := !f.failed[b.ID]
 	f.failed[b.ID] = true
@@ -39,7 +41,7 @@ func (f *flaky) ApplyBatch(ctx context.Context, b spend.Batch) error {
 		f.fails.Add(1)
 		return fmt.Errorf("database down")
 	}
-	return f.Memory.ApplyBatch(ctx, b)
+	return f.Memory.Apply(ctx, b)
 }
 
 // conformance checks a queue: what publisher publishes (a batch twice, and a message that is no
@@ -53,10 +55,10 @@ func conformance(t *testing.T, publisher spend.Queue, newConsumer func() spend.Q
 	const n = 12
 	at := time.Now().UTC().Truncate(time.Second)
 	for i := range n {
-		b := spend.Batch{ID: fmt.Sprintf("batch-%d", i), At: at, Amounts: []spend.Amount{
-			{Key: "project", Value: "all", Amount: 1},
-			{Key: "session", Value: fmt.Sprint(i), Amount: 0.5},
-		}}
+		// two calls of 0.5 of the session i: its consumer prices them
+		all, session := spend.Scope{Key: "project", Value: "all"}, spend.Scope{Key: "session", Value: fmt.Sprint(i)}
+		b := spend.NewBatch(fmt.Sprintf("batch-%d", i), at, fmt.Sprintf("session-%d", i),
+			[]spend.Call{spendtest.Call(0.5, all, session), spendtest.Call(0.5, all)})
 		if err := publisher.Publish(ctx, b); err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +84,7 @@ func conformance(t *testing.T, publisher spend.Queue, newConsumer func() spend.Q
 	for range 2 {
 		q := newConsumer()
 		wg.Go(func() {
-			if err := spend.Consume(consuming, q, repo, quiet); err != nil {
+			if err := spend.Consume(consuming, q, repo, cost.DefaultPricer(), quiet); err != nil {
 				t.Error(err)
 			}
 			_ = q.Close()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
@@ -63,7 +64,9 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	} else {
 		logger.Info("no database: cost limits and spends are kept in this process (lost on restart)")
 	}
-	trackerOpts := []spend.TrackerOption{spend.WithLogger(logger)}
+	// the tracker prices the calls as the proxy does: at the same discounts and margins
+	p := pricer(cfg)
+	trackerOpts := []spend.TrackerOption{spend.WithLogger(logger), spend.WithPricer(p)}
 	if q := cfg.GeneralSettings.CostQueue; q != nil {
 		if a.keys == nil {
 			return nil, errors.Join(errors.New("general_settings.cost_queue needs a database_url"), callbacks.Close(ctx))
@@ -73,7 +76,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		}
 		trackerOpts = append(trackerOpts, spend.WithQueue(a.queue))
 		if q.Consumes() {
-			a.stopConsuming = consume(a.queue, a.keys, logger)
+			a.stopConsuming = consume(a.queue, a.keys, p, logger)
 		}
 		logger.Info("spends go through a queue", "type", q.Type, "consumed here", q.Consumes())
 	}
@@ -103,14 +106,14 @@ func (a *app) close(ctx context.Context) error {
 	return err
 }
 
-// consume writes the spends of q to repo until the returned function is called, which returns
-// once the consumption has stopped (or its context is done).
-func consume(q spend.Queue, repo spend.Repository, logger *slog.Logger) func(context.Context) error {
+// consume writes the spends of q to repo, its calls priced by p, until the returned function is
+// called, which returns once the consumption has stopped (or its context is done).
+func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.Logger) func(context.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := spend.Consume(ctx, q, repo, logger); err != nil {
+		if err := spend.Consume(ctx, q, repo, p, logger); err != nil {
 			logger.Error("the spend queue's consumption stopped: spends are not written to the database", "error", err)
 		}
 	}()
@@ -123,4 +126,10 @@ func consume(q spend.Queue, repo spend.Repository, logger *slog.Logger) func(con
 			return ctx.Err()
 		}
 	}
+}
+
+// pricer prices calls as cfg says: at the bundled cost map's prices, with litellm_settings'
+// discounts and margins.
+func pricer(cfg *config.Config) cost.Pricer {
+	return cost.Pricer{Map: cost.Default(), Adjustments: cfg.CostAdjustments()}
 }

@@ -110,9 +110,10 @@ func TestSQS(t *testing.T) {
 				if aws.ToString(first.QueueUrl) != url {
 					t.Errorf("sent to %v", first.QueueUrl)
 				}
-				if fifo := strings.HasSuffix(url, ".fifo"); fifo != (first.MessageGroupId != nil) ||
-					aws.ToString(first.MessageGroupId) != aws.ToString(first.MessageDeduplicationId) {
-					t.Errorf("group %v, deduplication %v", first.MessageGroupId, first.MessageDeduplicationId)
+				// grouped by session on every queue (a fair queue's tenant), deduplicated on a FIFO one
+				wantDedup := map[bool]string{true: "batch-0"}[strings.HasSuffix(url, ".fifo")]
+				if aws.ToString(first.MessageGroupId) != "session-0" || aws.ToString(first.MessageDeduplicationId) != wantDedup {
+					t.Errorf("group %v, deduplication %v", aws.ToString(first.MessageGroupId), aws.ToString(first.MessageDeduplicationId))
 				}
 			})
 		}
