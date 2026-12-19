@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,8 +129,8 @@ func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
 	// a database that cannot tell the budget lets the call through
 	must(t, tr.Check(ctx, a))
 	tr.Record(a, 2)
-	if err := tr.Flush(ctx); err != nil {
-		t.Fatal(err) // the worker logs the failure; Flush only waits for it
+	if err := tr.Flush(ctx); err == nil {
+		t.Fatal("Flush hid the failure to write")
 	}
 	if s, _ := mem.Spends(ctx, a); len(s) != 0 {
 		t.Fatalf("written while down: %+v", s)
@@ -159,6 +160,85 @@ func TestTrackerWritesOnItsOwn(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("the worker did not write the spend")
+}
+
+func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
+	ctx := t.Context()
+	mem := spend.NewMemory()
+	now := time.Now()
+	tr := newTracker(t, mem, spend.WithCacheTTL(time.Minute), spend.WithClock(func() time.Time { return now }))
+	for i := range 100 {
+		s := []spend.Scope{{Key: "session", Value: strconv.Itoa(i)}}
+		must(t, tr.Check(ctx, s))
+		tr.Record(s, 0.01)
+	}
+	queued := []spend.Scope{{Key: "session", Value: "late"}}
+	tr.Record(queued, 0.01)
+	if n := spend.HeldScopes(tr); n != 101 {
+		t.Fatalf("%d scopes held", n)
+	}
+	must(t, tr.Flush(ctx))
+	// written, but cached for a minute
+	spend.Sweep(tr, now)
+	if n := spend.HeldScopes(tr); n != 100 {
+		t.Fatalf("%d scopes held before the cache expires", n)
+	}
+	spend.Sweep(tr, now.Add(time.Minute))
+	if n := spend.HeldScopes(tr); n != 0 {
+		t.Fatalf("%d scopes held once nothing is pending", n)
+	}
+	// dropping what it held does not lose what was spent
+	must(t, set(mem, spend.Limit{Key: "session", MaxBudget: 0.01}))
+	if err := tr.Check(ctx, queued); err == nil {
+		t.Fatal("the written spend does not count")
+	}
+}
+
+// committing writes to the stored spend and waits for release before it returns.
+type committing struct {
+	spend.Repository
+	committed chan struct{}
+	release   chan struct{}
+}
+
+func (c *committing) AddSpend(ctx context.Context, s spend.Scope, amount float64, now time.Time) error {
+	err := c.Repository.AddSpend(ctx, s, amount, now)
+	c.committed <- struct{}{}
+	<-c.release
+	return err
+}
+
+// A check while an amount is written counts it once: the stored spend is not read until the write
+// returns, which counts it then as written.
+func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
+	ctx := t.Context()
+	mem := spend.NewMemory()
+	a := []spend.Scope{{Key: "project", Value: "a"}}
+	must(t, mem.AddSpend(ctx, a[0], 9.9, time.Now()))
+	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10.2}))
+	repo := &committing{Repository: mem, committed: make(chan struct{}, 10), release: make(chan struct{})}
+	tr := newTracker(t, repo, spend.WithCacheTTL(0))
+	tr.Record(a, 0.2)
+	flushed := make(chan error, 1)
+	go func() { flushed <- tr.Flush(ctx) }()
+	<-repo.committed
+	checked := make(chan error, 1)
+	go func() { checked <- tr.Check(ctx, a) }()
+	select {
+	case err := <-checked:
+		t.Fatalf("checked while the write was in flight: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(repo.release)
+	must(t, <-flushed)
+	// 9.9 stored and 0.2 written: 10.1 of 10.2, not 10.3
+	if err := <-checked; err != nil {
+		t.Fatalf("the amount in flight counted twice: %v", err)
+	}
+	tr.Record(a, 0.1)
+	if err := tr.Check(ctx, a); err == nil {
+		t.Fatal("10.2 of 10.2 let through")
+	}
 }
 
 func set(repo spend.Repository, l spend.Limit) error {

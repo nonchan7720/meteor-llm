@@ -42,6 +42,8 @@ type UserAPIKeyAuth struct {
 	EndUserID  string
 	// UserRole is RoleProxyAdmin for a master key, else empty.
 	UserRole string
+	// KeyMetadata is the virtual key's metadata (nil for the master key or no key).
+	KeyMetadata map[string]any
 }
 
 // RoleProxyAdmin is the role of a master key (LiteLLM's LitellmUserRoles.PROXY_ADMIN).
