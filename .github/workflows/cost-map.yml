@@ -6,7 +6,9 @@ name: cost-map
 #   - daily, the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
 #     package cost generates.
 on:
+  # a draft is not checked (see ci.yml): it is when it is marked ready for review
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - pkg/domain/cost/model_prices_gen.json
       - pkg/domain/cost/testdata/golden.json
@@ -26,23 +28,26 @@ concurrency:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # the script needs only uv (and git, curl): mise installs nothing else, which takes most of a minute
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: uv
           cache: true
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/meteor-llm/litellm
           key: litellm-${{ hashFiles('pkg/domain/cost/testdata/gen/litellm.env') }}
           restore-keys: litellm-
-      - run: mise run gen:cost:check
+      # not mise run, which would install every tool of mise.toml first
+      - run: scripts/cost-map.sh --check
 
   # The pull request is made with COST_MAP_TOKEN when the repository has that secret (a token that
   # may push and open pull requests): then its CI runs as any other's. GitHub starts no workflow for
@@ -62,16 +67,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.COST_MAP_TOKEN || github.token }}
+      # the script needs only uv (and git, curl): mise installs nothing else, which takes most of a minute
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install: true
+          install_args: uv
           cache: true
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/meteor-llm/litellm
           key: litellm-${{ hashFiles('pkg/domain/cost/testdata/gen/litellm.env') }}-${{ github.run_id }}
           restore-keys: litellm-
-      - run: mise run gen:cost:update
+      - run: scripts/cost-map.sh --update
       - id: changed
         run: |
           if git diff --quiet; then
@@ -84,7 +91,8 @@ jobs:
       - id: test
         if: steps.changed.outputs.changed == 'true'
         run: |
-          if mise exec -- go test -count=1 ./pkg/domain/cost/... >test.log 2>&1; then
+          mise install go
+          if "$(mise where go)/bin/go" test -count=1 ./pkg/domain/cost/... >test.log 2>&1; then
             echo "outcome=passed" >>"$GITHUB_OUTPUT"
           else
             echo "outcome=failed" >>"$GITHUB_OUTPUT"
