@@ -45,6 +45,7 @@ func asProxyError(err error) proxyError {
 }
 
 func TestGenerate(t *testing.T) {
+	t.Parallel()
 	s, repo := newService()
 	got, err := s.Generate(t.Context(), keyadmin.GenerateInput{KeyAlias: "ci", UserID: "alice", TeamID: "t", Duration: new("30d"),
 		Metadata: map[string]any{"env": "prod"}, By: "default_user_id"})
@@ -81,6 +82,7 @@ func TestGenerate(t *testing.T) {
 }
 
 func TestGenerateErrors(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-my-own-key-123"), KeyAlias: "ci"})
 	for _, tt := range []struct {
 		in   keyadmin.GenerateInput
@@ -144,6 +146,7 @@ func TestGenerateErrors(t *testing.T) {
 // TestGenerateRefusesAMasterKey: a virtual key with a master key's value would be a second name for
 // the master key, which authenticates first.
 func TestGenerateRefusesAMasterKey(t *testing.T) {
+	t.Parallel()
 	s, repo := newService()
 	s.MasterKeys = []string{"sk-the-master-key-1"}
 	_, err := s.Generate(t.Context(), keyadmin.GenerateInput{Secret: "sk-the-master-key-1"})
@@ -156,6 +159,7 @@ func TestGenerateRefusesAMasterKey(t *testing.T) {
 }
 
 func TestUpdate(t *testing.T) {
+	t.Parallel()
 	expires := now.Add(time.Hour)
 	s, repo := newService(apikey.Key{Token: apikey.Hash("sk-a"), KeyAlias: "a", UserID: "alice", ExpiresAt: &expires, Metadata: map[string]any{"x": 1}},
 		apikey.Key{Token: apikey.Hash("sk-b"), KeyAlias: "b"})
@@ -213,6 +217,7 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
+	t.Parallel()
 	keys := []apikey.Key{{Token: apikey.Hash("sk-a")}, {Token: apikey.Hash("sk-b"), KeyAlias: "b"}, {Token: apikey.Hash("sk-c"), KeyAlias: "c"}}
 	noKeys := proxyError{status: 404, typ: "invalid_request_error", message: "{'error': 'No keys found'}", isProxyError: true}
 
@@ -252,6 +257,7 @@ func TestDelete(t *testing.T) {
 }
 
 func TestInfo(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-a")})
 	k, err := s.Info(t.Context(), "sk-a")
 	if err != nil || k.Token != apikey.Hash("sk-a") {
@@ -264,6 +270,7 @@ func TestInfo(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-a"), UserID: "u", CreatedAt: now}, apikey.Key{Token: apikey.Hash("sk-b"), UserID: "u", CreatedAt: now.Add(time.Second)},
 		apikey.Key{Token: apikey.Hash("sk-c")})
 	page, err := s.List(t.Context(), keyadmin.ListInput{Filter: apikey.Filter{UserID: "u"}, Page: 1, Size: 1})
@@ -319,6 +326,7 @@ func (r racing) Get(ctx context.Context, token string) (apikey.Key, error) {
 }
 
 func TestUpdateKeepsAConcurrentChange(t *testing.T) {
+	t.Parallel()
 	repo := apikeytest.New(apikey.Key{Token: apikey.Hash("sk-a"), KeyAlias: "a"})
 	r := racing{Memory: repo}
 	// a block lands while the alias is being changed: both stay (LiteLLM writes only the fields it is given)
@@ -344,6 +352,7 @@ func TestUpdateKeepsAConcurrentChange(t *testing.T) {
 // TestCostScopesMetadataIsValidated: a key's metadata that binds cost scopes the proxy cannot read
 // is refused when the key is made or changed, not when it is used.
 func TestCostScopesMetadataIsValidated(t *testing.T) {
+	t.Parallel()
 	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-my-own-key-123"), KeyAlias: "ci"})
 	bad := map[string]any{"cost_scopes": map[string]any{"team": 1}}
 	if _, err := s.Generate(t.Context(), keyadmin.GenerateInput{Metadata: bad}); asProxyError(err).status != 400 || asProxyError(err).param != "metadata" {

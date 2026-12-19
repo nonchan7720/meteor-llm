@@ -70,6 +70,7 @@ var anthropicHead = sseBody(
 // TestStreamReadFailure: a provider's stream that fails once the client has part of it ends with an
 // error event of the client's API, as LiteLLM's does, and the call is logged as a failure.
 func TestStreamReadFailure(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		ct     hook.CallType
@@ -159,6 +160,7 @@ func anthropicFailed(message string) func(*testing.T, map[string]any) {
 // API's error, the Responses API's response.failed or error) is logged as a failure, relayed or
 // translated, with the status the event stands for.
 func TestStreamInBandFailure(t *testing.T) {
+	t.Parallel()
 	anthropicOverloaded := anthropicHead + sseBody(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
 	responsesFailedEv := responsesHead + sseBody(`{"type":"response.failed","sequence_number":4,"response":{"id":"resp_up","object":"response","created_at":123,"status":"failed","model":"gpt-4o","output":[],"error":{"code":"server_error","message":"boom"}}}`)
 	responsesError := responsesHead + sseBody(`{"type":"error","sequence_number":4,"code":"rate_limit_exceeded","message":"slow down","param":null}`)

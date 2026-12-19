@@ -71,9 +71,31 @@ jobs:
         with:
           install: true
           cache: true
+      # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
+      # them: what did not change is not compiled, linted or tested again
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ hashFiles('go.sum') }}-
+            go-
       # go mod tidy -diff + vet + golangci-lint + go test -race + build + the release checks
       # (THIRD_PARTY_NOTICES.md current, goreleaser configs valid)
       - run: mise run ci
+      # only main's run saves the cache (a pull request's would fill the repository's 10 GB with a
+      # copy for each run, and take the upload's time); a pull request reads main's
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   # the key store on the database servers it supports (SQLite runs in the job above)
   databases:
@@ -107,6 +129,18 @@ jobs:
         with:
           install: true
           cache: true
+      # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
+      # them: what did not change is not compiled, linted or tested again
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ hashFiles('go.sum') }}-
+            go-
       - run: mise exec -- go test -race -count=1 ./pkg/infrastructure/keystore/...
         env:
           METEOR_TEST_DATABASE_URLS: postgresql://postgres:meteor@127.0.0.1:55432/keys?sslmode=disable,mysql://root:meteor@127.0.0.1:53306/keys
@@ -127,6 +161,18 @@ jobs:
         with:
           install: true
           cache: true
+      # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
+      # them: what did not change is not compiled, linted or tested again
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ hashFiles('go.sum') }}-
+            go-
       - run: mise run test:compat
 
   # real models with no API key (freellmpool), through meteor-llm and from the Codex CLI (test/live).
@@ -146,6 +192,18 @@ jobs:
         with:
           install: true
           cache: true
+      # Go's build and test cache, its modules and golangci-lint's cache, as main's last ci job saved
+      # them: what did not change is not compiled, linted or tested again
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ hashFiles('go.sum') }}-
+            go-
       - run: mise run test:live
         env:
           METEOR_LIVE_STRICT: ${{ github.event_name == 'schedule' }}

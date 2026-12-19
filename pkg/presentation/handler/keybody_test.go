@@ -22,6 +22,7 @@ func detailJSON(t *testing.T, err error) string {
 }
 
 func TestReadKeyBodyJSON(t *testing.T) {
+	t.Parallel()
 	// FastAPI's answers to a body that is not JSON, at Python's character positions
 	for body, want := range map[string]string{
 		`{"key_alias":"x"} trailing`: `{"detail":[{"loc":["body",18],"msg":"JSON decode error","type":"json_invalid"}]}`,
@@ -48,6 +49,7 @@ func TestReadKeyBodyJSON(t *testing.T) {
 }
 
 func TestReadKeyBodyTypes(t *testing.T) {
+	t.Parallel()
 	// pydantic's errors for fields of the wrong type; lax booleans pass
 	for body, want := range map[string]string{
 		`{"key_alias":5}`:  `{"detail":[{"loc":["body","key_alias"],"msg":"Input should be a valid string","type":"string_type"}]}`,
@@ -82,6 +84,7 @@ func TestReadKeyBodyTypes(t *testing.T) {
 }
 
 func TestQueryParams(t *testing.T) {
+	t.Parallel()
 	for query, want := range map[string]string{
 		"size=0":   `{"detail":[{"loc":["query","size"],"msg":"Input should be greater than or equal to 1","type":"greater_than_equal"}]}`,
 		"size=101": `{"detail":[{"loc":["query","size"],"msg":"Input should be less than or equal to 100","type":"less_than_equal"}]}`,

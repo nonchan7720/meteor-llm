@@ -18,6 +18,7 @@ const (
 // TestConverseUpstreamError: Bedrock's error on a Converse model is LiteLLM's exception mapping of it,
 // for both APIs: a 500 is a 503, a timeout a 408, a 400 stays.
 func TestConverseUpstreamError(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		status, want int
 		body, class  string
@@ -48,6 +49,7 @@ func TestConverseUpstreamError(t *testing.T) {
 // TestConverseStreamFailure: an exception in ConverseStream, or an event that is not JSON, ends the
 // client's stream with the API's failure (LiteLLM's status mapping), and nothing after it.
 func TestConverseStreamFailure(t *testing.T) {
+	t.Parallel()
 	start := "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
 		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"hi\"}}\n\n"
 	for _, tt := range []struct {

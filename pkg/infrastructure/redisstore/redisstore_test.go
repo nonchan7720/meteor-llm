@@ -26,6 +26,7 @@ func newStore(t *testing.T, ns string) (*redisstore.Store, *miniredis.Miniredis,
 // Keys are written as given, after the namespace (as LiteLLM's RedisCache prefixes them), with
 // their time to live in whole seconds.
 func TestStore(t *testing.T) {
+	t.Parallel()
 	s, m, _ := newStore(t, "ns")
 	ctx := context.Background()
 	if err := s.SetEX(ctx, "deployment:a:cooldown", `{"x": 1}`, 5900*time.Millisecond); err != nil {
@@ -47,6 +48,7 @@ func TestStore(t *testing.T) {
 // IncrBy counts with INCRBYFLOAT and gives the key a time to live only when it has none: the
 // window starts with its first count.
 func TestIncrBy(t *testing.T) {
+	t.Parallel()
 	s, m, _ := newStore(t, "")
 	ctx := context.Background()
 	for i, want := range []float64{1, 2} {
@@ -69,6 +71,7 @@ func TestIncrBy(t *testing.T) {
 // After 5 failures in a row the store stops calling Redis for 60 seconds, then lets one call
 // through; a success closes it again.
 func TestBreaker(t *testing.T) {
+	t.Parallel()
 	s, m, now := newStore(t, "")
 	ctx := context.Background()
 	m.Close()
@@ -99,6 +102,7 @@ func TestBreaker(t *testing.T) {
 // A call its caller gave up on says nothing of Redis: it neither resets the failures counted nor
 // closes the breaker as a half-open probe.
 func TestBreakerIgnoresCancelledCalls(t *testing.T) {
+	t.Parallel()
 	s, m, now := newStore(t, "")
 	ctx := context.Background()
 	cancelled, cancel := context.WithCancel(ctx)
@@ -129,6 +133,7 @@ func TestBreakerIgnoresCancelledCalls(t *testing.T) {
 // A URL names the password; a username the URL leaves out comes from the options, as redis-py's
 // from_url takes it.
 func TestURLUsername(t *testing.T) {
+	t.Parallel()
 	m := miniredis.RunT(t)
 	m.RequireUserAuth("u", "p")
 	s, err := redisstore.New(redisstore.Options{URL: "redis://:p@" + m.Addr() + "/0", Username: "u"})
@@ -144,6 +149,7 @@ func TestURLUsername(t *testing.T) {
 // IncrFloor is LiteLLM's increment_with_floor Lua script: a count never below 0, its time to live
 // set once.
 func TestIncrFloor(t *testing.T) {
+	t.Parallel()
 	s, m, _ := newStore(t, "ns")
 	ctx := context.Background()
 	if n, err := s.IncrFloor(ctx, "g_request_count:a", 1, time.Hour); err != nil || n != 1 {
@@ -163,6 +169,7 @@ func TestIncrFloor(t *testing.T) {
 
 // IncrMany is LiteLLM's pipelined INCRBYFLOAT and EXPIRE: every key gets the ttl again.
 func TestIncrMany(t *testing.T) {
+	t.Parallel()
 	s, m, _ := newStore(t, "ns")
 	ctx := context.Background()
 	if err := m.Set("ns:a:openai/m:rpm:05-46", "2"); err != nil {

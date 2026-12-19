@@ -35,6 +35,7 @@ func server(t *testing.T, status int, reply string) (*httptest.Server, *seen) {
 }
 
 func TestSendOpenAI(t *testing.T) {
+	t.Parallel()
 	srv, s := server(t, 200, `{"id":"resp_1"}`)
 	g := upstream.New(srv.Client())
 	resp, err := g.Send(context.Background(), llm.UpstreamRequest{
@@ -60,6 +61,7 @@ func TestSendOpenAI(t *testing.T) {
 }
 
 func TestSendAnthropic(t *testing.T) {
+	t.Parallel()
 	for _, base := range []string{"", "/v1", "/v1/messages"} {
 		srv, s := server(t, 200, `{}`)
 		g := upstream.New(srv.Client())
@@ -92,6 +94,7 @@ func TestSendAnthropic(t *testing.T) {
 }
 
 func TestErrorStatusIsAResponse(t *testing.T) {
+	t.Parallel()
 	srv, _ := server(t, 429, `{"error":{"message":"slow down"}}`)
 	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
 		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL}, Method: "GET", Path: "/responses/x",
@@ -106,6 +109,7 @@ func TestErrorStatusIsAResponse(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
@@ -123,6 +127,7 @@ func TestTimeout(t *testing.T) {
 }
 
 func TestDefaultBases(t *testing.T) {
+	t.Parallel()
 	if got := upstream.URL(llm.Deployment{Provider: llm.ProviderOpenAI}, "/responses", ""); got != "https://api.openai.com/v1/responses" {
 		t.Errorf("openai: %s", got)
 	}
@@ -165,6 +170,7 @@ func trickle(t *testing.T, chunks []string, pause time.Duration, drop bool) *htt
 // TestTimeoutPerRead: as LiteLLM's transport (aiohttp's sock_read), the timeout bounds each read of
 // the body, not the whole call.
 func TestTimeoutPerRead(t *testing.T) {
+	t.Parallel()
 	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n", "data: 3\n\n", "data: 4\n\n"}, 40*time.Millisecond, false)
 	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
 		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL, Timeout: 100 * time.Millisecond},
@@ -182,6 +188,7 @@ func TestTimeoutPerRead(t *testing.T) {
 
 // TestStreamTimeout: a stream's reads are bounded by stream_timeout when it is set.
 func TestStreamTimeout(t *testing.T) {
+	t.Parallel()
 	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n"}, 80*time.Millisecond, false)
 	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
 		Deployment: llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: srv.URL, Timeout: time.Second, StreamTimeout: 30 * time.Millisecond},
@@ -200,6 +207,7 @@ func TestStreamTimeout(t *testing.T) {
 
 // TestReadFailure: a body cut short fails with an llm.ReadError saying so.
 func TestReadFailure(t *testing.T) {
+	t.Parallel()
 	srv := trickle(t, []string{"data: 1\n\n"}, 0, true)
 	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
 		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL},

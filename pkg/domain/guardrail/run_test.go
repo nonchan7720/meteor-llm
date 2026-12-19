@@ -23,6 +23,7 @@ func (f *fakeGuardrail) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _
 }
 
 func TestApplyRecordsInformation(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		fn           func(guardrail.Inputs) (guardrail.Inputs, error)
@@ -70,6 +71,7 @@ func TestApplyRecordsInformation(t *testing.T) {
 }
 
 func TestParamsDecode(t *testing.T) {
+	t.Parallel()
 	var p struct {
 		Threshold float64 `json:"threshold"`
 	}
@@ -79,6 +81,7 @@ func TestParamsDecode(t *testing.T) {
 }
 
 func TestRecordNativeResponse(t *testing.T) {
+	t.Parallel()
 	g := &nativeGuardrail{base: guardrail.Base{Name: "g"}}
 	req := &hook.Request{Body: map[string]any{}}
 	if _, err := guardrail.Apply(context.Background(), g, guardrail.Inputs{Texts: []string{"x"}}, req, guardrail.InputRequest, guardrail.PreCall); err != nil {
@@ -102,6 +105,7 @@ func (n *nativeGuardrail) ApplyGuardrail(ctx context.Context, in guardrail.Input
 // A log must not carry what the guardrail was asked to check: a masked run would otherwise keep the
 // text it masked (LiteLLM leaves guardrail_request out and redacts matched spans).
 func TestApplyKeepsCheckedTextOutOfTheLog(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuardrail{base: guardrail.Base{Name: "g"}, fn: func(guardrail.Inputs) (guardrail.Inputs, error) {
 		return guardrail.Inputs{Texts: []string{"call [PHONE]"}}, nil
 	}}

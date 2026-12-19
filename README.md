@@ -373,6 +373,8 @@ mise run gen:cost:update # LiteLLM の main のコストマップが変わって
 
 draft の PR では CI を実行しません（PR タイトルの検査と `cost-map` の確認も含みます）。ジョブは skip になり、必須チェックでは成功として扱われます。ready for review にした時点で全部のジョブが走り、それ以降は push のたびに走ります。draft の間は、push の前に手元で `mise run ci` などを実行してください。
 
+Go のビルドとテストのキャッシュ、モジュール、golangci-lint のキャッシュは、main への push の `ci` ジョブが保存し、PR の各ジョブはそれを読みます。変わっていないパッケージは、コンパイルも lint もし直しません。テストの結果も再利用します（`go test` の `(cached)`）。
+
 GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
 
 - main 以外に向けた PR（スタックした PR）。あとで向き先が main に変わっても、新しく CI が走らないためです。
@@ -383,7 +385,13 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 
 ### LiteLLM との互換性の検証
 
-`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、どちらの向きでも次のことを確かめます。一方が外したデプロイメントを他方も呼ばないこと。`least-busy` で一方が処理中のデプロイメントを他方が避けること。`usage-based-routing-v2` で一方が rpm を使い切ったデプロイメントを他方が呼ばないこと。`latency-based-routing` で他方が一方の記録から始めること。また、両方が数えた失敗が 1 つの `allowed_fails` に足されることも確かめます。
+`mise run test:compat`（CI の `compat` ジョブ）は、LiteLLM の公式コンテナイメージ（v1.113.0、digest で固定）と meteor-llm を同じ設定ファイルで起動し、それぞれを別のモック上流の前に置いて検証します。時間を短くするため、次のように並列に実行します。
+
+- 各ケースは、LiteLLM と meteor-llm に同時に送ります。
+- データベースも Redis も使わないテストには、LiteLLM と meteor-llm の組を 2 組起動し、空いている組で実行します。
+- キーのテストと Redis 共有のテストは、それぞれ自分の組で、ほかのテストと同時に実行します。
+
+Redis を共有する組（`TestRouterSharesRedis`）は 1 つの Redis につなぎ、どちらの向きでも次のことを確かめます。一方が外したデプロイメントを他方も呼ばないこと。`least-busy` で一方が処理中のデプロイメントを他方が避けること。`usage-based-routing-v2` で一方が rpm を使い切ったデプロイメントを他方が呼ばないこと。`latency-based-routing` で他方が一方の記録から始めること。また、両方が数えた失敗が 1 つの `allowed_fails` に足されることも確かめます。
 
 - **差分テスト**（`test/compat`）: 同じリクエストを両方に送り、上流が受け取ったリクエスト（パス・ヘッダ・ボディ）、クライアントへの応答（ステータス・ヘッダ・ボディ・ストリームのイベント列）、generic_api コールバックが送ったログを比較します。呼び出しごとに変わる値（ID・時刻）は型だけを比べます。エラーの文面（`error.message` とログの `error_str` など）も型だけを比べます。エラーの種類（`type` / `code`）とステータスは LiteLLM と同じにしますが、文面は Python の例外の文面をなぞらず meteor-llm の言葉で書くためです。
 - **変換のユニットテスト**（`pkg/domain/translate/*`）: LiteLLM のコードを公式イメージの中で動かして記録したゴールデン（`testdata/gen`）と、変換結果を比べます。失敗するケースでは、ステータス・例外クラス・ログの `normalized_error` が LiteLLM と同じかを比べます。meteor-llm の文面は `testdata/messages.golden.json` と比べます（そのパッケージで `go test -update` を実行すると書き直します）。Python や LiteLLM の例外の文面（`litellm.BadRequestError:` や `'dict' object has no attribute` など）が残っていないことも検査します。

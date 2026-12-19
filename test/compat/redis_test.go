@@ -22,6 +22,7 @@ var cooldownValue = regexp.MustCompile(`^\{"exception_received": "(?:[^"\\]|\\.)
 // TestRouterSharesRedis runs LiteLLM and meteor-llm on one Redis: a deployment one of them cools
 // down is not called by the other, and the failures both count add up to one allowed_fails.
 func TestRouterSharesRedis(t *testing.T) {
+	inLane(t, &redisLane)
 	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
 	t.Cleanup(func() { _ = rdb.Close() })
 	ctx := context.Background()

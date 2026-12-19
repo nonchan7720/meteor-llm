@@ -25,6 +25,7 @@ func responseError(status int, code string) error {
 // TestAPIErrorResponse: Bedrock's own answer is the provider's response; a failure to get
 // credentials (an STS answer, say) is not Bedrock's and stays an error.
 func TestAPIErrorResponse(t *testing.T) {
+	t.Parallel()
 	bedrock := &smithy.OperationError{ServiceID: "Bedrock Runtime", OperationName: "InvokeModel", Err: responseError(http.StatusBadRequest, "ValidationException")}
 	resp, err := apiErrorResponse(bedrock)
 	if err != nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
@@ -40,6 +41,7 @@ func TestAPIErrorResponse(t *testing.T) {
 // TestBedrockExceptionPayload: an exception of the event stream is answered with every field of its
 // payload, quoted whole, and LiteLLM's error type of the mapped status.
 func TestBedrockExceptionPayload(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		err        smithy.APIError
 		status     int
@@ -67,6 +69,7 @@ func TestBedrockExceptionPayload(t *testing.T) {
 // TestRelayedBodyFailure: a relayed stream reports how reading the provider's body failed once
 // the event that says so was read, not before: a stream cut at an earlier event did not end with it.
 func TestRelayedBodyFailure(t *testing.T) {
+	t.Parallel()
 	b := newRelayedBody(func() {})
 	re := &llm.ReadError{Kind: llm.ReadIncomplete}
 	go func() {

@@ -59,6 +59,7 @@ func events(t *testing.T, stream string) []map[string]any {
 // A stream that fails before output while a fallback can take over is held back: the client gets
 // the fallback's stream alone, as if the first deployment had refused the call.
 func TestMidStreamBeforeOutputFallsBack(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(
 		reply(200, "text/event-stream", sseBody(append(responsesStart, responsesServerError)...)),
@@ -92,6 +93,7 @@ func TestMidStreamBeforeOutputFallsBack(t *testing.T) {
 // A Responses stream cut after text goes on with a fallback asked to continue it: the client gets
 // one stream, the fallback's events numbered on, and the cut is logged as its own failure.
 func TestMidStreamContinuesAfterText(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = replies(
 		reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...)),
@@ -146,6 +148,7 @@ func TestMidStreamContinuesAfterText(t *testing.T) {
 // With nowhere to go, a Responses stream cut after text ends with the proxy's own failure event,
 // numbered after the last, and the provider's code kept with it.
 func TestMidStreamCutWithNoFallback(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	e.gw.reply = reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0}`)
@@ -168,6 +171,7 @@ func TestMidStreamCutWithNoFallback(t *testing.T) {
 // A Messages stream's keepalive goes out at once while the frames are held (and the response's
 // header with it); the retry that takes over a failure before content is invisible but for the ping.
 func TestMidStreamMessagesPingLive(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	failing := sseBody(
 		`{"type":"ping"}`,
@@ -221,6 +225,7 @@ func postCall(seen *[]string, block string) *guard {
 // A stream that fails is checked by the post_call guardrails all the same: what it streamed is never
 // released unchecked.
 func TestMidStreamFailureIsGuarded(t *testing.T) {
+	t.Parallel()
 	var seen []string
 	e := guardedEnv(t, postCall(&seen, "Hello"))
 	e.gw.reply = reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
@@ -236,6 +241,7 @@ func TestMidStreamFailureIsGuarded(t *testing.T) {
 // The post_call guardrails check the whole text the client gets of a stream a fallback continued, not
 // the fallback's part alone.
 func TestMidStreamContinuationIsGuardedWhole(t *testing.T) {
+	t.Parallel()
 	var seen []string
 	e := guardedEnv(t, postCall(&seen, ""))
 	e.gw.reply = replies(
@@ -265,6 +271,7 @@ var pingThenOverloaded = sseBody(
 // the stream with an error event (the frames held back are dropped), not with an error response
 // written onto the stream.
 func TestMidStreamRefusedAfterPing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, body string }{
 		{"retry", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`},
 		{"fallback", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`},
@@ -302,6 +309,7 @@ func (b *closeBody) Close() error {
 // A fallback that answers a continuation without a stream cannot continue it: the stream ends with
 // the cut, and the fallback's response is closed.
 func TestMidStreamContinuationAnsweredWithoutStream(t *testing.T) {
+	t.Parallel()
 	e := routedEnv(t, router.DefaultSettings())
 	plain := &closeBody{Reader: strings.NewReader(`{"id":"resp_b","object":"response","status":"completed","output":[]}`)}
 	e.gw.reply = replies(
@@ -330,6 +338,7 @@ func TestMidStreamContinuationAnsweredWithoutStream(t *testing.T) {
 // A continuation that no fallback serves is logged as LiteLLM's router logs it: the cut, on the
 // deployment cut, whatever the fallbacks did.
 func TestMidStreamContinuationFailureLogsTheCut(t *testing.T) {
+	t.Parallel()
 	cut := reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
 	for _, tc := range []struct {
 		name     string
@@ -364,6 +373,7 @@ func (failingSink) Write([]byte) (int, error) { return 0, errors.New("broken pip
 // TestClientGoneStreamIsReadToTheEnd) and closed, and the deployment is not
 // blamed for it.
 func TestMidStreamClientGone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, stream string }{
 		{"ping", sseBody(`{"type":"ping"}`, `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`)},
 		{"content", anthropicStream},

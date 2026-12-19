@@ -116,6 +116,7 @@ func loadGolden(t *testing.T) ([]goldenCase, []json.RawMessage) {
 // TestResponseCostMatchesLiteLLM prices each golden case as the proxy does and expects LiteLLM's
 // cost, cost breakdown and cost headers to the last bit.
 func TestResponseCostMatchesLiteLLM(t *testing.T) {
+	t.Parallel()
 	m := cost.Default()
 	cases, raws := loadGolden(t)
 	for i, c := range cases {

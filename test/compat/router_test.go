@@ -24,7 +24,8 @@ const openAIContextWindow = `{"error":{"message":"This model's maximum context l
 // failure, the fallbacks to another group and the cooldown of a failing deployment. Each case has
 // its own group (see the config), as a cooldown outlives the case that caused it.
 func TestRouter(t *testing.T) {
-	runCases(t, []compatCase{
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
 		{
 			// a deployment that fails is retried at once on the other deployment of the group
 			name:    "retry/other-deployment",

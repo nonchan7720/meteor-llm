@@ -42,6 +42,7 @@ type panicker struct{}
 func (panicker) LogSuccessEvent(context.Context, *callback.LogEvent) error { panic("boom") }
 
 func TestManagerDispatchesByEvent(t *testing.T) {
+	t.Parallel()
 	both, successOnly, failureOnly := &recorder{}, &recorder{}, &recorder{}
 	m := callback.NewManager(nil)
 	m.Add(both, callback.EventBoth)
@@ -68,6 +69,7 @@ func TestManagerDispatchesByEvent(t *testing.T) {
 }
 
 func TestManagerHooksOfType(t *testing.T) {
+	t.Parallel()
 	m := callback.NewManager(nil)
 	m.Add(&recorder{}, callback.EventBoth)
 	m.Add(preCall{}, callback.EventBoth)
@@ -90,6 +92,7 @@ func (s stuck) LogSuccessEvent(context.Context, *callback.LogEvent) error {
 
 // TestManagerCloseStopsWaitingAtTheDeadline: a callback that hangs does not hang the shutdown.
 func TestManagerCloseStopsWaitingAtTheDeadline(t *testing.T) {
+	t.Parallel()
 	s := stuck{release: make(chan struct{})}
 	defer close(s.release)
 	m := callback.NewManager(nil)

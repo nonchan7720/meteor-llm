@@ -38,6 +38,7 @@ func scan(t *testing.T, g guardrail.Guardrail, images ...string) (*hook.Request,
 }
 
 func TestScanImagesSendsTheImage(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":1}}}`)
 	g := newGuardrail(t, srv.URL, nil)
 	url, b64 := pngDataURL(t, 2, 2)
@@ -65,6 +66,7 @@ func TestScanImagesSendsTheImage(t *testing.T) {
 // Bedrock evaluates an image only with a content filter that has the image modality: an image it
 // did not guard is not let through.
 func TestScanImagesNotGuarded(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":0,"total":1}}}`)
 	g := newGuardrail(t, srv.URL, nil)
 	url, _ := pngDataURL(t, 2, 2)
@@ -79,6 +81,7 @@ func TestScanImagesNotGuarded(t *testing.T) {
 }
 
 func TestScanImagesBlocks(t *testing.T) {
+	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"blocked"}],
 	  "assessments":[{"contentPolicy":{"filters":[{"type":"VIOLENCE","confidence":"HIGH","action":"BLOCKED"}]}}],
 	  "guardrailCoverage":{"images":{"guarded":1,"total":1}}}`)
@@ -91,6 +94,7 @@ func TestScanImagesBlocks(t *testing.T) {
 
 // An image Bedrock cannot take is refused before the call.
 func TestScanImagesUnscannable(t *testing.T) {
+	t.Parallel()
 	big, _ := pngDataURL(t, 8001, 1)
 	jpegHeaderPNG := strings.Replace(must(pngDataURL(t, 2, 2)), "image/png", "image/jpeg", 1)
 	gif := "data:image/gif;base64," + base64.StdEncoding.EncodeToString([]byte("GIF89a"))
@@ -137,6 +141,7 @@ func applyInputs(t *testing.T, g guardrail.Guardrail, inputs guardrail.Inputs) (
 // The images of a proxied request are checked before its texts (LiteLLM's
 // async_scan_request_attachments in the pre_call hook).
 func TestRequestImagesAreScanned(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":1}}}`)
 	g := newGuardrail(t, srv.URL, nil)
 	url, b64 := pngDataURL(t, 2, 2)
@@ -157,6 +162,7 @@ func TestRequestImagesAreScanned(t *testing.T) {
 }
 
 func TestRequestImageIsBlocked(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"blocked image"}],
 	  "assessments":[{"contentPolicy":{"filters":[{"type":"VIOLENCE","confidence":"HIGH","action":"BLOCKED"}]}}]}`)
 	g := newGuardrail(t, srv.URL, nil)
@@ -174,6 +180,7 @@ func TestRequestImageIsBlocked(t *testing.T) {
 // Content Bedrock cannot check (an image by URL or file id, a file, audio, a PDF) blocks the
 // request rather than passing unchecked, unless skip_unscannable_attachments lets it through.
 func TestUnscannableAttachmentsBlock(t *testing.T) {
+	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[]}`)
 	g := newGuardrail(t, srv.URL, nil)
 	inputs := guardrail.Inputs{Texts: []string{"hi"}, Images: []string{"https://example.com/a.png"}, Attachments: []string{"input_file", "input_file"}}

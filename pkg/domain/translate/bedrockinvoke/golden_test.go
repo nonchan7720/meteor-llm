@@ -134,6 +134,7 @@ func normalized(v any) any {
 }
 
 func TestInvokeGoldenRequests(t *testing.T) {
+	t.Parallel()
 	messages := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range loadGolden(t).Requests {
 		t.Run(c.Name, func(t *testing.T) {
@@ -157,6 +158,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 }
 
 func TestInvokeGoldenStreams(t *testing.T) {
+	t.Parallel()
 	messages := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range loadGolden(t).Streams {
 		t.Run(c.Name, func(t *testing.T) {
@@ -184,6 +186,7 @@ func TestInvokeGoldenStreams(t *testing.T) {
 }
 
 func TestInvokeGoldenResponses(t *testing.T) {
+	t.Parallel()
 	for _, c := range loadGolden(t).Responses {
 		t.Run(c.Name, func(t *testing.T) {
 			if g, w := canon(t, InvokeResponse(jsonvalue.Map(jsonvalue.Clone(c.Body)))), canon(t, c.Want); g != w {
@@ -197,6 +200,7 @@ func TestInvokeGoldenResponses(t *testing.T) {
 // capabilities from. An ARN is left out: LiteLLM's Python probes read it differently from the Rust
 // transformation it runs, whose output the request goldens hold.
 func TestInvokeGoldenCapabilities(t *testing.T) {
+	t.Parallel()
 	for model, w := range loadGolden(t).Capabilities {
 		if strings.HasPrefix(model, "arn:") {
 			continue
@@ -223,6 +227,7 @@ func TestInvokeGoldenCapabilities(t *testing.T) {
 }
 
 func TestRequestKeepsCacheTTL(t *testing.T) {
+	t.Parallel()
 	// Claude 3 Haiku does not take a ttl by LiteLLM's cost map, which drops it there; the client's ttl is sent
 	body := map[string]any{
 		"max_tokens": json.Number("10"),
@@ -240,6 +245,7 @@ func TestRequestKeepsCacheTTL(t *testing.T) {
 }
 
 func TestRequestWithoutMaxTokens(t *testing.T) {
+	t.Parallel()
 	// the proxy's own check, before any transformation (test/compat messages/no-max-tokens)
 	for _, maxTokens := range []any{nil, "absent"} {
 		body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi"}}}

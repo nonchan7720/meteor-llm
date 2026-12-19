@@ -38,6 +38,7 @@ func countedEnv(t *testing.T) *env {
 // or not: MidStreamFallbackError with the status of the failure, the usage estimated from the
 // request and what the stream generated (text, or a tool call's arguments), and no stream flag.
 func TestStreamLogResponsesCut(t *testing.T) {
+	t.Parallel()
 	toolCall := []string{
 		`{"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"fc_a","call_id":"call_a","name":"f","arguments":"","status":"in_progress"}}`,
 		`{"type":"response.function_call_arguments.delta","sequence_number":3,"output_index":0,"item_id":"fc_a","delta":"{\"a\":1}"}`,
@@ -78,6 +79,7 @@ func TestStreamLogResponsesCut(t *testing.T) {
 // Continued twice, a Responses call logs its first cut alone, then the success of the hop that
 // finished it, with the output limit of the request that hop was sent.
 func TestStreamLogContinuedTwice(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	cutAfterText := reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
 	e.gw.reply = replies(cutAfterText, cutAfterText, reply(200, "text/event-stream", anthropicStream))
@@ -105,6 +107,7 @@ func TestStreamLogContinuedTwice(t *testing.T) {
 // Each attempt of a Messages call logs its own failure: a stream cut before its content for a retry
 // is an InternalServerError with the prompt tokens its start reported and the tokens it generated.
 func TestStreamLogMessagesCut(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded), reply(200, "text/event-stream", anthropicStream))
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages,
@@ -128,6 +131,7 @@ func TestStreamLogMessagesCut(t *testing.T) {
 // A Messages call's attempt refused after another's stream was cut logs its failure too: the stream
 // logged its own, not the attempts' (which log their first failure before a stream).
 func TestStreamLogMessagesRefusedAfterCut(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	refused := reply(500, "application/json", `{"type":"error","error":{"type":"api_error","message":"down"}}`)
 	e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded), refused, refused)
@@ -158,6 +162,7 @@ func TestStreamLogMessagesRefusedAfterCut(t *testing.T) {
 // A Messages stream translated from a Responses provider, broken after text, is logged with the
 // estimate of the Responses request it answered.
 func TestStreamLogTranslatedDrop(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	e.gw.reply = failingAfter(responsesHead, incomplete)
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages,
@@ -178,6 +183,7 @@ func TestStreamLogTranslatedDrop(t *testing.T) {
 // A Messages stream whose keepalive started the response, then dropped, logs its failure once,
 // though it ends the client's stream after the fallback was refused.
 func TestStreamLogMessagesDropAfterPing(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	dropped := failingAfter(sseBody(`{"type":"ping"}`,
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`), incomplete)
@@ -206,6 +212,7 @@ func TestStreamLogMessagesDropAfterPing(t *testing.T) {
 // A during_call guardrail's verdict ends the call as it is: no attempt failed, and the call alone is
 // logged (a ModifyResponseException as the success it is answered with).
 func TestStreamLogDuringCallVerdict(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}},
 		apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
 			return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "I can't help with that"}
@@ -240,6 +247,7 @@ func (slowMarshaler) LogSuccessEvent(context.Context, *callback.LogEvent) error 
 // An attempt's failure is logged while the call goes on: its row holds the request as that attempt
 // had it, which a later attempt's during_call guardrail does not change (nor race with, under -race).
 func TestStreamLogAttemptRowIsASnapshot(t *testing.T) {
+	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}},
 		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
 			time.Sleep(2 * time.Millisecond)
@@ -275,6 +283,7 @@ func TestStreamLogAttemptRowIsASnapshot(t *testing.T) {
 
 // A stream that drops before its first event, on the last attempt, is a dropped stream all the same.
 func TestStreamLogDropBeforeAnyEvent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		ct   hook.CallType
 		body string
@@ -325,6 +334,7 @@ func relayedReply(body string, failed error) func(context.Context, llm.UpstreamR
 // message_start, Converse's as LiteLLM's chat stream estimates it (the prompt of the chat messages it
 // sent, with the details of a chat usage).
 func TestStreamLogBedrockFailure(t *testing.T) {
+	t.Parallel()
 	invoke := sseBody(
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
@@ -413,6 +423,7 @@ func TestStreamLogBedrockFailure(t *testing.T) {
 // A Bedrock stream that failed with an exception before its first event is logged as the
 // BedrockError LiteLLM raises for it: unmapped, of the exception's status, with no provider.
 func TestStreamLogBedrockExceptionFirst(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		return &llm.UpstreamResponse{
@@ -434,6 +445,7 @@ func TestStreamLogBedrockExceptionFirst(t *testing.T) {
 // A Messages call answered through Converse logs the total of tokens Bedrock reported, which LiteLLM's
 // chat usage keeps, not the sum of the Messages usage the client gets.
 func TestConverseMessagesLogsReportedTotal(t *testing.T) {
+	t.Parallel()
 	e := countedEnv(t)
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},

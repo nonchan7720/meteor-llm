@@ -13,6 +13,7 @@ const (
 
 // Ported from TestTranslateMessagesToResponsesInput: the whole input each conversation translates to.
 func TestMessagesBridgeMessagesToInput(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, messages, want string }{
 		{"user_string_content", `[{"role": "user", "content": "Hello world"}]`,
 			`[{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hello world"}]}]`},
@@ -87,6 +88,7 @@ func TestMessagesBridgeMessagesToInput(t *testing.T) {
 
 // Ported from test_midturn_system_correction_stays_system_in_sequence.
 func TestMessagesBridgeMidturnSystemCorrectionStaysInSequence(t *testing.T) {
+	t.Parallel()
 	for _, system := range []string{
 		`"Use the corrected result."`,
 		`[{"type": "text", "text": "Use the corrected result."}]`,
@@ -109,6 +111,7 @@ func TestMessagesBridgeMidturnSystemCorrectionStaysInSequence(t *testing.T) {
 
 // Ported from test_empty_or_unsupported_midturn_system_correction_is_dropped.
 func TestMessagesBridgeEmptyMidturnSystemCorrectionIsDropped(t *testing.T) {
+	t.Parallel()
 	for _, system := range []string{`""`, `[{"type": "text", "text": ""}]`,
 		`[{"type": "image", "source": {"type": "url", "url": "https://example.com/a.png"}}]`, `null`} {
 		t.Run(system, func(t *testing.T) {
@@ -119,6 +122,7 @@ func TestMessagesBridgeEmptyMidturnSystemCorrectionIsDropped(t *testing.T) {
 
 // Ported from test_each_encrypted_thinking_block_stays_its_own_reasoning_item.
 func TestMessagesBridgeEachEncryptedThinkingBlockStaysItsOwnItem(t *testing.T) {
+	t.Parallel()
 	items := items(t, input(t, `[{"role": "assistant", "content": [
 	  {"type": "thinking", "thinking": "First.", "signature": "`+encryptedPrefix+`gAAAA_1"},
 	  {"type": "thinking", "thinking": "Second.", "signature": "`+encryptedPrefix+`gAAAA_2"}]}]`))
@@ -132,6 +136,7 @@ func TestMessagesBridgeEachEncryptedThinkingBlockStaysItsOwnItem(t *testing.T) {
 // Ported from test_a_tool_call_splits_the_reasoning_items_around_it, test_thinking_and_text_stay_separate and
 // test_mixed_messages_ordering.
 func TestMessagesBridgeAssistantItemOrder(t *testing.T) {
+	t.Parallel()
 	t.Run("a_tool_call_splits_the_reasoning_items_around_it", func(t *testing.T) {
 		got := input(t, `[{"role": "assistant", "content": [
 		  {"type": "thinking", "thinking": "Before the call."},
@@ -179,6 +184,7 @@ const (
 
 // Ported from TestToolResultImages: the images of a tool result follow its output in a user message.
 func TestMessagesBridgeToolResultImages(t *testing.T) {
+	t.Parallel()
 	toolCall := `{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "read the screenshot"}]},
 	  {"type": "function_call", "call_id": "toolu_01", "name": "read", "arguments": "{}"},`
 	cases := []struct{ name, content, want string }{
@@ -215,6 +221,7 @@ func TestMessagesBridgeToolResultImages(t *testing.T) {
 // Ported from test_sibling_user_blocks_stay_out_of_boundary_message and
 // test_every_bridged_image_is_a_valid_responses_input_image.
 func TestMessagesBridgeToolResultImageMessageHoldsOnlyImages(t *testing.T) {
+	t.Parallel()
 	got := input(t, `[
 	  {"role": "user", "content": [{"type": "text", "text": "what is this?"}, `+png+`]},
 	  {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01", "name": "read", "input": {}}]},
@@ -238,6 +245,7 @@ const (
 
 // Ported from TestToolResultDocuments: documents make the tool output a part list.
 func TestMessagesBridgeToolResultDocuments(t *testing.T) {
+	t.Parallel()
 	titled := `{"type": "document", "title": "quarterly-report.pdf", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjQKJSBQT05H"}}`
 	cases := []struct{ name, content, output string }{
 		{"text_and_base64_document_produce_part_list", `[{"type": "text", "text": "PDF file read: mystery.pdf"}, ` + pdf + `]`,
@@ -275,6 +283,7 @@ func TestMessagesBridgeToolResultDocuments(t *testing.T) {
 
 // Ported from TestUserContentDocuments: documents in user content become input_file parts in block order.
 func TestMessagesBridgeUserContentDocuments(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, content, want string }{
 		{"document_then_text_keeps_block_order", `[` + pdf + `, {"type": "text", "text": "what does the pdf say?"}]`,
 			`[` + pdfOutput + `, {"type": "input_text", "text": "what does the pdf say?"}]`},
@@ -306,6 +315,7 @@ const explicit = `{"mode": "explicit"}`
 
 // Ported from TestPromptCacheBreakpointToResponses: OpenAI prompt_cache_breakpoint marks ride through.
 func TestMessagesBridgePromptCacheBreakpoints(t *testing.T) {
+	t.Parallel()
 	shot := `{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "c2hvdA=="}}`
 	markedShot := `{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "c2hvdA=="}, "prompt_cache_breakpoint": ` + explicit + `}`
 	shotPart := `{"type": "input_image", "image_url": "data:image/png;base64,c2hvdA==", "detail": "auto"}`
@@ -388,6 +398,7 @@ func TestMessagesBridgePromptCacheBreakpoints(t *testing.T) {
 
 // Ported from TestPromptCacheBreakpointToResponses' system tests (preserve_system_instructions=False).
 func TestMessagesBridgeSystemPromptCacheBreakpoints(t *testing.T) {
+	t.Parallel()
 	user := `{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}`
 	cases := []struct{ name, system, want string }{
 		{"system_with_breakpoint_becomes_leading_developer_message",
@@ -415,6 +426,7 @@ func TestMessagesBridgeSystemPromptCacheBreakpoints(t *testing.T) {
 
 // Ported from test_a_replayed_mcp_call_keeps_its_result_wherever_the_result_block_sits.
 func TestMessagesBridgeReplayedMcpCallKeepsItsResult(t *testing.T) {
+	t.Parallel()
 	use := func(id string) string {
 		return `{"type": "mcp_tool_use", "id": "` + id + `", "name": "read_wiki_structure", "server_name": "docs", "input": {"repoName": "BerriAI/litellm"}}`
 	}

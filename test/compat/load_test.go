@@ -117,6 +117,7 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 // TestRouterLoad compares how the router spreads calls: least-busy and the deployments'
 // max_parallel_requests for calls that overlap, latency- and usage-based routing for calls in turn.
 func TestRouterLoad(t *testing.T) {
+	pr := mainPair(t)
 	const delay = 1500 * time.Millisecond
 	slow := reply{Status: http.StatusOK, ContentType: "application/json", Body: openAIText, Delay: delay}
 	responses := func(group string, extra string) clientRequest {
@@ -229,8 +230,15 @@ func TestRouterLoad(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			want, wantModels := runLoad(t, litellm, c)
-			got, gotModels := runLoad(t, meteor, c)
+			type run struct {
+				outcomes []outcome
+				models   []string
+			}
+			w0, g0 := onBoth(pr.litellm, pr.meteor, func(p *proxy) run {
+				o, m := runLoad(t, p, c)
+				return run{o, m}
+			})
+			want, wantModels, got, gotModels := w0.outcomes, w0.models, g0.outcomes, g0.models
 			asJSON := func(responses []outcome, models []string) any {
 				b, _ := json.Marshal(map[string]any{"responses": responses, "upstream": models})
 				v, _ := decode(b)

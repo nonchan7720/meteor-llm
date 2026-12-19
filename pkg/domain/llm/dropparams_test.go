@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseFlag(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in       any
 		want, ok bool
@@ -35,6 +36,7 @@ func TestParseFlag(t *testing.T) {
 }
 
 func TestIsCodingAgent(t *testing.T) {
+	t.Parallel()
 	for ua, want := range map[string]bool{
 		"claude-cli/2.1.0 (external, cli)": true,
 		"claude-code/2.1.0":                true,
@@ -54,6 +56,7 @@ func TestIsCodingAgent(t *testing.T) {
 }
 
 func TestDropParamsFor(t *testing.T) {
+	t.Parallel()
 	on, off := true, false
 	for _, tc := range []struct {
 		name      string

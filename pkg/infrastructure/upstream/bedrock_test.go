@@ -115,6 +115,7 @@ func sendBedrock(t *testing.T, g *upstream.Gateway, d llm.Deployment, header htt
 }
 
 func TestBedrockInvoke(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -166,6 +167,7 @@ func TestBedrockInvoke(t *testing.T) {
 
 // TestBedrockRefused: a request LiteLLM refuses is not sent, and its error is LiteLLM's.
 func TestBedrockRefused(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -184,6 +186,7 @@ func TestBedrockRefused(t *testing.T) {
 
 // TestBedrockDropsParams: with DropParams, what the model cannot serve is left out instead.
 func TestBedrockDropsParams(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -205,6 +208,7 @@ func TestBedrockDropsParams(t *testing.T) {
 }
 
 func TestBedrockInvokeStream(t *testing.T) {
+	t.Parallel()
 	events := []string{
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
@@ -244,6 +248,7 @@ func TestBedrockInvokeStream(t *testing.T) {
 // of LiteLLM's status and message; a stream that ends without message_stop ends with LiteLLM's
 // incomplete-stream error.
 func TestBedrockStreamException(t *testing.T) {
+	t.Parallel()
 	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
 	f := &fakeBedrock{events: []string{start}, exception: [2]string{"throttlingException", "Too many requests"}}
 	srv := httptest.NewServer(f)
@@ -299,6 +304,7 @@ func sameEvents(t *testing.T, got []byte, want string) bool {
 // TestBedrockError: Bedrock's error is the provider's response, with its status, written as the
 // Messages API's error.
 func TestBedrockError(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		status int
 		typ    string
@@ -326,6 +332,7 @@ func TestBedrockError(t *testing.T) {
 
 // TestBedrockAPIKey: a Bedrock API key is a bearer token instead of a signature (over HTTPS alone).
 func TestBedrockAPIKey(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
@@ -340,6 +347,7 @@ func TestBedrockAPIKey(t *testing.T) {
 // TestBedrockModel: LiteLLM's routing prefixes and region path are not part of the model id; the
 // region of a path or an ARN is the model's.
 func TestBedrockModel(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ model, id, region string }{
 		{"anthropic.claude-3-haiku-20240307-v1:0", "anthropic.claude-3-haiku-20240307-v1:0", ""},
 		{"invoke/us.anthropic.claude-3-haiku-20240307-v1:0", "us.anthropic.claude-3-haiku-20240307-v1:0", ""},
@@ -359,6 +367,7 @@ func TestBedrockModel(t *testing.T) {
 // TestBedrockBetas: the client's anthropic-beta reaches Bedrock in the body, as Bedrock names the betas
 // it takes; the others are dropped.
 func TestBedrockBetas(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -386,6 +395,7 @@ func TestBedrockBetas(t *testing.T) {
 
 // TestBedrockRegion: with no region set, the model's region signs the request.
 func TestBedrockRegion(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -430,6 +440,7 @@ func TestBedrockEndpoint(t *testing.T) {
 // TestBedrockHeaders: Bedrock's response headers (its request id, its error type) come back with
 // the response, as the provider's.
 func TestBedrockHeaders(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -456,6 +467,7 @@ func TestBedrockHeaders(t *testing.T) {
 // once the SDK has closed the body; net/http, still checking the body then, would close the
 // connection of the stream being read (see awsconfig.HTTPClient).
 func TestBedrockRequestBody(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{events: []string{`{"type":"message_stop"}`}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -483,6 +495,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // TestBedrockUndecodableChunk: a chunk that is not a JSON object ends the stream with an api_error, or,
 // as the first chunk, is answered as a 500 JSON error, as LiteLLM's relay does.
 func TestBedrockUndecodableChunk(t *testing.T) {
+	t.Parallel()
 	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
 	f := &fakeBedrock{events: []string{start, `not json`, `{"type":"message_stop"}`}}
 	srv := httptest.NewServer(f)
@@ -507,6 +520,7 @@ func TestBedrockUndecodableChunk(t *testing.T) {
 // TestBedrockExtraHeaders: a deployment's extra_headers go with the request to Bedrock, signed, as
 // LiteLLM sends them.
 func TestBedrockExtraHeaders(t *testing.T) {
+	t.Parallel()
 	f := &fakeBedrock{message: `{"id":"msg_1"}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
@@ -533,6 +547,7 @@ func TestBedrockExtraHeaders(t *testing.T) {
 // TestBedrockBrokenStream: as LiteLLM's, the timeout bounds each read of an InvokeModel stream, and a
 // stream that stalls or is cut short ends with the error event of its transport's exception.
 func TestBedrockBrokenStream(t *testing.T) {
+	t.Parallel()
 	start := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`
 	delta := `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`
 	events := []string{start, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`, delta,
@@ -551,6 +566,7 @@ func TestBedrockBrokenStream(t *testing.T) {
 			"reading the provider's response: the connection closed before the response was complete", llm.ReadIncomplete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel() // each case has its own server
 			srv := httptest.NewServer(tt.f)
 			defer srv.Close()
 			d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
