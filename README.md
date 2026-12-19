@@ -94,7 +94,20 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 
 呼び出しのコストを LiteLLM の `completion_cost` と同じ計算で求め、コールバックのログ（StandardLoggingPayload の `response_cost` と `hidden_params.response_cost`）に記録します。さらに、クライアントがヘッダで指定した「コストキー」の単位でコストを集計し、上限を超えた単位の呼び出しを止めます。
 
-- **単価**: LiteLLM v1.113.0（`test/compat` と同じ版）のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **単価**: LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cost/model_prices_gen.json`。OpenAI / Anthropic / Bedrock の行のみ）。取り込むのは LiteLLM の main のコストマップで、どのコミットのものかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。毎日、GitHub Actions（`.github/workflows/cost-map.yml`）が main のコストマップから作り直し、同梱のものと違えば PR を作ります（「開発環境」の「コストマップの更新」）。デプロイメントの `litellm_params` / `model_info` に `input_cost_per_token`・`output_cost_per_token`・`cache_read_input_token_cost` などを書くと、コストマップの代わりにその単価を使います（`litellm_params` 優先）。
+- **コストマップの上書き**: `general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
+
+  ```yaml
+  general_settings:
+    cost_map:
+      gpt-4o:                      # 同梱の行の入力単価だけを置き換える
+        input_cost_per_token: 0.000002
+      my-finetuned-model:          # 同梱に無いモデルを追加する
+        litellm_provider: openai
+        input_cost_per_token: 0.000003
+        output_cost_per_token: 0.000012
+    # cost_map: ./prices.json      # ファイルにしてもよい
+  ```
 - **計算**: モダリティ別のトークン単価（テキスト・音声・画像・動画の入力と出力、推論、モダリティ別のキャッシュ読み取りと明示キャッシュ（`cache_type: ephemeral`）、5 分 / 1 時間 / 30 分 / 12 時間のキャッシュ書き込み。単価の無いモダリティは LiteLLM と同じくテキストの単価で計算）、サービスティア（`priority` / `flex` など。応答が示したティアを優先）、プロンプト長の段階（`_above_200k_tokens` など）、Anthropic の `fast` と地域（`inference_geo`）、Bedrock の地域（`inference_geo`）とデプロイメントの `aws_region_name` のリージョン別単価（`bedrock/us-east-1/...` の行があればそれを使う）、OpenAI のデータレジデンシー（`eu.api.openai.com` など）の割増、Web 検索の回数課金に対応しています。プロバイダが usage に自分でコストを書いてきたとき（`usage.cost`。数値か `total_cost` を持つオブジェクト）は、LiteLLM と同じくその値を使います（デプロイメントが単価を設定しているときを除く）。モデル名はデプロイメントの `base_model`、応答のモデル名（変換なしのとき）、上流のモデル名の順に探します。価格の分からないモデルのコストは 0 です。
 - **割引・マージン**: LiteLLM と同じく `litellm_settings.cost_discount_config`（プロバイダ、または `プロバイダ/モデルのパターン` ごとの割引率）と `cost_margin_config`（プロバイダごと、または `global` のマージン。数値なら率、`{percentage, fixed_amount}` なら率と固定額）を、割引→マージンの順に適用します。集計・ログ・ヘッダのコストは適用後の値です。
 
@@ -109,7 +122,7 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
   ```
 
 - **内訳**: LiteLLM と同じく、価格の分かったストリーミングでない応答には `x-litellm-response-cost`（適用後のコスト）と `x-litellm-response-cost-{original,discount-amount,margin-amount,margin-percent,input,output,cache-read,cache-creation,reasoning,tool-usage}` ヘッダを付けます。ストリームはコストが決まる前にヘッダを送るため、LiteLLM と同じく内訳がすべて `0.0` のヘッダ（`x-litellm-response-cost` 自体は無し）を付け、Responses API では最後のイベント（`response.completed` など）の `usage.cost` にコストを書きます。失敗した呼び出しには `x-litellm-response-cost: 0` を付けます。ログには `cost_breakdown` を記録します（価格の分からない成功はすべて 0、失敗は `null`）。
-- **検証**: LiteLLM をクローンしてビルドし、その `completion_cost` で計算したゴールデン（`pkg/domain/cost/testdata`、217 ケース）とビット単位で一致することをテストしています。生成方法は `pkg/domain/cost/testdata/gen/golden.py` の冒頭にあります。
+- **検証**: LiteLLM の `completion_cost` で計算したゴールデン（`pkg/domain/cost/testdata`、217 ケース）とビット単位で一致することをテストしています。生成方法は `pkg/domain/cost/testdata/gen/golden.py` の冒頭にあります。
 
 #### コストキーのヘッダ
 
@@ -384,6 +397,9 @@ mise run test:db      # 仮想キーとコストの DB のテストを PostgreSQ
 mise run test:queue   # 集計のキューのテストを Redis・MiniStack（SQS / SNS）でも実行（Docker が必要）
 mise run test:compat  # LiteLLM との差分テストと公式 SDK のテスト（Docker が必要）
 mise run test:live    # 無料のモデル（API キー不要）での実通信テストと Codex CLI のテスト、Bedrock のテスト（インターネットと Docker が必要）
+mise run gen:cost        # LiteLLM からコストマップ（model_prices_gen.json）とゴールデン（golden.json）を作り直す（uv とインターネットが必要）
+mise run gen:cost:check  # その 2 つが LiteLLM から作ったものと同じか確かめる（CI でも、関係するファイルを変えた PR で実行）
+mise run gen:cost:update # LiteLLM の main のコストマップが変わっていれば、それに固定し直して作り直す
 ```
 
 GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`queues`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
@@ -403,6 +419,15 @@ GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ�
 - **公式 SDK のテスト**（`test/sdk`）: OpenAI と Anthropic の公式 Python SDK を両方のプロキシに向け、通常の応答・ストリーム・ツール呼び出し・形式の相互変換・エラーを SDK が正しく解釈できるかを確かめます。
 
 分かっている差分は `test/compat/known_test.go`（SDK テストは `test/sdk/conftest.py` の `KNOWN`）に理由付きで列挙しています。新しい差分が出るとテストが失敗し、直った差分が一覧に残っていても失敗します。
+
+### コストマップの更新
+
+`pkg/domain/cost/model_prices_gen.json`（同梱のコストマップ）と `pkg/domain/cost/testdata/golden.json`（ゴールデン）は、`scripts/cost-map.sh` が LiteLLM から作ります。手で編集しないでください。何を元にするかは `pkg/domain/cost/testdata/gen/litellm.env` で固定しています。
+
+- `LITELLM_VERSION`: 価格の計算を移植した LiteLLM の版。ゴールデンはこの版のコード（PyPI の wheel を、`LITELLM_RESOLVED_AT` 時点の依存で入れたもの）で計算します。`test/compat` の LiteLLM のイメージも同じ版です。
+- `LITELLM_COST_MAP_REF` / `LITELLM_COST_MAP_SHA256`: コストマップ（`model_prices_and_context_window.json`）を取る LiteLLM のコミットと、そのファイルの SHA-256。ゴールデンの計算と `test/compat` の LiteLLM（同梱のコストマップの代わりにマウントする）も、このコストマップを使います。
+
+毎日の `cost-map` workflow が `mise run gen:cost:update` を実行し、LiteLLM の main のコストマップから作り直します。同梱の `model_prices_gen.json` かゴールデンと違えば（同梱していないモデルの行だけが変わったときは、ピンも動かしません）、作り直したものを `chore/litellm-cost-map` ブランチに push して PR を作ります（開いた PR があれば更新します）。PR を作るには、リポジトリの設定で GitHub Actions による PR の作成を許可するか、PR を作れるトークンを secret `COST_MAP_TOKEN` に入れてください。既定の `GITHUB_TOKEN` で作った PR では、GitHub は CI を起動しません。そのため workflow の中で `go test ./pkg/domain/cost/...` を実行し、その結果を PR の本文に書きます。`COST_MAP_TOKEN` があれば、通常の PR と同じく CI が走ります。`litellm.env` やゴールデンのケースを変えた PR では、`mise run gen:cost:check` で、ファイルが LiteLLM から作ったものと同じかを確かめます。LiteLLM の版を上げるときは、`LITELLM_VERSION` と `test/compat/harness_test.go` のイメージの digest を一緒に変えます。
 
 ### 実モデルでの検証
 

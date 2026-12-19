@@ -1,0 +1,122 @@
+name: cost-map
+
+# package cost's model cost map (model_prices_gen.json) and golden cases (golden.json) are generated
+# from LiteLLM as pkg/domain/cost/testdata/gen/litellm.env pins it (scripts/cost-map.sh):
+#   - a pull request that changes them, or what makes them, is checked against what LiteLLM generates;
+#   - daily, the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
+#     package cost generates.
+on:
+  pull_request:
+    paths:
+      - pkg/domain/cost/model_prices_gen.json
+      - pkg/domain/cost/testdata/golden.json
+      - pkg/domain/cost/testdata/gen/**
+      - scripts/cost-map.sh
+      - .github/workflows/cost-map.yml
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cost-map-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          cache: true
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/meteor-llm/litellm
+          key: litellm-${{ hashFiles('pkg/domain/cost/testdata/gen/litellm.env') }}
+          restore-keys: litellm-
+      - run: mise run gen:cost:check
+
+  # The pull request is made with COST_MAP_TOKEN when the repository has that secret (a token that
+  # may push and open pull requests): then its CI runs as any other's. GitHub starts no workflow for
+  # a pull request the default GITHUB_TOKEN makes (and the repository must let GitHub Actions create
+  # pull requests), so package cost's tests run here and the pull request tells their outcome.
+  update:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/litellm-cost-map
+      GH_TOKEN: ${{ secrets.COST_MAP_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.COST_MAP_TOKEN || github.token }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: true
+          cache: true
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/meteor-llm/litellm
+          key: litellm-${{ hashFiles('pkg/domain/cost/testdata/gen/litellm.env') }}-${{ github.run_id }}
+          restore-keys: litellm-
+      - run: mise run gen:cost:update
+      - id: changed
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+            . pkg/domain/cost/testdata/gen/litellm.env
+            echo "ref=$LITELLM_COST_MAP_REF" >>"$GITHUB_OUTPUT"
+          fi
+      - id: test
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          if mise exec -- go test -count=1 ./pkg/domain/cost/... >test.log 2>&1; then
+            echo "outcome=passed" >>"$GITHUB_OUTPUT"
+          else
+            echo "outcome=failed" >>"$GITHUB_OUTPUT"
+          fi
+          cat test.log
+      - if: steps.changed.outputs.changed == 'true'
+        env:
+          REF: ${{ steps.changed.outputs.ref }}
+          OUTCOME: ${{ steps.test.outputs.outcome }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          short=${REF:0:12}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add pkg/domain/cost
+          git commit -q -m "chore: update the model cost map to LiteLLM $short"
+          # the branch is this workflow's own: each run replaces it with the latest cost map
+          git push -f origin "$BRANCH"
+          title="chore: update the model cost map to LiteLLM $short"
+          body=$(printf '%s\n' \
+            "LiteLLM の main（[\`$short\`](https://github.com/BerriAI/litellm/blob/$REF/model_prices_and_context_window.json)）のモデルコストマップを取り込み、\`model_prices_gen.json\` と \`golden.json\` を作り直しました（\`mise run gen:cost:update\`）。" \
+            "" \
+            "- 価格の計算は \`pkg/domain/cost/testdata/gen/litellm.env\` の LiteLLM の版のままです。" \
+            "- \`go test ./pkg/domain/cost/...\`: **$OUTCOME**（この workflow の実行で確認）" \
+            "" \
+            "毎日の workflow（\`.github/workflows/cost-map.yml\`）が作った PR です。")
+          number=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open" --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$number" -f title="$title" -f body="$body" >/dev/null
+            echo "updated #$number"
+          else
+            gh api "repos/$REPO/pulls" -f title="$title" -f body="$body" -f head="$BRANCH" -f base="$BASE" --jq '"opened #\(.number)"'
+          fi
