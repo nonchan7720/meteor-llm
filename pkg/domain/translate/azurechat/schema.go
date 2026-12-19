@@ -86,7 +86,11 @@ func dropNonPythonRegex(node map[string]any) map[string]any {
 		out[key] = value
 		if m, ok := jsonvalue.Object(value); ok && slices.Contains(subschemaMapKeywords, key) {
 			kept := make(map[string]any, len(m))
-			for name, sub := range m {
+			// LiteLLM goes through the names in the order the schema gives them, which a decoded
+			// object no longer has: in the order of the names, so that the patterns dropped make the
+			// same anyOf on every call
+			for _, name := range jsonvalue.SortedKeys(m) {
+				sub := m[name]
 				if s, ok := jsonvalue.Object(sub); ok {
 					sub = dropNonPythonRegex(s)
 				}
