@@ -403,7 +403,7 @@ mise run gen:cost:check  # その 2 つが LiteLLM から作ったものと同�
 mise run gen:cost:update # LiteLLM の main のコストマップが変わっていれば、それに固定し直して作り直す
 ```
 
-draft の PR では CI を実行しません（PR タイトルの検査と `cost-map` の確認も含みます）。ジョブは skip になり、必須チェックでは成功として扱われます。ready for review にした時点で全部のジョブが走り、それ以降は push のたびに走ります。draft の間は、push の前に手元で `mise run ci` などを実行してください。
+CI は draft の PR でも、push のたびに全部のジョブを実行します（PR タイトルの検査と `cost-map` の確認も含みます）。
 
 Go のビルドとテストのキャッシュ、モジュール、golangci-lint のキャッシュは、main で実行した `ci` ジョブ（push か、Actions の画面からの手動実行）が保存し、PR の各ジョブはそれを読みます。変わっていないパッケージは、コンパイルも lint もし直しません。テストの結果も再利用します（`go test` の `(cached)`）。
 

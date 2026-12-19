@@ -6,9 +6,9 @@ name: cost-map
 #   - weekly (Mondays), the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
 #     package cost generates.
 on:
-  # a draft is not checked (see ci.yml): it is when it is marked ready for review
+  # a draft is checked too
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
     paths:
       - pkg/domain/cost/model_prices_gen.json
       - pkg/domain/cost/testdata/golden.json
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
