@@ -14,6 +14,7 @@ import (
 // TestBrokenStreamFailure: a broken ConverseStream ends with the status LiteLLM answers it with, and a
 // message the logs group as LiteLLM's.
 func TestBrokenStreamFailure(t *testing.T) {
+	t.Parallel()
 	ct := "application/vnd.amazon.eventstream"
 	rid := "req-1"
 	for _, tt := range []struct {
@@ -50,6 +51,7 @@ func TestBrokenStreamFailure(t *testing.T) {
 // The logs group each broken stream as LiteLLM's message for it: only the status and message reach
 // them from a stream's failure event.
 func TestBrokenStreamFailureIsLoggedAsLiteLLMs(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		b              converse.BrokenStream
 		class, litellm string

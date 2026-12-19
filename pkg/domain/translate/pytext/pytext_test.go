@@ -9,6 +9,7 @@ import (
 
 // Each function writes what CPython writes for the same value.
 func TestPythonText(t *testing.T) {
+	t.Parallel()
 	obj := map[string]any{"b": []any{true, nil, "it's"}, "a": json.Number("1")}
 	for _, tc := range []struct{ got, want string }{
 		{pytext.Str("x"), "x"},
@@ -38,6 +39,7 @@ func TestPythonText(t *testing.T) {
 
 // TestOrjsonFloat checks against what orjson 3 writes for these floats.
 func TestOrjsonFloat(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		want string
 		f    float64

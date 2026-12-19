@@ -9,6 +9,7 @@ import (
 )
 
 func TestRegistry(t *testing.T) {
+	t.Parallel()
 	r := registry.New[func() int]("widget")
 	r.Register(func() int { return 1 }, "b", "a")
 	r.Register(func() int { return 2 }, "c")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestBindingOf(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		metadata map[string]any
@@ -52,6 +53,7 @@ func TestBindingOf(t *testing.T) {
 }
 
 func TestBindingApply(t *testing.T) {
+	t.Parallel()
 	team := spend.Scope{Key: "team", Value: "t1"}
 	session := spend.Scope{Key: "session", Value: "s1"}
 	project := spend.Scope{Key: "project", Value: "a"}

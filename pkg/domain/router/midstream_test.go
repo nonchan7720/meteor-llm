@@ -36,6 +36,7 @@ func (a *attempting) attempt(errs ...error) router.Attempt {
 // An attempt knows whether a retry or a fallback could still take over if it fails, and how the
 // router would answer if it serves the call.
 func TestAttemptingRecoverable(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.DisableCooldowns = true
 	s.Fallbacks = list(t, `[{"a": ["b"]}]`)
@@ -66,6 +67,7 @@ func TestAttemptingRecoverable(t *testing.T) {
 // Nothing takes over a call with no retries and no fallbacks; a request's own list of groups
 // always may (as LiteLLM's stream policy reads a client-side list).
 func TestAttemptingNothingLeft(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{dep("a", "a1"), dep("b", "b1")}, router.DefaultSettings())
 	a := &attempting{}
 	_, _ = r.Run(context.Background(), router.Call{Group: "a", NumRetries: new(0)}, a.attempt())
@@ -89,6 +91,7 @@ func TestAttemptingNothingLeft(t *testing.T) {
 // deployment counts the failure, the group's own retries do not run again, and the walk goes on
 // past the targets it already tried.
 func TestFallBackAfterServed(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `[{"a": ["b", "c"]}]`)
 	r, _ := newRouter(t, []llm.Deployment{dep("a", "a1"), dep("a", "a2"), dep("b", "b1"), dep("c", "c1")}, s)
@@ -124,6 +127,7 @@ func TestFallBackAfterServed(t *testing.T) {
 
 // Without a fallback, the failure that cut the response is returned.
 func TestFallBackNowhere(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{dep("a", "a1")}, router.DefaultSettings())
 	res, err := r.Run(context.Background(), router.Call{Group: "a"}, (&script{}).attempt)
 	if err != nil {

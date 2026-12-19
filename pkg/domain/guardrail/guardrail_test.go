@@ -9,6 +9,7 @@ import (
 )
 
 func TestNewMode(t *testing.T) {
+	t.Parallel()
 	m, err := guardrail.NewMode([]string{"pre_call", " post_call"})
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +23,7 @@ func TestNewMode(t *testing.T) {
 }
 
 func TestShouldRun(t *testing.T) {
+	t.Parallel()
 	newReq := func(body, meta map[string]any) *hook.Request {
 		return &hook.Request{CallType: hook.CallTypeResponses, Body: body, Metadata: meta}
 	}
@@ -127,6 +129,7 @@ func TestShouldRun(t *testing.T) {
 }
 
 func TestDynamicRequestBodyParams(t *testing.T) {
+	t.Parallel()
 	base := guardrail.Base{Name: "g"}
 	req := &hook.Request{Body: map[string]any{}, Metadata: map[string]any{"guardrails": []any{
 		"other",
@@ -142,6 +145,7 @@ func TestDynamicRequestBodyParams(t *testing.T) {
 }
 
 func TestValidateSupportedEventHooks(t *testing.T) {
+	t.Parallel()
 	b := guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.LoggingOnly}}
 	if err := b.Validate([]guardrail.EventHook{guardrail.PreCall, guardrail.PostCall}); err == nil {
 		t.Fatal("expected an error for an unsupported mode")

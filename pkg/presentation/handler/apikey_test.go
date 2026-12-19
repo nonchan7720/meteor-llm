@@ -10,6 +10,7 @@ import (
 )
 
 func TestCredential(t *testing.T) {
+	t.Parallel()
 	// LiteLLM's get_api_key: the headers in its order, and its reading of Authorization
 	for _, tt := range []struct {
 		headers map[string]string
@@ -50,6 +51,7 @@ func TestCredential(t *testing.T) {
 }
 
 func TestCredentialEmptyHeaders(t *testing.T) {
+	t.Parallel()
 	// FastAPI's APIKeyHeader reads an empty header as none
 	for _, h := range []string{"x-litellm-api-key", "Authorization", "API-Key", "x-api-key"} {
 		r := httptest.NewRequest("POST", "/", nil)

@@ -45,10 +45,12 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 			}
 			for i, st := range sc.steps {
 				time.Sleep(st.wait)
-				snaps := map[*proxy]map[string]any{}
-				for _, p := range []*proxy{litellmDB, meteorDB} {
+				want, got := onBoth(litellmDB, meteorDB, func(p *proxy) map[string]any {
 					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, placeholders: placeholders(vars[p])}
 					snap := snapshot(t, p, c)
+					if snap == nil {
+						return nil
+					}
 					// a key a step makes is named by the step: what it is differs by proxy
 					if key, _ := lookup(snap, "body", "key").(string); strings.HasPrefix(key, "sk-") && key != gjsonKey(st.req.Body) {
 						name := st.capture
@@ -58,9 +60,12 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 						vars[p][name] = key
 						snap = replaceValues(snap, placeholders(vars[p]))
 					}
-					snaps[p] = maskTimes(snap)
+					return maskTimes(snap)
+				})
+				if want == nil || got == nil {
+					return
 				}
-				diffs := allowed(diffJSON("$", snaps[litellmDB], snaps[meteorDB]), st.allow)
+				diffs := allowed(diffJSON("$", want, got), st.allow)
 				diffs = allowedKnown(t.Name(), diffs)
 				if len(diffs) > 0 {
 					t.Errorf("%s: %d differences (litellm vs meteor-llm):\n%s", st.name, len(diffs), strings.Join(diffs, "\n"))
@@ -200,6 +205,7 @@ func refused(s keyStep) keyStep {
 }
 
 func TestKeys(t *testing.T) {
+	inLane(t, &keysLane)
 	// LiteLLM refuses a key whose team it does not have (meteor-llm has no teams; known_test.go):
 	// only generate/team has one
 	alice := fmt.Sprintf(`{"key":%q,"key_alias":"alice","user_id":"u-alice","metadata":{"env":"prod","n":1}}`, keyAlice)

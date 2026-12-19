@@ -10,6 +10,7 @@ import (
 )
 
 func TestRouterSettings(t *testing.T) {
+	t.Parallel()
 	cfg := load(t, `
 model_list:
   - model_name: g
@@ -71,6 +72,7 @@ router_settings:
 }
 
 func TestRouterSettingsDefaults(t *testing.T) {
+	t.Parallel()
 	cfg := load(t, "model_list: []\nrouter_settings: {cooldown_time: 0}\n")
 	s, err := cfg.Router()
 	if err != nil || s.NumRetries != 2 || s.MaxFallbacks != 5 || s.AllowedFails != 3 || s.AllowedFailsSet || s.CooldownTime != 5*time.Second {
@@ -81,6 +83,7 @@ func TestRouterSettingsDefaults(t *testing.T) {
 // default_fallbacks replace a "*" entry, as LiteLLM folds them into fallbacks; litellm_settings
 // lend allowed_fails and the error fallbacks, but only the router's allowed_fails counts failures.
 func TestRouterSettingsFromLiteLLMSettings(t *testing.T) {
+	t.Parallel()
 	cfg := load(t, `
 model_list: []
 litellm_settings:
@@ -112,6 +115,7 @@ router_settings:
 
 // routing_strategy_args are read as LiteLLM's RoutingArgs, ignoring the keys they do not have.
 func TestRoutingStrategyArgs(t *testing.T) {
+	t.Parallel()
 	cfg := load(t, `
 model_list: []
 router_settings:
@@ -138,6 +142,7 @@ router_settings:
 }
 
 func TestRouterSettingsErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ yaml, want string }{
 		{"router_settings: {retry_policy: {Bogus: 1}}", "not a retry policy field"},
 		{"router_settings: {fallbacks: [{g: x}]}", "expected a list"},
@@ -167,6 +172,7 @@ func load(t *testing.T, body string) *config.Config {
 // A deployment's limit of calls in flight is LiteLLM's: max_parallel_requests, else litellm_params'
 // rpm, else its tpm as tpm/1000*6 (at least 1); model_info's rpm and tpm do not count.
 func TestMaxParallelRequestsFromParams(t *testing.T) {
+	t.Parallel()
 	cfg := load(t, `
 model_list:
   - {model_name: g, litellm_params: {model: openai/a, max_parallel_requests: 3, rpm: 10}}

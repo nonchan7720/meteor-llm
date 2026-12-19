@@ -9,6 +9,7 @@ import (
 )
 
 func TestCostAdjustmentsKeepTheirOrder(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`litellm_settings:
   cost_discount_config:
     openai/gpt-5*: 0.1

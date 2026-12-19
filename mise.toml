@@ -53,7 +53,7 @@ env = { METEOR_TEST_REDIS_URL = "redis://127.0.0.1:56379" }
 
 [tasks."test:compat"]
 description = "Compare meteor-llm with LiteLLM's container image and run the official SDKs against both (needs Docker)"
-run = "go test -tags compat -count=1 -timeout 20m ./test/compat/"
+run = "go test -tags compat -count=1 -timeout 20m -parallel 16 ./test/compat/"
 
 [tasks."test:live"]
 description = "Send the Responses and Messages APIs through meteor-llm to free models with no API key (freellmpool), also from the Codex CLI, and to Bedrock on MiniStack (needs the internet and Docker)"

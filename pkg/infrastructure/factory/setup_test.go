@@ -18,6 +18,7 @@ func (r *recorder) LogSuccessEvent(context.Context, *callback.LogEvent) error { 
 func (r *recorder) LogFailureEvent(context.Context, *callback.LogEvent) error { return nil }
 
 func TestGuardrails(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 guardrails:
   - guardrail_name: b
@@ -41,6 +42,7 @@ guardrails:
 }
 
 func TestCallbacks(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 litellm_settings:
   callbacks: [rec]
@@ -73,6 +75,7 @@ callback_settings:
 }
 
 func TestCallbackSettings(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`
 litellm_settings:
   callbacks: [s3_v2, generic_api, my_hook]

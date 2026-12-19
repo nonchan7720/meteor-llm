@@ -144,6 +144,7 @@ func streamMarshal(t *testing.T, v any) string {
 var streamMessageID = regexp.MustCompile(`^msg_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func TestMessagesBridgeStreamMessageStartEmittedExactlyOnce(t *testing.T) {
+	t.Parallel()
 	// TestMessageStartEmittedExactlyOnce, TestProcessEventResponseCreatedGuard
 	events := streamDrain(t,
 		`{"type": "response.created"}`,
@@ -171,6 +172,7 @@ func TestMessagesBridgeStreamMessageStartEmittedExactlyOnce(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamMessageIDsDiffer(t *testing.T) {
+	t.Parallel()
 	first := streamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
 	second := streamDrain(t, `{"type": "response.created"}`)[0].data["message"].(map[string]any)["id"]
 	if first == second {
@@ -202,6 +204,7 @@ func streamGptTurn(t *testing.T, deltas []string, encrypted any) []string {
 }
 
 func TestMessagesBridgeStreamReasoningWithoutSummaryText(t *testing.T) {
+	t.Parallel()
 	t.Run("no summary emits no thinking block", func(t *testing.T) {
 		events := streamDrain(t, streamGptTurn(t, nil, nil)...)
 		streamSameShape(t, events[1:], "content_block_start 0", "content_block_delta 0", "content_block_stop 0",
@@ -246,6 +249,7 @@ func TestMessagesBridgeStreamReasoningWithoutSummaryText(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
+	t.Parallel()
 	t.Run("reasoning text deltas become one closed thinking block", func(t *testing.T) {
 		events := streamDrain(t,
 			`{"type": "response.created"}`,
@@ -290,6 +294,7 @@ func TestMessagesBridgeStreamRawReasoningTextIsThinking(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamEncryptedReasoningIsStreamedForReplay(t *testing.T) {
+	t.Parallel()
 	signature := "litellm_encrypted_reasoning:" + encryptedReasoning
 	t.Run("encrypted content is the signature streamed before the block closes", func(t *testing.T) {
 		events := streamDrain(t, streamGptTurn(t, []string{"Weighing options"}, encryptedReasoning)...)
@@ -336,6 +341,7 @@ var streamChatCompletionsToolTurn = []string{
 }
 
 func TestMessagesBridgeStreamToolUseBlockClosedExactlyOnce(t *testing.T) {
+	t.Parallel()
 	events := streamDrain(t, streamChatCompletionsToolTurn...)
 	streamSameShape(t, events, "message_start", "content_block_start 0", "content_block_delta 0",
 		"content_block_delta 0", "content_block_stop 0", "message_delta", "message_stop")
@@ -346,6 +352,7 @@ func TestMessagesBridgeStreamToolUseBlockClosedExactlyOnce(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamTextDeltaWithoutOutputItemAdded(t *testing.T) {
+	t.Parallel()
 	t.Run("a content_block_start is synthesized before the delta", func(t *testing.T) {
 		events := streamProcess(t,
 			`{"type": "response.output_text.delta", "item_id": "i1", "delta": "Hel"}`,
@@ -376,6 +383,7 @@ func TestMessagesBridgeStreamTextDeltaWithoutOutputItemAdded(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamCompletedUsageCarriesCacheTokens(t *testing.T) {
+	t.Parallel()
 	events := streamProcess(t, `{"type": "response.completed", "response": {"status": "completed", "output": [],
 	  "usage": {"input_tokens": 4017, "input_tokens_details": {"cached_tokens": 4004, "cache_write_tokens": 10},
 	    "output_tokens": 5, "total_tokens": 4022}}}`)
@@ -386,6 +394,7 @@ func TestMessagesBridgeStreamCompletedUsageCarriesCacheTokens(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamRefusal(t *testing.T) {
+	t.Parallel()
 	t.Run("refusal deltas stream as text and stop with refusal details", func(t *testing.T) {
 		events := streamProcess(t,
 			`{"type": "response.created"}`,
@@ -424,6 +433,7 @@ func TestMessagesBridgeStreamRefusal(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamStopReason(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, response, want string }{
 		{"function call", `{"status": "completed", "output": [{"type": "function_call", "call_id": "c"}]}`, "tool_use"},
 		{"text", `{"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}]}`, "end_turn"},
@@ -439,6 +449,7 @@ func TestMessagesBridgeStreamStopReason(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamUpstreamFailureEndsWithErrorEvent(t *testing.T) {
+	t.Parallel()
 	t.Run("response.failed emits an error event and ends the stream", func(t *testing.T) {
 		events := streamDrain(t,
 			`{"type": "response.created"}`,
@@ -475,6 +486,7 @@ func TestMessagesBridgeStreamUpstreamFailureEndsWithErrorEvent(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamLastEvent(t *testing.T) {
+	t.Parallel()
 	// test_a_for_loop_gets_the_events_an_async_caller_gets, its cases a Go stream can be fed
 	text := []string{
 		`{"type": "response.created"}`,
@@ -559,6 +571,7 @@ func streamOneEmptyDelta(string) []string { return []string{""} }
 func streamHalves(s string) []string      { return []string{s[:len(s)/2], s[len(s)/2:]} }
 
 func TestMessagesBridgeStreamEachParallelToolUseStreamsItsArgumentsOnce(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		shape streamToolCallShape
@@ -631,6 +644,7 @@ func streamBlocks(events []streamEvent) []string {
 }
 
 func TestMessagesBridgeStreamThinkingWithoutItemIDIsSentOnceWhenItsWholeItemFollows(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, streamed string
 		parts          []string
@@ -660,6 +674,7 @@ func TestMessagesBridgeStreamThinkingWithoutItemIDIsSentOnceWhenItsWholeItemFoll
 }
 
 func TestMessagesBridgeStreamWholeReasoningItemNotContinuingTheDeltasIsSentWhole(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, deltaType, streamed, whole string }{
 		{"summary_of_raw_reasoning_the_client_already_has", "response.reasoning_text.delta",
 			"Foxes like rivers, so the river story fits.", "Weighing which fox story fits best."},
@@ -678,6 +693,7 @@ func TestMessagesBridgeStreamWholeReasoningItemNotContinuingTheDeltasIsSentWhole
 }
 
 func TestMessagesBridgeStreamWholeReasoningItemIsRelayedAsThinking(t *testing.T) {
+	t.Parallel()
 	// test_a_whole_reasoning_item_from_the_mcp_tool_loop_is_relayed_as_thinking_and_billed_on_disconnect
 	events := streamProcess(t,
 		`{"type": "response.created", "sequence_number": 0, "response": {"id": "resp_tools", "status": "in_progress", "output": []}}`,
@@ -688,6 +704,7 @@ func TestMessagesBridgeStreamWholeReasoningItemIsRelayedAsThinking(t *testing.T)
 }
 
 func TestMessagesBridgeStreamMcpCallStreamsAsItsToolUseAndResultBlocks(t *testing.T) {
+	t.Parallel()
 	call := `{"type": "mcp_call", "id": "mcp_0abc", "server_label": "docs", "name": "read_wiki_structure",
 	  "arguments": "{\"repoName\": \"BerriAI/litellm\"}", "output": "1 Overview", "error": null}`
 	added := `{"type": "mcp_call", "id": "mcp_0abc", "server_label": "docs", "name": "read_wiki_structure",
@@ -713,6 +730,7 @@ func TestMessagesBridgeStreamMcpCallStreamsAsItsToolUseAndResultBlocks(t *testin
 }
 
 func TestMessagesBridgeStreamSearchCallIsNotAToolUseWithoutAClientSearchTool(t *testing.T) {
+	t.Parallel()
 	// TestClientToolSearchStream.test_search_call_is_not_a_tool_use_without_a_client_search_tool
 	done := `{"type": "tool_search_call", "id": "tsc_1", "call_id": "call_search", "execution": "client",
 	  "arguments": {"query": "weather forecast"}, "status": "completed"}`
@@ -727,6 +745,7 @@ func TestMessagesBridgeStreamSearchCallIsNotAToolUseWithoutAClientSearchTool(t *
 }
 
 func TestMessagesBridgeStreamHandlerSSEBody(t *testing.T) {
+	t.Parallel()
 	// test_responses_adapters_handler.py's RESPONSES_SSE_BODY, as the handler streams it
 	s := messagesbridge.NewMessagesStream(request(t, `{"stream": true}`), "gpt-5.6-luna")
 	var events []streamEvent
@@ -762,6 +781,7 @@ func TestMessagesBridgeStreamHandlerSSEBody(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamRejectsDataThatIsNotJSON(t *testing.T) {
+	t.Parallel()
 	s := messagesbridge.NewMessagesStream(nil, "m")
 	if err := s.Event("response.output_text.delta", []byte(`{"type": "response.output_text.delta", `), func(string, []byte) {}); err == nil {
 		t.Error("no error for data that is not JSON")
@@ -769,6 +789,7 @@ func TestMessagesBridgeStreamRejectsDataThatIsNotJSON(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamIgnoresDataThatIsNotAnObject(t *testing.T) {
+	t.Parallel()
 	// LiteLLM's iterator sends message_start before it reads the upstream, whatever comes.
 	var names []string
 	s := messagesbridge.NewMessagesStream(nil, "m")
@@ -783,6 +804,7 @@ func TestMessagesBridgeStreamIgnoresDataThatIsNotAnObject(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamErrorEvent(t *testing.T) {
+	t.Parallel()
 	// The Responses API's error event, which LiteLLM's Responses stream raises on (_error_event_error_object):
 	// its nested error, or its own message, code and param.
 	for _, tc := range []struct{ name, event, want string }{
@@ -805,6 +827,7 @@ func TestMessagesBridgeStreamErrorEvent(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamFailureStatus(t *testing.T) {
+	t.Parallel()
 	// _status_code_for_error_fields: the code, then the type, mapped to an HTTP status and that to Anthropic's type.
 	for _, tc := range []struct{ code, errType, want string }{
 		{`"rate_limit_exceeded"`, `null`, "rate_limit_error"},
@@ -831,6 +854,7 @@ func TestMessagesBridgeStreamFailureStatus(t *testing.T) {
 }
 
 func TestMessagesBridgeStreamFailureMessage(t *testing.T) {
+	t.Parallel()
 	// tests/unit/anthropic_interface/exceptions/test_exception_mapping_utils.py: transform_to_anthropic_error
 	threadNotFound := `{"type": "error", "error": {"type": "not_found_error", "message": "No thread state was found for the requested ` +
 		"`previous_message_id`" + `.", "details": {"error_code": "thread_not_found"}}, "request_id": "req_upstream"}`

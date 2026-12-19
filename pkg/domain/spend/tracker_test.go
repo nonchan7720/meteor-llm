@@ -26,6 +26,7 @@ func newTracker(t *testing.T, repo spend.Repository, opts ...spend.TrackerOption
 }
 
 func TestTrackerChecksBudgets(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repo := spend.NewMemory()
 	must(t, set(repo, spend.Limit{Key: "project", MaxBudget: 1}))
@@ -77,6 +78,7 @@ func TestTrackerChecksBudgets(t *testing.T) {
 }
 
 func TestTrackerResetsWithTheBudgetDuration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	now := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	var clock atomic.Pointer[time.Time]
@@ -119,6 +121,7 @@ func (f *failing) Apply(ctx context.Context, b spend.Tally) error {
 }
 
 func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 1}))
@@ -146,6 +149,7 @@ func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
 }
 
 func TestTrackerWritesOnItsOwn(t *testing.T) {
+	t.Parallel()
 	mem := spend.NewMemory()
 	tr := spend.NewTracker(mem, spend.WithFlushInterval(10*time.Millisecond), spend.WithLogger(quiet))
 	defer func() { _ = tr.Close(context.Background()) }()
@@ -163,6 +167,7 @@ func TestTrackerWritesOnItsOwn(t *testing.T) {
 }
 
 func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	now := time.Now()
@@ -194,6 +199,7 @@ func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
 
 // Past the pending bound, the oldest calls are dropped: the batches not published first.
 func TestTrackerBoundsWhatItKeeps(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	q := newChanQueue()
 	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q), spend.WithMaxPending(3))
@@ -293,6 +299,7 @@ func (c *committing) Apply(ctx context.Context, b spend.Tally) error {
 
 // A check does not wait for a write in flight, and sees it once it lands.
 func TestTrackerDoesNotWaitForAWrite(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	a := []spend.Scope{{Key: "project", Value: "a"}}

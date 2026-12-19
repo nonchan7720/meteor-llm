@@ -14,6 +14,7 @@ func discounts(rules ...any) Adjustments {
 }
 
 func TestDiscountResolvesExactThenMostLiteralGlobThenProvider(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		rules Adjustments
@@ -51,6 +52,7 @@ func TestDiscountResolvesExactThenMostLiteralGlobThenProvider(t *testing.T) {
 }
 
 func TestLiteralLengthCountsPlainCharacters(t *testing.T) {
+	t.Parallel()
 	for pattern, want := range map[string]int{
 		"claude-*": 7, "claude-?": 7, "[ab]c": 1, "[!a]c": 1, "[]a]c": 1, "[abc": 4,
 	} {
@@ -61,6 +63,7 @@ func TestLiteralLengthCountsPlainCharacters(t *testing.T) {
 }
 
 func TestFnmatch(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, pattern string
 		want          bool
@@ -89,6 +92,7 @@ func TestFnmatch(t *testing.T) {
 }
 
 func TestMarginAddsItsPercentAndFixedAmount(t *testing.T) {
+	t.Parallel()
 	ptr := func(f float64) *float64 { return &f }
 	for _, c := range []struct {
 		name                 string
@@ -118,6 +122,7 @@ func TestMarginAddsItsPercentAndFixedAmount(t *testing.T) {
 }
 
 func TestMarginAppliesToTheDiscountedCost(t *testing.T) {
+	t.Parallel()
 	half := 0.1
 	a := discounts("anthropic", 0.5)
 	a.Margins = []Margin{{Key: "global", Percentage: &half}}

@@ -30,6 +30,7 @@ func leastBusy() router.Settings {
 
 // With no call in flight, least-busy picks the group's first deployment, whatever the dice say.
 func TestLeastBusyPicksTheFirstIdle(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, leastBusy())
 	c.random = 0.99
 	for range 3 {
@@ -43,6 +44,7 @@ func TestLeastBusyPicksTheFirstIdle(t *testing.T) {
 
 // A deployment with calls in flight is passed over for one with fewer; a tie goes to the first.
 func TestLeastBusyPassesOverTheBusy(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, leastBusy())
 	var picked []string
 	var first router.Result
@@ -64,6 +66,7 @@ func TestLeastBusyPassesOverTheBusy(t *testing.T) {
 
 // A failed attempt is no longer in flight: its retry may pick the same deployment.
 func TestLeastBusyFailedAttemptIsDone(t *testing.T) {
+	t.Parallel()
 	s := leastBusy()
 	s.DisableCooldowns = true
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
@@ -78,6 +81,7 @@ func TestLeastBusyFailedAttemptIsDone(t *testing.T) {
 
 // A request may name the strategy, among those LiteLLM lets a request override.
 func TestRequestStrategy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, strategy string
 		want           string
@@ -110,6 +114,7 @@ func limited(group, id string, limit int) llm.Deployment {
 // A deployment with all its max_parallel_requests slots in use refuses the call with a 429 at once;
 // the refusal does not cool it down.
 func TestMaxParallelRequests(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{limited("g", "a", 1)}, router.DefaultSettings())
 	first := served(t, r, router.Call{Group: "g"})
 	sc := &script{}
@@ -129,6 +134,7 @@ func TestMaxParallelRequests(t *testing.T) {
 
 // A full deployment's 429 is retried as any rate limit: at once, picking again from the group.
 func TestMaxParallelRequestsRetry(t *testing.T) {
+	t.Parallel()
 	draws := []float64{0, 0, 0.99}
 	r, err := router.New([]llm.Deployment{limited("g", "a", 1), dep("g", "b")}, router.DefaultSettings(),
 		router.WithRandom(func() float64 { d := draws[0]; draws = draws[1:]; return d }),
@@ -152,6 +158,7 @@ func TestMaxParallelRequestsRetry(t *testing.T) {
 // The limit of a deployment without its own is the router's default_max_parallel_requests; 0 is no
 // limit, and a negative one refuses every call.
 func TestMaxParallelRequestsLimit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		own      *int
@@ -184,6 +191,7 @@ func TestMaxParallelRequestsLimit(t *testing.T) {
 // Least-busy counts a pick a full deployment refused as busy for the rest of the call, so the retry
 // goes to the deployment with room; the refusal does not cool the full deployment down.
 func TestLeastBusyRetriesAFullDeploymentElsewhere(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{limited("g", "a", 1), dep("g", "b")}, leastBusy())
 	first, second := served(t, r, router.Call{Group: "g"}), served(t, r, router.Call{Group: "g"})
 	sc := &script{}
@@ -204,6 +212,7 @@ func TestLeastBusyRetriesAFullDeploymentElsewhere(t *testing.T) {
 
 // An attempt that panics ends the call on its deployment all the same.
 func TestPanicEndsTheCall(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{limited("g", "a", 1)}, router.DefaultSettings())
 	func() {
 		defer func() { _ = recover() }()

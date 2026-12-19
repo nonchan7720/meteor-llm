@@ -58,7 +58,7 @@ func newCostEnvPricing(t *testing.T, gs []guardrail.Guardrail, p cost.Pricer, op
 	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithPricer(p),
 		spend.WithLogger(slog.New(slog.DiscardHandler)))
 	t.Cleanup(func() { _ = tracker.Close(context.Background()) })
-	r, err := router.New(pricedDeployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }))
+	r, err := router.New(pricedDeployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +104,7 @@ var (
 )
 
 func TestCallCostIsLoggedAndCounted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, model, answered string
 		want                  float64
@@ -142,6 +143,7 @@ func TestCallCostIsLoggedAndCounted(t *testing.T) {
 // TestCostIsAdjustedAndItemized discounts and marks up the cost as litellm_settings say, answers
 // with LiteLLM's cost headers and logs its breakdown; the scopes count the adjusted cost.
 func TestCostIsAdjustedAndItemized(t *testing.T) {
+	t.Parallel()
 	margin := 0.1
 	adjustments := cost.Adjustments{
 		Discounts: []cost.Discount{{Key: "openai", Fraction: 0.5}},
@@ -190,6 +192,7 @@ func TestCostIsAdjustedAndItemized(t *testing.T) {
 }
 
 func TestCallWithoutCostHeadersCountsNowhere(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","output":[],"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`)
 	if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi"}`, nil, httptest.NewRecorder()); err != nil {
@@ -205,6 +208,7 @@ func TestCallWithoutCostHeadersCountsNowhere(t *testing.T) {
 }
 
 func TestBudgetExceededRefusesTheCall(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	if _, err := e.repo.SetLimit(t.Context(), spend.Limit{Key: "session", MaxBudget: 0.01}); err != nil {
 		t.Fatal(err)
@@ -244,6 +248,7 @@ func TestBudgetExceededRefusesTheCall(t *testing.T) {
 }
 
 func TestCostKeyWithoutValueIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	h := costHeader()
 	h.Del("X-Meteor-Cost-Session")
@@ -271,6 +276,7 @@ func (b *readCounter) Close() error { b.closed = true; return nil }
 // A client that leaves a stream does not stop the provider, which bills the whole answer: the rest of
 // the stream is read, and its cost counted.
 func TestClientGoneStreamIsReadToTheEnd(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	body := &readCounter{r: strings.NewReader(anthropicStream)}
 	e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -300,6 +306,7 @@ func TestClientGoneStreamIsReadToTheEnd(t *testing.T) {
 
 // A client that leaves before the answer does not cancel the call: the answer is read and counted.
 func TestClientGoneBeforeTheAnswerIsCounted(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	e.gw.reply = func(upstream context.Context, _ llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -321,6 +328,7 @@ func TestClientGoneBeforeTheAnswerIsCounted(t *testing.T) {
 // LiteLLM does; a stream sends no cost header (its cost is not known when its header goes out), and
 // the log prices the response as the provider sent it.
 func TestResponsesStreamEndsWithItsCost(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	stream := "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"status\":\"in_progress\",\"output\":[]}}\n\n" +
 		"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"item_id\":\"m\",\"output_index\":0,\"content_index\":0,\"delta\":\"hi\"}\n\n" +
@@ -354,6 +362,7 @@ func TestResponsesStreamEndsWithItsCost(t *testing.T) {
 }
 
 func TestUnpricedCallLogsAZeroBreakdown(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"no-such-model","output":[],`+
 		`"usage":{"input_tokens":10,"output_tokens":1,"total_tokens":11}}`)
@@ -372,6 +381,7 @@ func TestUnpricedCallLogsAZeroBreakdown(t *testing.T) {
 }
 
 func TestFailedCallAnswersACostOfZero(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	e.gw.reply = reply(500, "application/json", `{"error":{"message":"boom","type":"server_error"}}`)
 	w := httptest.NewRecorder()
@@ -396,6 +406,7 @@ func (refusing) PostCallSuccess(context.Context, *hook.Request, map[string]any) 
 
 // A response the proxy does not hand over was still billed by the provider: its cost counts.
 func TestRefusedResponseIsCounted(t *testing.T) {
+	t.Parallel()
 	const usage = `"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}`
 	body := `{"id":"resp_1","object":"response","model":"gpt-4o","output":[],` + usage + `}`
 	stream := "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"status\":\"completed\",\"output\":[]," + usage + "}}\n\n"
@@ -440,6 +451,7 @@ func TestRefusedResponseIsCounted(t *testing.T) {
 // A stream a fallback continued after its text costs what both deployments streamed: the cut's
 // prompt and text as counted, on its deployment, and the fallback's answer.
 func TestContinuedStreamCountsEveryDeployment(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t, proxy.WithTokenCounter(tokens.NewCounter(func(s string) int { return len(s) })))
 	e.gw.reply = replies(
 		reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...)),
@@ -462,6 +474,7 @@ func TestContinuedStreamCountsEveryDeployment(t *testing.T) {
 // A read of a stored response costs nothing, as LiteLLM prices it: its usage is the create's. A
 // background response's create billed nothing, so its read is priced, and charged once.
 func TestStoredResponseReadsAreChargedOnce(t *testing.T) {
+	t.Parallel()
 	e := newCostEnv(t)
 	const usage = `"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}`
 	read := func(t *testing.T, ct hook.CallType, body string) {
@@ -499,6 +512,7 @@ func TestStoredResponseReadsAreChargedOnce(t *testing.T) {
 // TestKeyBoundScopesAreCounted: a virtual key whose metadata binds cost scopes counts every call
 // against them, and a call may not name another value for them, nor a key the binding does not list.
 func TestKeyBoundScopesAreCounted(t *testing.T) {
+	t.Parallel()
 	team := spend.Scope{Key: "team", Value: "t1"}
 	auth := hook.UserAPIKeyAuth{KeyMetadata: map[string]any{
 		spend.MetadataScopes:     map[string]any{"team": "t1"},

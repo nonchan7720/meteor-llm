@@ -36,6 +36,7 @@ func upperAll(in guardrail.Inputs) (guardrail.Inputs, error) {
 }
 
 func TestGuardRequestMasks(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, Model: "m", Body: jsonMap(t,
 		`{"system":"sys","messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"image","source":{"type":"url","url":"http://x/i.png"}}]}]}`)}
@@ -57,6 +58,7 @@ func TestGuardRequestMasks(t *testing.T) {
 func mustSlots(s []apiformat.Slot, _ []string) []apiformat.Slot { return s }
 
 func TestGuardResponseMasks(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
 	req := &hook.Request{CallType: hook.CallTypeResponses}
 	resp := jsonMap(t, `{"output":[{"type":"message","content":[{"type":"output_text","text":"secret"}]}]}`)
@@ -72,6 +74,7 @@ func TestGuardResponseMasks(t *testing.T) {
 }
 
 func TestGuardNothingToCheck(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
 	req := &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{"model": "m"}}
 	if err := apiformat.GuardRequest(context.Background(), g, req, guardrail.PreCall); err != nil {
@@ -83,6 +86,7 @@ func TestGuardNothingToCheck(t *testing.T) {
 }
 
 func TestGuardBlockPassesThrough(t *testing.T) {
+	t.Parallel()
 	block := &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "no"}}
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: func(guardrail.Inputs) (guardrail.Inputs, error) { return guardrail.Inputs{}, block }}
 	req := &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{"input": "hi"}}
@@ -96,6 +100,7 @@ func TestGuardBlockPassesThrough(t *testing.T) {
 
 // A guardrail that returns a different number of texts cannot be written back: fail closed.
 func TestGuardMisalignedTexts(t *testing.T) {
+	t.Parallel()
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) {
 		return guardrail.Inputs{Texts: []string{"a", "b"}}, nil
 	}}

@@ -10,10 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
@@ -37,8 +39,14 @@ func newProxy(t *testing.T, gw *fakeGateway) http.Handler {
 		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
 	})
+	// a failure is retried at once: the test waits for no backoff
+	r, err := router.New(deps.All(), router.DefaultSettings(),
+		router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, gw, nil, callback.NewManager(slog.New(slog.DiscardHandler)))).Register(mux)
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, gw, nil, callback.NewManager(slog.New(slog.DiscardHandler)), proxy.WithRouter(r))).Register(mux)
 	return mux
 }
 
@@ -53,6 +61,7 @@ func do(h http.Handler, method, path, key, body string) *httptest.ResponseRecord
 }
 
 func TestProxyRoutes(t *testing.T) {
+	t.Parallel()
 	gw := &fakeGateway{status: 200, ctype: "application/json", body: `{"id":"resp_1"}`}
 	h := newProxy(t, gw)
 	for _, path := range []string{"/v1/responses", "/responses"} {
@@ -85,6 +94,7 @@ func TestProxyRoutes(t *testing.T) {
 }
 
 func TestProxyErrorEnvelopes(t *testing.T) {
+	t.Parallel()
 	h := newProxy(t, &fakeGateway{status: 200, ctype: "application/json", body: `{}`})
 	w := do(h, "POST", "/v1/messages", "bad", `{"model":"claude"}`)
 	if w.Code != 401 || !strings.HasPrefix(w.Body.String(), `{"error":{"message":"Authentication Error`) || !strings.Contains(w.Body.String(), `"type":"error"`) {
@@ -101,6 +111,7 @@ func TestProxyErrorEnvelopes(t *testing.T) {
 }
 
 func TestProxyPassesProviderErrors(t *testing.T) {
+	t.Parallel()
 	h := newProxy(t, &fakeGateway{status: 529, ctype: "application/json", body: `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`})
 	w := do(h, "POST", "/v1/messages", "sk-1", `{"model":"claude","messages":[]}`)
 	if w.Code != 529 || w.Body.String() != `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}` {
@@ -109,6 +120,7 @@ func TestProxyPassesProviderErrors(t *testing.T) {
 }
 
 func TestProxyStreams(t *testing.T) {
+	t.Parallel()
 	stream := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"content\":[]}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
 	h := newProxy(t, &fakeGateway{status: 200, ctype: "text/event-stream", body: stream})
 	srv := httptest.NewServer(h)
@@ -140,6 +152,7 @@ func (f *failures) LogFailureEvent(_ context.Context, ev *callback.LogEvent) err
 
 // A key that does not authenticate is answered 401 and logged as a failure of that key.
 func TestProxyLogsAuthFailures(t *testing.T) {
+	t.Parallel()
 	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	f := &failures{}
