@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -76,7 +78,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		}
 		trackerOpts = append(trackerOpts, spend.WithQueue(a.queue))
 		if q.Consumes() {
-			a.stopConsuming = consume(a.queue, a.keys, p, logger)
+			a.stopConsuming, _ = consume(a.queue, a.keys, p, logger)
 		}
 		logger.Info("spends go through a queue", "type", q.Type, "consumed here", q.Consumes())
 	}
@@ -106,18 +108,31 @@ func (a *app) close(ctx context.Context) error {
 	return err
 }
 
-// consume writes the spends of q to repo, its calls priced by p, until the returned function is
-// called, which returns once the consumption has stopped (or its context is done).
-func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.Logger) func(context.Context) error {
+// consume writes the spends of q to repo, its calls priced by p, until stop is called, which
+// returns once the consumption has stopped (or its context is done). failed is the failure that
+// stopped the consumption on its own, nil while it runs.
+func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.Logger) (stop func(context.Context) error, failed func() error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	var failure atomic.Pointer[error]
 	go func() {
 		defer close(done)
-		if err := spend.Consume(ctx, q, repo, p, logger); err != nil {
+		err := spend.Consume(ctx, q, repo, p, logger)
+		if err == nil && ctx.Err() == nil {
+			err = errors.New("the consumption ended")
+		}
+		if err != nil {
+			failure.Store(&err)
 			logger.Error("the spend queue's consumption stopped: spends are not written to the database", "error", err)
 		}
 	}()
-	return func(ctx context.Context) error {
+	failed = func() error {
+		if err := failure.Load(); err != nil {
+			return fmt.Errorf("the spend queue's consumption stopped: %w", *err)
+		}
+		return nil
+	}
+	stop = func(ctx context.Context) error {
 		cancel()
 		select {
 		case <-done:
@@ -126,6 +141,7 @@ func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.L
 			return ctx.Err()
 		}
 	}
+	return stop, failed
 }
 
 // pricer prices calls as cfg says: at the bundled cost map's prices, with litellm_settings'

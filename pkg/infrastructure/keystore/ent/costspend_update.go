@@ -97,6 +97,26 @@ func (_u *CostSpendUpdate) ClearResetAt() *CostSpendUpdate {
 	return _u
 }
 
+// SetClearedAt sets the "cleared_at" field.
+func (_u *CostSpendUpdate) SetClearedAt(v time.Time) *CostSpendUpdate {
+	_u.mutation.SetClearedAt(v)
+	return _u
+}
+
+// SetNillableClearedAt sets the "cleared_at" field if the given value is not nil.
+func (_u *CostSpendUpdate) SetNillableClearedAt(v *time.Time) *CostSpendUpdate {
+	if v != nil {
+		_u.SetClearedAt(*v)
+	}
+	return _u
+}
+
+// ClearClearedAt clears the value of the "cleared_at" field.
+func (_u *CostSpendUpdate) ClearClearedAt() *CostSpendUpdate {
+	_u.mutation.ClearClearedAt()
+	return _u
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *CostSpendUpdate) SetUpdatedAt(v time.Time) *CostSpendUpdate {
 	_u.mutation.SetUpdatedAt(v)
@@ -189,6 +209,12 @@ func (_u *CostSpendUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ResetAtCleared() {
 		_spec.ClearField(costspend.FieldResetAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.ClearedAt(); ok {
+		_spec.SetField(costspend.FieldClearedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClearedAtCleared() {
+		_spec.ClearField(costspend.FieldClearedAt, field.TypeTime)
+	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(costspend.FieldUpdatedAt, field.TypeTime, value)
 	}
@@ -278,6 +304,26 @@ func (_u *CostSpendUpdateOne) SetNillableResetAt(v *time.Time) *CostSpendUpdateO
 // ClearResetAt clears the value of the "reset_at" field.
 func (_u *CostSpendUpdateOne) ClearResetAt() *CostSpendUpdateOne {
 	_u.mutation.ClearResetAt()
+	return _u
+}
+
+// SetClearedAt sets the "cleared_at" field.
+func (_u *CostSpendUpdateOne) SetClearedAt(v time.Time) *CostSpendUpdateOne {
+	_u.mutation.SetClearedAt(v)
+	return _u
+}
+
+// SetNillableClearedAt sets the "cleared_at" field if the given value is not nil.
+func (_u *CostSpendUpdateOne) SetNillableClearedAt(v *time.Time) *CostSpendUpdateOne {
+	if v != nil {
+		_u.SetClearedAt(*v)
+	}
+	return _u
+}
+
+// ClearClearedAt clears the value of the "cleared_at" field.
+func (_u *CostSpendUpdateOne) ClearClearedAt() *CostSpendUpdateOne {
+	_u.mutation.ClearClearedAt()
 	return _u
 }
 
@@ -402,6 +448,12 @@ func (_u *CostSpendUpdateOne) sqlSave(ctx context.Context) (_node *CostSpend, er
 	}
 	if _u.mutation.ResetAtCleared() {
 		_spec.ClearField(costspend.FieldResetAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClearedAt(); ok {
+		_spec.SetField(costspend.FieldClearedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClearedAtCleared() {
+		_spec.ClearField(costspend.FieldClearedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(costspend.FieldUpdatedAt, field.TypeTime, value)

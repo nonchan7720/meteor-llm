@@ -189,7 +189,7 @@ func init() {
 	// costspend.DefaultSpend holds the default value on creation for the spend field.
 	costspend.DefaultSpend = costspendDescSpend.Default.(float64)
 	// costspendDescUpdatedAt is the schema descriptor for updated_at field.
-	costspendDescUpdatedAt := costspendFields[4].Descriptor()
+	costspendDescUpdatedAt := costspendFields[5].Descriptor()
 	// costspend.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	costspend.DefaultUpdatedAt = costspendDescUpdatedAt.Default.(func() time.Time)
 	// costspend.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

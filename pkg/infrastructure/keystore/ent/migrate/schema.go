@@ -96,6 +96,7 @@ var (
 		{Name: "cost_value", Type: field.TypeString, Size: 255},
 		{Name: "spend", Type: field.TypeFloat64, Default: 0},
 		{Name: "reset_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "cleared_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
 		{Name: "updated_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
 	}
 	// CostSpendsTable holds the schema information for the "cost_spends" table.
