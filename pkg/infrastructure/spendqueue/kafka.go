@@ -3,10 +3,12 @@ package spendqueue
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/sasl"
@@ -110,47 +112,160 @@ func (k *Kafka) Publish(ctx context.Context, b spend.Batch) error {
 }
 
 func (k *Kafka) Consume(ctx context.Context, handle func(context.Context, spend.Batch) error) error {
+	c := &kafkaConsumer{log: k.o.Logger, handle: handle, waiting: map[topicPartition]*waitingPartition{}}
 	cl, err := kgo.NewClient(append(k.base, kgo.ConsumerGroup(k.o.Group), kgo.ConsumeTopics(k.o.Topic),
-		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.DisableAutoCommit(), kgo.AllowAutoTopicCreation())...)
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.DisableAutoCommit(), kgo.AllowAutoTopicCreation(),
+		kgo.OnPartitionsRevoked(c.drop), kgo.OnPartitionsLost(c.drop))...)
 	if err != nil {
 		return err
 	}
 	defer cl.Close()
-	log := k.o.Logger
+	c.cl = cl
 	for ctx.Err() == nil {
-		fetches := cl.PollFetches(ctx)
+		c.retry(ctx)
+		// while a partition waits, the poll returns in time to try it again
+		poll, cancel := ctx, context.CancelFunc(func() {})
+		if c.anyWaiting() {
+			poll, cancel = context.WithTimeout(ctx, retryWait)
+		}
+		fetches := cl.PollFetches(poll)
+		cancel()
 		if ctx.Err() != nil {
 			break
 		}
+		failed := false
 		fetches.EachError(func(topic string, partition int32, err error) {
-			log.ErrorContext(ctx, "spend queue: reading Kafka failed", "topic", topic, "partition", partition, "error", err)
-		})
-		var done []*kgo.Record
-		stopped := false
-		fetches.EachRecord(func(r *kgo.Record) {
-			// a partition's records are written in order: a batch that fails is tried again before the
-			// next, and once stopping none after it is committed (a commit covers what comes before)
-			if stopped {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				return
 			}
-			for !deliver(ctx, log, r.Value, handle) {
-				if !sleep(ctx, retryWait) {
-					stopped = true
-					return
-				}
-			}
-			done = append(done, r)
+			failed = true
+			c.log.ErrorContext(ctx, "spend queue: reading Kafka failed", "topic", topic, "partition", partition, "error", err)
 		})
-		if len(done) > 0 {
-			if err := cl.CommitRecords(context.WithoutCancel(ctx), done...); err != nil {
-				log.ErrorContext(ctx, "spend queue: committing Kafka offsets failed; the batches will be delivered again", "error", err)
-			}
-		}
-		if errs := fetches.Errors(); len(errs) > 0 && len(done) == 0 {
+		fetches.EachPartition(func(p kgo.FetchTopicPartition) {
+			c.take(ctx, topicPartition{p.Topic, p.Partition}, p.Records)
+		})
+		c.commit(ctx)
+		if failed && fetches.NumRecords() == 0 {
 			sleep(ctx, retryWait)
 		}
 	}
 	return nil
+}
+
+type topicPartition struct {
+	topic     string
+	partition int32
+}
+
+// waitingPartition is a partition paused on a batch that failed: its records from that batch on, to
+// write again at next.
+type waitingPartition struct {
+	records []*kgo.Record
+	next    time.Time
+}
+
+// kafkaConsumer writes the records of the partitions assigned to it, each in order. A batch that
+// fails pauses its partition only, which is tried again after retryWait while the others go on;
+// only what was written is committed (a commit covers what comes before it in its partition).
+type kafkaConsumer struct {
+	cl     *kgo.Client
+	log    *slog.Logger
+	handle func(context.Context, spend.Batch) error
+
+	mu      sync.Mutex
+	waiting map[topicPartition]*waitingPartition
+	// done are the records written since the last commit
+	done []*kgo.Record
+}
+
+// take writes the records a fetch returned of a partition, in order, up to one that fails, which
+// pauses the partition. Records of a partition already paused (fetched before it was) wait behind it.
+func (c *kafkaConsumer) take(ctx context.Context, tp topicPartition, records []*kgo.Record) {
+	c.mu.Lock()
+	w := c.waiting[tp]
+	if w != nil {
+		w.records = append(w.records, records...)
+	}
+	c.mu.Unlock()
+	if w == nil {
+		c.write(ctx, tp, records)
+	}
+}
+
+// write writes the records of tp in order; from one that fails on, they wait, and tp is paused.
+func (c *kafkaConsumer) write(ctx context.Context, tp topicPartition, records []*kgo.Record) {
+	for i, r := range records {
+		if !deliver(ctx, c.log, r.Value, c.handle) {
+			c.mu.Lock()
+			c.waiting[tp] = &waitingPartition{records: records[i:], next: time.Now().Add(retryWait)}
+			c.mu.Unlock()
+			c.cl.PauseFetchPartitions(map[string][]int32{tp.topic: {tp.partition}})
+			return
+		}
+		c.mu.Lock()
+		c.done = append(c.done, r)
+		c.mu.Unlock()
+	}
+	c.mu.Lock()
+	delete(c.waiting, tp)
+	c.mu.Unlock()
+}
+
+// retry writes again the partitions whose wait is over, resuming those it wrote all of.
+func (c *kafkaConsumer) retry(ctx context.Context) {
+	now := time.Now()
+	c.mu.Lock()
+	due := map[topicPartition][]*kgo.Record{}
+	for tp, w := range c.waiting {
+		if !now.Before(w.next) {
+			due[tp] = w.records
+			delete(c.waiting, tp)
+		}
+	}
+	c.mu.Unlock()
+	for tp, records := range due {
+		c.write(ctx, tp, records)
+		c.mu.Lock()
+		_, still := c.waiting[tp]
+		c.mu.Unlock()
+		if !still {
+			c.cl.ResumeFetchPartitions(map[string][]int32{tp.topic: {tp.partition}})
+		}
+	}
+	c.commit(ctx)
+}
+
+func (c *kafkaConsumer) anyWaiting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.waiting) > 0
+}
+
+// commit commits the records written.
+func (c *kafkaConsumer) commit(ctx context.Context) {
+	c.mu.Lock()
+	done := c.done
+	c.done = nil
+	c.mu.Unlock()
+	if len(done) == 0 {
+		return
+	}
+	if err := c.cl.CommitRecords(context.WithoutCancel(ctx), done...); err != nil {
+		c.log.ErrorContext(ctx, "spend queue: committing Kafka offsets failed; the batches will be delivered again", "error", err)
+	}
+}
+
+// drop forgets what waits of the partitions taken from the consumer: whoever is assigned them reads
+// them again from their last commit.
+func (c *kafkaConsumer) drop(_ context.Context, cl *kgo.Client, gone map[string][]int32) {
+	c.mu.Lock()
+	for topic, partitions := range gone {
+		for _, p := range partitions {
+			delete(c.waiting, topicPartition{topic, p})
+		}
+	}
+	c.mu.Unlock()
+	cl.ResumeFetchPartitions(gone)
 }
 
 func (k *Kafka) Close() error {

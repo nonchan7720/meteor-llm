@@ -2,9 +2,12 @@ package spendqueue_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,5 +114,92 @@ func TestKafkaKeysBySession(t *testing.T) {
 	}
 	if keys["b1"] != "s1" || keys["b2"] != "b2" {
 		t.Errorf("keys %v", keys)
+	}
+}
+
+// A batch that fails holds back its partition only: the others are written meanwhile, and the
+// partition goes on, in order, once the batch is written.
+func TestKafkaHoldsBackAFailingPartitionOnly(t *testing.T) {
+	spendqueue.RetryAfter(t, 20*time.Millisecond)
+	topic := unique(t)
+	c, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(3, topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	raw, err := kgo.NewClient(kgo.SeedBrokers(c.ListenAddrs()...), kgo.DefaultProduceTopic(topic),
+		kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	produce := func(id string, partition int32) {
+		data, err := spend.NewBatch(id, time.Now(), "", nil).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := raw.ProduceSync(t.Context(), &kgo.Record{Value: data, Partition: partition}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	produce("stuck", 0)
+	produce("after-stuck", 0)
+	produce("p1", 1)
+	produce("p2", 2)
+
+	q, err := spendqueue.NewKafka(spendqueue.KafkaOptions{Brokers: c.ListenAddrs(), Topic: topic, Group: topic, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	var mu sync.Mutex
+	var written []string
+	failing := true
+	has := func(id string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(written, id)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error)
+	go func() {
+		done <- q.Consume(ctx, func(_ context.Context, b spend.Batch) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if b.ID == "stuck" && failing {
+				return errors.New("down")
+			}
+			written = append(written, b.ID)
+			return nil
+		})
+	}()
+	wait := func(ids ...string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for slices.ContainsFunc(ids, func(id string) bool { return !has(id) }) {
+			if time.Now().After(deadline) {
+				mu.Lock()
+				defer mu.Unlock()
+				t.Fatalf("written %v, waiting for %v", written, ids)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	wait("p1", "p2")
+	if has("after-stuck") {
+		t.Fatal("a batch was written before the one ahead of it in its partition")
+	}
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	wait("stuck", "after-stuck")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if i, j := slices.Index(written, "stuck"), slices.Index(written, "after-stuck"); i > j {
+		t.Errorf("written out of order: %v", written)
 	}
 }

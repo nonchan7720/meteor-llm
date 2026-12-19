@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -36,10 +37,12 @@ func TestTrackerChecksBudgets(t *testing.T) {
 	free := spend.Scope{Key: "session", Value: "s"}
 	must(t, tr.Check(ctx, []spend.Scope{a, big, free}))
 
-	// queued amounts count before they are written
+	// the calls count once written, not before
 	tr.Record(spendtest.Call(0.6, a, big, free))
-	must(t, tr.Check(ctx, []spend.Scope{a}))
 	tr.Record(spendtest.Call(0.4, a, big, free))
+	must(t, tr.Check(ctx, []spend.Scope{a}))
+	// once written, the stored spend counts (the cache is dropped by the write)
+	must(t, tr.Flush(ctx))
 	var exceeded *spend.ExceededError
 	if err := tr.Check(ctx, []spend.Scope{free, big, a}); !errors.As(err, &exceeded) || exceeded.Scope != a || exceeded.MaxBudget != 1 {
 		t.Fatalf("check at the budget: %v", err)
@@ -48,9 +51,6 @@ func TestTrackerChecksBudgets(t *testing.T) {
 		t.Fatalf("error %q, want %q", exceeded.Error(), want)
 	}
 	must(t, tr.Check(ctx, []spend.Scope{big, free}))
-
-	// once written, the stored spend counts (the cache is dropped by the write)
-	must(t, tr.Flush(ctx))
 	spends, err := repo.Spends(ctx, []spend.Scope{a, free})
 	must(t, err)
 	if len(spends) != 2 || spends[0].Amount != 1 || spends[1].Amount != 1 {
@@ -137,9 +137,8 @@ func TestTrackerKeepsWhatItCannotWrite(t *testing.T) {
 		t.Fatalf("written while down: %+v", s)
 	}
 	repo.fail.Store(false)
-	if err := tr.Check(ctx, a); err == nil {
-		t.Fatal("the amount not written does not count")
-	}
+	// what is not written does not count
+	must(t, tr.Check(ctx, a))
 	must(t, tr.Close(ctx))
 	if s, _ := mem.Spends(ctx, a); len(s) != 1 || s[0].Amount != 2 {
 		t.Fatalf("written on close: %+v", s)
@@ -173,25 +172,108 @@ func TestTrackerDropsWhatItNoLongerNeeds(t *testing.T) {
 		must(t, tr.Check(ctx, s))
 		tr.Record(spendtest.Call(0.01, s...))
 	}
-	queued := []spend.Scope{{Key: "session", Value: "late"}}
-	tr.Record(spendtest.Call(0.01, queued...))
-	if n := spend.HeldScopes(tr); n != 101 {
+	if n := spend.HeldScopes(tr); n != 100 {
 		t.Fatalf("%d scopes held", n)
 	}
-	must(t, tr.Flush(ctx))
-	// written, but cached for a minute
+	// cached for a minute
 	spend.Sweep(tr, now)
 	if n := spend.HeldScopes(tr); n != 100 {
 		t.Fatalf("%d scopes held before the cache expires", n)
 	}
 	spend.Sweep(tr, now.Add(time.Minute))
 	if n := spend.HeldScopes(tr); n != 0 {
-		t.Fatalf("%d scopes held once nothing is pending", n)
+		t.Fatalf("%d scopes held once nothing is cached", n)
 	}
 	// dropping what it held does not lose what was spent
+	must(t, tr.Flush(ctx))
 	must(t, set(mem, spend.Limit{Key: "session", MaxBudget: 0.01}))
-	if err := tr.Check(ctx, queued); err == nil {
+	if err := tr.Check(ctx, []spend.Scope{{Key: "session", Value: "7"}}); err == nil {
 		t.Fatal("the written spend does not count")
+	}
+}
+
+// Past the pending bound, the oldest calls are dropped: the batches not published first.
+func TestTrackerBoundsWhatItKeeps(t *testing.T) {
+	ctx := t.Context()
+	q := newChanQueue()
+	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q), spend.WithMaxPending(3))
+	call := func(i int) spend.Call {
+		c := spendtest.Call(1, spend.Scope{Key: "session", Value: strconv.Itoa(i)})
+		c.Session = "s" + strconv.Itoa(i)
+		return c
+	}
+	for i := range 5 {
+		tr.Record(call(i))
+	}
+	q.down.Store(true)
+	if err := tr.Flush(ctx); err == nil {
+		t.Fatal("Flush hid the failure to publish")
+	}
+	// the 3 batches not published take the bound: the oldest is dropped for a new call
+	tr.Record(call(5))
+	q.down.Store(false)
+	must(t, tr.Flush(ctx))
+	var sessions []string
+	for len(q.ch) > 0 {
+		b, err := spend.DecodeBatch(<-q.ch)
+		<-q.ch // delivered twice
+		must(t, err)
+		sessions = append(sessions, b.Session)
+	}
+	if want := []string{"s3", "s4", "s5"}; !slices.Equal(sessions, want) {
+		t.Fatalf("published %v, want %v", sessions, want)
+	}
+}
+
+// Without a queue of its own, the tracker's queue in the process holds at most the bound too.
+func TestLocalQueueBound(t *testing.T) {
+	ctx := t.Context()
+	q := spend.NewLocalQueue(2)
+	batch := func(n int) spend.Batch {
+		return spend.NewBatch(strconv.Itoa(n), time.Now(), "", make([]spend.Call, n))
+	}
+	// a batch past the bound goes into an empty queue only
+	must(t, q.Publish(ctx, batch(3)))
+	if err := q.Publish(ctx, batch(1)); !errors.Is(err, spend.ErrLocalQueueFull) {
+		t.Fatalf("publish past the bound: %v", err)
+	}
+	var handled []string // read once the consumer ended
+	var fail atomic.Bool
+	fail.Store(true)
+	consumed := make(chan error)
+	go func() {
+		consumed <- q.Consume(ctx, func(_ context.Context, b spend.Batch) error {
+			if fail.Load() {
+				return errDown
+			}
+			handled = append(handled, b.ID)
+			return nil
+		})
+	}()
+	// a batch that fails is held and handed again
+	if err := q.Wait(ctx); !errors.Is(err, errDown) {
+		t.Fatalf("wait on a failing batch: %v", err)
+	}
+	fail.Store(false)
+	waited, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		if err := q.Wait(waited); err == nil {
+			break
+		} else if waited.Err() != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	must(t, q.Publish(ctx, batch(1)))
+	must(t, q.Close())
+	if err := q.Publish(ctx, batch(1)); !errors.Is(err, spend.ErrLocalQueueClosed) {
+		t.Fatalf("publish once closed: %v", err)
+	}
+	// closed, the consumer hands what it holds, then ends
+	must(t, <-consumed)
+	if !slices.Equal(handled, []string{"3", "1"}) {
+		t.Fatalf("handled %v", handled)
 	}
 }
 
@@ -209,16 +291,16 @@ func (c *committing) Apply(ctx context.Context, b spend.Tally) error {
 	return err
 }
 
-// A check while an amount is written counts it once: the stored spend is not read until the write
-// returns, which counts it then as written.
-func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
+// A check does not wait for a write in flight, and sees it once it lands.
+func TestTrackerDoesNotWaitForAWrite(t *testing.T) {
 	ctx := t.Context()
 	mem := spend.NewMemory()
 	a := []spend.Scope{{Key: "project", Value: "a"}}
 	must(t, mem.AddSpend(ctx, a[0], 9.9, time.Now()))
-	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10.2}))
+	must(t, set(mem, spend.Limit{Key: "project", MaxBudget: 10}))
 	repo := &committing{Repository: mem, committed: make(chan struct{}, 10), release: make(chan struct{})}
-	tr := newTracker(t, repo, spend.WithCacheTTL(0))
+	tr := newTracker(t, repo, spend.WithCacheTTL(time.Hour))
+	must(t, tr.Check(ctx, a))
 	tr.Record(spendtest.Call(0.2, a...))
 	flushed := make(chan error, 1)
 	go func() { flushed <- tr.Flush(ctx) }()
@@ -227,18 +309,16 @@ func TestTrackerCountsAWriteInFlightOnce(t *testing.T) {
 	go func() { checked <- tr.Check(ctx, a) }()
 	select {
 	case err := <-checked:
-		t.Fatalf("checked while the write was in flight: %v", err)
-	case <-time.After(50 * time.Millisecond):
+		// the cached spend, from before the write
+		must(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check waited for the write")
 	}
 	close(repo.release)
 	must(t, <-flushed)
-	// 9.9 stored and 0.2 written: 10.1 of 10.2, not 10.3
-	if err := <-checked; err != nil {
-		t.Fatalf("the amount in flight counted twice: %v", err)
-	}
-	tr.Record(spendtest.Call(0.1, a...))
+	// the write dropped the cache: 10.1 of 10
 	if err := tr.Check(ctx, a); err == nil {
-		t.Fatal("10.2 of 10.2 let through")
+		t.Fatal("the written spend does not count")
 	}
 }
 

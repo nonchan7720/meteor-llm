@@ -55,6 +55,8 @@ func (CostSpend) Fields() []ent.Field {
 		field.String("cost_value").MaxRuneLen(255).NotEmpty(),
 		field.Float("spend").Default(0),
 		field.Time("reset_at").Optional().Nillable().SchemaType(precise),
+		// cleared_at is when the spend was last reset by hand: what was spent before is not added
+		field.Time("cleared_at").Optional().Nillable().SchemaType(precise),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now).SchemaType(precise),
 	}
 }

@@ -53,6 +53,10 @@ func costWorker(ctx context.Context, cfg *config.Config, logger *slog.Logger) (h
 	if cfg.DatabaseURL() == "" {
 		return nil, nil, errors.New("cost-worker: general_settings.cost_queue needs a database_url")
 	}
+	if q.Type == config.CostQueueSNS && q.QueueURL == "" {
+		// a proxy that only publishes needs none, but the worker reads the topic's SQS queue
+		return nil, nil, errors.New("cost-worker: general_settings.cost_queue of type sns needs queue_url (the SQS queue subscribed to the topic) to be read")
+	}
 	store, err := keystore.Open(ctx, cfg.DatabaseURL())
 	if err != nil {
 		return nil, nil, err
@@ -61,10 +65,11 @@ func costWorker(ctx context.Context, cfg *config.Config, logger *slog.Logger) (h
 	if err != nil {
 		return nil, nil, errors.Join(err, store.Close())
 	}
-	stop := consume(queue, store, pricer(cfg), logger)
+	stop, failed := consume(queue, store, pricer(cfg), logger)
 	logger.Info("writing the spend queue's batches to the database", "type", q.Type)
 	mux := http.NewServeMux()
-	handler.Health(mux)
+	// a worker whose consumption stopped writes nothing: its probes fail, to restart it
+	handler.HealthOf(mux, failed)
 	return mux, func(ctx context.Context) error {
 		return errors.Join(stop(ctx), queue.Close(), store.Close())
 	}, nil
