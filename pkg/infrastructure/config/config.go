@@ -179,10 +179,11 @@ const (
 	CostQueueRedis = "redis"
 	CostQueueSQS   = "sqs"
 	CostQueueSNS   = "sns"
+	CostQueueKafka = "kafka"
 )
 
 // CostQueueTypes are the types of cost_queue.
-var CostQueueTypes = []string{CostQueueRedis, CostQueueSQS, CostQueueSNS}
+var CostQueueTypes = []string{CostQueueRedis, CostQueueSQS, CostQueueSNS, CostQueueKafka}
 
 // CostQueue is the queue the spends go through (general_settings.cost_queue): the proxy publishes
 // them, and the processes that consume the queue (the proxy too, unless consume is false, or
@@ -210,7 +211,15 @@ type CostQueue struct {
 	AWSSessionName     string `yaml:"aws_session_name"`
 	AWSExternalID      string `yaml:"aws_external_id"`
 
-	// Group is the consumer group of redis (meteor-llm when empty).
+	// kafka: a topic read by a consumer group
+	Brokers       StringList `yaml:"brokers"`
+	Topic         string     `yaml:"topic"`
+	SASLMechanism string     `yaml:"sasl_mechanism"`
+	SASLUsername  string     `yaml:"sasl_username"`
+	SASLPassword  string     `yaml:"sasl_password"`
+	TLS           Flag       `yaml:"tls"`
+
+	// Group is the consumer group of redis and kafka (meteor-llm when empty).
 	Group string `yaml:"group"`
 }
 
@@ -237,6 +246,10 @@ func (q *CostQueue) validate(database string) []error {
 		}
 		if q.Consumes() && q.QueueURL == "" {
 			missing("queue_url (the SQS queue subscribed to the topic), or consume: false")
+		}
+	case CostQueueKafka:
+		if len(q.Brokers) == 0 {
+			missing("brokers")
 		}
 	default:
 		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type %q: not one of %s", q.Type, strings.Join(CostQueueTypes, ", ")))

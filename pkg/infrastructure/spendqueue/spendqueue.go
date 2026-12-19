@@ -19,7 +19,7 @@ const (
 )
 
 // retryWait is how long a consumer waits after its queue failed before it reads again.
-const retryWait = time.Second
+var retryWait = time.Second
 
 // sleep waits d, or until ctx is done (false then).
 func sleep(ctx context.Context, d time.Duration) bool {
