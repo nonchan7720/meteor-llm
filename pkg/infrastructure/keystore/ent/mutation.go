@@ -2007,6 +2007,7 @@ type CostSpendMutation struct {
 	spend         *float64
 	addspend      *float64
 	reset_at      *time.Time
+	cleared_at    *time.Time
 	updated_at    *time.Time
 	clearedFields map[string]struct{}
 	done          bool
@@ -2289,6 +2290,55 @@ func (m *CostSpendMutation) ResetResetAt() {
 	delete(m.clearedFields, costspend.FieldResetAt)
 }
 
+// SetClearedAt sets the "cleared_at" field.
+func (m *CostSpendMutation) SetClearedAt(t time.Time) {
+	m.cleared_at = &t
+}
+
+// ClearedAt returns the value of the "cleared_at" field in the mutation.
+func (m *CostSpendMutation) ClearedAt() (r time.Time, exists bool) {
+	v := m.cleared_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClearedAt returns the old "cleared_at" field's value of the CostSpend entity.
+// If the CostSpend object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CostSpendMutation) OldClearedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClearedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClearedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClearedAt: %w", err)
+	}
+	return oldValue.ClearedAt, nil
+}
+
+// ClearClearedAt clears the value of the "cleared_at" field.
+func (m *CostSpendMutation) ClearClearedAt() {
+	m.cleared_at = nil
+	m.clearedFields[costspend.FieldClearedAt] = struct{}{}
+}
+
+// ClearedAtCleared returns if the "cleared_at" field was cleared in this mutation.
+func (m *CostSpendMutation) ClearedAtCleared() bool {
+	_, ok := m.clearedFields[costspend.FieldClearedAt]
+	return ok
+}
+
+// ResetClearedAt resets all changes to the "cleared_at" field.
+func (m *CostSpendMutation) ResetClearedAt() {
+	m.cleared_at = nil
+	delete(m.clearedFields, costspend.FieldClearedAt)
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (m *CostSpendMutation) SetUpdatedAt(t time.Time) {
 	m.updated_at = &t
@@ -2359,7 +2409,7 @@ func (m *CostSpendMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CostSpendMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.cost_key != nil {
 		fields = append(fields, costspend.FieldCostKey)
 	}
@@ -2371,6 +2421,9 @@ func (m *CostSpendMutation) Fields() []string {
 	}
 	if m.reset_at != nil {
 		fields = append(fields, costspend.FieldResetAt)
+	}
+	if m.cleared_at != nil {
+		fields = append(fields, costspend.FieldClearedAt)
 	}
 	if m.updated_at != nil {
 		fields = append(fields, costspend.FieldUpdatedAt)
@@ -2391,6 +2444,8 @@ func (m *CostSpendMutation) Field(name string) (ent.Value, bool) {
 		return m.Spend()
 	case costspend.FieldResetAt:
 		return m.ResetAt()
+	case costspend.FieldClearedAt:
+		return m.ClearedAt()
 	case costspend.FieldUpdatedAt:
 		return m.UpdatedAt()
 	}
@@ -2410,6 +2465,8 @@ func (m *CostSpendMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldSpend(ctx)
 	case costspend.FieldResetAt:
 		return m.OldResetAt(ctx)
+	case costspend.FieldClearedAt:
+		return m.OldClearedAt(ctx)
 	case costspend.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
 	}
@@ -2448,6 +2505,13 @@ func (m *CostSpendMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResetAt(v)
+		return nil
+	case costspend.FieldClearedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClearedAt(v)
 		return nil
 	case costspend.FieldUpdatedAt:
 		v, ok := value.(time.Time)
@@ -2504,6 +2568,9 @@ func (m *CostSpendMutation) ClearedFields() []string {
 	if m.FieldCleared(costspend.FieldResetAt) {
 		fields = append(fields, costspend.FieldResetAt)
 	}
+	if m.FieldCleared(costspend.FieldClearedAt) {
+		fields = append(fields, costspend.FieldClearedAt)
+	}
 	return fields
 }
 
@@ -2520,6 +2587,9 @@ func (m *CostSpendMutation) ClearField(name string) error {
 	switch name {
 	case costspend.FieldResetAt:
 		m.ClearResetAt()
+		return nil
+	case costspend.FieldClearedAt:
+		m.ClearClearedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown CostSpend nullable field %s", name)
@@ -2540,6 +2610,9 @@ func (m *CostSpendMutation) ResetField(name string) error {
 		return nil
 	case costspend.FieldResetAt:
 		m.ResetResetAt()
+		return nil
+	case costspend.FieldClearedAt:
+		m.ResetClearedAt()
 		return nil
 	case costspend.FieldUpdatedAt:
 		m.ResetUpdatedAt()

@@ -223,6 +223,10 @@ func addSpend(ctx context.Context, c *ent.Client, sc spend.Scope, amount float64
 	if err != nil {
 		return err
 	}
+	if row != nil && row.ClearedAt != nil && now.Before(*row.ClearedAt) {
+		// spent before the spend was reset by hand
+		return nil
+	}
 	l, _ := spend.Effective(limits, sc)
 	next := spend.NextReset(now, l.BudgetDuration)
 	if row == nil {
@@ -311,7 +315,7 @@ func (s *Store) ListSpends(ctx context.Context, f spend.Filter) ([]spend.Spend, 
 func (s *Store) ResetSpend(ctx context.Context, sc spend.Scope, now time.Time) error {
 	n, err := s.client.CostSpend.Update().
 		Where(entcostspend.CostKey(sc.Key), entcostspend.CostValue(sc.Value)).
-		SetSpend(0).ClearResetAt().SetUpdatedAt(now.UTC()).Save(ctx)
+		SetSpend(0).ClearResetAt().SetClearedAt(now.UTC()).SetUpdatedAt(now.UTC()).Save(ctx)
 	if err != nil {
 		return err
 	}
@@ -331,6 +335,6 @@ func toLimit(r *ent.CostLimit) spend.Limit {
 func toSpend(r *ent.CostSpend) spend.Spend {
 	return spend.Spend{
 		Key: r.CostKey, Value: r.CostValue, Amount: r.Spend,
-		ResetAt: utc(r.ResetAt), UpdatedAt: r.UpdatedAt.UTC(),
+		ResetAt: utc(r.ResetAt), ClearedAt: utc(r.ClearedAt), UpdatedAt: r.UpdatedAt.UTC(),
 	}
 }

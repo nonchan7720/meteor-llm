@@ -25,6 +25,8 @@ type CostSpend struct {
 	Spend float64 `json:"spend,omitempty"`
 	// ResetAt holds the value of the "reset_at" field.
 	ResetAt *time.Time `json:"reset_at,omitempty"`
+	// ClearedAt holds the value of the "cleared_at" field.
+	ClearedAt *time.Time `json:"cleared_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
 	UpdatedAt    time.Time `json:"updated_at,omitempty"`
 	selectValues sql.SelectValues
@@ -41,7 +43,7 @@ func (*CostSpend) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case costspend.FieldCostKey, costspend.FieldCostValue:
 			values[i] = new(sql.NullString)
-		case costspend.FieldResetAt, costspend.FieldUpdatedAt:
+		case costspend.FieldResetAt, costspend.FieldClearedAt, costspend.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -88,6 +90,13 @@ func (_m *CostSpend) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ResetAt = new(time.Time)
 				*_m.ResetAt = value.Time
+			}
+		case costspend.FieldClearedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field cleared_at", values[i])
+			} else if value.Valid {
+				_m.ClearedAt = new(time.Time)
+				*_m.ClearedAt = value.Time
 			}
 		case costspend.FieldUpdatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -142,6 +151,11 @@ func (_m *CostSpend) String() string {
 	builder.WriteString(", ")
 	if v := _m.ResetAt; v != nil {
 		builder.WriteString("reset_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClearedAt; v != nil {
+		builder.WriteString("cleared_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")

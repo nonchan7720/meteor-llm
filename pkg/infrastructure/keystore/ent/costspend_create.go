@@ -60,6 +60,20 @@ func (_c *CostSpendCreate) SetNillableResetAt(v *time.Time) *CostSpendCreate {
 	return _c
 }
 
+// SetClearedAt sets the "cleared_at" field.
+func (_c *CostSpendCreate) SetClearedAt(v time.Time) *CostSpendCreate {
+	_c.mutation.SetClearedAt(v)
+	return _c
+}
+
+// SetNillableClearedAt sets the "cleared_at" field if the given value is not nil.
+func (_c *CostSpendCreate) SetNillableClearedAt(v *time.Time) *CostSpendCreate {
+	if v != nil {
+		_c.SetClearedAt(*v)
+	}
+	return _c
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_c *CostSpendCreate) SetUpdatedAt(v time.Time) *CostSpendCreate {
 	_c.mutation.SetUpdatedAt(v)
@@ -184,6 +198,10 @@ func (_c *CostSpendCreate) createSpec() (*CostSpend, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ResetAt(); ok {
 		_spec.SetField(costspend.FieldResetAt, field.TypeTime, value)
 		_node.ResetAt = &value
+	}
+	if value, ok := _c.mutation.ClearedAt(); ok {
+		_spec.SetField(costspend.FieldClearedAt, field.TypeTime, value)
+		_node.ClearedAt = &value
 	}
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(costspend.FieldUpdatedAt, field.TypeTime, value)
