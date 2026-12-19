@@ -1,0 +1,1568 @@
+{
+ "regex": [
+  {
+   "pattern": "^[0-9]{5}$",
+   "python": true
+  },
+  {
+   "pattern": "^[a-z]+$",
+   "python": true
+  },
+  {
+   "pattern": "a|b",
+   "python": true
+  },
+  {
+   "pattern": "(a)(b)",
+   "python": true
+  },
+  {
+   "pattern": "(?:a)",
+   "python": true
+  },
+  {
+   "pattern": "a*?",
+   "python": true
+  },
+  {
+   "pattern": "a+?",
+   "python": true
+  },
+  {
+   "pattern": "a??",
+   "python": true
+  },
+  {
+   "pattern": "a{2,3}",
+   "python": true
+  },
+  {
+   "pattern": "a{2,}",
+   "python": true
+  },
+  {
+   "pattern": "a{,3}",
+   "python": true
+  },
+  {
+   "pattern": "\\d\\w\\s\\D\\W\\S",
+   "python": true
+  },
+  {
+   "pattern": "\\bword\\b",
+   "python": true
+  },
+  {
+   "pattern": "\\Bx",
+   "python": true
+  },
+  {
+   "pattern": "^\\A",
+   "python": true
+  },
+  {
+   "pattern": "x\\Z",
+   "python": true
+  },
+  {
+   "pattern": "[\\d]",
+   "python": true
+  },
+  {
+   "pattern": "[^\\]]",
+   "python": true
+  },
+  {
+   "pattern": "[]a]",
+   "python": true
+  },
+  {
+   "pattern": "[a-]",
+   "python": true
+  },
+  {
+   "pattern": "[-a]",
+   "python": true
+  },
+  {
+   "pattern": "\\.",
+   "python": true
+  },
+  {
+   "pattern": "\\$",
+   "python": true
+  },
+  {
+   "pattern": "\\\\",
+   "python": true
+  },
+  {
+   "pattern": "\\x41",
+   "python": true
+  },
+  {
+   "pattern": "\\u0041",
+   "python": true
+  },
+  {
+   "pattern": "\\U00000041",
+   "python": true
+  },
+  {
+   "pattern": "\\U0010FFFF",
+   "python": true
+  },
+  {
+   "pattern": "\\n\\t\\r\\f\\v\\a",
+   "python": true
+  },
+  {
+   "pattern": "\\0",
+   "python": true
+  },
+  {
+   "pattern": "\\07",
+   "python": true
+  },
+  {
+   "pattern": "\\101",
+   "python": true
+  },
+  {
+   "pattern": "(?P<year>[0-9]{4})",
+   "python": true
+  },
+  {
+   "pattern": "(?P<a>x)(?P=a)",
+   "python": true
+  },
+  {
+   "pattern": "(a)\\1",
+   "python": true
+  },
+  {
+   "pattern": "(?i)abc",
+   "python": true
+  },
+  {
+   "pattern": "(?i:abc)",
+   "python": true
+  },
+  {
+   "pattern": "(?ims)a",
+   "python": true
+  },
+  {
+   "pattern": "(?-i:a)",
+   "python": true
+  },
+  {
+   "pattern": "(?=a)",
+   "python": true
+  },
+  {
+   "pattern": "(?!a)",
+   "python": true
+  },
+  {
+   "pattern": "(?<=a)b",
+   "python": true
+  },
+  {
+   "pattern": "(?<!a)b",
+   "python": true
+  },
+  {
+   "pattern": "(?#comment)a",
+   "python": true
+  },
+  {
+   "pattern": "(a)?(?(1)b|c)",
+   "python": true
+  },
+  {
+   "pattern": "(?>a+)",
+   "python": true
+  },
+  {
+   "pattern": "a*+",
+   "python": true
+  },
+  {
+   "pattern": "a++",
+   "python": true
+  },
+  {
+   "pattern": "a?+",
+   "python": true
+  },
+  {
+   "pattern": "a{2}+",
+   "python": true
+  },
+  {
+   "pattern": "[\\w.-]+@[\\w-]+\\.[a-z]{2,}",
+   "python": true
+  },
+  {
+   "pattern": "^\\+?[1-9]\\d{1,14}$",
+   "python": true
+  },
+  {
+   "pattern": "^#[0-9a-fA-F]{6}$",
+   "python": true
+  },
+  {
+   "pattern": "",
+   "python": true
+  },
+  {
+   "pattern": "a{",
+   "python": true
+  },
+  {
+   "pattern": "a{x}",
+   "python": true
+  },
+  {
+   "pattern": "{",
+   "python": true
+  },
+  {
+   "pattern": "}",
+   "python": true
+  },
+  {
+   "pattern": "]",
+   "python": true
+  },
+  {
+   "pattern": "x{2,1",
+   "python": true
+  },
+  {
+   "pattern": "[\\b]",
+   "python": true
+  },
+  {
+   "pattern": "\\N{LATIN SMALL LETTER A}",
+   "python": true
+  },
+  {
+   "pattern": "[\\N{LATIN SMALL LETTER A}]",
+   "python": true
+  },
+  {
+   "pattern": "a{1,2}?",
+   "python": true
+  },
+  {
+   "pattern": "(?a)\\w",
+   "python": true
+  },
+  {
+   "pattern": "(?u)\\w",
+   "python": true
+  },
+  {
+   "pattern": "(?x) a b # c",
+   "python": true
+  },
+  {
+   "pattern": "[[:alpha:]]",
+   "python": true
+  },
+  {
+   "pattern": "\\-",
+   "python": true
+  },
+  {
+   "pattern": "\\/",
+   "python": true
+  },
+  {
+   "pattern": "\\#",
+   "python": true
+  },
+  {
+   "pattern": "\\ ",
+   "python": true
+  },
+  {
+   "pattern": "\\:",
+   "python": true
+  },
+  {
+   "pattern": "\\_",
+   "python": true
+  },
+  {
+   "pattern": "^(?!\\s*$).+",
+   "python": true
+  },
+  {
+   "pattern": "^\\S+$",
+   "python": true
+  },
+  {
+   "pattern": "[\\u4e00-\\u9fa5]",
+   "python": true
+  },
+  {
+   "pattern": "\\$\\{[^}]+\\}",
+   "python": true
+  },
+  {
+   "pattern": "^(?<year>[0-9]{4})$",
+   "python": false
+  },
+  {
+   "pattern": "\\p{L}",
+   "python": false
+  },
+  {
+   "pattern": "\\P{L}",
+   "python": false
+  },
+  {
+   "pattern": "[\\p{Cc}]",
+   "python": false
+  },
+  {
+   "pattern": "^[^\\p{Cc}\\p{Cf}]*$",
+   "python": false
+  },
+  {
+   "pattern": "\\k<a>",
+   "python": false
+  },
+  {
+   "pattern": "(?<a>x)\\k<a>",
+   "python": false
+  },
+  {
+   "pattern": "\\e",
+   "python": false
+  },
+  {
+   "pattern": "\\i",
+   "python": false
+  },
+  {
+   "pattern": "\\c",
+   "python": false
+  },
+  {
+   "pattern": "\\y",
+   "python": false
+  },
+  {
+   "pattern": "\\o",
+   "python": false
+  },
+  {
+   "pattern": "\\q",
+   "python": false
+  },
+  {
+   "pattern": "\\z",
+   "python": false
+  },
+  {
+   "pattern": "\\R",
+   "python": false
+  },
+  {
+   "pattern": "\\h",
+   "python": false
+  },
+  {
+   "pattern": "\\H",
+   "python": false
+  },
+  {
+   "pattern": "\\X",
+   "python": false
+  },
+  {
+   "pattern": "\\K",
+   "python": false
+  },
+  {
+   "pattern": "\\G",
+   "python": false
+  },
+  {
+   "pattern": "\\Q.\\E",
+   "python": false
+  },
+  {
+   "pattern": "\\x4",
+   "python": false
+  },
+  {
+   "pattern": "\\xZZ",
+   "python": false
+  },
+  {
+   "pattern": "\\u004",
+   "python": false
+  },
+  {
+   "pattern": "\\U0041",
+   "python": false
+  },
+  {
+   "pattern": "\\U00110000",
+   "python": false
+  },
+  {
+   "pattern": "\\UFFFFFFFF",
+   "python": false
+  },
+  {
+   "pattern": "(",
+   "python": false
+  },
+  {
+   "pattern": ")",
+   "python": false
+  },
+  {
+   "pattern": "a)",
+   "python": false
+  },
+  {
+   "pattern": "(a",
+   "python": false
+  },
+  {
+   "pattern": "[a",
+   "python": false
+  },
+  {
+   "pattern": "[",
+   "python": false
+  },
+  {
+   "pattern": "*a",
+   "python": false
+  },
+  {
+   "pattern": "+a",
+   "python": false
+  },
+  {
+   "pattern": "?a",
+   "python": false
+  },
+  {
+   "pattern": "a**",
+   "python": false
+  },
+  {
+   "pattern": "a|*",
+   "python": false
+  },
+  {
+   "pattern": "(*a)",
+   "python": false
+  },
+  {
+   "pattern": "(?Q)",
+   "python": false
+  },
+  {
+   "pattern": "(?<x)",
+   "python": false
+  },
+  {
+   "pattern": "(?P<1>a)",
+   "python": false
+  },
+  {
+   "pattern": "(?P<a>x)(?P<a>y)",
+   "python": false
+  },
+  {
+   "pattern": "(?P=b)",
+   "python": false
+  },
+  {
+   "pattern": "\\2",
+   "python": false
+  },
+  {
+   "pattern": "(a)\\2",
+   "python": false
+  },
+  {
+   "pattern": "a{3,2}",
+   "python": false
+  },
+  {
+   "pattern": "[z-a]",
+   "python": false
+  },
+  {
+   "pattern": "(?i",
+   "python": false
+  },
+  {
+   "pattern": "a(?i)",
+   "python": false
+  },
+  {
+   "pattern": "(?<=a+)b",
+   "python": false
+  },
+  {
+   "pattern": "\\N",
+   "python": false
+  },
+  {
+   "pattern": "\\N{NO SUCH NAME}",
+   "python": false
+  },
+  {
+   "pattern": "[\\B]",
+   "python": false
+  },
+  {
+   "pattern": "[\\Z]",
+   "python": false
+  },
+  {
+   "pattern": "[\\A]",
+   "python": false
+  },
+  {
+   "pattern": "\\8",
+   "python": false
+  },
+  {
+   "pattern": "(?P<a",
+   "python": false
+  },
+  {
+   "pattern": "(?P>a)",
+   "python": false
+  },
+  {
+   "pattern": "(?&a)",
+   "python": false
+  },
+  {
+   "pattern": "(?R)",
+   "python": false
+  },
+  {
+   "pattern": "(?(a)b)",
+   "python": false
+  },
+  {
+   "pattern": "(?(1)a|b|c)",
+   "python": false
+  },
+  {
+   "pattern": "x{2}{3}",
+   "python": false
+  },
+  {
+   "pattern": "\\u{41}",
+   "python": false
+  },
+  {
+   "pattern": "[[:alpha:]",
+   "python": true
+  },
+  {
+   "pattern": "a{1,2}{3}",
+   "python": false
+  }
+ ],
+ "schemas": [
+  {
+   "name": "plain",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "q"
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "q"
+    ]
+   }
+  },
+  {
+   "name": "nested_patterns",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "string",
+      "pattern": "\\p{L}+"
+     },
+     "b": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "(?<n>x)"
+      }
+     },
+     "c": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "string",
+        "pattern": "\\p{N}"
+       },
+       {
+        "type": "string",
+        "pattern": "^ok$"
+       }
+      ]
+     },
+     "d": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "\\k<x>"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "e": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string",
+       "pattern": "\\e"
+      }
+     },
+     "f": {
+      "type": "string",
+      "pattern": "^ok$",
+      "default": "x",
+      "examples": [
+       {
+        "pattern": "\\p{L}"
+       }
+      ]
+     },
+     "g": {
+      "type": "object",
+      "properties": {
+       "pattern": {
+        "type": "string",
+        "pattern": "\\p{L}"
+       }
+      }
+     },
+     "h": {
+      "not": {
+       "type": "string",
+       "pattern": "\\p{L}"
+      }
+     },
+     "i": {
+      "if": {
+       "pattern": "\\p{L}"
+      },
+      "then": {
+       "pattern": "\\p{L}"
+      },
+      "else": {
+       "pattern": "a"
+      }
+     },
+     "j": {
+      "type": "array",
+      "contains": {
+       "pattern": "\\p{L}"
+      }
+     },
+     "k": {
+      "type": "object",
+      "propertyNames": {
+       "pattern": "\\p{L}"
+      }
+     },
+     "l": {
+      "type": "object",
+      "dependentSchemas": {
+       "x": {
+        "properties": {
+         "y": {
+          "pattern": "\\p{L}"
+         }
+        }
+       }
+      }
+     },
+     "m": {
+      "type": "string",
+      "pattern": 5
+     }
+    },
+    "$defs": {
+     "D": {
+      "type": "string",
+      "pattern": "\\p{L}"
+     }
+    },
+    "definitions": {
+     "E": {
+      "pattern": "\\p{L}"
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "string"
+     },
+     "b": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "c": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "string",
+        "pattern": "^ok$"
+       }
+      ]
+     },
+     "d": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "e": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     },
+     "f": {
+      "type": "string",
+      "pattern": "^ok$",
+      "default": "x",
+      "examples": [
+       {
+        "pattern": "\\p{L}"
+       }
+      ]
+     },
+     "g": {
+      "type": "object",
+      "properties": {
+       "pattern": {
+        "type": "string"
+       }
+      }
+     },
+     "h": {
+      "not": {
+       "type": "string"
+      }
+     },
+     "i": {
+      "if": {},
+      "then": {},
+      "else": {
+       "pattern": "a"
+      }
+     },
+     "j": {
+      "type": "array",
+      "contains": {}
+     },
+     "k": {
+      "type": "object",
+      "propertyNames": {}
+     },
+     "l": {
+      "type": "object",
+      "dependentSchemas": {
+       "x": {
+        "properties": {
+         "y": {}
+        }
+       }
+      }
+     },
+     "m": {
+      "type": "string",
+      "pattern": 5
+     }
+    },
+    "$defs": {
+     "D": {
+      "type": "string"
+     }
+    },
+    "definitions": {
+     "E": {}
+    }
+   }
+  },
+  {
+   "name": "pattern_properties_open",
+   "schema": {
+    "type": "object",
+    "patternProperties": {
+     "^\\p{L}+$": {
+      "type": "string"
+     },
+     "^[a-z]+$": {
+      "type": "integer"
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "patternProperties": {
+     "^[a-z]+$": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  {
+   "name": "pattern_properties_closed",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "patternProperties": {
+     "^\\p{L}+$": {
+      "type": "string"
+     },
+     "^[a-z]+$": {
+      "type": "integer"
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "additionalProperties": {
+     "type": "string"
+    },
+    "patternProperties": {
+     "^[a-z]+$": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  {
+   "name": "pattern_properties_closed_two",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "patternProperties": {
+     "^\\p{L}+$": {
+      "type": "string"
+     },
+     "^\\p{N}+$": {
+      "type": "integer",
+      "pattern": "\\p{N}"
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "additionalProperties": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ]
+    },
+    "patternProperties": {}
+   }
+  },
+  {
+   "name": "top_any_of",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "q"
+    ],
+    "anyOf": [
+     {
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a",
+       "b"
+      ]
+     },
+     {
+      "properties": {
+       "b": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "b": {
+      "type": "integer"
+     },
+     "a": {
+      "type": "string"
+     },
+     "q": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a",
+     "q"
+    ]
+   }
+  },
+  {
+   "name": "top_one_of_untyped",
+   "schema": {
+    "oneOf": [
+     {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     },
+     {
+      "type": "object",
+      "properties": {
+       "b": {
+        "type": "string"
+       },
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "b",
+       "a"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "b": {
+      "type": "string"
+     },
+     "a": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "top_all_of",
+   "schema": {
+    "type": "object",
+    "allOf": [
+     {
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     },
+     {
+      "properties": {
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "b"
+      ]
+     }
+    ],
+    "description": "d"
+   },
+   "want": {
+    "type": "object",
+    "description": "d",
+    "properties": {
+     "b": {
+      "type": "string"
+     },
+     "a": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "name": "top_all_of_ref",
+   "schema": {
+    "type": "object",
+    "allOf": [
+     {
+      "$ref": "#/$defs/A"
+     },
+     {
+      "$ref": "#/definitions/B"
+     }
+    ],
+    "$defs": {
+     "A": {
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     }
+    },
+    "definitions": {
+     "B": {
+      "type": "object",
+      "properties": {
+       "b": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "$defs": {
+     "A": {
+      "properties": {
+       "a": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     }
+    },
+    "definitions": {
+     "B": {
+      "type": "object",
+      "properties": {
+       "b": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "properties": {
+     "b": {
+      "type": "string"
+     },
+     "a": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "top_ref_missing",
+   "schema": {
+    "type": "object",
+    "allOf": [
+     {
+      "$ref": "#/$defs/Nope"
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "allOf": [
+     {
+      "$ref": "#/$defs/Nope"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top_ref_external",
+   "schema": {
+    "type": "object",
+    "allOf": [
+     {
+      "$ref": "https://example.com/s.json"
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "allOf": [
+     {
+      "$ref": "https://example.com/s.json"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top_ref_cycle",
+   "schema": {
+    "type": "object",
+    "anyOf": [
+     {
+      "$ref": "#/$defs/A"
+     }
+    ],
+    "$defs": {
+     "A": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/A"
+       }
+      ]
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "anyOf": [
+     {
+      "$ref": "#/$defs/A"
+     }
+    ],
+    "$defs": {
+     "A": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/A"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "top_ref_nested_combinator",
+   "schema": {
+    "type": "object",
+    "anyOf": [
+     {
+      "$ref": "#/$defs/A"
+     }
+    ],
+    "$defs": {
+     "A": {
+      "type": "object",
+      "allOf": [
+       {
+        "properties": {
+         "x": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "x"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "want": {
+    "type": "object",
+    "$defs": {
+     "A": {
+      "type": "object",
+      "allOf": [
+       {
+        "properties": {
+         "x": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "x"
+        ]
+       }
+      ]
+     }
+    },
+    "properties": {
+     "x": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "x"
+    ]
+   }
+  },
+  {
+   "name": "top_branch_bool",
+   "schema": {
+    "type": "object",
+    "anyOf": [
+     true,
+     {
+      "properties": {
+       "a": {}
+      }
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "anyOf": [
+     true,
+     {
+      "properties": {
+       "a": {}
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "top_branch_non_object",
+   "schema": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "object"
+     }
+    ]
+   },
+   "want": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "object"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top_non_object",
+   "schema": {
+    "type": "string",
+    "anyOf": [
+     {
+      "minLength": 1
+     }
+    ]
+   },
+   "want": {
+    "type": "string",
+    "anyOf": [
+     {
+      "minLength": 1
+     }
+    ]
+   }
+  },
+  {
+   "name": "top_enum",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "a": {}
+    },
+    "enum": [
+     {
+      "a": 1
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "a": {}
+    }
+   }
+  },
+  {
+   "name": "top_const_not",
+   "schema": {
+    "type": "object",
+    "const": {},
+    "not": {
+     "required": [
+      "x"
+     ]
+    }
+   },
+   "want": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "top_enum_non_object",
+   "schema": {
+    "type": "string",
+    "enum": [
+     "a"
+    ]
+   },
+   "want": {
+    "type": "string",
+    "enum": [
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "top_empty_any_of",
+   "schema": {
+    "type": "object",
+    "anyOf": []
+   },
+   "want": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "top_no_type_empty_any_of",
+   "schema": {
+    "anyOf": []
+   },
+   "want": {
+    "anyOf": []
+   }
+  },
+  {
+   "name": "top_mixed",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "z": {
+      "type": "string"
+     }
+    },
+    "anyOf": [
+     {
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "z": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "a"
+      ]
+     }
+    ],
+    "oneOf": [
+     {
+      "properties": {
+       "b": {
+        "type": "string"
+       },
+       "a": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "b",
+       "a"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "b": {
+      "type": "string"
+     },
+     "a": {
+      "type": "string"
+     },
+     "z": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "name": "top_any_of_not_list",
+   "schema": {
+    "type": "object",
+    "anyOf": {
+     "properties": {}
+    }
+   },
+   "want": {
+    "type": "object",
+    "anyOf": {
+     "properties": {}
+    }
+   }
+  },
+  {
+   "name": "top_and_pattern",
+   "schema": {
+    "type": "object",
+    "anyOf": [
+     {
+      "properties": {
+       "a": {
+        "type": "string",
+        "pattern": "\\p{L}"
+       }
+      }
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "a": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "top_branch_nested_any_of",
+   "schema": {
+    "type": "object",
+    "anyOf": [
+     {
+      "anyOf": [
+       {
+        "properties": {
+         "a": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "a"
+        ]
+       },
+       {
+        "properties": {
+         "b": {}
+        },
+        "required": [
+         "a"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "properties": {
+     "b": {},
+     "a": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "a"
+    ]
+   }
+  },
+  {
+   "name": "top_required_not_list",
+   "schema": {
+    "type": "object",
+    "required": "q",
+    "anyOf": [
+     {
+      "properties": {},
+      "required": [
+       1,
+       "a"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "type": "object",
+    "required": [
+     "a"
+    ],
+    "properties": {}
+   }
+  }
+ ]
+}

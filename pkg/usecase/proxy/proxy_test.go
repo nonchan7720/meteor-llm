@@ -140,6 +140,12 @@ type env struct {
 
 func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
 	t.Helper()
+	return newEnvOf(t, deployments, gs...)
+}
+
+// newEnvOf is newEnv with other deployments.
+func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardrail) *env {
+	t.Helper()
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)

@@ -8,7 +8,7 @@ Run it in LiteLLM's pinned image (v1.113.0), offline, from the repository root:
         /gen/gen/gen.py /gen
 
 Every case goes through litellm.anthropic.messages.acreate, the call the proxy's /v1/messages route makes for a
-Bedrock deployment (with the router's model_info), with litellm.acompletion replaced by a stub: a request case
+Bedrock deployment, then for an Azure deployment (azure_*.json), (with the router's model_info), with litellm.acompletion replaced by a stub: a request case
 records the keyword arguments LiteLLM passes to acompletion, a response case answers with a ModelResponse and
 records the Messages response, and a stream case answers with the chunks (as ModelResponseStream objects) and
 records the server-sent events. The proxy's restamping of the model (the client's model on the response and on
@@ -32,6 +32,7 @@ from cases import REQUEST_CASES, RESPONSE_CASES, STREAM_CASES
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 
 NOVA = "bedrock/amazon.nova-pro-v1:0"
+AZURE_MODELS = ("azure/gpt-4.1", "azure/gpt-5-mini")
 MODEL_INFO = {"id": "deployment-1", "db_model": False}
 # Keyword arguments LiteLLM's own plumbing adds to the acompletion call; none of them comes from the request body.
 INTERNAL_KWARGS = {
@@ -177,7 +178,30 @@ async def main():
         streams.append(
             {"name": case["name"], "model": case.get("model", NOVA), "body": case["body"], "chunks": chunks, "want": want}
         )
-    for name, cases in (("requests", requests), ("responses", responses), ("streams", streams)):
+    # The same cases on Azure deployments, which LiteLLM also reaches through Chat Completions: a model of the
+    # GPT-4 family and one of the GPT-5 (reasoning) family.
+    azure_requests, azure_responses, azure_streams = [], [], []
+    for model in AZURE_MODELS:
+        for case in REQUEST_CASES:
+            case = dict(case, model=model)
+            want = await messages_request_case(case)
+            azure_requests.append({"name": case["name"], "model": model, "body": case["body"], "want": want})
+        for case in RESPONSE_CASES:
+            case = dict(case, model=model)
+            chat, want = await messages_response_case(case)
+            azure_responses.append({"name": case["name"], "model": model, "body": case["body"], "chat": chat, "want": want})
+        for case in STREAM_CASES:
+            case = dict(case, model=model)
+            chunks, want = await messages_stream_case(case)
+            azure_streams.append({"name": case["name"], "model": model, "body": case["body"], "chunks": chunks, "want": want})
+    for name, cases in (
+        ("requests", requests),
+        ("responses", responses),
+        ("streams", streams),
+        ("azure_requests", azure_requests),
+        ("azure_responses", azure_responses),
+        ("azure_streams", azure_streams),
+    ):
         with open(os.path.join(OUT, name + ".json"), "w") as f:
             json.dump(cases, f, indent=1, ensure_ascii=False)
             f.write("\n")

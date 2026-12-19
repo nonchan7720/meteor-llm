@@ -92,6 +92,8 @@ func TestDeploymentAPI(t *testing.T) {
 	}{
 		{llm.ProviderOpenAI, "gpt-5", [2]llm.Provider{llm.ProviderOpenAI, llm.ProviderOpenAI}},
 		{llm.ProviderAnthropic, "claude-sonnet-4-5", [2]llm.Provider{ant, ant}},
+		// Azure: the Messages API through LiteLLM's adapter to Chat Completions, the Responses API as it is
+		{llm.ProviderAzure, "my-gpt-5", [2]llm.Provider{llm.ProviderAzureChat, llm.ProviderOpenAI}},
 		// Claude: the Messages API through InvokeModel, the Responses API through Converse
 		{llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0", [2]llm.Provider{ant, converse}},
 		{llm.ProviderBedrock, "us.anthropic.claude-sonnet-4-5-20250929-v1:0", [2]llm.Provider{ant, converse}},
@@ -123,6 +125,45 @@ func TestDeploymentAPI(t *testing.T) {
 		// count_tokens is not sent to Bedrock
 		if got, want := d.Serves(count), tt.provider != llm.ProviderBedrock; got != want {
 			t.Errorf("%s/%s: Serves(count_tokens) = %v, want %v", tt.provider, tt.model, got, want)
+		}
+	}
+}
+
+func TestAzureDeployment(t *testing.T) {
+	t.Parallel()
+	for model, want := range map[string]string{
+		"my-gpt":                "my-gpt",
+		"responses/my-gpt":      "my-gpt",
+		"o_series/my-o3":        "my-o3",
+		"gpt5_series/my-gpt-5":  "my-gpt-5",
+		"azure_ai/gpt-4o":       "gpt-4o",
+		"team/responses/my-gpt": "team/my-gpt",
+	} {
+		if got := llm.AzureDeploymentName(model); got != want {
+			t.Errorf("AzureDeploymentName(%q) = %q, want %q", model, got, want)
+		}
+	}
+	for p, stores := range map[llm.Provider]bool{llm.ProviderOpenAI: true, llm.ProviderAzure: true, llm.ProviderAnthropic: false, llm.ProviderBedrock: false} {
+		if got := (llm.Deployment{Provider: p}).StoresResponses(); got != stores {
+			t.Errorf("%s: StoresResponses() = %v, want %v", p, got, stores)
+		}
+	}
+}
+
+// TestAzureMessagesAPI: messages_api responses sends an Azure deployment's Messages API calls to its Responses API.
+func TestAzureMessagesAPI(t *testing.T) {
+	t.Parallel()
+	for api, want := range map[llm.AzureMessagesAPI]llm.Provider{
+		"":                         llm.ProviderAzureChat,
+		llm.AzureMessagesChat:      llm.ProviderAzureChat,
+		llm.AzureMessagesResponses: llm.ProviderOpenAI,
+	} {
+		d := llm.Deployment{Provider: llm.ProviderAzure, UpstreamModel: "gpt-4.1", Azure: llm.Azure{MessagesAPI: api}}
+		if got := d.API(hook.CallTypeAnthropicMessages); got != want {
+			t.Errorf("messages_api %q: API(messages) = %q, want %q", api, got, want)
+		}
+		if got := d.API(hook.CallTypeResponses); got != llm.ProviderOpenAI {
+			t.Errorf("messages_api %q: API(responses) = %q, want openai", api, got)
 		}
 	}
 }

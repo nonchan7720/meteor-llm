@@ -1,0 +1,962 @@
+[
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "ContextWindowExceededError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 400,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 400,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 401,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 401,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "AuthenticationError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 403,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 403,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "APIError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 404,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 404,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 408,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 408,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "Timeout"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 409,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 409,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "APIError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 422,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 422,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 429,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 429,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "RateLimitError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "APIError"
+ },
+ {
+  "status": 500,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 500,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "APIError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 502,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 502,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "BadGatewayError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 503,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 503,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "ServiceUnavailableError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Invalid value for 'temperature': must be at most 2.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_value\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"The API deployment for this resource does not exist.\", \"type\": null, \"param\": null, \"code\": \"DeploymentNotFound\"}}",
+  "class": "NotFoundError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"context_length_exceeded\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Your input exceeds the context window of this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"The response was filtered due to the prompt triggering Azure OpenAI's content management policy.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_filter\", \"inner_error\": {\"code\": \"ResponsibleAIPolicyViolation\", \"content_filter_result\": {\"hate\": {\"filtered\": true, \"severity\": \"high\"}}}}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Your request was rejected as a result of our safety system.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"content_policy_violation\"}}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"The encrypted content for item rs_1 could not be verified.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"invalid_encrypted_content\"}}",
+  "class": "BadRequestError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Requests to the Responses API have exceeded token rate limit of your current pricing tier.\", \"type\": null, \"param\": null, \"code\": \"429\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Rate limit reached for requests\", \"type\": \"requests\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Access denied due to invalid subscription key or wrong API endpoint.\", \"type\": null, \"param\": null, \"code\": \"401\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Principal does not have access to API/Operation.\", \"type\": null, \"param\": null, \"code\": \"PermissionDenied\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Internal server error\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "InternalServerError"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"The server had an error while processing your request.\", \"type\": \"server_error\", \"param\": null, \"code\": null}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"error\": {\"message\": \"Unsupported parameter: 'context_management' is not supported with this model.\", \"type\": \"invalid_request_error\", \"param\": null, \"code\": \"unsupported_parameter\"}}",
+  "class": "Timeout"
+ },
+ {
+  "status": 504,
+  "body": "{\"code\":\"content_filter\",\"message\":\"Your task failed as a result of our safety system.\"}",
+  "class": "ContentPolicyViolationError"
+ },
+ {
+  "status": 504,
+  "body": "upstream connect error or disconnect/reset before headers",
+  "class": "Timeout"
+ }
+]

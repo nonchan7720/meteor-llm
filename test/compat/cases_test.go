@@ -33,7 +33,7 @@ type compatCase struct {
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
-var upstreamHeaders = []string{"authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team"}
+var upstreamHeaders = []string{"authorization", "api-key", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team"}
 
 // sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
 // credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs

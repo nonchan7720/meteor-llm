@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -137,18 +138,31 @@ func checkError(t *testing.T, messages *translatetest.Messages, name string, err
 
 func TestGoldenRequests(t *testing.T) {
 	t.Parallel()
+	testGoldenRequests(t, "requests.json", "request/")
+}
+
+// TestGoldenAzureRequests runs the request cases for Azure deployments, which LiteLLM also reaches through Chat
+// Completions.
+func TestGoldenAzureRequests(t *testing.T) {
+	t.Parallel()
+	testGoldenRequests(t, "azure_requests.json", "request/{model}/")
+}
+
+// testGoldenRequests runs the request cases of file; the golden message of a case is named prefix and the case
+// name, {model} in prefix standing for the case's model.
+func testGoldenRequests(t *testing.T, file, prefix string) {
 	var cases []requestCase
-	load(t, "requests.json", &cases)
+	load(t, file, &cases)
 	golden := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
+		t.Run(c.Model+"/"+c.Name, func(t *testing.T) {
 			before := canon(t, c.Body)
 			messages, params, err := RequestToChat(c.Body, c.Model, translate.RequestOptions{})
 			if canon(t, c.Body) != before {
 				t.Fatal("RequestToChat changed the body")
 			}
 			if c.Want.Error != nil {
-				checkError(t, golden, "request/"+c.Name, err, c.Want.Error)
+				checkError(t, golden, strings.ReplaceAll(prefix, "{model}", c.Model)+c.Name, err, c.Want.Error)
 				return
 			}
 			if err != nil {
@@ -166,8 +180,17 @@ func TestGoldenRequests(t *testing.T) {
 
 func TestGoldenResponses(t *testing.T) {
 	t.Parallel()
+	testGoldenResponses(t, "responses.json", "response/")
+}
+
+func TestGoldenAzureResponses(t *testing.T) {
+	t.Parallel()
+	testGoldenResponses(t, "azure_responses.json", "response/")
+}
+
+func testGoldenResponses(t *testing.T, file, prefix string) {
 	var cases []responseCase
-	load(t, "responses.json", &cases)
+	load(t, file, &cases)
 	golden := translatetest.LoadMessages(t, messagesGolden)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -177,7 +200,7 @@ func TestGoldenResponses(t *testing.T) {
 				if err := json.Unmarshal([]byte(canon(t, raw)), &want); err != nil {
 					t.Fatal(err)
 				}
-				checkError(t, golden, "response/"+c.Name, err, &want)
+				checkError(t, golden, prefix+c.Name, err, &want)
 				return
 			}
 			if err != nil {
@@ -192,8 +215,17 @@ func TestGoldenResponses(t *testing.T) {
 
 func TestGoldenStreams(t *testing.T) {
 	t.Parallel()
+	testGoldenStreams(t, "streams.json")
+}
+
+func TestGoldenAzureStreams(t *testing.T) {
+	t.Parallel()
+	testGoldenStreams(t, "azure_streams.json")
+}
+
+func testGoldenStreams(t *testing.T, file string) {
 	var cases []streamCase
-	load(t, "streams.json", &cases)
+	load(t, file, &cases)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			var got []streamEvent

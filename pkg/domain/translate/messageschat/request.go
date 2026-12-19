@@ -3,12 +3,14 @@ package messageschat
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -23,13 +25,32 @@ var handlerParams = map[string]bool{
 	"litellm_logging_obj": true, "cache": true, "model_info": true,
 }
 
-// excludedExtraKeys are the extra fields _prepare_completion_kwargs never forwards: ANTHROPIC_ONLY_REQUEST_KEYS,
-// and mcp_servers on Bedrock, which strips it.
-var excludedExtraKeys = map[string]bool{"output_config": true, "safeguards": true, "anthropic_messages": true, "mcp_servers": true}
+// excludedExtraKeys are the extra fields _prepare_completion_kwargs never forwards: ANTHROPIC_ONLY_REQUEST_KEYS
+// (and mcp_servers on Bedrock, which strips it: ROUTES_WITHOUT_MCP_SERVERS).
+var excludedExtraKeys = map[string]bool{"output_config": true, "safeguards": true, "anthropic_messages": true}
+
+// azurePrefix is the LiteLLM provider prefix of an Azure OpenAI model: the adapter serves Azure as it does
+// Bedrock, but for what is Bedrock's alone (the renaming of tool_use ids, the stripping of mcp_servers) and what
+// Azure's cost map answers (the reasoning efforts its deployments take, the prompt cache key).
+const azurePrefix = "azure/"
+
+// azureDeployment is the deployment an Azure model names, ok false for a model of any other provider.
+func azureDeployment(model string) (string, bool) {
+	return strings.CutPrefix(model, azurePrefix)
+}
+
+// providerName is the provider of model as messages name it.
+func providerName(model string) string {
+	if _, ok := azureDeployment(model); ok {
+		return "Azure OpenAI"
+	}
+	return "Bedrock"
+}
 
 // RequestToChat translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
-// (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions): the messages and the
-// other parameters, without model and stream. model is the LiteLLM model, such as "bedrock/amazon.nova-pro-v1:0".
+// (litellm.anthropic.messages.acreate on a Bedrock model reached through Chat Completions, or on an Azure OpenAI
+// deployment): the messages and the other parameters, without model and stream. model is the LiteLLM model, such
+// as "bedrock/amazon.nova-pro-v1:0" or "azure/<deployment>".
 // A request LiteLLM refuses answers *hook.HTTPError with the status LiteLLM's proxy answers.
 // With opts.DropParams, what the model cannot serve is left out instead.
 func RequestToChat(body map[string]any, model string, opts translate.RequestOptions) (messages []any, params map[string]any, err error) {
@@ -46,7 +67,7 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 			return nil, nil, notObject("metadata", md)
 		}
 	}
-	msgs, system, err := prepareNativeMessages(body["messages"], body["system"])
+	msgs, system, err := prepareNativeMessages(body["messages"], body["system"], model)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -57,7 +78,7 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := refuseThread(body["thread"], opts.DropParams); err != nil {
+	if err := refuseThread(body["thread"], model, opts.DropParams); err != nil {
 		return nil, nil, err
 	}
 	delete(body, "thread")
@@ -97,7 +118,7 @@ func requiredArguments(body map[string]any) error {
 // prepareNativeMessages is prepare_native_messages with drop_params off: LiteLLM's 400s for non-string texts, then
 // empty text and unsigned thinking blocks stripped, tool_use ids renamed for Anthropic's pattern and replayed web
 // search results LiteLLM synthesized flattened into text.
-func prepareNativeMessages(rawMessages, system any) ([]any, any, error) {
+func prepareNativeMessages(rawMessages, system any, model string) ([]any, any, error) {
 	messages, err := items("messages", rawMessages)
 	if err != nil {
 		return nil, nil, err
@@ -105,7 +126,12 @@ func prepareNativeMessages(rawMessages, system any) ([]any, any, error) {
 	if msg := nonStringUserText(messages); msg != "" {
 		return nil, nil, translate.BadRequest(msg)
 	}
-	cleaned := flattenWebSearchResults(sanitizeToolUseIDs(stripEmptyContentBlocks(messages)))
+	cleaned := stripEmptyContentBlocks(messages)
+	if _, azure := azureDeployment(model); !azure {
+		// normalize_anthropic_tool_use_id: Bedrock's pattern of tool_use ids
+		cleaned = sanitizeToolUseIDs(cleaned)
+	}
+	cleaned = flattenWebSearchResults(cleaned)
 	if len(cleaned) == 0 && malformedText(messages) != "" {
 		return nil, nil, translate.BadRequest("messages: no message has content left after dropping empty or non-string text blocks")
 	}
@@ -171,13 +197,13 @@ func validateMetadata(metadata any) (map[string]any, error) {
 	return out, nil
 }
 
-// refuseThread is the message-thread refusal for a provider without server-side threads (Bedrock).
+// refuseThread is the message-thread refusal for a provider without server-side threads (Bedrock, Azure).
 // With drop a new thread is served without one; a thread to continue is always refused.
-func refuseThread(thread any, drop bool) error {
+func refuseThread(thread any, model string, drop bool) error {
 	if thread == nil {
 		return nil
 	}
-	return translate.RefuseThread("Bedrock", continuesThread(thread), drop)
+	return translate.RefuseThread(providerName(model), continuesThread(thread), drop)
 }
 
 // continuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
@@ -278,7 +304,8 @@ func prepareCompletion(body map[string]any, messages []any, system any, metadata
 	}
 
 	tools := body["tools"]
-	if names := mcpServerNames(body["mcp_servers"]); len(names) > 0 && !drop {
+	_, azure := azureDeployment(model)
+	if names := mcpServerNames(body["mcp_servers"]); len(names) > 0 && !drop && !azure {
 		quoted := make([]string, len(names))
 		for i, n := range names {
 			quoted[i] = "(unnamed)"
@@ -332,14 +359,14 @@ func prepareCompletion(body map[string]any, messages []any, system any, metadata
 	}
 	for _, k := range jsonvalue.SortedKeys(body) {
 		v := body[k]
-		if handlerParams[k] || excludedExtraKeys[k] || v == nil || strings.HasSuffix(k, "_converted_stream") {
+		if handlerParams[k] || excludedExtraKeys[k] || k == "mcp_servers" && !azure || v == nil || strings.HasSuffix(k, "_converted_stream") {
 			continue
 		}
 		if _, present := chat[k]; !present {
 			chat[k] = v
 		}
 	}
-	normalizeReasoningEffort(chat)
+	normalizeReasoningEffort(chat, model)
 	chatTargetReasoning(chat, body["thinking"])
 	return chat, nil
 }
@@ -356,14 +383,19 @@ func normalizeReasoningEffortValue(effort string) string {
 	return effort
 }
 
-// normalizeReasoningEffort is _normalize_reasoning_effort.
-func normalizeReasoningEffort(chat map[string]any) {
+// normalizeReasoningEffort is _normalize_reasoning_effort: on Azure, the efforts the deployment's cost-map
+// entry names.
+func normalizeReasoningEffort(chat map[string]any, model string) {
+	normalize := normalizeReasoningEffortValue
+	if deployment, ok := azureDeployment(model); ok {
+		normalize = func(effort string) string { return azurechat.MessagesEffort(deployment, effort) }
+	}
 	switch effort := chat["reasoning_effort"].(type) {
 	case string:
-		chat["reasoning_effort"] = normalizeReasoningEffortValue(effort)
+		chat["reasoning_effort"] = normalize(effort)
 	case map[string]any:
 		if s, ok := effort["effort"].(string); ok {
-			if normalized := normalizeReasoningEffortValue(s); normalized != s {
+			if normalized := normalize(s); normalized != s {
 				chat["reasoning_effort"] = with(effort, "effort", normalized)
 			}
 		}
@@ -399,6 +431,11 @@ func translateRequest(request map[string]any, drop bool) (map[string]any, error)
 	if md, ok := request["metadata"].(map[string]any); ok && len(md) > 0 {
 		if userID, present := md["user_id"]; present {
 			chat["user"] = userID
+			if key := promptCacheKey(userID); key != "" {
+				if deployment, ok := azureDeployment(model); ok && azurechat.Supports(deployment, "prompt_cache_key") {
+					chat["prompt_cache_key"] = key
+				}
+			}
 		}
 	}
 	if tc := request["tool_choice"]; jsonvalue.Truthy(tc) {
@@ -434,6 +471,26 @@ func translateRequest(request map[string]any, drop bool) (map[string]any, error)
 		}
 	}
 	return chat, nil
+}
+
+// maxPromptCacheKeyLength is OPENAI_MAX_PROMPT_CACHE_KEY_LENGTH.
+const maxPromptCacheKeyLength = 64
+
+// promptCacheKey is prompt_cache_key_from_user_id: the session_id of the JSON Claude Code packs into
+// metadata.user_id, "" for any other user_id. The adapter sends it as the prompt cache key of a target that takes
+// one (Azure; Bedrock takes none).
+func promptCacheKey(userID any) string {
+	s, ok := userID.(string)
+	if !ok {
+		return ""
+	}
+	var packed struct {
+		SessionID *string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(s), &packed); err != nil || packed.SessionID == nil {
+		return ""
+	}
+	return jsonvalue.FirstRunes(*packed.SessionID, maxPromptCacheKeyLength)
 }
 
 // OpenAI's tool name limit and the shape of a truncated name (truncate_tool_name).

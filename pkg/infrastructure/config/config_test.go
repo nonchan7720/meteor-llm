@@ -262,12 +262,12 @@ func TestDeployment(t *testing.T) {
 		t.Errorf("openai deployment: %+v", ds[0])
 	}
 
-	cfg, err = config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: azure/gpt}}\n  - {model_name: b, litellm_params: {model: openai/x}, model_info: {id: dep-b}}\n"))
+	cfg, err = config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: vertex_ai/gemini}}\n  - {model_name: b, litellm_params: {model: openai/x}, model_info: {id: dep-b}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ds, err = cfg.Deployments()
-	if err == nil || !strings.Contains(err.Error(), "azure/gpt") || len(ds) != 1 || ds[0].ID != "dep-b" {
+	if err == nil || !strings.Contains(err.Error(), "vertex_ai/gemini") || len(ds) != 1 || ds[0].ID != "dep-b" {
 		t.Errorf("deployments %+v, err %v", ds, err)
 	}
 }
@@ -299,7 +299,7 @@ func TestDeploymentModelInfo(t *testing.T) {
 
 // The example in the repository root stays a valid config.
 func TestExampleConfig(t *testing.T) {
-	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
 		t.Setenv(k, "x")
 	}
 	cfg, err := config.Load("../../../config.example.yaml")
@@ -353,6 +353,90 @@ func TestBedrockDeployment(t *testing.T) {
 	}
 	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
 		t.Errorf("unsupported keys: %v", keys)
+	}
+}
+
+// An Azure deployment takes LiteLLM's Azure parameters, its environment variables filling those it
+// leaves unset.
+func TestAzureDeployment(t *testing.T) {
+	for _, k := range []string{"AZURE_API_BASE", "AZURE_OPENAI_API_KEY", "AZURE_API_KEY", "AZURE_AD_TOKEN", "AZURE_TENANT_ID",
+		"AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SCOPE", "AZURE_API_VERSION"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("AZURE_API_BASE", "https://env.openai.azure.com")
+	t.Setenv("AZURE_API_KEY", "env-key")
+	t.Setenv("AZURE_TENANT_ID", "env-tenant")
+	t.Setenv("AZURE_API_VERSION", "2024-10-21")
+	cfg, err := config.Parse([]byte(`litellm_settings:
+  enable_azure_ad_token_refresh: true
+model_list:
+  - model_name: gpt-az
+    litellm_params:
+      model: azure/my-gpt-5
+      api_base: https://res.openai.azure.com
+      api_key: sk-az
+      api_version: 2025-04-01-preview
+      responses_api_version: preview
+      messages_api: responses
+  - model_name: gpt-env
+    litellm_params: {model: azure/responses/dep}
+  - model_name: gpt-sp
+    litellm_params:
+      model: azure/dep
+      client_id: app
+      client_secret: shh
+      azure_scope: api://x/.default
+      azure_ad_token: ey-static
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 3 {
+		t.Fatalf("deployments: %+v", ds)
+	}
+	if d := ds[0]; d.Provider != llm.ProviderAzure || d.UpstreamModel != "my-gpt-5" || d.APIBase != "https://res.openai.azure.com" ||
+		d.APIKey != "sk-az" || d.Azure != (llm.Azure{APIVersion: "2025-04-01-preview", EnvAPIVersion: "2024-10-21", ResponsesAPIVersion: "preview",
+		TenantID: "env-tenant", TokenRefresh: true, MessagesAPI: llm.AzureMessagesResponses}) {
+		t.Errorf("deployment: %+v", d)
+	}
+	if d := ds[1]; d.APIBase != "https://env.openai.azure.com" || d.APIKey != "env-key" || d.UpstreamModel != "responses/dep" {
+		t.Errorf("deployment from the environment: %+v", d)
+	}
+	if d := ds[2]; d.APIKey != "env-key" || d.Azure != (llm.Azure{ADToken: "ey-static", TenantID: "env-tenant", ClientID: "app", ClientSecret: "shh",
+		Scope: "api://x/.default", TokenRefresh: true, EnvAPIVersion: "2024-10-21"}) {
+		t.Errorf("service principal: %+v", d)
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported keys: %v", keys)
+	}
+
+	// AZURE_OPENAI_API_KEY comes before AZURE_API_KEY
+	t.Setenv("AZURE_OPENAI_API_KEY", "openai-key")
+	if ds, _ = cfg.Deployments(); ds[1].APIKey != "openai-key" {
+		t.Errorf("key %q, want AZURE_OPENAI_API_KEY's", ds[1].APIKey)
+	}
+}
+
+func TestAzureDeploymentErrors(t *testing.T) {
+	t.Setenv("AZURE_API_BASE", "")
+	for _, c := range []struct{ params, want string }{
+		{`{model: azure/dep}`, "needs api_base"},
+		{`{model: azure/dep, api_base: https://r.openai.azure.com, azure_ad_token: oidc/github/x, client_id: c, tenant_id: t}`, "oidc/"},
+		{`{model: azure/dep, api_base: https://r.openai.azure.com, azure_username: u, azure_password: p, client_id: c}`, "password"},
+		{`{model: azure/dep, api_base: https://r.openai.azure.com, messages_api: chat}`, "not chat_completions or responses"},
+		{`{model: openai/gpt-5, messages_api: responses}`, "azure/ deployments only"},
+	} {
+		cfg, err := config.Parse([]byte("model_list:\n  - model_name: m\n    litellm_params: " + c.params + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Deployments(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one about %q", c.params, err, c.want)
+		}
 	}
 }
 

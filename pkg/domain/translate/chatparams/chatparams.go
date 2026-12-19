@@ -83,3 +83,16 @@ func ProviderSpecific(chat map[string]any) map[string]any {
 	}
 	return out
 }
+
+// NonDefault are the OpenAI parameters chat sets (to anything but None), in the order
+// get_optional_params collects them in (its non_default_params): the order a provider's
+// map_openai_params handles them in.
+func NonDefault(chat map[string]any) []string {
+	var names []string
+	for _, k := range order {
+		if v, ok := chat[k]; ok && v != nil {
+			names = append(names, k)
+		}
+	}
+	return names
+}

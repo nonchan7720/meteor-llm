@@ -135,6 +135,10 @@ type ServiceError struct {
 	Header http.Header
 	// Code is the provider's own error code, kept for the logs when its body is not passed on.
 	Code string
+	// Param and Fields, when the body is not passed on, are the param and the provider_specific_fields
+	// of the client's OpenAI error (as LiteLLM's proxy answers an Azure OpenAI error).
+	Param  string
+	Fields map[string]any
 }
 
 func (e *ServiceError) Error() string {
@@ -188,7 +192,7 @@ func Describe(err error) (status int, message string, fields map[string]any, ok 
 		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil, true
 	}
 	if e, ok := errors.AsType[*ServiceError](err); ok {
-		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true
+		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, e.Fields, true
 	}
 	if e, ok := errors.AsType[*ProxyError](err); ok {
 		return orDefault(e.StatusCode, http.StatusInternalServerError), e.Message, nil, true

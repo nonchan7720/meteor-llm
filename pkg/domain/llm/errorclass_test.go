@@ -1,6 +1,8 @@
 package llm_test
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -34,6 +36,28 @@ func TestProviderErrorClass(t *testing.T) {
 	} {
 		if got := llm.ProviderErrorClass(tc.provider, tc.status, tc.body); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestAzureErrorClassMatchesLiteLLM checks the class of Azure's error responses against LiteLLM's
+// exception mapping (testdata/azure_errors.json, written by testdata/gen/azure_errors.py).
+func TestAzureErrorClassMatchesLiteLLM(t *testing.T) {
+	b, err := os.ReadFile("testdata/azure_errors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+		Class  string `json:"class"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("testdata/azure_errors.json: %d cases, %v", len(cases), err)
+	}
+	for _, c := range cases {
+		if got := llm.ProviderErrorClass(llm.ProviderAzure, c.Status, c.Body); got != c.Class {
+			t.Errorf("%d %s: %s, LiteLLM's %s", c.Status, c.Body, got, c.Class)
 		}
 	}
 }
