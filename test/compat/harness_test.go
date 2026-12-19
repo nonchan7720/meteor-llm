@@ -129,6 +129,36 @@ var (
 	redisAddr    string
 )
 
+// A pair of proxies runs one test at a time, as its upstreams are scripted case by case; the pairs
+// run their tests at once (go test -parallel must let every test start: mise run test:compat passes
+// it). Within a case, a pair's two proxies run it at once (onBoth).
+var (
+	keysLane  sync.Mutex // litellmDB and meteorDB
+	redisLane sync.Mutex // litellmRedis and meteorRedis
+)
+
+// inLane runs t alongside the other lanes' tests, once the lane's test before it has ended.
+func inLane(t *testing.T, lane *sync.Mutex) {
+	t.Parallel()
+	lane.Lock()
+	t.Cleanup(lane.Unlock)
+}
+
+// pair is a LiteLLM and a meteor-llm under comparison, on the same config.
+type pair struct{ litellm, meteor *proxy }
+
+// mainPairs are the pairs the tests with no database or Redis share: litellm and meteor, and
+// litellm2 and meteor2 (unless a LiteLLM already running stands for litellm).
+var mainPairs chan pair
+
+// mainPair is the pair t runs on, alongside the tests on the other pairs: t has it to itself.
+func mainPair(t *testing.T) pair {
+	t.Parallel()
+	p := <-mainPairs
+	t.Cleanup(func() { mainPairs <- p })
+	return p
+}
+
 func TestMain(m *testing.M) {
 	code, err := run(m)
 	if err != nil {
@@ -157,12 +187,24 @@ func run(m *testing.M) (int, error) {
 
 	litellm = newProxy("litellm", "METEOR_COMPAT_LITELLM_URL")
 	meteor = newProxy("meteor-llm", "")
+	pairs := []pair{{litellm, meteor}}
+	if os.Getenv(litellm.urlEnv) == "" {
+		pairs = append(pairs, pair{newProxy("litellm-2", ""), newProxy("meteor-llm-2", "")})
+	}
+	mainPairs = make(chan pair, len(pairs))
+	for _, p := range pairs {
+		mainPairs <- p
+	}
+	litellms, meteors := []*proxy{litellm}, []*proxy{meteor}
+	for _, p := range pairs[1:] {
+		litellms, meteors = append(litellms, p.litellm), append(meteors, p.meteor)
+	}
 	litellmDB = newProxy("litellm-db", "METEOR_COMPAT_LITELLM_DB_URL")
 	meteorDB = newProxy("meteor-llm-db", "")
 	meteorDB.databaseURL = "sqlite://" + filepath.Join(dir, "keys.db")
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
-	for _, p := range []*proxy{litellm, meteor, litellmDB, meteorDB, litellmRedis, meteorRedis} {
+	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
 		defer p.close()
 	}
 	redisAddr = os.Getenv("METEOR_COMPAT_REDIS_ADDR")
@@ -180,7 +222,7 @@ func run(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range []*proxy{meteor, meteorDB, meteorRedis} {
+	for _, p := range append(meteors, meteorDB, meteorRedis) {
 		stop, err := startMeteor(dir, bin, p)
 		if err != nil {
 			return 0, err
@@ -197,8 +239,9 @@ func run(m *testing.M) (int, error) {
 	}
 	// LiteLLM takes a while to start: both start at once
 	var wg sync.WaitGroup
-	errs := make([]error, 3)
-	for i, p := range []*proxy{litellm, litellmDB, litellmRedis} {
+	starting := append(litellms, litellmDB, litellmRedis)
+	errs := make([]error, len(starting))
+	for i, p := range starting {
 		wg.Go(func() {
 			stop, err := startLiteLLM(dir, p)
 			if err != nil {
@@ -246,6 +289,14 @@ func (s *stopList) run() {
 	for _, f := range s.funcs {
 		f()
 	}
+}
+
+// kind is which proxy p is, litellm or meteor-llm, whichever pair it is of (its name tells them apart).
+func (p *proxy) kind() string {
+	if strings.HasPrefix(p.name, "litellm") {
+		return "litellm"
+	}
+	return "meteor-llm"
 }
 
 func (p *proxy) close() {

@@ -14,6 +14,7 @@ import (
 // a 429 that asks for a minute; the refusal cools the deployment down for the router's cooldown
 // time, not the minute. A deployment without an rpm is counted, never refused.
 func TestUsageAdmit(t *testing.T) {
+	t.Parallel()
 	u := newUsage()
 	now := time.Unix(1_765_000_000, 0)
 	d := llm.Deployment{ID: "a", ModelName: "g", Routing: llm.Routing{RPM: new(1.0)}}
@@ -79,6 +80,7 @@ func (s *sharedCounts) AddUsage(_ context.Context, by map[string]float64, _ time
 // shared count, whose total then replaces the instance's own, plus what it counted meanwhile: the
 // rpm limit holds for the calls of every instance.
 func TestUsageSharesRequests(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_765_000_000, 0)
 	key := "a:openai/m:rpm:" + now.UTC().Format("15-04")
 	shared := &sharedCounts{counts: map[string]float64{}}

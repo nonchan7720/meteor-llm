@@ -83,6 +83,7 @@ func (s *script) attempt(_ context.Context, d llm.Deployment, _ map[string]any) 
 }
 
 func TestPickWeights(t *testing.T) {
+	t.Parallel()
 	light, heavy := dep("g", "light"), dep("g", "heavy")
 	light.Routing.Weight, heavy.Routing.Weight = 0, 3
 	r, c := newRouter(t, []llm.Deployment{light, heavy}, router.DefaultSettings())
@@ -108,6 +109,7 @@ func TestPickWeights(t *testing.T) {
 }
 
 func TestPickOrder(t *testing.T) {
+	t.Parallel()
 	first, second, none := dep("g", "first"), dep("g", "second"), dep("g", "none")
 	first.Routing.Order, second.Routing.Order = new(1), new(2)
 	r, _ := newRouter(t, []llm.Deployment{none, second, first}, router.DefaultSettings())
@@ -126,6 +128,7 @@ func TestPickOrder(t *testing.T) {
 // A group with another healthy deployment retries at once; the pick is random again (LiteLLM skips
 // the failed deployment only for a failure no retry clears).
 func TestRetryAtOnceInAGroup(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	s := &script{errs: []error{fail(500)}}
 	res, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
@@ -147,6 +150,7 @@ func TestRetryAtOnceInAGroup(t *testing.T) {
 }
 
 func TestRetriesThenFallback(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.Fallbacks = list(t, `[{"solo": ["backup"]}]`)
 	r, c := newRouter(t, []llm.Deployment{dep("solo", "solo"), dep("backup", "backup")}, s)
@@ -165,6 +169,7 @@ func TestRetriesThenFallback(t *testing.T) {
 }
 
 func TestNotRetried(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -184,6 +189,7 @@ func TestNotRetried(t *testing.T) {
 }
 
 func TestProviderRetryAfter(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a")}, router.DefaultSettings())
 	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"3"}}}
 	s := &script{errs: []error{err429}}
@@ -196,6 +202,7 @@ func TestProviderRetryAfter(t *testing.T) {
 }
 
 func TestContextWindowFallback(t *testing.T) {
+	t.Parallel()
 	s := router.DefaultSettings()
 	s.ContextWindowFallbacks = list(t, `[{"g": ["big"]}]`)
 	s.Fallbacks = list(t, `[{"g": ["other"]}]`)
@@ -208,6 +215,7 @@ func TestContextWindowFallback(t *testing.T) {
 }
 
 func TestClientFallbacksAndFirstFailure(t *testing.T) {
+	t.Parallel()
 	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("x", "x"), dep("y", "y")}, router.DefaultSettings())
 	first := fail(500)
 	sc := &script{errs: []error{first, fail(503), fail(502)}}
@@ -231,6 +239,7 @@ func TestClientFallbacksAndFirstFailure(t *testing.T) {
 }
 
 func TestCooldown(t *testing.T) {
+	t.Parallel()
 	r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
 	err429 := &hook.ServiceError{StatusCode: 429, Header: http.Header{"Retry-After": {"30"}}}
 	s := &script{errs: []error{err429, err429}}
@@ -251,6 +260,7 @@ func TestCooldown(t *testing.T) {
 }
 
 func TestCooldownRule(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		group []llm.Deployment
@@ -283,6 +293,7 @@ func TestCooldownRule(t *testing.T) {
 }
 
 func TestUnknownStrategy(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"bogus", "cost-based-routing"} {
 		set := router.DefaultSettings()
 		set.Strategy = s

@@ -181,6 +181,7 @@ var t0 = time.Unix(1_765_000_000, 0)
 // A cooldown is written under LiteLLM's key for its whole seconds, and another instance sharing
 // the store sees it; one under a second stays in the process, as LiteLLM's SET EX 0 fails.
 func TestSharedCooldown(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	a, b := router.NewSharedState(st), router.NewSharedState(st)
 	ctx := context.Background()
@@ -214,6 +215,7 @@ func TestSharedCooldown(t *testing.T) {
 // Like LiteLLM, an instance reads the store for the deployments it holds no cooldown of, at most
 // once a second each, and never for one it holds.
 func TestSharedCooldownReads(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	s := router.NewSharedState(st)
 	ctx := context.Background()
@@ -230,6 +232,7 @@ func TestSharedCooldownReads(t *testing.T) {
 // A cooldown the instance sets while it reads the store wins over what the read brings back (an
 // older one of another instance), as LiteLLM keeps memory written since the read began.
 func TestSharedCooldownSetDuringARead(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	s := router.NewSharedState(st)
 	ctx := context.Background()
@@ -247,6 +250,7 @@ func TestSharedCooldownSetDuringARead(t *testing.T) {
 
 // A call that ends (its client went away) still shares the cooldown and the failure it caused.
 func TestSharedWritesOutliveTheCall(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	s := router.NewSharedState(st)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -264,6 +268,7 @@ func TestSharedWritesOutliveTheCall(t *testing.T) {
 // Failures are counted in the store, for every instance, from the window's first; with the store
 // down each instance counts its own.
 func TestSharedFailures(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	a, b := router.NewSharedState(st), router.NewSharedState(st)
 	ctx := context.Background()
@@ -289,6 +294,7 @@ func TestSharedFailures(t *testing.T) {
 
 // Two routers sharing a store: a deployment one cools down is left out by the other.
 func TestRoutersShareCooldowns(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
 	now := func() time.Time { return t0 }
@@ -315,6 +321,7 @@ func TestRoutersShareCooldowns(t *testing.T) {
 // Least-busy counts the calls it picks in flight under LiteLLM's {group}_request_count:{id}, which
 // every instance reads, taking the larger of the shared count and its own.
 func TestSharedLeastBusy(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
 	newShared := func(s router.Settings) *router.Router {
@@ -348,6 +355,7 @@ func TestSharedLeastBusy(t *testing.T) {
 
 // Like LiteLLM, only the calls least-busy picked are counted in the store.
 func TestSharedLeastBusyOnlyItsPicks(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	r, err := router.New([]llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings(),
 		router.WithState(router.NewSharedState(st)), router.WithRandom(func() float64 { return 0 }))
@@ -370,6 +378,7 @@ func TestSharedLeastBusyOnlyItsPicks(t *testing.T) {
 // keys ({id}:{model}:rpm|tpm:{HH-MM} in UTC, for its ttl), and an instance reads the counts of
 // the deployments it has none of: the other instance's tokens steer it away.
 func TestSharedUsage(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	c := &clock{at: t0}
 	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
@@ -412,6 +421,7 @@ func TestSharedUsage(t *testing.T) {
 
 // Like LiteLLM, a usage count is read from the store at most once every 10 seconds.
 func TestSharedUsageReads(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	st.values["a:openai/a:tpm:05-46"] = "100"
 	s := router.NewSharedState(st)
@@ -432,6 +442,7 @@ func TestSharedUsageReads(t *testing.T) {
 // encoding (the minute in local time), for its ttl; another instance with nothing learned of the
 // group starts from it.
 func TestSharedLatency(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	c := &clock{at: t0}
 	deps := []llm.Deployment{dep("g", "a"), dep("g", "b")}
@@ -475,6 +486,7 @@ func TestSharedLatency(t *testing.T) {
 // calls asked for, the counts of latency- and usage-based routing are shared only once the
 // strategy is in use; from then on every answered call is counted.
 func TestSharedOnlyStrategiesInUse(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	c := &clock{at: t0}
 	r, err := router.New([]llm.Deployment{dep("g", "a")}, router.DefaultSettings(), router.WithState(router.NewSharedState(st)),
@@ -497,6 +509,7 @@ func TestSharedOnlyStrategiesInUse(t *testing.T) {
 
 // The counts and samples of a call are shared even when its client went away before it ended.
 func TestSharedAfterTheClientLeft(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	c := &clock{at: t0}
 	r, err := router.New([]llm.Deployment{dep("g", "a")}, leastBusy(), router.WithState(router.NewSharedState(st)),
@@ -550,6 +563,7 @@ func waitValueContaining(t *testing.T, s *store, key, part string) {
 
 // A usage read that fails is tried again on the next pick, as LiteLLM gives the throttle back.
 func TestSharedUsageReadFailed(t *testing.T) {
+	t.Parallel()
 	st := newStore()
 	st.values["a:openai/a:tpm:05-46"] = "100"
 	s := router.NewSharedState(st)

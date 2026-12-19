@@ -13,6 +13,7 @@ import (
 )
 
 func TestNewPayloadSuccess(t *testing.T) {
+	t.Parallel()
 	start := time.Unix(100, 0)
 	req := &hook.Request{
 		CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages", CallID: "call-1", Model: "claude", Stream: true,
@@ -59,6 +60,7 @@ func TestNewPayloadSuccess(t *testing.T) {
 }
 
 func TestNewPayloadFailure(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x"}}
 	p := callback.NewPayload(callback.PayloadInput{
 		Request: req, Err: &hook.ServiceError{Service: "openai", StatusCode: 502, Message: "bad gateway"}, Provider: "openai",
@@ -90,6 +92,7 @@ func marshal(t *testing.T, p *callback.StandardLoggingPayload) map[string]any {
 
 // The payload LiteLLM's image logs for the same calls (see test/compat).
 func TestNewPayloadLikeLiteLLM(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{
 		CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages", CallID: "c", Model: "claude-native",
 		Body: map[string]any{"model": "claude-native", "max_tokens": json.Number("256"), "system": "Be brief",
@@ -158,6 +161,7 @@ func TestNewPayloadLikeLiteLLM(t *testing.T) {
 }
 
 func TestNewPayloadFailureLikeLiteLLM(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x"}}
 	for _, tc := range []struct {
 		err             error
@@ -213,6 +217,7 @@ func lookup(m map[string]any, path string) string {
 
 // The end user, the tags and the requester's metadata come from the request as LiteLLM reads them.
 func TestNewPayloadRequesterFields(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c",
 		Body:    map[string]any{"messages": []any{}, "tags": []any{"team-a"}, "metadata": map[string]any{"user_id": "u-1"}, "num_retries": json.Number("0")},
 		Headers: http.Header{"User-Agent": {"Go-http-client/1.1"}}}
@@ -237,6 +242,7 @@ func TestNewPayloadRequesterFields(t *testing.T) {
 // An error the proxy raised itself (a key that does not authenticate, ...) is LiteLLM's
 // ProxyException, with no provider.
 func TestNewPayloadProxyError(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Body: map[string]any{"input": "x"}}
 	err := &hook.ProxyError{StatusCode: 401, Message: "Authentication Error, No api key passed in."}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: err, Provider: "openai"}))
@@ -257,6 +263,7 @@ func TestNewPayloadProxyError(t *testing.T) {
 // TestNewPayloadMidStreamCut: a stream cut after text, which a fallback continues, is logged as
 // LiteLLM's router logs it: a failure with the usage of what was streamed, and no response.
 func TestNewPayloadMidStreamCut(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "group", Body: map[string]any{"input": "x"}}
 	err := &hook.ServiceError{Service: "openai", StatusCode: 500, Class: "MidStreamFallbackError", Message: "cut"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
@@ -286,6 +293,7 @@ func TestNewPayloadMidStreamCut(t *testing.T) {
 // which LiteLLM does not attribute to the provider, and the usage read from the stream so far, with
 // the details LiteLLM reads from a stream's chunks.
 func TestNewPayloadDroppedStream(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group", Body: map[string]any{"messages": []any{}}}
 	err := &hook.ServiceError{Service: "anthropic", StatusCode: 500, Class: "ReadError", Message: "dropped"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
@@ -314,6 +322,7 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 // parameters is logged with none, and no api_base; one refused before it named the provider names
 // none (an UnsupportedParamsError is, and names none in its error either).
 func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group",
 		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5}}
 	for _, tt := range []struct {
@@ -357,6 +366,7 @@ func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 // TestNewPayloadBedrockStreamError: the BedrockError an exception of Bedrock's stream raises is
 // logged unmapped: of its status, with no provider.
 func TestNewPayloadBedrockStreamError(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group", Body: map[string]any{"messages": []any{}}}
 	err := &hook.ServiceError{Service: "bedrock", StatusCode: 424, Class: "BedrockError", Message: "Bedrock ended the stream with modelStreamErrorException: {}"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Err: err, Provider: "bedrock"}))
@@ -375,6 +385,7 @@ func TestNewPayloadBedrockStreamError(t *testing.T) {
 
 // A block outranks a guardrail that failed to respond, as in LiteLLM's severity order.
 func TestAggregateGuardrailStatus(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in   []hook.GuardrailStatus
 		want hook.GuardrailStatus
@@ -400,6 +411,7 @@ func TestAggregateGuardrailStatus(t *testing.T) {
 // prompt of its messages) is logged with the details of a chat usage, which has no text counts for
 // the prompt.
 func TestNewPayloadEstimatedChatUsage(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "group", Body: map[string]any{"input": "hi"}}
 	err := &hook.ServiceError{Service: "bedrock", StatusCode: 408, Class: "ReadTimeout", Message: "stalled"}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
@@ -423,6 +435,7 @@ func TestNewPayloadEstimatedChatUsage(t *testing.T) {
 // LiteLLM logs it: a model it does not know has no model group and no model parameters; a body it
 // could not read has LiteLLM's default message and none of the requester's details.
 func TestNewPayloadRefusedBeforeRouting(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "nope",
 		Headers: http.Header{"User-Agent": {"ua/1"}}, Body: map[string]any{"model": "nope", "max_tokens": 5, "messages": []any{}}}
 	unknown := marshal(t, callback.NewPayload(callback.PayloadInput{
@@ -462,6 +475,7 @@ func TestNewPayloadRefusedBeforeRouting(t *testing.T) {
 // TestNormalizedError: a failure's stable code is LiteLLM's: by the classes whose messages are the
 // proxy's own wording, then by what the message says, then by LiteLLM's class table, then by status.
 func TestNormalizedError(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		status         int
 		class, message string
@@ -488,6 +502,7 @@ func TestNormalizedError(t *testing.T) {
 // A Messages call LiteLLM serves through Chat Completions (Bedrock Converse) logs the chat usage, whose
 // total is the one the provider reported, not the sum of the Messages usage.
 func TestNewPayloadReportedTotal(t *testing.T) {
+	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "nova",
 		Body: map[string]any{"model": "nova", "max_tokens": json.Number("256"), "messages": []any{map[string]any{"role": "user", "content": "Hi"}}}}
 	resp := map[string]any{"usage": map[string]any{"input_tokens": json.Number("40"), "output_tokens": json.Number("15"),

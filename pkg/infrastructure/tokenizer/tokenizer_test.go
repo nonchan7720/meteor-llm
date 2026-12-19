@@ -15,6 +15,7 @@ import (
 // The estimates LiteLLM's router printed for these requests ("This request alone is estimated at N
 // input tokens"), through its usage-based-routing-v2 against a deployment with tpm 0.
 func TestInputMatchesLiteLLM(t *testing.T) {
+	t.Parallel()
 	counter := tokens.NewCounter(tokenizer.Cl100k)
 	for _, tc := range []struct {
 		name string
@@ -64,6 +65,7 @@ func TestInputMatchesLiteLLM(t *testing.T) {
 // tool blocks and tool changes (testdata/gen says how they were made). Only a PDF LiteLLM cannot
 // read is among them: one it can is priced by its pages there, as one image here.
 func TestMessagesMatchLiteLLM(t *testing.T) {
+	t.Parallel()
 	golden, err := os.ReadFile("testdata/litellm_messages.json")
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +91,7 @@ func TestMessagesMatchLiteLLM(t *testing.T) {
 
 // Special tokens are counted as the plain text they are, never as one token.
 func TestCl100kSpecialTokensArePlainText(t *testing.T) {
+	t.Parallel()
 	if got := tokenizer.Cl100k("<|endoftext|>"); got <= 1 {
 		t.Errorf("%d tokens, want the text's", got)
 	}

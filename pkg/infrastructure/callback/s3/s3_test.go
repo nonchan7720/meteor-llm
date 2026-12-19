@@ -71,6 +71,7 @@ func payload(id string) *callback.StandardLoggingPayload {
 }
 
 func TestUpload(t *testing.T) {
+	t.Parallel()
 	f := &fakeS3{}
 	l, err := s3.NewWithS3(callback.Settings{
 		"s3_bucket_name":            "logs",
@@ -110,6 +111,7 @@ func TestUpload(t *testing.T) {
 }
 
 func TestKeyWithoutPrefixAndHourly(t *testing.T) {
+	t.Parallel()
 	f := &fakeS3{}
 	l, err := s3.NewWithS3(callback.Settings{"s3_bucket_name": "logs", "s3_partition_granularity": "hour"}, f, slog.Default())
 	if err != nil {
@@ -123,6 +125,7 @@ func TestKeyWithoutPrefixAndHourly(t *testing.T) {
 }
 
 func TestRetryTransient(t *testing.T) {
+	t.Parallel()
 	key := "2026-11-13/time-09-05-07-000042_x.json"
 	f := &fakeS3{fail: map[string]int{key: http.StatusServiceUnavailable}}
 	l, err := s3.NewWithS3(callback.Settings{"s3_bucket_name": "logs"}, f, slog.Default())
@@ -151,6 +154,7 @@ func TestRetryTransient(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
+	t.Parallel()
 	if _, err := s3.NewWithS3(callback.Settings{}, &fakeS3{}, slog.Default()); err == nil {
 		t.Error("no bucket accepted")
 	}
@@ -167,6 +171,7 @@ func TestConfig(t *testing.T) {
 
 // s3_use_team_prefix cannot be honoured (no team alias is known): the proxy says so when it starts.
 func TestTeamPrefixIsReported(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	logger := slog.New(slog.NewTextHandler(&out, nil))
 	l, err := s3.NewWithS3(callback.Settings{"s3_bucket_name": "b", "s3_use_team_prefix": true}, &fakeS3{}, logger)

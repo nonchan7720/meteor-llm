@@ -24,6 +24,7 @@ func tools(t *testing.T, tools string) any {
 
 // Ported from TestTranslateToolsToResponsesAPI.
 func TestMessagesBridgeTools(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, tools, want string }{
 		{"regular_tool_with_description_and_schema",
 			`[{"name": "get_weather", "description": "Get current weather for a city.",
@@ -69,6 +70,7 @@ func TestMessagesBridgeTools(t *testing.T) {
 
 // Ported from test_cache_control_cleanup_leaves_caller_schema_untouched: the output never shares the caller's schema.
 func TestMessagesBridgeToolSchemaIsCopied(t *testing.T) {
+	t.Parallel()
 	body := request(t, `{"tools": [{"name": "tag", "input_schema": {"type": "object", "properties": {"cache_control": {"type": "string"}}}}]}`)
 	out := mustTranslate(t, body)
 	params := out["tools"].([]any)[0].(map[string]any)["parameters"].(map[string]any)
@@ -78,6 +80,7 @@ func TestMessagesBridgeToolSchemaIsCopied(t *testing.T) {
 
 // Ported from TestTranslateToolChoiceToResponsesAPI.
 func TestMessagesBridgeToolChoice(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ choice, want string }{
 		{`{"type": "auto"}`, `"auto"`},
 		{`{"type": "any"}`, `"required"`},
@@ -93,6 +96,7 @@ func TestMessagesBridgeToolChoice(t *testing.T) {
 
 // Ported from test_an_mcp_server_becomes_a_responses_mcp_tool.
 func TestMessagesBridgeMcpServer(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, server, want string }{
 		{"every-tool", docsServer + `}`, `[` + docsMcpTool + `}]`},
 		{"authorization-token", docsServer + `, "authorization_token": "tok"}`, `[` + docsMcpTool + `, "authorization": "tok"}]`},
@@ -112,6 +116,7 @@ func TestMessagesBridgeMcpServer(t *testing.T) {
 
 // Ported from test_an_mcp_toolset_sets_the_mcp_tools_allowlist_and_never_becomes_a_function_tool.
 func TestMessagesBridgeMcpToolset(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, toolset, want string }{
 		{"defaults", ``, `, ` + docsMcpTool + `}`},
 		{"enabled-nothing-disabled", `, "default_config": {"enabled": true}, "configs": {"search": {"enabled": true}}`, `, ` + docsMcpTool + `}`},
@@ -131,6 +136,7 @@ func TestMessagesBridgeMcpToolset(t *testing.T) {
 
 // Ported from the 400 halves of LiteLLM's unsupported-tool tests (drop_params is never set here).
 func TestMessagesBridgeUnsupportedToolsAnswer400(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, fields, want string }{
 		{"mcp_toolset_naming_no_requested_server",
 			`{"mcp_servers": [` + docsServer + `}], "tools": [{"type": "mcp_toolset", "mcp_server_name": "other", "default_config": {"enabled": false}}]}`,
@@ -172,6 +178,7 @@ func TestMessagesBridgeUnsupportedToolsAnswer400(t *testing.T) {
 
 // Ported from test_web_search_keeps_its_domain_filters_and_user_location.
 func TestMessagesBridgeWebSearchFilters(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, fields, want string }{
 		{"no-filters", ``, `{"type": "web_search_preview"}`},
 		{"allowed-domains", `, "allowed_domains": ["docs.python.org"]`,
@@ -191,6 +198,7 @@ func TestMessagesBridgeWebSearchFilters(t *testing.T) {
 
 // Ported from test_web_search_max_uses_caps_tool_calls_next_to_function_tools.
 func TestMessagesBridgeWebSearchMaxUses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, maxUses, want string }{
 		{"capped", `, "max_uses": 2`, `2`},
 		{"no-cap", ``, absent},
@@ -204,6 +212,7 @@ func TestMessagesBridgeWebSearchMaxUses(t *testing.T) {
 
 // Ported from test_one_400_names_every_unsupported_field_and_how_to_drop_them: allowed_callers of only "direct" is fine.
 func TestMessagesBridgeDirectOnlyAllowedCallersIsAccepted(t *testing.T) {
+	t.Parallel()
 	out := mustTranslate(t, request(t, `{"tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["direct"]}]}`))
 	field(t, out, "tools", `[`+lookupFunction+`]`)
 }

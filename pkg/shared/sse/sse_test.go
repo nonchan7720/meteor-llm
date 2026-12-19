@@ -27,6 +27,7 @@ func readAll(t *testing.T, s string) []sse.Event {
 }
 
 func TestReader(t *testing.T) {
+	t.Parallel()
 	in := "event: message_start\ndata: {\"a\":1}\n\n" +
 		": keep-alive\n\n" +
 		"data: line1\r\ndata: line2\r\n\r\n" +
@@ -57,6 +58,7 @@ func TestReader(t *testing.T) {
 }
 
 func TestEncode(t *testing.T) {
+	t.Parallel()
 	if got := string(sse.Encode("ping", []byte(`{"type":"ping"}`))); got != "event: ping\ndata: {\"type\":\"ping\"}\n\n" {
 		t.Errorf("Encode = %q", got)
 	}

@@ -4,6 +4,7 @@ import "testing"
 
 // An endpoint without an exporter sends OTLP/HTTP, as LiteLLM's OpenTelemetryConfig infers.
 func TestExporterFollowsTheEndpoint(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ exporter, endpoint, want string }{
 		{"", "", "console"},
 		{"console", "", "console"},

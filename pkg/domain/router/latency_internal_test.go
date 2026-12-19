@@ -10,6 +10,7 @@ import (
 // The map LiteLLM writes (here as its probe read it, and as its sync path's Python repr) is read
 // with the current minute's counts; the other minutes' are of no use.
 func TestDecodeLatencyMap(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 17, 7, 24, 30, 0, time.Local)
 	for _, v := range []string{
 		`{"a": {"latency_normalized": [0.0013464], "2026-12-17-07-24": {"tpm": 0, "rpm": 1}}, ` +
@@ -65,6 +66,7 @@ func (w *writes) SetLatencies(_ context.Context, _, value string, _ time.Duratio
 // The instance writes a group once at a time, the latest samples last: samples learned while a
 // write is on its way are written after it, those in between are skipped.
 func TestLatencyWritesInOrder(t *testing.T) {
+	t.Parallel()
 	w := &writes{started: make(chan struct{}), release: make(chan struct{})}
 	l := newLatencies()
 	l.shared = w

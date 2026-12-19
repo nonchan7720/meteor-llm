@@ -8,6 +8,7 @@ import (
 )
 
 func TestSettingsDecode(t *testing.T) {
+	t.Parallel()
 	var out struct {
 		Retries callback.Number `json:"max_retries"`
 		Delay   callback.Number `json:"retry_delay"`
@@ -33,6 +34,7 @@ func TestSettingsDecode(t *testing.T) {
 }
 
 func TestFactorySignature(t *testing.T) {
+	t.Parallel()
 	var f callback.Factory = func(callback.Settings, *slog.Logger) (any, error) { return nil, nil }
 	if _, err := f(nil, slog.Default()); err != nil {
 		t.Fatal(err)

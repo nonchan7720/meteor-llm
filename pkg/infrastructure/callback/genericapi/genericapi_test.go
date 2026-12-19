@@ -105,6 +105,7 @@ func TestJSONArrayAndHeaders(t *testing.T) {
 }
 
 func TestNDJSONAndEventTypes(t *testing.T) {
+	t.Parallel()
 	srv := &server{}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
@@ -125,6 +126,7 @@ func TestNDJSONAndEventTypes(t *testing.T) {
 }
 
 func TestSingle(t *testing.T) {
+	t.Parallel()
 	srv := &server{}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
@@ -145,6 +147,7 @@ func TestSingle(t *testing.T) {
 }
 
 func TestRetries(t *testing.T) {
+	t.Parallel()
 	srv := &server{status: []int{http.StatusBadGateway, http.StatusServiceUnavailable}}
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
@@ -206,6 +209,7 @@ func TestConfigErrors(t *testing.T) {
 
 // Close gives up at its deadline when the endpoint does not answer.
 func TestCloseGivesUpOnAnEndpointThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -230,6 +234,7 @@ func TestCloseGivesUpOnAnEndpointThatDoesNotAnswer(t *testing.T) {
 // TestDepthCappedAsLiteLLM checks the payload is encoded as LiteLLM's safe_dumps does: a value more
 // than 100 levels below what is sent (the batch, or the payload alone) is "MaxDepthExceeded".
 func TestDepthCappedAsLiteLLM(t *testing.T) {
+	t.Parallel()
 	deep := func() *callback.LogEvent {
 		var v any = 1
 		for range 99 { // model_parameters and 99 levels below it: the leaf is at depth 100 in the payload

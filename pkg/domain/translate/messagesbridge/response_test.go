@@ -62,6 +62,7 @@ func reasoningItem(id, encrypted string, summaries ...string) string {
 
 // Ported from TestTranslateResponse: the content, stop reason and stop details each response translates to.
 func TestMessagesBridgeResponseContent(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, output, fields, content, stopReason, stopDetails string }{
 		{"output_text_message_becomes_text_block", `[` + outputMessage("Hello!") + `]`, ``,
 			`[{"type": "text", "text": "Hello!"}]`, "end_turn", `null`},
@@ -131,6 +132,7 @@ func TestMessagesBridgeResponseContent(t *testing.T) {
 // Ported from test_usage_mapped_correctly, test_cache_tokens_mapped_to_anthropic_usage and
 // test_missing_usage_maps_to_zero_tokens.
 func TestMessagesBridgeResponseUsage(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, usage, want string }{
 		{"usage_mapped_correctly",
 			`{"input_tokens": 200, "output_tokens": 75, "total_tokens": 275, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}}`,
@@ -156,6 +158,7 @@ func TestMessagesBridgeResponseUsage(t *testing.T) {
 
 // Ported from test_model_and_id_preserved, test_role_is_always_assistant and test_type_is_always_message.
 func TestMessagesBridgeResponseEnvelope(t *testing.T) {
+	t.Parallel()
 	resp := response(t, `[`+outputMessage("Hi")+`]`, `{"id": "resp_xyz", "model": "gpt-4-turbo"}`)
 	out := toMessages(t, resp)
 	field(t, out, "id", `"resp_xyz"`)
@@ -185,6 +188,7 @@ const (
 // Ported from test_an_mcp_call_comes_back_as_the_tool_use_and_result_blocks_anthropic_returns and
 // test_a_returned_mcp_call_replays_on_the_next_turn_as_the_same_call.
 func TestMessagesBridgeMcpCallRoundTrip(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, call, isError, text, replayed string }{
 		{"output", wikiMcpCall + `, "output": "1 Overview", "error": null}`, "false", "1 Overview", `"output": "1 Overview"`},
 		{"error", wikiMcpCall + `, "output": null, "error": "server unreachable"}`, "true", "server unreachable", `"error": "server unreachable"`},
@@ -225,6 +229,7 @@ func TestMessagesBridgeMcpCallRoundTrip(t *testing.T) {
 // Ported from test_reasoning_item_round_trip_is_byte_stable and
 // test_redacted_reasoning_round_trip_replays_the_encrypted_content (LiteLLM issue #40288).
 func TestMessagesBridgeReasoningRoundTrip(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, item, want string }{
 		{"summarized", reasoningItem("rs_test_1", encryptedReasoning, "Part one.", "Part two."),
 			`[{"type": "reasoning", "summary": [{"type": "summary_text", "text": "Part one.\n\nPart two."}], "encrypted_content": "` + encryptedReasoning + `"}]`},
@@ -247,6 +252,7 @@ func TestMessagesBridgeReasoningRoundTrip(t *testing.T) {
 
 // The response is a fresh value: changing it leaves the Responses body alone.
 func TestMessagesBridgeResponseIsNotMutated(t *testing.T) {
+	t.Parallel()
 	resp := response(t, `[`+wikiMcpCall+`, "output": "1 Overview", "error": null}, `+outputMessage("Hi")+`]`, ``)
 	before := canon(t, resp)
 	out := toMessages(t, resp)
@@ -258,6 +264,7 @@ func TestMessagesBridgeResponseIsNotMutated(t *testing.T) {
 
 // LiteLLM validates a tool_use input as an object; a function call whose arguments decode to another JSON value fails.
 func TestMessagesBridgeFunctionCallArgumentsMustBeAnObject(t *testing.T) {
+	t.Parallel()
 	if _, err := messagesbridge.ToMessagesResponse(response(t, `[`+functionCall("c", "f", `"[1, 2]"`)+`]`, ``), ""); err == nil {
 		t.Error("want an error")
 	}

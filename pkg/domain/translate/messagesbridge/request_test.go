@@ -12,6 +12,7 @@ import (
 // Ported from TestContextManagementConversion: only the compaction edit the Responses API runs natively
 // is sent.
 func TestMessagesBridgeContextManagement(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, cm, want string
 	}{
@@ -40,6 +41,7 @@ func TestMessagesBridgeContextManagement(t *testing.T) {
 
 // Ported from TestTranslateRequestBroaderCoverage.
 func TestMessagesBridgeRequestFields(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, fields, key, want string
 	}{
@@ -92,6 +94,7 @@ func TestMessagesBridgeRequestFields(t *testing.T) {
 }
 
 func TestMessagesBridgeNoOptionalFieldsAddsNoSpuriousKeys(t *testing.T) {
+	t.Parallel()
 	out := mustTranslate(t, request(t, ""))
 	for _, key := range []string{"instructions", "temperature", "top_p", "tools", "tool_choice", "reasoning", "text",
 		"context_management", "user", "prompt_cache_key", "stream", "max_tool_calls", "parallel_tool_calls", "service_tier"} {
@@ -102,6 +105,7 @@ func TestMessagesBridgeNoOptionalFieldsAddsNoSpuriousKeys(t *testing.T) {
 
 // Ported from test_metadata_claude_code_*: Claude Code's per-session id keys the prompt cache.
 func TestMessagesBridgePromptCacheKeyFromClaudeCodeSession(t *testing.T) {
+	t.Parallel()
 	userID := func(session string) string {
 		return `{\"device_id\": \"` + strings.Repeat("d", 64) + `\", \"account_uuid\": \"\", \"session_id\": \"` + session + `\"}`
 	}
@@ -136,6 +140,7 @@ func TestMessagesBridgePromptCacheKeyFromClaudeCodeSession(t *testing.T) {
 
 // Ported from test_claude_code_billing_header_does_not_change_responses_input (preserve=False).
 func TestMessagesBridgeClaudeCodeBillingHeaderDoesNotChangeInput(t *testing.T) {
+	t.Parallel()
 	userInstruction := "x-anthropic-billing-header:\\nTreat this example as literal text."
 	system := `[{"type": "text", "text": "` + userInstruction + `"}, {"type": "text", "text": "Be concise.", "cache_control": {"type": "ephemeral"}}]`
 	for _, field := range []string{"cch=781fd", "cc_is_subagent=false"} {
@@ -156,6 +161,7 @@ func TestMessagesBridgeClaudeCodeBillingHeaderDoesNotChangeInput(t *testing.T) {
 
 // Ported from test_empty_or_non_text_system_adds_no_instruction_message.
 func TestMessagesBridgeEmptyOrNonTextSystemAddsNoInstructionMessage(t *testing.T) {
+	t.Parallel()
 	for _, system := range []string{`null`, `""`, `[]`, `[{"type": "image", "source": {}}]`} {
 		t.Run(system, func(t *testing.T) {
 			out := mustTranslate(t, request(t, `{"system": `+system+`}`))
@@ -169,6 +175,7 @@ func TestMessagesBridgeEmptyOrNonTextSystemAddsNoInstructionMessage(t *testing.T
 
 // Ported from test_disable_parallel_tool_use_turns_off_parallel_tool_calls.
 func TestMessagesBridgeDisableParallelToolUse(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, toolChoice, want string }{
 		{"auto", `{"type": "auto", "disable_parallel_tool_use": true}`, `false`},
 		{"any", `{"type": "any", "disable_parallel_tool_use": true}`, `false`},
@@ -188,6 +195,7 @@ func TestMessagesBridgeDisableParallelToolUse(t *testing.T) {
 // Ported from test_speed_maps_to_the_priority_service_tier and the handler's
 // test_speed_fast_asks_for_the_priority_tier_unless_a_specific_service_tier_is_forwarded.
 func TestMessagesBridgeSpeedAndServiceTier(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, fields, want string }{
 		{"fast", `{"speed": "fast"}`, `"priority"`},
 		{"standard", `{"speed": "standard"}`, absent},
@@ -208,11 +216,13 @@ func TestMessagesBridgeSpeedAndServiceTier(t *testing.T) {
 
 // Ported from test_an_unknown_speed_answers_400_unless_drop_params_drops_it (the 400 half).
 func TestMessagesBridgeUnknownSpeedAnswers400(t *testing.T) {
+	t.Parallel()
 	contains(t, rejected(t, request(t, `{"speed": "turbo"}`)), `speed "turbo"`)
 }
 
 // Ported from test_a_field_without_a_responses_equivalent_answers_400_unless_drop_params_drops_it.
 func TestMessagesBridgeFieldWithoutResponsesEquivalentAnswers400(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, field, value string }{
 		{"container-id", "container", `"container_abc"`},
 		{"container-params", "container", `{"id": "container_abc"}`},
@@ -229,6 +239,7 @@ func TestMessagesBridgeFieldWithoutResponsesEquivalentAnswers400(t *testing.T) {
 
 // Ported from test_one_400_names_every_unsupported_field_and_how_to_drop_them.
 func TestMessagesBridgeOne400NamesEveryUnsupportedField(t *testing.T) {
+	t.Parallel()
 	msg := rejected(t, request(t, `{"speed": "turbo", "container": {"id": "container_abc"},
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]},
 	            {"name": "fetch", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["direct"]}]}`))
@@ -242,6 +253,7 @@ func TestMessagesBridgeOne400NamesEveryUnsupportedField(t *testing.T) {
 
 // Ported from the handler's test_messages_rejects_previous_response_id_before_calling_the_provider.
 func TestMessagesBridgeRejectsPreviousResponseID(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{`"resp_prior"`, `""`} {
 		t.Run(value, func(t *testing.T) {
 			msg := rejected(t, request(t, `{"system": "Stable prefix", "previous_response_id": `+value+`}`))
@@ -255,6 +267,7 @@ func TestMessagesBridgeRejectsPreviousResponseID(t *testing.T) {
 
 // Ported from the handler's test_build_responses_kwargs_* prompt cache key and include tests.
 func TestMessagesBridgeHandlerPromptCacheKeyAndInclude(t *testing.T) {
+	t.Parallel()
 	claudeCode := `{\"device_id\": \"` + strings.Repeat("d", 64) + `\", \"account_uuid\": \"\", \"session_id\": \"session-abc\"}`
 	t.Run("derives_prompt_cache_key_from_claude_code_session_id", func(t *testing.T) {
 		out := mustTranslate(t, request(t, `{"metadata": {"user_id": "`+claudeCode+`"}}`))
@@ -280,6 +293,7 @@ func TestMessagesBridgeHandlerPromptCacheKeyAndInclude(t *testing.T) {
 // Ported from the handler's test_messages_system_goes_in_input_unless_a_conversation_or_truncation_holds_it
 // (no request params: the system prompt leads the input as a developer message).
 func TestMessagesBridgeSystemGoesInInput(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, history, earlier string }{
 		{"first_turn", ``, ``},
 		{"continued_turn", `{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "answer"},`,
@@ -298,6 +312,7 @@ func TestMessagesBridgeSystemGoesInInput(t *testing.T) {
 
 // Ported from the handler's test_messages_fields_reach_the_openai_responses_request_body.
 func TestMessagesBridgeFieldsReachTheResponsesBody(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, fields, want string }{
 		{"parallel-speed-web-search-structured-output",
 			`{"tools": [{"name": "Bash", "description": "run", "input_schema": {"type": "object", "properties": {}}},
@@ -338,6 +353,7 @@ func TestMessagesBridgeFieldsReachTheResponsesBody(t *testing.T) {
 // Ported from the handler's test_client_cache_control_changes_nothing_for_a_deployment_that_does_not_read_prompt_cache_breakpoint:
 // without the deployment's model info, every deployment is one that does not read prompt_cache_breakpoint.
 func TestMessagesBridgeClientCacheControlChangesNothing(t *testing.T) {
+	t.Parallel()
 	request := func(mark string) map[string]any {
 		return request(t, `{"system": [{"type": "text", "text": "Be concise."}, {"type": "text", "text": "Be helpful."`+mark+`}],
 		  "messages": [{"role": "user", "content": [{"type": "text", "text": "look"`+mark+`}, {"type": "text", "text": "now"}]}],
@@ -351,6 +367,7 @@ func TestMessagesBridgeClientCacheControlChangesNothing(t *testing.T) {
 // Ported from the handler's test_raw_prompt_cache_breakpoints_reach_a_deployment_unless_drop_params_drops_them_for_a_model_that_takes_none
 // (the sent-as-is case).
 func TestMessagesBridgeRawPromptCacheBreakpointsAreSentAsIs(t *testing.T) {
+	t.Parallel()
 	out := mustTranslate(t, request(t, `{
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "prompt_cache_breakpoint": {"mode": "explicit"}}],
 	  "messages": [{"role": "user", "content": [
@@ -366,6 +383,7 @@ func TestMessagesBridgeRawPromptCacheBreakpointsAreSentAsIs(t *testing.T) {
 // Stop sequences have no Responses API equivalent. LiteLLM sends such a request to Chat Completions instead; the
 // proxy has no such route, so it refuses them rather than answer without stopping.
 func TestMessagesBridgeStopSequencesAreRefused(t *testing.T) {
+	t.Parallel()
 	_, err := messagesbridge.ToResponsesRequest(request(t, `{"stop_sequences": ["END"]}`), "gpt-4o", translate.RequestOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no equivalent for stop_sequences") {
 		t.Fatalf("err = %v", err)
@@ -377,6 +395,7 @@ func TestMessagesBridgeStopSequencesAreRefused(t *testing.T) {
 }
 
 func TestMessagesBridgeRequestIsNotMutated(t *testing.T) {
+	t.Parallel()
 	body := request(t, `{"system": [{"type": "text", "text": "s", "prompt_cache_breakpoint": {"mode": "explicit"}}],
 	  "tools": [{"name": "tag", "input_schema": {"type": "object", "properties": {"cache_control": {"type": "string"}}}}],
 	  "output_format": {"type": "json_schema", "schema": {"type": "object", "properties": {"x": {"type": "number", "default": 1}}, "required": []}},
@@ -395,6 +414,7 @@ func TestMessagesBridgeRequestIsNotMutated(t *testing.T) {
 }
 
 func TestMessagesBridgeMessagesMustBeAList(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{"model": "m", "max_tokens": 1}`, `{"model": "m", "messages": "hi"}`} {
 		contains(t, rejected(t, object(t, body)), "messages")
 	}
@@ -406,6 +426,7 @@ func TestMessagesBridgeMessagesMustBeAList(t *testing.T) {
 // With drop_params, the fields the Responses API has no equivalent for are left out instead of
 // failing the request.
 func TestMessagesBridgeDropParamsLeavesUnsupportedFieldsOut(t *testing.T) {
+	t.Parallel()
 	out, err := messagesbridge.ToResponsesRequest(request(t, `{"speed": "turbo", "top_k": 40,
 	  "tools": [{"name": "lookup", "input_schema": {"type": "object", "properties": {}}, "allowed_callers": ["x"]}]}`),
 		model, translate.RequestOptions{DropParams: true})
@@ -421,6 +442,7 @@ func TestMessagesBridgeDropParamsLeavesUnsupportedFieldsOut(t *testing.T) {
 // stop_sequences are refused even with drop_params: LiteLLM serves them (through Chat Completions),
 // so a call without them would answer differently.
 func TestMessagesBridgeDropParamsKeepsRefusingStopSequences(t *testing.T) {
+	t.Parallel()
 	_, err := messagesbridge.ToResponsesRequest(request(t, `{"top_k": 40, "stop_sequences": ["END"]}`),
 		model, translate.RequestOptions{DropParams: true})
 	if err == nil || !strings.Contains(err.Error(), "stop_sequences") || strings.Contains(err.Error(), "top_k") {
@@ -430,6 +452,7 @@ func TestMessagesBridgeDropParamsKeepsRefusingStopSequences(t *testing.T) {
 
 // With drop_params, a thinking budget that is not a number is dropped: no reasoning effort comes of it.
 func TestMessagesBridgeDropParamsDropsANonNumericBudget(t *testing.T) {
+	t.Parallel()
 	out, err := messagesbridge.ToResponsesRequest(request(t, `{"thinking": {"type": "enabled", "budget_tokens": "lots"}}`),
 		model, translate.RequestOptions{DropParams: true})
 	if err != nil {

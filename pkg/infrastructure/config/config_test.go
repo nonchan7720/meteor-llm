@@ -198,6 +198,7 @@ func TestCostQueue(t *testing.T) {
 }
 
 func TestMissingEnvIsAnError(t *testing.T) {
+	t.Parallel()
 	_, err := config.Load(write(t, "general_settings:\n  master_key: os.environ/METEOR_TEST_UNSET\n"))
 	if err == nil || !strings.Contains(err.Error(), "METEOR_TEST_UNSET") {
 		t.Errorf("err = %v", err)
@@ -205,6 +206,7 @@ func TestMissingEnvIsAnError(t *testing.T) {
 }
 
 func TestUnknownKeysAreAnError(t *testing.T) {
+	t.Parallel()
 	_, err := config.Load(write(t, "model_list:\n  - model_nme: x\n"))
 	if err == nil {
 		t.Error("a misspelt key was accepted")
@@ -212,6 +214,7 @@ func TestUnknownKeysAreAnError(t *testing.T) {
 }
 
 func TestGuardrailMode(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, mode: during_call}\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -272,6 +275,7 @@ func TestDeployment(t *testing.T) {
 // A deployment's base_model (model_info's, else litellm_params') and model_info's
 // supports_assistant_prefill say what model it serves, as LiteLLM reads them.
 func TestDeploymentModelInfo(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`model_list:
   - {model_name: a, litellm_params: {model: openai/x, api_key: k, base_model: claude-p}, model_info: {base_model: claude-i, supports_assistant_prefill: false}}
   - {model_name: b, litellm_params: {model: openai/y, api_key: k, base_model: claude-p}}
@@ -487,6 +491,7 @@ func TestEmptyMasterKeyIsAnError(t *testing.T) {
 // TestAccessSettingsAreAnError: a LiteLLM setting that restricts who gets in cannot be left to a
 // warning: ignoring it would let in callers it is meant to keep out.
 func TestAccessSettingsAreAnError(t *testing.T) {
+	t.Parallel()
 	for _, setting := range []string{"allowed_ips: [10.0.0.1]", "custom_auth: my.auth", "enable_jwt_auth: true",
 		"litellm_jwtauth: {admin_jwt_scope: x}", "enable_oauth2_auth: true", "allowed_routes: [/v1/messages]",
 		"admin_only_routes: [/key/generate]", "role_permissions: [{role: x}]"} {
@@ -544,6 +549,7 @@ guardrails:
 // A deployment's prices (of litellm_params, which win, and model_info) price its calls; they are no
 // setting the proxy ignores.
 func TestDeploymentPrices(t *testing.T) {
+	t.Parallel()
 	cfg, err := config.Parse([]byte(`model_list:
   - {model_name: a, litellm_params: {model: openai/x, api_key: k, input_cost_per_token: 0.5, output_cost_per_token: "1e-6"}, model_info: {input_cost_per_token: 9, cache_read_input_token_cost: 0.1, id: a1}}
   - {model_name: b, litellm_params: {model: openai/y, api_key: k}}
@@ -576,6 +582,7 @@ general_settings:
 // general_settings.cost_map lays rows over the bundled cost map: written in the config, or in a file
 // (JSON, or YAML by its name).
 func TestCostMap(t *testing.T) {
+	t.Parallel()
 	priced := func(t *testing.T, cfg *config.Config, model string) float64 {
 		t.Helper()
 		p, ok := cost.Pricer{Map: cfg.CostMap()}.Price(cost.Record{API: cost.ResponsesAPI, Provider: "openai", Models: []string{model},

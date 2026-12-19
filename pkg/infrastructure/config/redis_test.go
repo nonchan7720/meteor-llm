@@ -21,6 +21,7 @@ func env(vars map[string]string) func(string) (string, bool) {
 // port), with cache_kwargs over it and the REDIS_* variables under it; without one, through the
 // Redis REDIS_URL or REDIS_HOST names, if it answers.
 func TestRedis(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		settings string
@@ -77,6 +78,7 @@ func TestRedis(t *testing.T) {
 // What meteor-llm cannot connect to (a cluster, Sentinel), when the config names it, is an error,
 // not a Redis left unshared.
 func TestRedisUnsupported(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		settings string
 		env      map[string]string
@@ -99,6 +101,7 @@ func TestRedisUnsupported(t *testing.T) {
 // (with a warning) instead of stopping the proxy, as LiteLLM's inferred coordination Redis does.
 // So does a coordination Redis LiteLLM would take over the variables, which meteor-llm does not read.
 func TestRedisInferredUnusable(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		config string
 		env    map[string]string
