@@ -402,7 +402,9 @@ mise run gen:cost:check  # その 2 つが LiteLLM から作ったものと同�
 mise run gen:cost:update # LiteLLM の main のコストマップが変わっていれば、それに固定し直して作り直す
 ```
 
-GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`queues`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
+draft の PR では CI を実行しません（PR タイトルの検査と `cost-map` の確認も含みます）。ジョブは skip になり、必須チェックでは成功として扱われます。ready for review にした時点で全部のジョブが走り、それ以降は push のたびに走ります。draft の間は、push の前に手元で `mise run ci` などを実行してください。
+
+GitHub Actions では `ci` ジョブのほかに、重いテストのジョブ（`databases`・`compat` など）も実行します。main に向けた PR の変更がドキュメントだけ（`*.md` と `LICENSE`）のときは、重いテストのジョブを skip します。判定は `scripts/ci-needs-tests.sh` で行い、名前を変えたファイルは変更前と変更後の両方の名前で判定します。skip したジョブは必須チェックでは成功として扱われます。次の場合は skip しません。
 
 - main 以外に向けた PR（スタックした PR）。あとで向き先が main に変わっても、新しく CI が走らないためです。
 - 判定のスクリプト自体を変える PR。
