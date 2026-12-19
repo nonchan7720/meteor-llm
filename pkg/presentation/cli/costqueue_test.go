@@ -18,8 +18,9 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
 )
 
-// The proxy publishes its calls' spends to the queue, and they reach the database: written by the
-// proxy itself, or, with consume: false, by meteor-llm cost-worker.
+// The proxy publishes its calls to the queue, and what they cost reaches the database: priced and
+// written by the proxy itself, or, with consume: false, by meteor-llm cost-worker, at the discounts
+// of the config.
 func TestProxyCostQueue(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -28,8 +29,8 @@ func TestProxyCostQueue(t *testing.T) {
 	defer provider.Close()
 	logger := slog.New(slog.DiscardHandler)
 	project := spend.Scope{Key: "project", Value: "proj-a"}
-	// 1000 input tokens at 1e-6 and 100 output tokens at 1e-5
-	const perCall = 0.002
+	// 1000 input tokens at 1e-6 and 100 output tokens at 1e-5, halved
+	const perCall = 0.001
 
 	for _, consume := range []bool{true, false} {
 		t.Run(map[bool]string{true: "proxy", false: "worker"}[consume], func(t *testing.T) {
@@ -40,6 +41,8 @@ func TestProxyCostQueue(t *testing.T) {
 model_list:
   - model_name: claude
     litellm_params: {model: anthropic/claude-x, api_base: `+provider.URL+`, api_key: sk-ant, input_cost_per_token: 0.000001, output_cost_per_token: 0.00001}
+litellm_settings:
+  cost_discount_config: {anthropic: 0.5}
 general_settings:
   master_key: sk-master
   database_url: `+db+`
@@ -64,9 +67,10 @@ general_settings:
 				r.Header.Set("Authorization", "Bearer sk-master")
 				r.Header.Set("x-meteor-cost-keys", "project")
 				r.Header.Set("x-meteor-cost-project", "proj-a")
+				r.Header.Set("x-claude-code-session-id", "e96634a3-fa28-4083-b354-55542e2dca01")
 				h.ServeHTTP(w, r)
-				if w.Code != http.StatusOK {
-					t.Fatalf("call: %d %s", w.Code, w.Body)
+				if w.Code != http.StatusOK || w.Header().Get("x-litellm-response-cost") != "0.001" {
+					t.Fatalf("call: %d %v %s", w.Code, w.Header(), w.Body)
 				}
 			}
 			store, err := keystore.Open(t.Context(), db)
