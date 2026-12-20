@@ -33,6 +33,8 @@ model_list:
 - `typesafe` のデプロイメントが受けるのは System One の呼び出しだけです。Responses API・Messages API・Chat Completions API の呼び出しは 400 です。
 - 逆に、System One の呼び出しを `typesafe` 以外のデプロイメントに送ると、LiteLLM と同じく 400 `"Unknown Decisions provider '<プロバイダー>'"` です。
 - リトライ・フォールバック・クールダウンは、ほかの呼び出しと同じルーターの設定に従います（[ルーター](router.md)）。
+- フォールバック先に書いたパラメーター（`state`・`extra_headers`・`drop_params` など）は、そのフォールバックの呼び出しでボディより優先します。LiteLLM と同じです。たとえばボディの `drop_params: true` は、フォールバック先の `drop_params: false` で打ち消せます。
+- ログの `end_user` は、`user`・`metadata.user_id` が無ければ `safety_identifier` を使います。`safety_identifier` を落とした（`drop_params`）呼び出しでも同じです。LiteLLM と同じです。
 - pre-call のフックがボディ（`state` や `questions`）を書き換えたときは、書き換えた後のボディで呼び出します。LiteLLM と同じです。
 
 ## 呼び出し
@@ -207,6 +209,8 @@ router_settings:
 - コストは、それぞれの chat の呼び出しを、答えたデプロイメントの価格と値引き・上乗せ（`cost_discount_config`・`cost_margin_config`）で計算したものの合計です。LocalJev のデプロイメント自身の価格や値引き・上乗せは使いません。予算とキーの使用量にも、この合計を 1 回だけ数えます。
 - 中の chat の呼び出しは、ガードレール・フック・応答キャッシュを通りません。外側の System One の呼び出しのフックは動きます（during_call のガードレールとモデレーションのフックは chat が答えている間に動き、拒否すると chat を取り消します）。
 - 最後まで失敗した呼び出しでも、中の chat がそれまでに使った分は上流に請求されています。そのため、その分のコストを予算とキーの使用量に数えます。ログは、ほかの失敗と同じくコストなしです。
+- クライアントが途中で切断しても、中の chat は最後まで答えさせ、そのコストを予算とキーの使用量に数えます（ほかの呼び出しと同じく、上流は切断しても請求するためです）。chat を取り消すのは、モデレーションのフックが拒否したときだけです。
+- キューで集計する場合（[集計のキュー](cost.md#集計のキュー)）、この chat の金額は計算済みでバッチに載ります。このバッチは版 2 なので、キューを読むプロセスを先に新しくしてください。
 
 ### エラー
 
