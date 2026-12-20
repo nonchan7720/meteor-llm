@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 
@@ -187,23 +188,32 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 	return out, nil
 }
 
-// checkLocalJev refuses a LocalJev deployment whose model group is not one of chat deployments.
+// checkLocalJev refuses a LocalJev deployment whose model group is not one of chat deployments:
+// every one must serve Chat Completions, the calls LocalJev makes.
 func checkLocalJev(ds []llm.Deployment) error {
-	groups := map[string][]llm.Provider{}
+	groups := map[string][]llm.Deployment{}
 	for _, d := range ds {
-		groups[d.ModelName] = append(groups[d.ModelName], d.Provider)
+		groups[d.ModelName] = append(groups[d.ModelName], d)
 	}
 	var errs []error
 	for _, d := range ds {
 		if d.Provider != llm.ProviderLocalJev {
 			continue
 		}
-		providers, ok := groups[d.UpstreamModel]
-		switch {
-		case !ok:
+		group, ok := groups[d.UpstreamModel]
+		if !ok {
 			errs = append(errs, fmt.Errorf("%s: localjev/%s: no model group %q in model_list", d.ModelName, d.UpstreamModel, d.UpstreamModel))
-		case slices.Contains(providers, llm.ProviderLocalJev) || slices.Contains(providers, llm.ProviderTypeSafe):
-			errs = append(errs, fmt.Errorf("%s: localjev/%s: the model group asked must be of chat models, not localjev or typesafe deployments", d.ModelName, d.UpstreamModel))
+			continue
+		}
+		for _, g := range group {
+			if g.Provider == llm.ProviderLocalJev || g.Provider == llm.ProviderTypeSafe {
+				errs = append(errs, fmt.Errorf("%s: localjev/%s: the model group asked must be of chat models, not localjev or typesafe deployments", d.ModelName, d.UpstreamModel))
+				break
+			}
+			if !g.Serves(hook.CallTypeCompletion) {
+				errs = append(errs, fmt.Errorf("%s: localjev/%s: %s/%s cannot answer Chat Completions, which LocalJev asks the model group", d.ModelName, d.UpstreamModel, g.Provider, g.UpstreamModel))
+				break
+			}
 		}
 	}
 	return errors.Join(errs...)

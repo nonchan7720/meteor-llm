@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -232,5 +233,128 @@ func TestSystemOneLocalJevErrors(t *testing.T) {
 				t.Errorf("%d failures logged", len(e.rec.failures))
 			}
 		})
+	}
+}
+
+// localJevEnv is a proxy whose LocalJev deployment jev-local asks gpt-mini, an OpenAI deployment
+// on up.
+func localJevEnv(t *testing.T, up *scripted, settings router.Settings, local llm.Deployment, opts ...proxy.Option) *env {
+	t.Helper()
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	local.ModelName, local.ID, local.Provider, local.UpstreamModel = "jev-local", "local-dep", llm.ProviderLocalJev, "gpt-mini"
+	ds := []llm.Deployment{
+		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: srv.URL + "/v1"},
+		local,
+	}
+	deps := llm.NewDeployments(ds)
+	rec := &recorder{}
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	cbs.Add(rec, callback.EventBoth)
+	r, err := router.New(deps.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts = append([]proxy.Option{proxy.WithRouter(r), proxy.WithCostMap(cost.Default())}, opts...)
+	return &env{svc: proxy.New(deps, upstream.New(srv.Client()), nil, cbs, opts...), rec: rec, cbs: cbs}
+}
+
+const localJevBody = `{"model":"jev-local","state":"I was charged twice","questions":{"dept":{"type":"choice","instructions":"Which team?","criteria":{"sales":"pricing","billing":"payments"}}}}`
+
+// The chat calls are priced on their own deployment, with its discounts and margins, and the
+// LocalJev call costs their sum: no margin is taken twice, and its own prices are not used.
+func TestSystemOneLocalJevBilledOnce(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)}}}
+	tenth := 0.1
+	e := localJevEnv(t, up, router.DefaultSettings(),
+		llm.Deployment{Prices: map[string]any{"input_cost_per_token": 1.0, "output_cost_per_token": 1.0}},
+		proxy.WithCostAdjustments(cost.Adjustments{Margins: []cost.Margin{{Key: "global", Percentage: &tenth}}}))
+	if _, err := e.create(t, hook.CallTypeSystemOne, localJevBody); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("%d successes", len(e.rec.successes))
+	}
+	want := (400*1.5e-07 + 20*6e-07) * 1.1
+	if got := e.rec.successes[0].Payload.ResponseCost; math.Abs(got-want) > 1e-12 {
+		t.Errorf("cost %v, want %v", got, want)
+	}
+}
+
+// An attempt whose answer stays unreadable still used its chat calls: the attempt that answers is
+// billed for them too.
+func TestSystemOneLocalJevRetryBilled(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{
+		{200, openAIChat("I think it is billing.", 300, 10)},
+		{200, openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)},
+	}}
+	settings := router.DefaultSettings()
+	settings.NumRetries = 1
+	none := 0
+	e := localJevEnv(t, up, settings, llm.Deployment{LocalJev: llm.LocalJev{MalformedRetries: &none}})
+	w, err := e.create(t, hook.CallTypeSystemOne, localJevBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(up.requests()); n != 2 {
+		t.Fatalf("%d chat calls", n)
+	}
+	usage, _ := decode(t, w.Body.Bytes())["usage"].(map[string]any)
+	if usage["input_tokens"] != 700.0 || usage["output_tokens"] != 30.0 {
+		t.Errorf("usage %v", usage)
+	}
+	e.flush(t)
+	want := 700*1.5e-07 + 30*6e-07
+	if p := e.rec.successes[0].Payload; p.PromptTokens != 700 || math.Abs(p.ResponseCost-want) > 1e-12 {
+		t.Errorf("logged tokens %d cost %v, want %v", p.PromptTokens, p.ResponseCost, want)
+	}
+}
+
+// moderator refuses every call while it is upstream.
+type moderator struct{}
+
+func (moderator) Moderation(context.Context, *hook.Request) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Detail: "refused by moderation"}
+}
+
+// stateRewriter replaces the state of a System One call before it is routed.
+type stateRewriter struct{}
+
+func (stateRewriter) PreCall(_ context.Context, req *hook.Request) error {
+	req.Body["state"] = "rewritten by a hook"
+	return nil
+}
+
+// The call's moderation hooks run while its chat calls answer it, and refuse it.
+func TestSystemOneLocalJevModerated(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)}}}
+	e := localJevEnv(t, up, router.DefaultSettings(), llm.Deployment{})
+	e.cbs.Add(moderator{}, callback.EventBoth)
+	_, err := e.create(t, hook.CallTypeSystemOne, localJevBody)
+	if _, msg, _, _ := hook.Describe(err); !strings.Contains(msg, "refused by moderation") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// The call is prepared from the body its pre-call hooks left.
+func TestSystemOnePreCallRewrite(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)}}}
+	e := localJevEnv(t, up, router.DefaultSettings(), llm.Deployment{})
+	e.cbs.Add(stateRewriter{}, callback.EventBoth)
+	if _, err := e.create(t, hook.CallTypeSystemOne, localJevBody); err != nil {
+		t.Fatal(err)
+	}
+	got := up.requests()
+	if len(got) != 1 {
+		t.Fatalf("%d chat calls", len(got))
+	}
+	b, _ := json.Marshal(got[0].body["messages"])
+	if !strings.Contains(string(b), "rewritten by a hook") || strings.Contains(string(b), "charged twice") {
+		t.Errorf("messages %s", b)
 	}
 }

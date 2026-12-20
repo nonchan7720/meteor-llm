@@ -57,6 +57,32 @@ func (c *call) parseSystemOne() error {
 	return nil
 }
 
+// systemOneSnapshot is body as JSON, to tell whether the pre-call hooks changed it.
+func systemOneSnapshot(body map[string]any) []byte {
+	b, _ := json.Marshal(body)
+	return b
+}
+
+// syncSystemOne reads the body again when the pre-call hooks changed it (before is its snapshot
+// before them), so the call is prepared from what they left, as LiteLLM's route calls the router
+// with the data its hooks returned. A body read again has its members in Go's order (sorted).
+func (c *call) syncSystemOne(before []byte) error {
+	after, err := json.Marshal(c.req.Body)
+	if err != nil {
+		return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "InternalServerError",
+			Detail: "the body a pre-call hook left cannot be written: " + err.Error()}
+	}
+	if bytes.Equal(before, after) {
+		return nil
+	}
+	b, err := decisions.ParseBody(after)
+	if err != nil {
+		return err
+	}
+	c.sys.body = b
+	return nil
+}
+
 // dropDeploymentFields drops the fields only a deployment sets from body and its fallbacks.
 func dropDeploymentFields(body map[string]any) {
 	for _, k := range deploymentOnlyFields {
