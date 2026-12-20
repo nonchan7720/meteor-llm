@@ -60,6 +60,28 @@ type Priced struct {
 	ServiceTier, DataResidency string
 }
 
+// Charged is the share of p a call is charged: every amount times share (the percentages kept). A
+// share of 0 is LiteLLM's price of a cache hit, every amount and percentage 0.
+func (p Priced) Charged(share float64) Priced {
+	if share == 0 {
+		return Priced{ServiceTier: p.ServiceTier, DataResidency: p.DataResidency}
+	}
+	p.Cost *= share
+	p.Original *= share
+	p.Input *= share
+	p.Output *= share
+	p.ToolUsage *= share
+	p.CacheRead *= share
+	p.CacheCreation *= share
+	p.Reasoning *= share
+	a := &p.Adjusted
+	a.Cost *= share
+	a.DiscountAmount *= share
+	a.MarginFixed *= share
+	a.MarginTotal *= share
+	return p
+}
+
 // providersBilledFromUsage are those whose usage.cost LiteLLM does not bill, pricing their usage
 // instead (PROVIDERS_BILLED_FROM_THEIR_OWN_USAGE_FIELDS).
 var providersBilledFromUsage = map[string]bool{"xai": true, "perplexity": true, "opencode_go": true}

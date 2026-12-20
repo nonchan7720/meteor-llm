@@ -266,6 +266,19 @@ func (d Deployment) API(ct hook.CallType) Provider {
 	return ""
 }
 
+// TakesStreamOptions reports whether the deployment's model takes stream_options, as LiteLLM's
+// get_supported_openai_params lists it: OpenAI's, Azure's and Bedrock Converse's do, Anthropic's
+// and Bedrock InvokeModel's (Claude) do not.
+func (d Deployment) TakesStreamOptions() bool {
+	switch d.Provider {
+	case ProviderAnthropic:
+		return false
+	case ProviderBedrock:
+		return bedrockRouteOf(d.UpstreamModel) == string(BedrockConverse)
+	}
+	return true
+}
+
 // chatAPI is the API a Chat Completions call is sent to the deployment in: litellm.completion's
 // own for each provider (OpenAI's and Azure's Chat Completions, Anthropic's Messages API), and for
 // Bedrock the Converse API when the model's route is Converse (InvokeModel, Bedrock's OpenAI Chat

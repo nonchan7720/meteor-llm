@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
+	cachestore "github.com/nonchan7720/meteor-llm/pkg/infrastructure/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/tokenizer"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
@@ -74,15 +75,22 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, nil, closeAlso(err, shared)
 	}
-	cleanup := a.close
-	if shared != nil {
-		cleanup = func(ctx context.Context) error { return errors.Join(a.close(ctx), shared.Close()) }
+	cacheOpt, closeCache, err := responseCache(cfg, logger)
+	if err != nil {
+		return nil, nil, closeAlso(errors.Join(err, a.close(ctx)), shared)
+	}
+	cleanup := func(ctx context.Context) error {
+		err := errors.Join(a.close(ctx), closeCache())
+		if shared != nil {
+			err = errors.Join(err, shared.Close())
+		}
+		return err
 	}
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
 	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
-		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()))).Register(a.mux)
+		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt)).Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)
@@ -139,4 +147,32 @@ func closeAlso(err error, store *redisstore.Store) error {
 		return err
 	}
 	return errors.Join(err, store.Close())
+}
+
+// responseCache is the proxy's response cache (litellm_settings.cache): an option that turns it
+// on, or does nothing without one, and what closes its Redis.
+func responseCache(cfg *config.Config, logger *slog.Logger) (proxy.Option, func() error, error) {
+	none := func(*proxy.Proxy) {}
+	noClose := func() error { return nil }
+	rc, err := cfg.ResponseCache(os.LookupEnv)
+	if err != nil || rc == nil {
+		return none, noClose, err
+	}
+	share, err := cfg.CacheHitCostRatio()
+	if err != nil {
+		return none, noClose, err
+	}
+	for _, w := range rc.Warnings {
+		logger.Warn(w)
+	}
+	if rc.Redis == nil {
+		logger.Info("responses are cached in this process")
+		return proxy.WithResponseCache(rc.Settings, cachestore.NewMemory(rc.DefaultTTL), share), noClose, nil
+	}
+	client, err := redisstore.New(*rc.Redis, redisstore.WithLogger(logger))
+	if err != nil {
+		return none, noClose, err
+	}
+	logger.Info("responses are cached in Redis")
+	return proxy.WithResponseCache(rc.Settings, cachestore.NewRedis(client, rc.DefaultTTL), share), client.Close, nil
 }

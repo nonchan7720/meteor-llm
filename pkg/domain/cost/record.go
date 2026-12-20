@@ -25,6 +25,9 @@ type Record struct {
 	Response map[string]any `json:"response,omitempty"`
 	APIBase  string         `json:"api_base,omitempty"`
 	Region   string         `json:"region,omitempty"`
+	// Charge, when set, is the share of its price the call is charged: a response served from the
+	// cache, which no provider was paid for (see Priced.Charged).
+	Charge *float64 `json:"charge,omitempty"`
 }
 
 // Input is the record to price, with the discounts and margins its cost takes.
@@ -125,7 +128,11 @@ func (p Pricer) Price(r Record) (Priced, bool) {
 	if m == nil {
 		m = Default()
 	}
-	return m.Price(r.Input(p.Adjustments))
+	priced, ok := m.Price(r.Input(p.Adjustments))
+	if ok && r.Charge != nil {
+		priced = priced.Charged(*r.Charge)
+	}
+	return priced, ok
 }
 
 // MarshalText names the API: responses, messages or chat.

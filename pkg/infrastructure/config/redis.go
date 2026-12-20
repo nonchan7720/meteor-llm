@@ -40,6 +40,13 @@ func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 	if rs.RedisURL != "" || rs.RedisHost != "" && rs.RedisPort != nil {
 		return explicitRedis(rs, env)
 	}
+	if c.LiteLLMSettings.Cache && c.GeneralSettings.Unsupported["coordination_redis"] == nil {
+		// LiteLLM coordinates through the Redis of its response cache
+		// (a cache that does not load stops the proxy on its own)
+		if rc, err := c.ResponseCache(env); err == nil && rc != nil && rc.Redis != nil {
+			return &Redis{Options: *rc.Redis}, nil
+		}
+	}
 	if err := c.coordinationRedis(); err != nil {
 		return &Redis{Inferred: true, Unusable: err}, nil
 	}
@@ -71,18 +78,10 @@ func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 }
 
 // coordinationRedis is why the REDIS_* variables are not LiteLLM's coordination Redis: a
-// general_settings.coordination_redis or a litellm_settings.cache in Redis, which LiteLLM takes
-// first and meteor-llm does not read.
+// general_settings.coordination_redis, which LiteLLM takes first and meteor-llm does not read.
 func (c *Config) coordinationRedis() error {
 	if v := c.GeneralSettings.Unsupported["coordination_redis"]; v != nil {
 		return errors.New("general_settings.coordination_redis is not supported")
-	}
-	ls := c.LiteLLMSettings.Unsupported
-	if cache, _ := ls["cache"].(bool); cache {
-		params, _ := ls["cache_params"].(map[string]any)
-		if typ, _ := params["type"].(string); typ == "" || typ == "redis" || typ == "redis-semantic" {
-			return errors.New("the Redis of litellm_settings.cache is not supported")
-		}
 	}
 	return nil
 }

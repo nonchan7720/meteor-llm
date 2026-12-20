@@ -110,7 +110,6 @@ func TestRedisInferredUnusable(t *testing.T) {
 		{"", map[string]string{"REDIS_HOST": "h", "REDIS_DB": "x"}},
 		{"general_settings: {coordination_redis: {host: c}}\n", map[string]string{"REDIS_HOST": "h"}},
 		{"general_settings: {coordination_redis: {host: c}}\n", nil},
-		{"litellm_settings: {cache: true}\n", map[string]string{"REDIS_HOST": "h"}},
 	} {
 		cfg := load(t, "model_list: []\n"+tc.config)
 		got, err := cfg.Redis(env(tc.env))
@@ -118,8 +117,13 @@ func TestRedisInferredUnusable(t *testing.T) {
 			t.Errorf("%q %v: %+v, %v; want an inferred Redis that is not usable", tc.config, tc.env, got, err)
 		}
 	}
+	// the Redis of the response cache is LiteLLM's coordination Redis
+	cfg := load(t, "model_list: []\nlitellm_settings: {cache: true}\n")
+	if got, err := cfg.Redis(env(map[string]string{"REDIS_HOST": "h"})); err != nil || got == nil || got.Inferred || got.Options.Addr != "h:6379" {
+		t.Errorf("redis cache: %+v, %v; want the cache's Redis", got, err)
+	}
 	// a cache in S3 is not LiteLLM's coordination Redis: the variables name it
-	cfg := load(t, "model_list: []\nlitellm_settings: {cache: true, cache_params: {type: s3}}\n")
+	cfg = load(t, "model_list: []\nlitellm_settings: {cache: true, cache_params: {type: s3}}\n")
 	if got, err := cfg.Redis(env(map[string]string{"REDIS_HOST": "h"})); err != nil || got == nil || got.Unusable != nil {
 		t.Errorf("s3 cache: %+v, %v", got, err)
 	}

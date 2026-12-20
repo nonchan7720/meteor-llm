@@ -102,6 +102,8 @@ type call struct {
 	charged bool
 	// whole is set while response is the whole answer of the provider, which bills it
 	whole bool
+	// cache is what the call does with the response cache
+	cache cacheCall
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
@@ -153,6 +155,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 
 	if err := c.preCall(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
+	}
+	if served, err := c.lookUp(ctx, w); served {
+		return err
 	}
 	call, err := c.routerCall()
 	if err != nil {
@@ -796,22 +801,15 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
 
-	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
-	for _, g := range postCall {
-		if err := apiformat.GuardResponse(ctx, g, c.req, body, guardrail.PostCall); err != nil {
-			return c.blockOr(ctx, w, err)
+	if c.cache.store {
+		answer := raw
+		if changed {
+			answer, _ = json.Marshal(body)
 		}
+		c.storeAnswer(ctx, body, answer)
 	}
-	hooks := callback.HooksOf[hook.PostCallSuccessHook](c.s.callbacks)
-	for _, h := range hooks {
-		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
-			return c.blockOr(ctx, w, err)
-		}
-	}
-	if changed || len(postCall) > 0 || len(hooks) > 0 {
-		if raw, err = json.Marshal(body); err != nil {
-			return err
-		}
+	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
+		return err
 	}
 	c.costHeaders(w.Header())
 	c.writeHeader(ctx, w, resp.Header, body, http.StatusOK)
@@ -958,6 +956,7 @@ func (c *call) log(ctx context.Context, err error) {
 		p.ModelGroup = c.servedGroup
 	}
 	c.priced(p, in.Counted, err)
+	c.cacheHitLog(p)
 	if err != nil {
 		if !c.ended {
 			c.logFailure(ctx, in, p, failedCall)

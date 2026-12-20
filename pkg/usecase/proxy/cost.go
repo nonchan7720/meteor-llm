@@ -131,6 +131,7 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	if d.Provider == llm.ProviderBedrock {
 		r.Region = d.AWS.Region
 	}
+	r.Charge = c.hitShare()
 	return r, true
 }
 

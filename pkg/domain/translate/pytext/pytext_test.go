@@ -15,6 +15,9 @@ func TestPythonText(t *testing.T) {
 		{pytext.Str("x"), "x"},
 		{pytext.Str(obj), `{'a': 1, 'b': [True, None, "it's"]}`},
 		{pytext.Repr("x"), `'x'`},
+		// Unicode 15.1's characters, which Python 3.13 prints, and later ones it has not assigned
+		{pytext.StrRepr("\u2ffc\u31ef\U0002ebf0\U0002ee5d\U0002ee5e\U0001fae9\u0897"),
+			"'\u2ffc\u31ef\U0002ebf0\U0002ee5d\\U0002ee5e\\U0001fae9\\u0897'"},
 		{pytext.Dumps(map[string]any{"b": json.Number("1"), "a": "é"}), `{"a": "\u00e9", "b": 1}`},
 		{pytext.DumpsCompact([]any{"a", json.Number("2.5")}), `["a",2.5]`},
 		{pytext.PydanticJSON(map[string]any{"a": "é"}), `{"a":"é"}`},

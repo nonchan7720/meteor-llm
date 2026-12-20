@@ -104,7 +104,7 @@ func reprWith(v any, keys func(map[string]any) []string) string {
 		}
 		return "False"
 	case string:
-		return strRepr(x)
+		return StrRepr(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
@@ -115,7 +115,7 @@ func reprWith(v any, keys func(map[string]any) []string) string {
 		order := keys(x)
 		parts := make([]string, len(order))
 		for i, k := range order {
-			parts[i] = strRepr(k) + ": " + reprWith(x[k], keys)
+			parts[i] = StrRepr(k) + ": " + reprWith(x[k], keys)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
@@ -125,7 +125,10 @@ func reprWith(v any, keys func(map[string]any) []string) string {
 	return ""
 }
 
-func strRepr(s string) string {
+// StrRepr is repr() of a Python str: single quotes unless only double quotes are free, with the
+// escapes of a character str.isprintable() refuses. What is printable is Python's table
+// (printable_gen.go), not Go's: the two follow different Unicode versions.
+func StrRepr(s string) string {
 	quote := byte('\'')
 	if strings.Contains(s, "'") && !strings.Contains(s, "\"") {
 		quote = '"'
@@ -147,7 +150,7 @@ func strRepr(s string) string {
 			b.WriteString(`\t`)
 		case r < 0x20 || r == 0x7f:
 			fmt.Fprintf(&b, `\x%02x`, r)
-		case r < utf8.RuneSelf || unicode.IsPrint(r):
+		case r < utf8.RuneSelf || unicode.Is(pythonPrintable, r):
 			b.WriteRune(r)
 		case r <= 0xff:
 			fmt.Fprintf(&b, `\x%02x`, r)

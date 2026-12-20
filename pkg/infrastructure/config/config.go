@@ -169,9 +169,12 @@ type LiteLLMSettings struct {
 	ContentPolicyFallbacks []any `yaml:"content_policy_fallbacks"`
 	// CostDiscountConfig and CostMarginConfig discount and mark up the cost of a call (see
 	// Config.CostAdjustments).
-	CostDiscountConfig yaml.Node      `yaml:"cost_discount_config"`
-	CostMarginConfig   yaml.Node      `yaml:"cost_margin_config"`
-	Unsupported        map[string]any `yaml:",inline"`
+	CostDiscountConfig yaml.Node `yaml:"cost_discount_config"`
+	CostMarginConfig   yaml.Node `yaml:"cost_margin_config"`
+	// Cache turns the response cache on; CacheParams are its settings (see Config.ResponseCache).
+	Cache       Flag           `yaml:"cache"`
+	CacheParams map[string]any `yaml:"cache_params"`
+	Unsupported map[string]any `yaml:",inline"`
 }
 
 // GeneralSettings are the proxy's settings (general_settings).
@@ -192,8 +195,12 @@ type GeneralSettings struct {
 	// CostMap lays rows over the bundled model cost map (see Config.CostMap): the path of a file of
 	// them (JSON, or YAML when it is named .yaml / .yml), or the rows themselves. meteor-llm's own
 	// setting.
-	CostMap     yaml.Node      `yaml:"cost_map"`
-	Unsupported map[string]any `yaml:",inline"`
+	CostMap yaml.Node `yaml:"cost_map"`
+	// CacheHitCostRatio is the part of a call's price a response cache hit is charged: 0 (LiteLLM's)
+	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
+	// either way. meteor-llm's own setting.
+	CacheHitCostRatio Number         `yaml:"cache_hit_cost_ratio"`
+	Unsupported       map[string]any `yaml:",inline"`
 }
 
 // CostQueue types.
