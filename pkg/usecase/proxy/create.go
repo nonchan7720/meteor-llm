@@ -267,8 +267,12 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	}
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
-		// the call's own checks run while its chat calls answer it (they run none of their own)
-		return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) { return c.decideLocally(ctx, d) })
+		// the call's own checks run while its chat calls answer it (they run none of their own). Their
+		// providers bill them whether the client waits or not, so they are read to the end to count
+		// what they cost; a refusal of the checks cancels them.
+		return c.moderated(context.WithoutCancel(ctx), func(ctx context.Context) (*llm.UpstreamResponse, error) {
+			return c.decideLocally(ctx, d)
+		})
 	}
 	body, err := c.upstreamBody(params)
 	if err != nil {
@@ -547,9 +551,17 @@ func (c *call) runPreCall(ctx context.Context) error {
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
 // for, instead of being refused.
-func (c *call) dropsParams() bool {
+func (c *call) dropsParams() bool { return c.dropsParamsWith(nil) }
+
+// dropsParamsWith is dropsParams for a fallback hop: its drop_params (params) wins over the body's,
+// as LiteLLM reads drop_params from the call's parameters, which the hop overrides.
+func (c *call) dropsParamsWith(params map[string]any) bool {
 	var requested *bool
-	if v, ok := c.req.Body["drop_params"]; ok {
+	v, ok := params["drop_params"]
+	if !ok {
+		v, ok = c.req.Body["drop_params"]
+	}
+	if ok {
 		on, _ := llm.ParseFlag(v)
 		requested = &on
 	}

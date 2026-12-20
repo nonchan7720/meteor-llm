@@ -357,6 +357,60 @@ func TestSystemOneLocalJevFailureCharged(t *testing.T) {
 	}
 }
 
+// A client that leaves does not cancel the chat calls answering its LocalJev call: their providers
+// bill them all the same, so they are answered and the call's scopes charged with them.
+func TestSystemOneLocalJevClientLeaves(t *testing.T) {
+	t.Parallel()
+	reached, canceled := make(chan struct{}), make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// the server sees the client leave once it read the body
+		_, _ = io.ReadAll(r.Body)
+		close(reached)
+		select {
+		case <-r.Context().Done():
+			canceled <- struct{}{}
+		case <-time.After(200 * time.Millisecond):
+			_, _ = w.Write([]byte(openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	deps := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: srv.URL + "/v1"},
+		{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini"},
+	})
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	r, err := router.New(deps.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := spend.NewMemory()
+	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	t.Cleanup(func() { _ = tracker.Close(context.Background()) })
+	svc := proxy.New(deps, upstream.New(srv.Client()), nil, cbs, proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders()))
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		<-reached
+		cancel()
+	}()
+	_ = svc.Create(ctx, proxy.CallInput{CallType: hook.CallTypeSystemOne, Route: "/route",
+		Body: []byte(localJevBody), Header: costHeader()}, httptest.NewRecorder())
+	select {
+	case <-canceled:
+		t.Fatal("the chat call was canceled")
+	default:
+	}
+	if err := tracker.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Spends(t.Context(), []spend.Scope{projectA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 400*1.5e-07 + 20*6e-07; len(got) != 1 || !near(got[0].Amount, want) {
+		t.Errorf("spent %v, want %v", got, want)
+	}
+}
+
 // moderator refuses every call while it is upstream.
 type moderator struct{}
 
@@ -494,6 +548,46 @@ func TestSystemOneFallbackParams(t *testing.T) {
 	msgs := e.rec.successes[0].Payload.Messages.([]any)
 	if content, _ := msgs[0].(map[string]any)["content"].(string); !strings.Contains(content, `"state": "new"`) {
 		t.Errorf("logged %s", content)
+	}
+}
+
+// A fallback hop's drop_params wins over the body's, either way, as LiteLLM reads drop_params from
+// the call's parameters, which the hop overrides.
+func TestSystemOneFallbackDropParams(t *testing.T) {
+	t.Parallel()
+	const answer = `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}}}`
+	deployments := []llm.Deployment{
+		{ModelName: "jev-a", ID: "a-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"},
+		{ModelName: "jev-b", ID: "b-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"},
+	}
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	const questions = `"state":"s","safety_identifier":"u","questions":{"q":{"type":"noul","instructions":"yes?"}}`
+
+	// the body keeps safety_identifier, which TypeSafe does not take: jev-a refuses it, the hop drops it
+	up := &scripted{replies: []scriptedReply{{200, answer}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, settings, slices.Clone(deployments)...)
+	if _, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-a",`+questions+`,"fallbacks":[{"model":"jev-b","drop_params":true}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := up.requests(); len(got) != 1 || got[0].body["safety_identifier"] != nil {
+		t.Errorf("upstream got %+v", got)
+	}
+
+	// the body drops it, the hop does not: jev-a is sent and fails, the hop refuses it unsent (and the
+	// call fails with jev-a's error, as LiteLLM's router raises the first)
+	up = &scripted{replies: []scriptedReply{{500, `{"detail":"boom"}`}, {200, answer}}}
+	srv = httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e = systemOneEnv(t, srv, settings, slices.Clone(deployments)...)
+	_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-a","drop_params":true,`+questions+`,"fallbacks":[{"model":"jev-b","drop_params":false}]}`)
+	if err == nil {
+		t.Error("the call succeeded")
+	}
+	if got := up.requests(); len(got) != 1 {
+		t.Errorf("%d calls", len(got))
 	}
 }
 

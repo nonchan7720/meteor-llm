@@ -146,9 +146,41 @@ func TestBatchEncoding(t *testing.T) {
 	if none := spend.NewBatch("b2", at, "", nil); none.Group() != "b2" {
 		t.Errorf("group of a batch of no session: %q", none.Group())
 	}
-	for _, bad := range []string{`{`, `{"v":2,"id":"b","at":"2026-01-02T03:04:05Z"}`, `{"v":1,"at":"2026-01-02T03:04:05Z"}`} {
+	for _, bad := range []string{`{`, `{"v":0,"id":"b","at":"2026-01-02T03:04:05Z"}`, `{"v":3,"id":"b","at":"2026-01-02T03:04:05Z"}`,
+		`{"v":1,"at":"2026-01-02T03:04:05Z"}`} {
 		if _, err := spend.DecodeBatch([]byte(bad)); err == nil {
 			t.Errorf("%s decoded", bad)
+		}
+	}
+}
+
+// A batch with a call carrying a settled price is sent as version 2, which a reader of version 1
+// refuses rather than count it without that price; one with none still as version 1.
+func TestBatchVersion(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	plain := spend.Call{ID: "c1", At: at, Scopes: []spend.Scope{{Key: "k", Value: "v"}}, Record: cost.Record{API: cost.ChatAPI}}
+	settled := plain
+	settled.ID, settled.Record.Settled = "c2", &cost.Priced{Cost: 0.25}
+	for _, c := range []struct {
+		calls []spend.Call
+		want  int
+	}{{nil, 1}, {[]spend.Call{plain}, 1}, {[]spend.Call{plain, settled}, 2}} {
+		data, err := spend.NewBatch("b", at, "", c.calls).Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			V int `json:"v"`
+		}
+		if err := json.Unmarshal(data, &v); err != nil || v.V != c.want {
+			t.Errorf("%d calls: version %d, want %d (%v)", len(c.calls), v.V, c.want, err)
+		}
+		got, err := spend.DecodeBatch(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(got.Calls); n != len(c.calls) || (n == 2 && (got.Calls[1].Record.Settled == nil || got.Calls[1].Record.Settled.Cost != 0.25)) {
+			t.Errorf("decoded %+v", got.Calls)
 		}
 	}
 }
