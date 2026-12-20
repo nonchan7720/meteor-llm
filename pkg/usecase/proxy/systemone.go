@@ -145,7 +145,7 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 		},
 		ExtraHeaders:  extra,
 		ClientHeaders: c.in.Header,
-		DropParams:    c.dropsParams(),
+		DropParams:    c.dropsParamsWith(params),
 	})
 	if err != nil {
 		return unprepared(d.Provider, err)

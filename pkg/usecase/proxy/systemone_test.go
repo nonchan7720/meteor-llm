@@ -497,6 +497,46 @@ func TestSystemOneFallbackParams(t *testing.T) {
 	}
 }
 
+// A fallback hop's drop_params wins over the body's, either way, as LiteLLM reads drop_params from
+// the call's parameters, which the hop overrides.
+func TestSystemOneFallbackDropParams(t *testing.T) {
+	t.Parallel()
+	const answer = `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}}}`
+	deployments := []llm.Deployment{
+		{ModelName: "jev-a", ID: "a-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"},
+		{ModelName: "jev-b", ID: "b-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"},
+	}
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	const questions = `"state":"s","safety_identifier":"u","questions":{"q":{"type":"noul","instructions":"yes?"}}`
+
+	// the body keeps safety_identifier, which TypeSafe does not take: jev-a refuses it, the hop drops it
+	up := &scripted{replies: []scriptedReply{{200, answer}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, settings, slices.Clone(deployments)...)
+	if _, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-a",`+questions+`,"fallbacks":[{"model":"jev-b","drop_params":true}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := up.requests(); len(got) != 1 || got[0].body["safety_identifier"] != nil {
+		t.Errorf("upstream got %+v", got)
+	}
+
+	// the body drops it, the hop does not: jev-a is sent and fails, the hop refuses it unsent (and the
+	// call fails with jev-a's error, as LiteLLM's router raises the first)
+	up = &scripted{replies: []scriptedReply{{500, `{"detail":"boom"}`}, {200, answer}}}
+	srv = httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e = systemOneEnv(t, srv, settings, slices.Clone(deployments)...)
+	_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-a","drop_params":true,`+questions+`,"fallbacks":[{"model":"jev-b","drop_params":false}]}`)
+	if err == nil {
+		t.Error("the call succeeded")
+	}
+	if got := up.requests(); len(got) != 1 {
+		t.Errorf("%d calls", len(got))
+	}
+}
+
 // Two headers whose names differ in case alone are sent as one, their values joined in their order
 // (the extra one, then the client's), as httpx sends the two keys of LiteLLM's dict.
 func TestSystemOneHeadersDifferingInCase(t *testing.T) {

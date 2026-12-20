@@ -547,9 +547,17 @@ func (c *call) runPreCall(ctx context.Context) error {
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
 // for, instead of being refused.
-func (c *call) dropsParams() bool {
+func (c *call) dropsParams() bool { return c.dropsParamsWith(nil) }
+
+// dropsParamsWith is dropsParams for a fallback hop: its drop_params (params) wins over the body's,
+// as LiteLLM reads drop_params from the call's parameters, which the hop overrides.
+func (c *call) dropsParamsWith(params map[string]any) bool {
 	var requested *bool
-	if v, ok := c.req.Body["drop_params"]; ok {
+	v, ok := params["drop_params"]
+	if !ok {
+		v, ok = c.req.Body["drop_params"]
+	}
+	if ok {
 		on, _ := llm.ParseFlag(v)
 		requested = &on
 	}
