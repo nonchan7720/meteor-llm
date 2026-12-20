@@ -51,33 +51,33 @@ func (e *MalformedOutputError) Error() string {
 // ReadCompletion is how LocalJev's Engine.oneGroup reads the upstream's JSON body, decoded (map[string]any and
 // []any; numbers as json.Number, float64 or Go integers): choices[0].message.content must be a string; the usage is
 // prompt_tokens ?? input_tokens and completion_tokens ?? output_tokens, counted when it is a number. Other fields
-// (reasoning, tool calls) are not read.
+// (reasoning, tool calls) are not read. A body that is no chat completion fails with a *ProtocolError, and the
+// Completion still carries the usage the body reports.
 func ReadCompletion(payload any) (Completion, error) {
 	body, ok := payload.(map[string]any)
 	if !ok {
 		return Completion{}, &ProtocolError{Reason: "response is not an object"}
 	}
+	usage, _ := body["usage"].(map[string]any)
+	completion := Completion{Usage: Usage{
+		InputTokens:  tokens(nullish(usage, "prompt_tokens", "input_tokens")),
+		OutputTokens: tokens(nullish(usage, "completion_tokens", "output_tokens")),
+	}}
 	choices, _ := body["choices"].([]any)
 	if len(choices) == 0 {
-		return Completion{}, &ProtocolError{Reason: "choices are missing"}
+		return completion, &ProtocolError{Reason: "choices are missing"}
 	}
 	first, ok := choices[0].(map[string]any)
 	if !ok {
-		return Completion{}, &ProtocolError{Reason: "choices are missing"}
+		return completion, &ProtocolError{Reason: "choices are missing"}
 	}
 	message, _ := first["message"].(map[string]any)
 	content, ok := message["content"].(string)
 	if !ok {
-		return Completion{}, &ProtocolError{Reason: "message content is missing"}
+		return completion, &ProtocolError{Reason: "message content is missing"}
 	}
-	usage, _ := body["usage"].(map[string]any)
-	return Completion{
-		Content: content,
-		Usage: Usage{
-			InputTokens:  tokens(nullish(usage, "prompt_tokens", "input_tokens")),
-			OutputTokens: tokens(nullish(usage, "completion_tokens", "output_tokens")),
-		},
-	}, nil
+	completion.Content = content
+	return completion, nil
 }
 
 // nullish is usage[a] ?? usage[b].
@@ -137,7 +137,7 @@ type ChatFunc func(ctx context.Context, body []byte) (any, error)
 // turn, asking again with CorrectionMessages while the answer is invalid, up to cfg.MalformedRetries times. seed is
 // the request's (RequestSeed); each call is sent CallSeed's when cfg.Seed. It returns a *ProtocolError when an
 // answer is no chat completion, a *MalformedOutputError when a group's answer stays invalid, and chat's own errors as
-// they are; the usage of the calls made is returned with an error too.
+// they are; the usage of the calls made (a failing answer's too, when it reports one) is returned with an error too.
 func Decide(ctx context.Context, questions []Question, state json.RawMessage, seed uint32, cfg Config, chat ChatFunc) (Result, error) {
 	var result Result
 	prepared, err := Prepare(questions)
@@ -162,11 +162,11 @@ func Decide(ctx context.Context, questions []Question, state json.RawMessage, se
 				return result, err
 			}
 			completion, err := ReadCompletion(payload)
+			usage.Add(completion.Usage)
 			if err != nil {
 				result.Usage.Add(usage)
 				return result, err
 			}
-			usage.Add(completion.Usage)
 			answers, err = Decode(completion.Content, group)
 			if err == nil {
 				break

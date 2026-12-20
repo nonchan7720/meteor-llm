@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -156,6 +157,65 @@ func TestDecideUsageOnError(t *testing.T) {
 	}
 	if result.Usage != (Usage{7, 3}) || len(result.Answers) != 1 || result.Answers[0].Name != "a" {
 		t.Errorf("result %+v", result)
+	}
+}
+
+// An answer that is no chat completion still counts the usage it reports.
+func TestDecideUsageOnProtocolError(t *testing.T) {
+	t.Parallel()
+	questions := questionsOf(t, `{"a": {"type": "noul", "instructions": "x"}}`)
+	for _, payload := range []map[string]any{
+		{"choices": []any{map[string]any{"message": map[string]any{"content": nil}}}, "usage": map[string]any{"prompt_tokens": 12, "completion_tokens": 3}},
+		{"choices": []any{}, "usage": map[string]any{"input_tokens": 12, "output_tokens": 3}},
+	} {
+		c, err := ReadCompletion(payload)
+		var protocol *ProtocolError
+		if !errors.As(err, &protocol) || c.Usage != (Usage{12, 3}) {
+			t.Errorf("ReadCompletion(%v) = %+v, %v", payload, c, err)
+		}
+		calls := 0
+		chat := func(context.Context, []byte) (any, error) {
+			calls++
+			if calls == 1 {
+				return map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "?"}}}, "usage": map[string]any{"prompt_tokens": 4, "completion_tokens": 2}}, nil
+			}
+			return payload, nil
+		}
+		result, err := Decide(context.Background(), questions, json.RawMessage(`"s"`), 1, DefaultConfig("m"), chat)
+		if !errors.As(err, &protocol) || calls != 2 || result.Usage != (Usage{16, 5}) {
+			t.Errorf("Decide = %+v, %v after %d calls", result, err, calls)
+		}
+	}
+}
+
+// A large object is read in linear time: a key is found by its index, and a repeated key keeps its first place.
+func TestObjectKeys(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString(`{"dup":0`)
+	for i := range 50000 {
+		b.WriteString(`,"k`)
+		b.WriteString(strings.Repeat("x", i%7))
+		b.WriteString(string(rune('a' + i%26)))
+		b.WriteString(`":1`)
+		b.WriteString(`,"n` + strconv.Itoa(i) + `":` + strconv.Itoa(i))
+	}
+	b.WriteString(`,"dup":2}`)
+	v, err := parseJSON([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.keys[0] != "dup" || len(v.keys) != len(v.vals) || len(v.keys) != len(v.index) {
+		t.Fatalf("%d keys, %d values, %d indexed; first %q", len(v.keys), len(v.vals), len(v.index), v.keys[0])
+	}
+	if d, ok := v.get("dup"); !ok || d.num != 2 {
+		t.Errorf("dup = %+v", d)
+	}
+	if n, ok := v.get("n49999"); !ok || n.num != 49999 {
+		t.Errorf("n49999 = %+v", n)
+	}
+	if _, ok := v.get("missing"); ok {
+		t.Error("missing is found")
 	}
 }
 

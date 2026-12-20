@@ -37,6 +37,7 @@ type value struct {
 	items []*value // an array's
 	keys  []string // an object's, in JSON order; a repeated key keeps its first place and its last value, as JSON.parse
 	vals  []*value
+	index map[string]int // an object's key → its place in keys
 }
 
 func nullValue() *value            { return &value{kind: kindNull} }
@@ -58,10 +59,14 @@ func object(pairs ...any) *value {
 
 // set is JavaScript's o[key] = v: a key already there keeps its place.
 func (v *value) set(key string, item *value) {
-	if i := slices.Index(v.keys, key); i >= 0 {
+	if i, ok := v.index[key]; ok {
 		v.vals[i] = item
 		return
 	}
+	if v.index == nil {
+		v.index = map[string]int{}
+	}
+	v.index[key] = len(v.keys)
 	v.keys = append(v.keys, key)
 	v.vals = append(v.vals, item)
 }
@@ -71,7 +76,7 @@ func (v *value) get(key string) (*value, bool) {
 	if v == nil || v.kind != kindObject {
 		return nil, false
 	}
-	if i := slices.Index(v.keys, key); i >= 0 {
+	if i, ok := v.index[key]; ok {
 		return v.vals[i], true
 	}
 	return nil, false
