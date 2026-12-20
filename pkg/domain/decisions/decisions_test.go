@@ -2,6 +2,7 @@ package decisions_test
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -145,6 +146,9 @@ func TestUsage(t *testing.T) {
 		{`{"answers":{},"usage":{"input_tokens":3,"output_tokens":4,"cost":0.25}}`, new(0.25)},
 		{`{"answers":{},"usage":{"input_tokens":3,"output_tokens":4,"cost":true}}`, new(1.0)},
 		{`{"answers":{},"usage":{"input_tokens":3,"output_tokens":4,"cost":"0.25"}}`, nil},
+		{`{"answers":{},"usage":{"input_tokens":3,"output_tokens":4,"cost":1e400}}`, new(math.Inf(1))},
+		{`{"answers":{},"usage":{"input_tokens":3,"output_tokens":4,"cost":Infinity}}`, new(math.Inf(1))},
+		{`{"answers":{},"usage":{"input_tokens":"3.0","output_tokens":"4.00"}}`, nil},
 	} {
 		resp, err := call.ParseResponse([]byte(c.reply))
 		if err != nil {
@@ -155,6 +159,49 @@ func TestUsage(t *testing.T) {
 		}
 		if (c.cost == nil) != (resp.Usage.Cost == nil) || c.cost != nil && *c.cost != *resp.Usage.Cost {
 			t.Errorf("%s: cost %v", c.reply, resp.Usage.Cost)
+		}
+	}
+}
+
+// A usage pydantic refuses, or whose total is beyond an int64, is an unexpected response.
+func TestUsageRefused(t *testing.T) {
+	call, err := prepare(t, `{"state":"s","questions":{"n":{"type":"noul","instructions":"q"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reply := range []string{
+		`{"answers":{},"usage":{"input_tokens":"3."}}`,
+		`{"answers":{},"usage":{"output_tokens":" 3. "}}`,
+		`{"answers":{},"usage":{"input_tokens":9223372036854775807,"output_tokens":1}}`,
+		`{"answers":{},"usage":{"input_tokens":-9223372036854775808,"output_tokens":-1}}`,
+	} {
+		if _, err := call.ParseResponse([]byte(reply)); err == nil {
+			t.Errorf("%s: want an error", reply)
+		} else if he := httpError(t, err); he.StatusCode != 500 {
+			t.Errorf("%s: status %d", reply, he.StatusCode)
+		}
+	}
+	resp, err := call.ParseResponse([]byte(`{"answers":{},"usage":{"input_tokens":9223372036854775807,"output_tokens":0}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, total := resp.Usage.Tokens(); total != math.MaxInt64 {
+		t.Errorf("total %d", total)
+	}
+}
+
+// At most 10000 containers may be open: a scalar inside the 10000th is read.
+func TestParseBodyDepth(t *testing.T) {
+	nested := func(containers int) string {
+		inner := strings.Repeat("[", containers-1) + "1" + strings.Repeat("]", containers-1)
+		return `{"a":` + inner + `}`
+	}
+	if _, err := decisions.ParseBody([]byte(nested(10000))); err != nil {
+		t.Errorf("10000 containers: %v", err)
+	}
+	for _, body := range []string{nested(10001), `{"a":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `}`} {
+		if _, err := decisions.ParseBody([]byte(body)); err == nil {
+			t.Errorf("%d bytes: want an error", len(body))
 		}
 	}
 }
