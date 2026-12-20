@@ -71,6 +71,15 @@ func TestLocalJevStateAndQuestions(t *testing.T) {
 	if msg, err := localjev.StateMessage(overflow.State()); err != nil || msg != "<document>\n"+`{"big":null,"small":null,"list":[null]}`+"\n</document>" {
 		t.Errorf("LocalJev's state message %q, %v; want JSON.stringify's nulls", msg, err)
 	}
+	// and so in a question
+	bigQuestion, err := prepare(t, `{"model":"m","state":"x","questions":{
+		"a":{"type":"noul","instructions":{"limit":1e400},"criteria":{"true":[-1e400]}}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := bigQuestion.Questions(); len(q) != 1 || string(q[0].Instructions) != `{"limit":1e999}` || string(q[0].Criteria) != `{"true":[-1e999]}` {
+		t.Errorf("questions %s", q)
+	}
 	got := call.Questions()
 	want := []struct{ name, typ, instructions, criteria string }{
 		{"z", "choice", `"which?"`, `{"x":null,"y":{"k":"v"}}`},

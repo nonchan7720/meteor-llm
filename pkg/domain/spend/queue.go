@@ -81,6 +81,8 @@ func (a Amount) Scope() Scope { return Scope{Key: a.Key, Value: a.Value} }
 //   - 1: calls priced where they are read.
 //   - 2: also calls carrying a price settled already (cost.Record.Settled), which a reader of
 //     version 1 would not count: it refuses the batch, and logs it, instead of undercounting it.
+//     The Tracker sends such calls in batches of their own, so a reader of version 1 drops none
+//     of the others.
 const batchVersion = 2
 
 // version is the version the batch is sent as.

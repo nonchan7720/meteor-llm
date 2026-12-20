@@ -402,16 +402,16 @@ type QuestionJSON struct {
 }
 
 // Questions are the questions the call sends upstream, in the client's order (after Prepare
-// dropped what the deployment does not take).
+// dropped what the deployment does not take), written as State writes the state.
 func (c *Call) Questions() []QuestionJSON {
 	out := make([]QuestionJSON, len(c.sent))
 	for i, q := range c.sent {
 		out[i] = QuestionJSON{Name: q.name, Type: q.typ}
 		if q.instructions != nil {
-			out[i].Instructions = httpxJSON.encode(q.instructions)
+			out[i].Instructions = stateJSON.encode(q.instructions)
 		}
 		if q.criteria != nil {
-			out[i].Criteria = httpxJSON.encode(q.criteria)
+			out[i].Criteria = stateJSON.encode(q.criteria)
 		}
 	}
 	return out
