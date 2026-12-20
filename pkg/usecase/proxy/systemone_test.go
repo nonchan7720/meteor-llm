@@ -646,3 +646,69 @@ func TestSystemOneUnreadableBody(t *testing.T) {
 		}
 	}
 }
+
+// A LocalJev attempt that fails and a TypeSafe fallback that answers: the response and its log
+// keep TypeSafe's usage, as TypeSafe billed it, and the call costs TypeSafe's answer and the
+// failed attempt's chat call, which its provider billed too.
+func TestSystemOneLocalJevFallbackToTypeSafe(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{
+		{200, openAIChat("I think it is billing.", 300, 10)},
+		{200, `{"model":"jev-1.14.0","answers":{"dept":{"type":"choice","choice":"billing","confidence":0.9,"probabilities":{"sales":0.1,"billing":0.9}}},"usage":{"input_tokens":1000,"output_tokens":3,"cost":0.01}}`},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	none := 0
+	deps := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: srv.URL + "/v1"},
+		{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini", LocalJev: llm.LocalJev{MalformedRetries: &none}},
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: srv.URL},
+	})
+	rec := &recorder{}
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	cbs.Add(rec, callback.EventBoth)
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	r, err := router.New(deps.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := spend.NewMemory()
+	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	t.Cleanup(func() { _ = tracker.Close(context.Background()) })
+	e := &env{svc: proxy.New(deps, upstream.New(srv.Client()), nil, cbs, proxy.WithRouter(r), proxy.WithCostMap(cost.Default()),
+		proxy.WithSpend(tracker, spend.DefaultHeaders())), rec: rec, cbs: cbs}
+	w := httptest.NewRecorder()
+	body := strings.Replace(localJevBody, `"model":"jev-local",`, `"model":"jev-local","fallbacks":[{"model":"jev"}],`, 1)
+	if err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeSystemOne, Route: "/route", Body: []byte(body), Header: costHeader()}, w); err != nil {
+		for _, r := range up.requests() {
+			t.Log(r.path, r.body["model"])
+		}
+		t.Fatal(err)
+	}
+	if n := len(up.requests()); n != 2 {
+		t.Fatalf("%d upstream calls", n)
+	}
+	usage, _ := decode(t, w.Body.Bytes())["usage"].(map[string]any)
+	if usage["input_tokens"] != float64(1000) || usage["output_tokens"] != float64(3) {
+		t.Errorf("response usage %v", usage)
+	}
+	want := 0.01 + 300*1.5e-07 + 10*6e-07
+	e.flush(t)
+	if len(rec.successes) != 1 {
+		t.Fatalf("%d successes", len(rec.successes))
+	}
+	if p := rec.successes[0].Payload; p.PromptTokens != 1000 || p.CompletionTokens != 3 || !near(p.ResponseCost, want) {
+		t.Errorf("logged tokens %d/%d cost %v, want 1000/3 %v", p.PromptTokens, p.CompletionTokens, p.ResponseCost, want)
+	}
+	if err := tracker.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Spends(t.Context(), []spend.Scope{projectA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !near(got[0].Amount, want) {
+		t.Errorf("spent %v, want %v", got, want)
+	}
+}
