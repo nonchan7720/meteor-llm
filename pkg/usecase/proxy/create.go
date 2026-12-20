@@ -1011,6 +1011,11 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		c.hookHeaders(ctx, w, nil)
 		return out
 	}
+	if c.unreadable {
+		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
+		// though it logs the failure
+		w.Header().Del("x-litellm-call-id")
+	}
 	switch {
 	case isStreamFailure(err):
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
