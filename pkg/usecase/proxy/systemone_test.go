@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -453,5 +454,61 @@ func TestSystemOnePreCallRewrite(t *testing.T) {
 	b, _ := json.Marshal(got[0].body["messages"])
 	if !strings.Contains(string(b), "rewritten by a hook") || strings.Contains(string(b), "charged twice") {
 		t.Errorf("messages %s", b)
+	}
+}
+
+// A fallback's parameters are laid over the body the hop it names is prepared from, as LiteLLM's
+// router lays them over the call's: the first hop is sent the client's state, the fallback its own.
+func TestSystemOneFallbackParams(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{
+		{500, `{"detail":"boom"}`},
+		{200, `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}}}`},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	e := systemOneEnv(t, srv, settings,
+		llm.Deployment{ModelName: "jev-a", ID: "a-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"},
+		llm.Deployment{ModelName: "jev-b", ID: "b-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	if _, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-a","state":"old","questions":{"q":{"type":"noul","instructions":"yes?"}},`+
+		`"fallbacks":[{"model":"jev-b","state":"new","extra_headers":{"x-hop":"b"}}]}`); err != nil {
+		t.Fatal(err)
+	}
+	got := up.requests()
+	if len(got) != 2 {
+		t.Fatalf("%d calls", len(got))
+	}
+	if got[0].body["state"] != "old" || got[0].header.Get("X-Hop") != "" {
+		t.Errorf("the first hop got state %v, x-hop %q", got[0].body["state"], got[0].header.Get("X-Hop"))
+	}
+	if got[1].body["state"] != "new" || got[1].header.Get("X-Hop") != "b" {
+		t.Errorf("the fallback got state %v, x-hop %q", got[1].body["state"], got[1].header.Get("X-Hop"))
+	}
+}
+
+// Two headers whose names differ in case alone are sent as one, their values joined in their order
+// (the extra one, then the client's), as httpx sends the two keys of LiteLLM's dict.
+func TestSystemOneHeadersDifferingInCase(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}}}`}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeSystemOne, Route: "/route",
+		Body: []byte(`{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}},` +
+			`"extra_headers":{"Typesafe-Danger-Zone-Images":"true"}}`),
+		Header: http.Header{"Typesafe-Danger-Zone-Images": {"false"}}}, httptest.NewRecorder())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := up.requests()
+	if len(got) != 1 {
+		t.Fatalf("%d calls", len(got))
+	}
+	if v := got[0].header.Values("Typesafe-Danger-Zone-Images"); !slices.Equal(v, []string{"true, false"}) {
+		t.Errorf("upstream got %q", v)
 	}
 }

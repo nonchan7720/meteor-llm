@@ -262,7 +262,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 // overrides. A provider's error response is returned as an error, for the router to retry.
 func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
 	// a deployment that cannot take the request was not called: its health is not at stake
-	if err := c.use(d); err != nil {
+	if err := c.use(d, params); err != nil {
 		return nil, router.Unsent(err)
 	}
 	c.betas = nil
@@ -487,11 +487,12 @@ func routeEndpoint(ct hook.CallType) string {
 	return ""
 }
 
-// use makes d the deployment of the call, with the translation its API needs.
-func (c *call) use(d llm.Deployment) error {
+// use makes d the deployment of the call, with the translation its API needs; params are what a
+// fallback hop overrides.
+func (c *call) use(d llm.Deployment, params map[string]any) error {
 	if c.sys != nil {
 		c.bridge = nil
-		return c.useSystemOne(d)
+		return c.useSystemOne(d, params)
 	}
 	model := c.req.Model
 	if d.Provider == llm.ProviderTypeSafe {
