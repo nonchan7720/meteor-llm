@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -117,7 +118,7 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	if os.Getenv("COMPAT_SURVEY") != "" {
 		// every payload logged until none comes for a while, whatever the case expects
 		var logs []any
-		for _, l := range p.logs.settle(15*time.Second, 3*time.Second) {
+		for _, l := range byOutcome(p.logs.settle(15*time.Second, 3*time.Second)) {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
@@ -126,7 +127,7 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		}
 	} else if c.logs > 0 {
 		var logs []any
-		for _, l := range p.logs.wait(c.logs, 15*time.Second) {
+		for _, l := range byOutcome(p.logs.wait(c.logs, 15*time.Second)) {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
@@ -143,6 +144,17 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	}
 	v, _ := decode(b)
 	return normalize(v).(map[string]any)
+}
+
+// byOutcome is payloads ordered by status and then model: each is posted on its own, so a failed
+// call's log and its retry's or fallback's can arrive in either order, and the times a proxy logs do
+// not follow the order its calls started (LiteLLM's retries keep the first try's startTime). Payloads
+// alike in both keep their arrival order.
+func byOutcome(payloads []map[string]any) []map[string]any {
+	slices.SortStableFunc(payloads, func(a, b map[string]any) int {
+		return cmp.Or(cmp.Compare(text(a, "status"), text(b, "status")), cmp.Compare(text(a, "model"), text(b, "model")))
+	})
+	return payloads
 }
 
 func (pr pair) runCases(t *testing.T, cases []compatCase) {
@@ -1047,4 +1059,10 @@ func TestDropParams(t *testing.T) {
 			replies: []reply{jsonReply(anthropicText)},
 		},
 	})
+}
+
+// text is payload[key] when it is a string, else "".
+func text(payload map[string]any, key string) string {
+	s, _ := payload[key].(string)
+	return s
 }
