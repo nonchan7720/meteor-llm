@@ -750,6 +750,10 @@ func TestCountTokens(t *testing.T) {
 	if req.Path != "/v1/messages/count_tokens" || body["model"] != "claude-x" || w.Body.String() != `{"input_tokens":12}` {
 		t.Errorf("%+v %v %s", req, body, w.Body.String())
 	}
+	// LiteLLM's proxy gives the call an id, as any other
+	if w.Header().Get("x-litellm-call-id") == "" {
+		t.Error("no call id")
+	}
 }
 
 func TestModels(t *testing.T) {

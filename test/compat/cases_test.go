@@ -48,7 +48,7 @@ var (
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
-	"x-litellm-call-id": true, "x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
+	"x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
 	"llm_provider-date": true, "llm_provider-content-length": true, "x-litellm-version": true,
 }
 
@@ -80,6 +80,11 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	header := map[string]any{}
 	for k, vs := range resp.Header {
 		k = strings.ToLower(k)
+		if k == "x-litellm-call-id" {
+			// a fresh id each call: whether the proxy gave the call one is compared
+			header[k] = "<present>"
+			continue
+		}
 		if ignoredResponseHeaders[k] {
 			continue
 		}
@@ -267,6 +272,10 @@ func TestNative(t *testing.T) {
 			name:    "messages/count-tokens",
 			req:     clientRequest{Path: "/v1/messages/count_tokens", Body: `{"model":"claude-native","messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(`{"input_tokens":10}`)},
+		},
+		{
+			name: "messages/count-tokens-not-json",
+			req:  clientRequest{Path: "/v1/messages/count_tokens", Body: `{not json`},
 		},
 		{
 			name:    "responses/stream-dropped",
