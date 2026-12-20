@@ -38,3 +38,42 @@ func TestChargedShare(t *testing.T) {
 		}
 	}
 }
+
+// A settled price, what other calls made for the call cost, is added to the record's own price, and
+// is the price of a record that has none; a cache hit's share applies to both.
+func TestSettled(t *testing.T) {
+	t.Parallel()
+	r := cost.Record{
+		API: cost.ChatAPI, Provider: "openai", Models: []string{"gpt-4o"},
+		Response: map[string]any{"usage": map[string]any{"prompt_tokens": json.Number("1000"), "completion_tokens": json.Number("1000")}},
+	}
+	p := cost.Pricer{Adjustments: cost.Adjustments{}}
+	own, ok := p.Price(r)
+	if !ok {
+		t.Fatal("no price")
+	}
+	settled := cost.Priced{Cost: 0.5, Input: 0.2, Output: 0.3, ServiceTier: "flex"}
+	r.Settled = &settled
+	b, err := json.Marshal(r.Strip())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back cost.Record
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := p.Price(back)
+	if !ok || got.Cost != own.Cost+0.5 || got.Input != own.Input+0.2 || got.Output != own.Output+0.3 || got.ServiceTier != "" {
+		t.Errorf("priced %+v, want %+v plus %+v", got, own, settled)
+	}
+
+	none := cost.Record{API: cost.ChatAPI, Settled: &settled}
+	if got, ok := p.Price(none); !ok || got != settled {
+		t.Errorf("a record with no price of its own: %+v %v", got, ok)
+	}
+	half := 0.5
+	none.Charge = &half
+	if got, ok := p.Price(none); !ok || got.Cost != 0.25 {
+		t.Errorf("half of it: %+v %v", got, ok)
+	}
+}
