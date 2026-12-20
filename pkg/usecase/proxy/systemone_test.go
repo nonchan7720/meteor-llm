@@ -712,3 +712,41 @@ func TestSystemOneLocalJevFallbackToTypeSafe(t *testing.T) {
 		t.Errorf("spent %v, want %v", got, want)
 	}
 }
+
+// A System One call refused for its key is logged, whether its body would pass the route's checks
+// or not, as LiteLLM logs it before it reads the body: with no message and no requester metadata.
+func TestSystemOneRefusedIsLogged(t *testing.T) {
+	t.Parallel()
+	refusal := &hook.ProxyError{StatusCode: http.StatusUnauthorized, Message: "Authentication Error, No api key passed in."}
+	for _, body := range []string{`{}`, `{"model":"jev","questions":{"q":{"type":"noul","instructions":"x"}}}`,
+		`{"model":"jev","state":"x","questions":{"q":{"type":"noul","instructions":"x"}}}`} {
+		up := &scripted{}
+		srv := httptest.NewServer(up)
+		t.Cleanup(srv.Close)
+		e := systemOneEnv(t, srv, router.DefaultSettings(),
+			llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+		w := httptest.NewRecorder()
+		err := e.svc.Refuse(t.Context(), proxy.CallInput{CallType: hook.CallTypeSystemOne, Route: "/v1/systemone", Body: []byte(body)}, w, refusal)
+		if err != refusal {
+			t.Errorf("%s: error %v", body, err)
+		}
+		if v := w.Header().Get("x-litellm-response-cost"); v != "" {
+			t.Errorf("%s: response cost %q", body, v)
+		}
+		e.flush(t)
+		if n := len(e.rec.failures); n != 1 {
+			t.Errorf("%s: %d failure logs", body, n)
+			continue
+		}
+		p := e.rec.failures[0].Payload
+		if m, _ := json.Marshal(p.Messages); string(m) != `[{"content":"default-message-value","role":"user"}]` {
+			t.Errorf("%s: messages %s", body, m)
+		}
+		if p.Metadata.RequesterMetadata != nil {
+			t.Errorf("%s: requester metadata %v", body, p.Metadata.RequesterMetadata)
+		}
+		if n := len(up.requests()); n != 0 {
+			t.Errorf("%s: %d upstream calls", body, n)
+		}
+	}
+}

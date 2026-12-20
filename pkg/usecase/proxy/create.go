@@ -1004,8 +1004,9 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	out := c.failureHooks(ctx, err)
-	if c.sys != nil && c.sys.silent {
-		// refused by the System One route before it routes the call: no call id, and no log
+	if c.sys != nil && c.sys.silent && !c.refused {
+		// refused by the System One route before it routes the call: no call id, and no log (a call
+		// refused for its key never reached the route, and is logged as LiteLLM logs it)
 		w.Header().Del("x-litellm-call-id")
 		setHeaders(w.Header(), cost.FailedHeaders())
 		c.hookHeaders(ctx, w, nil)

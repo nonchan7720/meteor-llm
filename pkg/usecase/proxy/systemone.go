@@ -233,6 +233,10 @@ func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
 	case c.unreadable:
 		// the route could not read the body: the log has none of it
 		p.Metadata.RequesterMetadata = nil
+	case c.refused:
+		// refused for its key, before the route reads the body
+		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+		p.Metadata.RequesterMetadata = nil
 	case c.unknownModel:
 		// refused by the router, before asystemone logs what the call asks
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
