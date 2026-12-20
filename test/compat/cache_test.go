@@ -1,0 +1,92 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"fmt"
+	"testing"
+)
+
+// cachedAs is a call authenticated with the key, through the response cache (cache.use-cache: the
+// keys' pair caches only the calls that ask). The step answers with replies when it is a miss.
+func cachedAs(key, path, body string, logs int, replies ...reply) keyStep {
+	return keyStep{
+		name: key[:14] + " " + path + " " + body,
+		req: clientRequest{Path: path, Body: body, NoAuth: true,
+			Header: map[string]string{"Authorization": "Bearer " + key}},
+		replies: replies, logs: logs,
+		// the key of an entry is the virtual key's own (LiteLLM's is the request's alone)
+		allow: []string{"$.header.x-litellm-cache-key", "$.log[0].cache_key", "$.log[0].hidden_params.cache_key"},
+	}
+}
+
+// keyOf makes the key the scenario calls with; what /key/generate answers is TestKeys' to compare.
+func keyOf(key, alias string) keyStep {
+	s := generate(fmt.Sprintf(`{"key":%q,"key_alias":%q}`, key, alias))
+	s.allow = []string{"$.body*"}
+	return s
+}
+
+func TestResponseCache(t *testing.T) {
+	inLane(t, &keysLane)
+	responses := func(input, cache string) string {
+		return fmt.Sprintf(`{"model":"gpt-mini-chat","input":%q,"cache":{"use-cache":true%s}}`, input, cache)
+	}
+	chat := `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache chat"}],"max_tokens":64,"cache":{"use-cache":true}}`
+	messages := `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache messages"}],"cache":{"use-cache":true}}`
+	alice := keyOf(keyAlice, "alice")
+	runKeyScenarios(t, []keyScenario{
+		{name: "hit", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", responses("cache hit", ""), 1, jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/responses", responses("cache hit", ""), 1),
+			cachedAs(keyAlice, "/v1/chat/completions", chat, 1, jsonReply(openAIChatText)),
+			cachedAs(keyAlice, "/v1/chat/completions", chat, 1),
+			cachedAs(keyAlice, "/v1/messages", messages, 1, jsonReply(anthropicText)),
+			cachedAs(keyAlice, "/v1/messages", messages, 1),
+		}},
+		{name: "stream", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1, streamReply(openAIStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"stream_options":{"include_usage":true},"cache":{"use-cache":true}}`, 1, streamReply(openAIChatStream)),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"stream_options":{"include_usage":true},"cache":{"use-cache":true}}`, 1),
+			// the proxy asks for the usage of every stream: one without include_usage has the same key
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
+		}},
+		{name: "controls", steps: []keyStep{
+			alice,
+			// not asked for: neither looked up nor stored (default_off)
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache off"}`, 0, jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache off","cache":{"use-cache":true}}`, 0, jsonReply(openAIText)),
+			// no-store: answered, not kept
+			cachedAs(keyAlice, "/v1/responses", responses("cache no-store", `,"no-store":true`), 0, jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/responses", responses("cache no-store", ""), 0, jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/responses", responses("cache no-store", ""), 0),
+			// no-cache: asks the provider again, and keeps its answer
+			cachedAs(keyAlice, "/v1/responses", responses("cache no-store", `,"no-cache":true`), 0, jsonReply(openAIText)),
+			{name: "Cache-Control: no-cache", req: clientRequest{Path: "/v1/responses", Body: responses("cache no-store", ""), NoAuth: true,
+				Header: map[string]string{"Authorization": "Bearer " + keyAlice, "Cache-Control": "no-cache"}},
+				replies: []reply{jsonReply(openAIText)}},
+			// s-maxage: an entry older than it is not served
+			cachedAs(keyAlice, "/v1/responses", responses("cache no-store", `,"s-maxage":0`), 0, jsonReply(openAIText)),
+		}},
+	})
+}
+
+// TestResponseCachePerKey: an entry is the key's that made the call. LiteLLM serves it to every key
+// (known_test.go): meteor-llm's other key calls the provider.
+func TestResponseCachePerKey(t *testing.T) {
+	inLane(t, &keysLane)
+	body := `{"model":"gpt-mini-chat","input":"cache per key","cache":{"use-cache":true}}`
+	runKeyScenarios(t, []keyScenario{
+		{name: "per-key", steps: []keyStep{
+			keyOf(keyAlice, "alice"),
+			keyOf(keyBob, "bob"),
+			cachedAs(keyAlice, "/v1/responses", body, 0, jsonReply(openAIText)),
+			cachedAs(keyBob, "/v1/responses", body, 0, jsonReply(openAIText)),
+		}},
+	})
+}

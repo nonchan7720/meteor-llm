@@ -65,7 +65,9 @@ router_settings:
 
 ### 環境変数だけの場合
 
-設定がなくても `REDIS_URL`、または `REDIS_HOST`（と `REDIS_PORT`）があればその Redis を使います（両方あれば URL）。ただし LiteLLM と同じく、起動時に 2 秒以内に応答した場合だけです。使えないとき（応答しない、値が読めない、`REDIS_CLUSTER_NODES` などでクラスタを指している）は、起動を止めず、警告してプロセスごとの状態で動きます。`general_settings.coordination_redis` や Redis の `litellm_settings.cache` があるときも同じです。LiteLLM はそちらを使いますが、meteor-llm は読まないため、環境変数の Redis を使うと共有できないからです。
+設定がなくても `REDIS_URL`、または `REDIS_HOST`（と `REDIS_PORT`）があればその Redis を使います（両方あれば URL）。ただし LiteLLM と同じく、起動時に 2 秒以内に応答した場合だけです。使えないとき（応答しない、値が読めない、`REDIS_CLUSTER_NODES` などでクラスタを指している）は、起動を止めず、警告してプロセスごとの状態で動きます。`general_settings.coordination_redis` があるときも同じです。LiteLLM はそちらを使いますが、meteor-llm は読まないため、環境変数の Redis を使うと共有できないからです。
+
+`router_settings` に Redis がなく、`litellm_settings.cache` が Redis のときは、LiteLLM と同じくキャッシュの Redis を使います（[応答キャッシュ](cache.md)）。
 
 ### 共有の遅れと障害時
 
@@ -84,7 +86,7 @@ router_settings:
 ### 対応していないもの
 
 - クラスタと Sentinel（`cache_kwargs.startup_nodes`、`REDIS_CLUSTER_NODES` など）。設定に Redis を書いている場合は、起動時にエラーになります。
-- `general_settings.coordination_redis` と `litellm_settings.cache` の Redis。起動時に警告して読みません。
+- `general_settings.coordination_redis`。起動時に警告して読みません。
 - ヘルスチェックの状態。
 
 ## ストリームの途中の失敗

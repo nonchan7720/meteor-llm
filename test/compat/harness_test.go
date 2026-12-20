@@ -113,6 +113,9 @@ type proxy struct {
 	urlEnv string
 	// redis is the host:port of the Redis the router shares its state through; empty for none.
 	redis string
+	// cache turns on the response cache (local, default_off: a request asks for it with
+	// cache.use-cache).
+	cache bool
 }
 
 var (
@@ -202,6 +205,8 @@ func run(m *testing.M) (int, error) {
 	litellmDB = newProxy("litellm-db", "METEOR_COMPAT_LITELLM_DB_URL")
 	meteorDB = newProxy("meteor-llm-db", "")
 	meteorDB.databaseURL = "sqlite://" + filepath.Join(dir, "keys.db")
+	// the keys' pair caches responses, which are each key's own
+	litellmDB.cache, meteorDB.cache = true, true
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
 	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
@@ -641,6 +646,12 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       cooldown_time: 30
 litellm_settings:
   callbacks: ["generic_api"]
+{{- if .Cache}}
+  cache: true
+  cache_params:
+    type: local
+    mode: default_off
+{{- end}}
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
@@ -658,7 +669,7 @@ general_settings:
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey}
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {

@@ -64,6 +64,8 @@ type Proxy struct {
 	spendHeaders spend.Headers
 	// background are the background responses charged lately: a later read of one is not charged
 	background *recentSet
+	// cache is the response cache, nil for none
+	cache *responseCache
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
