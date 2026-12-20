@@ -144,7 +144,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the metadata the client sent with the request (Anthropic's user_id, the Responses API's
 	// key-value pairs)
 	requesterMetadata, _ := req.Body["metadata"].(map[string]any)
-	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]))
+	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
+	// metadata.user_id, then safety_identifier
+	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
 	if req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne {
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
 	}
