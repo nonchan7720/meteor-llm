@@ -267,8 +267,12 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	}
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
-		// the call's own checks run while its chat calls answer it (they run none of their own)
-		return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) { return c.decideLocally(ctx, d) })
+		// the call's own checks run while its chat calls answer it (they run none of their own). Their
+		// providers bill them whether the client waits or not, so they are read to the end to count
+		// what they cost; a refusal of the checks cancels them.
+		return c.moderated(context.WithoutCancel(ctx), func(ctx context.Context) (*llm.UpstreamResponse, error) {
+			return c.decideLocally(ctx, d)
+		})
 	}
 	body, err := c.upstreamBody(params)
 	if err != nil {
