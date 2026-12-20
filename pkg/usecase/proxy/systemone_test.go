@@ -615,3 +615,34 @@ func TestSystemOneHeadersDifferingInCase(t *testing.T) {
 		t.Errorf("upstream got %q", v)
 	}
 }
+
+// A body that is no JSON object is refused with a failure log but no call id, as LiteLLM's proxy
+// answers before it gives the call one; a body that is one but fails the route's own checks has
+// neither.
+func TestSystemOneUnreadableBody(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		body string
+		logs int
+	}{{`[]`, 1}, {`null`, 1}, {`"x"`, 1}, {`{not json`, 1}, {`{}`, 0}} {
+		up := &scripted{}
+		srv := httptest.NewServer(up)
+		t.Cleanup(srv.Close)
+		e := systemOneEnv(t, srv, router.DefaultSettings(),
+			llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+		w, err := e.create(t, hook.CallTypeSystemOne, c.body)
+		if err == nil {
+			t.Fatalf("%s answered", c.body)
+		}
+		if id := w.Header().Get("x-litellm-call-id"); id != "" {
+			t.Errorf("%s: call id %q", c.body, id)
+		}
+		e.flush(t)
+		if n := len(e.rec.failures); n != c.logs {
+			t.Errorf("%s: %d failure logs, want %d", c.body, n, c.logs)
+		}
+		if n := len(up.requests()); n != 0 {
+			t.Errorf("%s: %d upstream calls", c.body, n)
+		}
+	}
+}
