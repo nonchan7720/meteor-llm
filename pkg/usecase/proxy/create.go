@@ -275,8 +275,13 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		return nil, router.Unsent(err)
 	}
 	// the provider answers the call, and bills it, whether the client waits or not: its answer is read
-	// to the end to count what it cost
-	resp, err := c.send(context.WithoutCancel(ctx), body)
+	// to the end to count what it cost. A LocalJev call's chat call ends with that call instead, which
+	// its moderation hooks cancel when they refuse it.
+	sendCtx := context.WithoutCancel(ctx)
+	if c.internal {
+		sendCtx = ctx
+	}
+	resp, err := c.send(sendCtx, body)
 	if err != nil {
 		return nil, err
 	}

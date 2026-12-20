@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -337,6 +338,60 @@ func TestSystemOneLocalJevModerated(t *testing.T) {
 	_, err := e.create(t, hook.CallTypeSystemOne, localJevBody)
 	if _, msg, _, _ := hook.Describe(err); !strings.Contains(msg, "refused by moderation") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// gatedModerator refuses a call once its chat call reached the upstream.
+type gatedModerator struct{ upstream <-chan struct{} }
+
+func (m gatedModerator) Moderation(ctx context.Context, _ *hook.Request) error {
+	select {
+	case <-m.upstream:
+	case <-ctx.Done():
+	}
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Detail: "refused by moderation"}
+}
+
+// A refusal cancels the chat call the upstream is answering: the client does not wait for it.
+func TestSystemOneLocalJevModerationCancels(t *testing.T) {
+	t.Parallel()
+	reached, canceled := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// the server sees the client leave once it read the body
+		_, _ = io.ReadAll(r.Body)
+		close(reached)
+		select {
+		case <-r.Context().Done():
+			close(canceled)
+		case <-time.After(10 * time.Second):
+			_, _ = w.Write([]byte(openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	deps := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: srv.URL + "/v1"},
+		{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini"},
+	})
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	cbs.Add(&recorder{}, callback.EventBoth)
+	cbs.Add(gatedModerator{reached}, callback.EventBoth)
+	r, err := router.New(deps.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{svc: proxy.New(deps, upstream.New(srv.Client()), nil, cbs, proxy.WithRouter(r)), cbs: cbs}
+	start := time.Now()
+	_, err = e.create(t, hook.CallTypeSystemOne, localJevBody)
+	if _, msg, _, _ := hook.Describe(err); !strings.Contains(msg, "refused by moderation") {
+		t.Fatalf("error %v", err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the chat call was not canceled")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the refusal took %v", d)
 	}
 }
 
