@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | Messages API（`/v1/messages`） | InvokeModel / InvokeModelWithResponseStream（LiteLLM の `AmazonAnthropicClaudeMessagesConfig`） | Converse / ConverseStream（LiteLLM の Messages → Chat Completions アダプタ → `AmazonConverseConfig`） |
 | Responses API（`/v1/responses`） | Converse / ConverseStream（LiteLLM の Responses → Chat Completions ブリッジ → `AmazonConverseConfig`） | 同左 |
+| Chat Completions API（`/v1/chat/completions`） | Converse / ConverseStream（LiteLLM の `AmazonConverseConfig`。`invoke/` 経路は未対応で 400） | 同左 |
 
 ```yaml
 model_list:

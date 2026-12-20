@@ -9,18 +9,6 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent"
 )
 
-// The APIKeyFunc type is an adapter to allow the use of ordinary
-// function as APIKey mutator.
-type APIKeyFunc func(context.Context, *ent.APIKeyMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f APIKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.APIKeyMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.APIKeyMutation", m)
-}
-
 // The CostBatchFunc type is an adapter to allow the use of ordinary
 // function as CostBatch mutator.
 type CostBatchFunc func(context.Context, *ent.CostBatchMutation) (ent.Value, error)
@@ -55,6 +43,18 @@ func (f CostSpendFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CostSpendMutation", m)
+}
+
+// The VirtualKeyFunc type is an adapter to allow the use of ordinary
+// function as VirtualKey mutator.
+type VirtualKeyFunc func(context.Context, *ent.VirtualKeyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f VirtualKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.VirtualKeyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.VirtualKeyMutation", m)
 }
 
 // Condition is a hook condition function.

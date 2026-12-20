@@ -2,6 +2,7 @@ package cost
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"strings"
 )
@@ -14,6 +15,8 @@ const (
 	ResponsesAPI API = iota
 	// MessagesAPI is Anthropic's Messages API.
 	MessagesAPI
+	// ChatAPI is OpenAI's Chat Completions API.
+	ChatAPI
 )
 
 // Billed is what a response bills: its usage, how it was served, and the model it names.
@@ -76,6 +79,11 @@ func Bill(api API, resp map[string]any) (Billed, bool) {
 		if b.Usage.WebSearches == 0 {
 			b.Usage.WebSearches = webSearchRequests(usage)
 		}
+		return b, true
+	}
+	if api == ChatAPI {
+		b.Usage = chatUsage(usage)
+		b.Usage.WebSearches = webSearchRequests(usage)
 		return b, true
 	}
 	b.Usage = responsesUsage(usage)
@@ -226,6 +234,30 @@ func responsesUsage(usage map[string]any) Usage {
 	}
 	if d, ok := usage["output_tokens_details"].(map[string]any); ok {
 		completionDetails(&u, d, output)
+	}
+	return u
+}
+
+// chatUsage is a Chat Completions usage as LiteLLM bills it (its Usage): the prompt split by its
+// prompt_tokens_details, and the cache an answer translated from another API reports beside them
+// (cache_read_input_tokens, cache_creation_input_tokens: LiteLLM's _cache_read_input_tokens and
+// _cache_creation_input_tokens), the output by its completion_tokens_details.
+func chatUsage(usage map[string]any) Usage {
+	input, output := count(usage["prompt_tokens"]), count(usage["completion_tokens"])
+	u := Usage{PromptTokens: input, Text: input, Output: output}
+	d := map[string]any{}
+	if pd, ok := usage["prompt_tokens_details"].(map[string]any); ok {
+		maps.Copy(d, pd)
+	}
+	if count(d["cached_tokens"]) == 0 && count(usage["cache_read_input_tokens"]) > 0 {
+		d["cached_tokens"] = usage["cache_read_input_tokens"]
+	}
+	if count(d["cache_write_tokens"]) == 0 && count(d["cache_creation_tokens"]) == 0 {
+		d["cache_creation_tokens"] = usage["cache_creation_input_tokens"]
+	}
+	promptDetails(&u, d, input)
+	if cd, ok := usage["completion_tokens_details"].(map[string]any); ok {
+		completionDetails(&u, cd, output)
 	}
 	return u
 }

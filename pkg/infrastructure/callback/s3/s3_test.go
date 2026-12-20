@@ -66,7 +66,7 @@ func payload(id string) *callback.StandardLoggingPayload {
 	return &callback.StandardLoggingPayload{
 		ID:        id,
 		StartTime: float64(start.UnixMicro()) / 1e6,
-		Metadata:  callback.Metadata{UserAPIKeyAlias: "my-key"},
+		Metadata:  callback.Metadata{KeyAlias: "my-key"},
 	}
 }
 

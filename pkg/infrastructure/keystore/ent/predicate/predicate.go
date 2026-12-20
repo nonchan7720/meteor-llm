@@ -6,9 +6,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
-// APIKey is the predicate function for apikey builders.
-type APIKey func(*sql.Selector)
-
 // CostBatch is the predicate function for costbatch builders.
 type CostBatch func(*sql.Selector)
 
@@ -17,3 +14,6 @@ type CostLimit func(*sql.Selector)
 
 // CostSpend is the predicate function for costspend builders.
 type CostSpend func(*sql.Selector)
+
+// VirtualKey is the predicate function for virtualkey builders.
+type VirtualKey func(*sql.Selector)

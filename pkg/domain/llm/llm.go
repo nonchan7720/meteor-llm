@@ -34,10 +34,17 @@ const (
 	// the credentials of an Azure resource (see Azure).
 	ProviderAzure Provider = "azure"
 	// ProviderAzureChat is Azure OpenAI's Chat Completions API: never a deployment's provider, the
-	// API an Azure deployment's Messages API call is sent in, as LiteLLM's /v1/messages adapter
-	// sends it (see Azure.MessagesAPI).
+	// API an Azure deployment's Chat Completions call is sent in, and its Messages API call, as
+	// LiteLLM's /v1/messages adapter sends it (see Azure.MessagesAPI).
 	ProviderAzureChat Provider = "azure_chat"
+	// ProviderOpenAIChat is OpenAI's Chat Completions API: never a deployment's provider, the API an
+	// OpenAI deployment's Chat Completions call is sent in, through LiteLLM's OpenAI chat
+	// transformation.
+	ProviderOpenAIChat Provider = "openai_chat"
 )
+
+// OpenAIChatPath is the path of a call in OpenAI's Chat Completions API.
+const OpenAIChatPath = "/chat/completions"
 
 // AzureChatPath is the path of a call in Azure OpenAI's Chat Completions API: the gateway sends it
 // to the deployment's chat/completions URL.
@@ -48,7 +55,8 @@ const AzureChatPath = "/chat/completions"
 const BedrockConversePath = "/converse"
 
 // ProviderOf is the provider whose API a call type is written for, or "" for none. A deployment of
-// another provider is reached by translating the call (pkg/usecase/proxy's bridges).
+// another provider is reached by translating the call (pkg/usecase/proxy's bridges). A Chat
+// Completions call has none: LiteLLM transforms it for every provider, OpenAI's included.
 func ProviderOf(callType hook.CallType) Provider {
 	switch callType {
 	case hook.CallTypeResponses, hook.CallTypeGetResponses, hook.CallTypeDeleteResponses,
@@ -220,6 +228,9 @@ func AzureDeploymentName(model string) string {
 // models other than Claude, its OpenAI Chat Completions and Responses, the Claude Platform,
 // bedrock-mantle) are not served.
 func (d Deployment) API(ct hook.CallType) Provider {
+	if ct == hook.CallTypeCompletion {
+		return d.chatAPI()
+	}
 	if d.Provider == ProviderAzure {
 		// the Responses API is Azure's own; LiteLLM sends the Messages API to its Chat Completions,
 		// unless the deployment asks for the Responses API, or its model is routed to it
@@ -255,9 +266,28 @@ func (d Deployment) API(ct hook.CallType) Provider {
 	return ""
 }
 
+// chatAPI is the API a Chat Completions call is sent to the deployment in: litellm.completion's
+// own for each provider (OpenAI's and Azure's Chat Completions, Anthropic's Messages API), and for
+// Bedrock the Converse API when the model's route is Converse (InvokeModel, Bedrock's OpenAI Chat
+// Completions, the Claude Platform and bedrock-mantle are not served).
+func (d Deployment) chatAPI() Provider {
+	switch d.Provider {
+	case ProviderOpenAI:
+		return ProviderOpenAIChat
+	case ProviderAzure:
+		return ProviderAzureChat
+	case ProviderBedrock:
+		if bedrockRouteOf(d.UpstreamModel) == string(BedrockConverse) {
+			return ProviderBedrockConverse
+		}
+		return ""
+	}
+	return d.Provider
+}
+
 // Serves reports whether the deployment takes a call of the type (whether a translation to its API
-// exists is the proxy's to say). A Bedrock deployment takes the Messages and Responses APIs (to
-// create a message or a response) when API names one.
+// exists is the proxy's to say). A Bedrock deployment takes the Messages, Responses and Chat
+// Completions APIs (to create a message, a response or a chat completion) when API names one.
 func (d Deployment) Serves(ct hook.CallType) bool {
 	if d.Provider == ProviderBedrock {
 		return d.API(ct) != ""

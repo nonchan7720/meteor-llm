@@ -10,24 +10,24 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
-// APIKeyCreate is the builder for creating a APIKey entity.
-type APIKeyCreate struct {
+// VirtualKeyCreate is the builder for creating a VirtualKey entity.
+type VirtualKeyCreate struct {
 	config
-	mutation *APIKeyMutation
+	mutation *VirtualKeyMutation
 	hooks    []Hook
 }
 
 // SetKeyName sets the "key_name" field.
-func (_c *APIKeyCreate) SetKeyName(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetKeyName(v string) *VirtualKeyCreate {
 	_c.mutation.SetKeyName(v)
 	return _c
 }
 
 // SetNillableKeyName sets the "key_name" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableKeyName(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableKeyName(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetKeyName(*v)
 	}
@@ -35,13 +35,13 @@ func (_c *APIKeyCreate) SetNillableKeyName(v *string) *APIKeyCreate {
 }
 
 // SetKeyAlias sets the "key_alias" field.
-func (_c *APIKeyCreate) SetKeyAlias(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetKeyAlias(v string) *VirtualKeyCreate {
 	_c.mutation.SetKeyAlias(v)
 	return _c
 }
 
 // SetNillableKeyAlias sets the "key_alias" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableKeyAlias(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableKeyAlias(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetKeyAlias(*v)
 	}
@@ -49,13 +49,13 @@ func (_c *APIKeyCreate) SetNillableKeyAlias(v *string) *APIKeyCreate {
 }
 
 // SetUserID sets the "user_id" field.
-func (_c *APIKeyCreate) SetUserID(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetUserID(v string) *VirtualKeyCreate {
 	_c.mutation.SetUserID(v)
 	return _c
 }
 
 // SetNillableUserID sets the "user_id" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableUserID(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableUserID(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetUserID(*v)
 	}
@@ -63,13 +63,13 @@ func (_c *APIKeyCreate) SetNillableUserID(v *string) *APIKeyCreate {
 }
 
 // SetTeamID sets the "team_id" field.
-func (_c *APIKeyCreate) SetTeamID(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetTeamID(v string) *VirtualKeyCreate {
 	_c.mutation.SetTeamID(v)
 	return _c
 }
 
 // SetNillableTeamID sets the "team_id" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableTeamID(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableTeamID(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetTeamID(*v)
 	}
@@ -77,19 +77,19 @@ func (_c *APIKeyCreate) SetNillableTeamID(v *string) *APIKeyCreate {
 }
 
 // SetMetadata sets the "metadata" field.
-func (_c *APIKeyCreate) SetMetadata(v map[string]interface{}) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetMetadata(v map[string]interface{}) *VirtualKeyCreate {
 	_c.mutation.SetMetadata(v)
 	return _c
 }
 
 // SetExpiresAt sets the "expires_at" field.
-func (_c *APIKeyCreate) SetExpiresAt(v time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetExpiresAt(v time.Time) *VirtualKeyCreate {
 	_c.mutation.SetExpiresAt(v)
 	return _c
 }
 
 // SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableExpiresAt(v *time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableExpiresAt(v *time.Time) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetExpiresAt(*v)
 	}
@@ -97,13 +97,13 @@ func (_c *APIKeyCreate) SetNillableExpiresAt(v *time.Time) *APIKeyCreate {
 }
 
 // SetBlocked sets the "blocked" field.
-func (_c *APIKeyCreate) SetBlocked(v bool) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetBlocked(v bool) *VirtualKeyCreate {
 	_c.mutation.SetBlocked(v)
 	return _c
 }
 
 // SetNillableBlocked sets the "blocked" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableBlocked(v *bool) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableBlocked(v *bool) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetBlocked(*v)
 	}
@@ -111,13 +111,13 @@ func (_c *APIKeyCreate) SetNillableBlocked(v *bool) *APIKeyCreate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *APIKeyCreate) SetCreatedAt(v time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetCreatedAt(v time.Time) *VirtualKeyCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetNillableCreatedAt sets the "created_at" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableCreatedAt(v *time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableCreatedAt(v *time.Time) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetCreatedAt(*v)
 	}
@@ -125,13 +125,13 @@ func (_c *APIKeyCreate) SetNillableCreatedAt(v *time.Time) *APIKeyCreate {
 }
 
 // SetUpdatedAt sets the "updated_at" field.
-func (_c *APIKeyCreate) SetUpdatedAt(v time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetUpdatedAt(v time.Time) *VirtualKeyCreate {
 	_c.mutation.SetUpdatedAt(v)
 	return _c
 }
 
 // SetNillableUpdatedAt sets the "updated_at" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableUpdatedAt(v *time.Time) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableUpdatedAt(v *time.Time) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetUpdatedAt(*v)
 	}
@@ -139,13 +139,13 @@ func (_c *APIKeyCreate) SetNillableUpdatedAt(v *time.Time) *APIKeyCreate {
 }
 
 // SetCreatedBy sets the "created_by" field.
-func (_c *APIKeyCreate) SetCreatedBy(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetCreatedBy(v string) *VirtualKeyCreate {
 	_c.mutation.SetCreatedBy(v)
 	return _c
 }
 
 // SetNillableCreatedBy sets the "created_by" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableCreatedBy(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableCreatedBy(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetCreatedBy(*v)
 	}
@@ -153,13 +153,13 @@ func (_c *APIKeyCreate) SetNillableCreatedBy(v *string) *APIKeyCreate {
 }
 
 // SetUpdatedBy sets the "updated_by" field.
-func (_c *APIKeyCreate) SetUpdatedBy(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetUpdatedBy(v string) *VirtualKeyCreate {
 	_c.mutation.SetUpdatedBy(v)
 	return _c
 }
 
 // SetNillableUpdatedBy sets the "updated_by" field if the given value is not nil.
-func (_c *APIKeyCreate) SetNillableUpdatedBy(v *string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetNillableUpdatedBy(v *string) *VirtualKeyCreate {
 	if v != nil {
 		_c.SetUpdatedBy(*v)
 	}
@@ -167,24 +167,24 @@ func (_c *APIKeyCreate) SetNillableUpdatedBy(v *string) *APIKeyCreate {
 }
 
 // SetID sets the "id" field.
-func (_c *APIKeyCreate) SetID(v string) *APIKeyCreate {
+func (_c *VirtualKeyCreate) SetID(v string) *VirtualKeyCreate {
 	_c.mutation.SetID(v)
 	return _c
 }
 
-// Mutation returns the APIKeyMutation object of the builder.
-func (_c *APIKeyCreate) Mutation() *APIKeyMutation {
+// Mutation returns the VirtualKeyMutation object of the builder.
+func (_c *VirtualKeyCreate) Mutation() *VirtualKeyMutation {
 	return _c.mutation
 }
 
-// Save creates the APIKey in the database.
-func (_c *APIKeyCreate) Save(ctx context.Context) (*APIKey, error) {
+// Save creates the VirtualKey in the database.
+func (_c *VirtualKeyCreate) Save(ctx context.Context) (*VirtualKey, error) {
 	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
 // SaveX calls Save and panics if Save returns an error.
-func (_c *APIKeyCreate) SaveX(ctx context.Context) *APIKey {
+func (_c *VirtualKeyCreate) SaveX(ctx context.Context) *VirtualKey {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -193,112 +193,112 @@ func (_c *APIKeyCreate) SaveX(ctx context.Context) *APIKey {
 }
 
 // Exec executes the query.
-func (_c *APIKeyCreate) Exec(ctx context.Context) error {
+func (_c *VirtualKeyCreate) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *APIKeyCreate) ExecX(ctx context.Context) {
+func (_c *VirtualKeyCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
 
 // defaults sets the default values of the builder before save.
-func (_c *APIKeyCreate) defaults() {
+func (_c *VirtualKeyCreate) defaults() {
 	if _, ok := _c.mutation.KeyName(); !ok {
-		v := apikey.DefaultKeyName
+		v := virtualkey.DefaultKeyName
 		_c.mutation.SetKeyName(v)
 	}
 	if _, ok := _c.mutation.UserID(); !ok {
-		v := apikey.DefaultUserID
+		v := virtualkey.DefaultUserID
 		_c.mutation.SetUserID(v)
 	}
 	if _, ok := _c.mutation.TeamID(); !ok {
-		v := apikey.DefaultTeamID
+		v := virtualkey.DefaultTeamID
 		_c.mutation.SetTeamID(v)
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
-		v := apikey.DefaultCreatedAt()
+		v := virtualkey.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
-		v := apikey.DefaultUpdatedAt()
+		v := virtualkey.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
 	if _, ok := _c.mutation.CreatedBy(); !ok {
-		v := apikey.DefaultCreatedBy
+		v := virtualkey.DefaultCreatedBy
 		_c.mutation.SetCreatedBy(v)
 	}
 	if _, ok := _c.mutation.UpdatedBy(); !ok {
-		v := apikey.DefaultUpdatedBy
+		v := virtualkey.DefaultUpdatedBy
 		_c.mutation.SetUpdatedBy(v)
 	}
 }
 
 // check runs all checks and user-defined validators on the builder.
-func (_c *APIKeyCreate) check() error {
+func (_c *VirtualKeyCreate) check() error {
 	if _, ok := _c.mutation.KeyName(); !ok {
-		return &ValidationError{Name: "key_name", err: errors.New(`ent: missing required field "APIKey.key_name"`)}
+		return &ValidationError{Name: "key_name", err: errors.New(`ent: missing required field "VirtualKey.key_name"`)}
 	}
 	if v, ok := _c.mutation.KeyName(); ok {
-		if err := apikey.KeyNameValidator(v); err != nil {
-			return &ValidationError{Name: "key_name", err: fmt.Errorf(`ent: validator failed for field "APIKey.key_name": %w`, err)}
+		if err := virtualkey.KeyNameValidator(v); err != nil {
+			return &ValidationError{Name: "key_name", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.key_name": %w`, err)}
 		}
 	}
 	if v, ok := _c.mutation.KeyAlias(); ok {
-		if err := apikey.KeyAliasValidator(v); err != nil {
-			return &ValidationError{Name: "key_alias", err: fmt.Errorf(`ent: validator failed for field "APIKey.key_alias": %w`, err)}
+		if err := virtualkey.KeyAliasValidator(v); err != nil {
+			return &ValidationError{Name: "key_alias", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.key_alias": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.UserID(); !ok {
-		return &ValidationError{Name: "user_id", err: errors.New(`ent: missing required field "APIKey.user_id"`)}
+		return &ValidationError{Name: "user_id", err: errors.New(`ent: missing required field "VirtualKey.user_id"`)}
 	}
 	if v, ok := _c.mutation.UserID(); ok {
-		if err := apikey.UserIDValidator(v); err != nil {
-			return &ValidationError{Name: "user_id", err: fmt.Errorf(`ent: validator failed for field "APIKey.user_id": %w`, err)}
+		if err := virtualkey.UserIDValidator(v); err != nil {
+			return &ValidationError{Name: "user_id", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.user_id": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.TeamID(); !ok {
-		return &ValidationError{Name: "team_id", err: errors.New(`ent: missing required field "APIKey.team_id"`)}
+		return &ValidationError{Name: "team_id", err: errors.New(`ent: missing required field "VirtualKey.team_id"`)}
 	}
 	if v, ok := _c.mutation.TeamID(); ok {
-		if err := apikey.TeamIDValidator(v); err != nil {
-			return &ValidationError{Name: "team_id", err: fmt.Errorf(`ent: validator failed for field "APIKey.team_id": %w`, err)}
+		if err := virtualkey.TeamIDValidator(v); err != nil {
+			return &ValidationError{Name: "team_id", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.team_id": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
-		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "APIKey.created_at"`)}
+		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "VirtualKey.created_at"`)}
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
-		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "APIKey.updated_at"`)}
+		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "VirtualKey.updated_at"`)}
 	}
 	if _, ok := _c.mutation.CreatedBy(); !ok {
-		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "APIKey.created_by"`)}
+		return &ValidationError{Name: "created_by", err: errors.New(`ent: missing required field "VirtualKey.created_by"`)}
 	}
 	if v, ok := _c.mutation.CreatedBy(); ok {
-		if err := apikey.CreatedByValidator(v); err != nil {
-			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "APIKey.created_by": %w`, err)}
+		if err := virtualkey.CreatedByValidator(v); err != nil {
+			return &ValidationError{Name: "created_by", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.created_by": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.UpdatedBy(); !ok {
-		return &ValidationError{Name: "updated_by", err: errors.New(`ent: missing required field "APIKey.updated_by"`)}
+		return &ValidationError{Name: "updated_by", err: errors.New(`ent: missing required field "VirtualKey.updated_by"`)}
 	}
 	if v, ok := _c.mutation.UpdatedBy(); ok {
-		if err := apikey.UpdatedByValidator(v); err != nil {
-			return &ValidationError{Name: "updated_by", err: fmt.Errorf(`ent: validator failed for field "APIKey.updated_by": %w`, err)}
+		if err := virtualkey.UpdatedByValidator(v); err != nil {
+			return &ValidationError{Name: "updated_by", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.updated_by": %w`, err)}
 		}
 	}
 	if v, ok := _c.mutation.ID(); ok {
-		if err := apikey.IDValidator(v); err != nil {
-			return &ValidationError{Name: "id", err: fmt.Errorf(`ent: validator failed for field "APIKey.id": %w`, err)}
+		if err := virtualkey.IDValidator(v); err != nil {
+			return &ValidationError{Name: "id", err: fmt.Errorf(`ent: validator failed for field "VirtualKey.id": %w`, err)}
 		}
 	}
 	return nil
 }
 
-func (_c *APIKeyCreate) sqlSave(ctx context.Context) (*APIKey, error) {
+func (_c *VirtualKeyCreate) sqlSave(ctx context.Context) (*VirtualKey, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (_c *APIKeyCreate) sqlSave(ctx context.Context) (*APIKey, error) {
 		if id, ok := _spec.ID.Value.(string); ok {
 			_node.ID = id
 		} else {
-			return nil, fmt.Errorf("unexpected APIKey.ID type: %T", _spec.ID.Value)
+			return nil, fmt.Errorf("unexpected VirtualKey.ID type: %T", _spec.ID.Value)
 		}
 	}
 	_c.mutation.id = &_node.ID
@@ -321,83 +321,83 @@ func (_c *APIKeyCreate) sqlSave(ctx context.Context) (*APIKey, error) {
 	return _node, nil
 }
 
-func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
+func (_c *VirtualKeyCreate) createSpec() (*VirtualKey, *sqlgraph.CreateSpec) {
 	var (
-		_node = &APIKey{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(apikey.Table, sqlgraph.NewFieldSpec(apikey.FieldID, field.TypeString))
+		_node = &VirtualKey{config: _c.config}
+		_spec = sqlgraph.NewCreateSpec(virtualkey.Table, sqlgraph.NewFieldSpec(virtualkey.FieldID, field.TypeString))
 	)
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
 	if value, ok := _c.mutation.KeyName(); ok {
-		_spec.SetField(apikey.FieldKeyName, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldKeyName, field.TypeString, value)
 		_node.KeyName = value
 	}
 	if value, ok := _c.mutation.KeyAlias(); ok {
-		_spec.SetField(apikey.FieldKeyAlias, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldKeyAlias, field.TypeString, value)
 		_node.KeyAlias = &value
 	}
 	if value, ok := _c.mutation.UserID(); ok {
-		_spec.SetField(apikey.FieldUserID, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldUserID, field.TypeString, value)
 		_node.UserID = value
 	}
 	if value, ok := _c.mutation.TeamID(); ok {
-		_spec.SetField(apikey.FieldTeamID, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldTeamID, field.TypeString, value)
 		_node.TeamID = value
 	}
 	if value, ok := _c.mutation.Metadata(); ok {
-		_spec.SetField(apikey.FieldMetadata, field.TypeJSON, value)
+		_spec.SetField(virtualkey.FieldMetadata, field.TypeJSON, value)
 		_node.Metadata = value
 	}
 	if value, ok := _c.mutation.ExpiresAt(); ok {
-		_spec.SetField(apikey.FieldExpiresAt, field.TypeTime, value)
+		_spec.SetField(virtualkey.FieldExpiresAt, field.TypeTime, value)
 		_node.ExpiresAt = &value
 	}
 	if value, ok := _c.mutation.Blocked(); ok {
-		_spec.SetField(apikey.FieldBlocked, field.TypeBool, value)
+		_spec.SetField(virtualkey.FieldBlocked, field.TypeBool, value)
 		_node.Blocked = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(apikey.FieldCreatedAt, field.TypeTime, value)
+		_spec.SetField(virtualkey.FieldCreatedAt, field.TypeTime, value)
 		_node.CreatedAt = value
 	}
 	if value, ok := _c.mutation.UpdatedAt(); ok {
-		_spec.SetField(apikey.FieldUpdatedAt, field.TypeTime, value)
+		_spec.SetField(virtualkey.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
 	}
 	if value, ok := _c.mutation.CreatedBy(); ok {
-		_spec.SetField(apikey.FieldCreatedBy, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldCreatedBy, field.TypeString, value)
 		_node.CreatedBy = value
 	}
 	if value, ok := _c.mutation.UpdatedBy(); ok {
-		_spec.SetField(apikey.FieldUpdatedBy, field.TypeString, value)
+		_spec.SetField(virtualkey.FieldUpdatedBy, field.TypeString, value)
 		_node.UpdatedBy = value
 	}
 	return _node, _spec
 }
 
-// APIKeyCreateBulk is the builder for creating many APIKey entities in bulk.
-type APIKeyCreateBulk struct {
+// VirtualKeyCreateBulk is the builder for creating many VirtualKey entities in bulk.
+type VirtualKeyCreateBulk struct {
 	config
 	err      error
-	builders []*APIKeyCreate
+	builders []*VirtualKeyCreate
 }
 
-// Save creates the APIKey entities in the database.
-func (_c *APIKeyCreateBulk) Save(ctx context.Context) ([]*APIKey, error) {
+// Save creates the VirtualKey entities in the database.
+func (_c *VirtualKeyCreateBulk) Save(ctx context.Context) ([]*VirtualKey, error) {
 	if _c.err != nil {
 		return nil, _c.err
 	}
 	specs := make([]*sqlgraph.CreateSpec, len(_c.builders))
-	nodes := make([]*APIKey, len(_c.builders))
+	nodes := make([]*VirtualKey, len(_c.builders))
 	mutators := make([]Mutator, len(_c.builders))
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
 			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
-				mutation, ok := m.(*APIKeyMutation)
+				mutation, ok := m.(*VirtualKeyMutation)
 				if !ok {
 					return nil, fmt.Errorf("unexpected mutation type %T", m)
 				}
@@ -440,7 +440,7 @@ func (_c *APIKeyCreateBulk) Save(ctx context.Context) ([]*APIKey, error) {
 }
 
 // SaveX is like Save, but panics if an error occurs.
-func (_c *APIKeyCreateBulk) SaveX(ctx context.Context) []*APIKey {
+func (_c *VirtualKeyCreateBulk) SaveX(ctx context.Context) []*VirtualKey {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -449,13 +449,13 @@ func (_c *APIKeyCreateBulk) SaveX(ctx context.Context) []*APIKey {
 }
 
 // Exec executes the query.
-func (_c *APIKeyCreateBulk) Exec(ctx context.Context) error {
+func (_c *VirtualKeyCreateBulk) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *APIKeyCreateBulk) ExecX(ctx context.Context) {
+func (_c *VirtualKeyCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}

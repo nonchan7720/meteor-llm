@@ -104,16 +104,21 @@ func (a *Authenticator) Authenticate(ctx context.Context, c Credential) (hook.Us
 
 // notVirtualKey is LiteLLM's refusal of a key that is neither the master key nor a virtual key.
 func notVirtualKey(key string) error {
-	masked := "****"
-	if len(key) > 8 {
-		masked = key[:4] + "****" + key[len(key)-4:]
-	}
-	message := fmt.Sprintf("LiteLLM Virtual Key expected. Received=%s, expected to start with 'sk-'.", masked)
+	message := fmt.Sprintf("LiteLLM Virtual Key expected. Received=%s, expected to start with 'sk-'.", maskKey(key))
 	if strings.Count(key, ".") == 2 {
 		message += " This key has the structure of a JWT, but JWT auth is not enabled on this proxy, so it was treated " +
 			"as a virtual key. Set `enable_jwt_auth: true` under `general_settings` in your proxy config to authenticate with JWTs."
 	}
 	return authError(message)
+}
+
+// maskKey is key as LiteLLM shows it in an error: its first and last four characters around
+// "****", or only "****" for a key of eight characters or fewer.
+func maskKey(key string) string {
+	if len(key) <= 8 {
+		return "****"
+	}
+	return key[:4] + "****" + key[len(key)-4:]
 }
 
 func authError(message string) error {

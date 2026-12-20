@@ -10,11 +10,11 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
-// APIKey is the model entity for the APIKey schema.
-type APIKey struct {
+// VirtualKey is the model entity for the VirtualKey schema.
+type VirtualKey struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID string `json:"id,omitempty"`
@@ -44,17 +44,17 @@ type APIKey struct {
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
-func (*APIKey) scanValues(columns []string) ([]any, error) {
+func (*VirtualKey) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case apikey.FieldMetadata:
+		case virtualkey.FieldMetadata:
 			values[i] = new([]byte)
-		case apikey.FieldBlocked:
+		case virtualkey.FieldBlocked:
 			values[i] = new(sql.NullBool)
-		case apikey.FieldID, apikey.FieldKeyName, apikey.FieldKeyAlias, apikey.FieldUserID, apikey.FieldTeamID, apikey.FieldCreatedBy, apikey.FieldUpdatedBy:
+		case virtualkey.FieldID, virtualkey.FieldKeyName, virtualkey.FieldKeyAlias, virtualkey.FieldUserID, virtualkey.FieldTeamID, virtualkey.FieldCreatedBy, virtualkey.FieldUpdatedBy:
 			values[i] = new(sql.NullString)
-		case apikey.FieldExpiresAt, apikey.FieldCreatedAt, apikey.FieldUpdatedAt:
+		case virtualkey.FieldExpiresAt, virtualkey.FieldCreatedAt, virtualkey.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -64,45 +64,45 @@ func (*APIKey) scanValues(columns []string) ([]any, error) {
 }
 
 // assignValues assigns the values that were returned from sql.Rows (after scanning)
-// to the APIKey fields.
-func (_m *APIKey) assignValues(columns []string, values []any) error {
+// to the VirtualKey fields.
+func (_m *VirtualKey) assignValues(columns []string, values []any) error {
 	if m, n := len(values), len(columns); m < n {
 		return fmt.Errorf("mismatch number of scan values: %d != %d", m, n)
 	}
 	for i := range columns {
 		switch columns[i] {
-		case apikey.FieldID:
+		case virtualkey.FieldID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field id", values[i])
 			} else if value.Valid {
 				_m.ID = value.String
 			}
-		case apikey.FieldKeyName:
+		case virtualkey.FieldKeyName:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field key_name", values[i])
 			} else if value.Valid {
 				_m.KeyName = value.String
 			}
-		case apikey.FieldKeyAlias:
+		case virtualkey.FieldKeyAlias:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field key_alias", values[i])
 			} else if value.Valid {
 				_m.KeyAlias = new(string)
 				*_m.KeyAlias = value.String
 			}
-		case apikey.FieldUserID:
+		case virtualkey.FieldUserID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field user_id", values[i])
 			} else if value.Valid {
 				_m.UserID = value.String
 			}
-		case apikey.FieldTeamID:
+		case virtualkey.FieldTeamID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field team_id", values[i])
 			} else if value.Valid {
 				_m.TeamID = value.String
 			}
-		case apikey.FieldMetadata:
+		case virtualkey.FieldMetadata:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field metadata", values[i])
 			} else if value != nil && len(*value) > 0 {
@@ -110,39 +110,39 @@ func (_m *APIKey) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field metadata: %w", err)
 				}
 			}
-		case apikey.FieldExpiresAt:
+		case virtualkey.FieldExpiresAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field expires_at", values[i])
 			} else if value.Valid {
 				_m.ExpiresAt = new(time.Time)
 				*_m.ExpiresAt = value.Time
 			}
-		case apikey.FieldBlocked:
+		case virtualkey.FieldBlocked:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field blocked", values[i])
 			} else if value.Valid {
 				_m.Blocked = new(bool)
 				*_m.Blocked = value.Bool
 			}
-		case apikey.FieldCreatedAt:
+		case virtualkey.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
 				_m.CreatedAt = value.Time
 			}
-		case apikey.FieldUpdatedAt:
+		case virtualkey.FieldUpdatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field updated_at", values[i])
 			} else if value.Valid {
 				_m.UpdatedAt = value.Time
 			}
-		case apikey.FieldCreatedBy:
+		case virtualkey.FieldCreatedBy:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field created_by", values[i])
 			} else if value.Valid {
 				_m.CreatedBy = value.String
 			}
-		case apikey.FieldUpdatedBy:
+		case virtualkey.FieldUpdatedBy:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field updated_by", values[i])
 			} else if value.Valid {
@@ -155,34 +155,34 @@ func (_m *APIKey) assignValues(columns []string, values []any) error {
 	return nil
 }
 
-// Value returns the ent.Value that was dynamically selected and assigned to the APIKey.
+// Value returns the ent.Value that was dynamically selected and assigned to the VirtualKey.
 // This includes values selected through modifiers, order, etc.
-func (_m *APIKey) Value(name string) (ent.Value, error) {
+func (_m *VirtualKey) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// Update returns a builder for updating this APIKey.
-// Note that you need to call APIKey.Unwrap() before calling this method if this APIKey
+// Update returns a builder for updating this VirtualKey.
+// Note that you need to call VirtualKey.Unwrap() before calling this method if this VirtualKey
 // was returned from a transaction, and the transaction was committed or rolled back.
-func (_m *APIKey) Update() *APIKeyUpdateOne {
-	return NewAPIKeyClient(_m.config).UpdateOne(_m)
+func (_m *VirtualKey) Update() *VirtualKeyUpdateOne {
+	return NewVirtualKeyClient(_m.config).UpdateOne(_m)
 }
 
-// Unwrap unwraps the APIKey entity that was returned from a transaction after it was closed,
+// Unwrap unwraps the VirtualKey entity that was returned from a transaction after it was closed,
 // so that all future queries will be executed through the driver which created the transaction.
-func (_m *APIKey) Unwrap() *APIKey {
+func (_m *VirtualKey) Unwrap() *VirtualKey {
 	_tx, ok := _m.config.driver.(*txDriver)
 	if !ok {
-		panic("ent: APIKey is not a transactional entity")
+		panic("ent: VirtualKey is not a transactional entity")
 	}
 	_m.config.driver = _tx.drv
 	return _m
 }
 
 // String implements the fmt.Stringer.
-func (_m *APIKey) String() string {
+func (_m *VirtualKey) String() string {
 	var builder strings.Builder
-	builder.WriteString("APIKey(")
+	builder.WriteString("VirtualKey(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("key_name=")
 	builder.WriteString(_m.KeyName)
@@ -226,5 +226,5 @@ func (_m *APIKey) String() string {
 	return builder.String()
 }
 
-// APIKeys is a parsable slice of APIKey.
-type APIKeys []*APIKey
+// VirtualKeys is a parsable slice of VirtualKey.
+type VirtualKeys []*VirtualKey

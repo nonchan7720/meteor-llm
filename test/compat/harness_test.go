@@ -388,6 +388,11 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       timeout: 1
       extra_headers:
         x-team: compat
+  - model_name: gpt-mini-chat
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
   - model_name: gpt-azure
     litellm_params:
       model: azure/gpt-azure-dep

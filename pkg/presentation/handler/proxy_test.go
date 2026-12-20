@@ -175,7 +175,7 @@ func TestProxyLogsAuthFailures(t *testing.T) {
 	// the callbacks run concurrently: the logs arrive in either order
 	hashes := map[string]bool{}
 	for _, l := range f.logs {
-		hashes[string(l.Payload.Metadata.UserAPIKeyHash)] = true
+		hashes[string(l.Payload.Metadata.KeyHash)] = true
 		if got := l.Payload.ModelGroup; got != "gpt" {
 			t.Errorf("model group %q", got)
 		}

@@ -199,6 +199,15 @@ func (h *hop) bridged() bool { return h.tr.stream != nil }
 // pass handles one event of the client's stream.
 func (h *hop) pass(ev sse.Event) error {
 	raw, data := h.ids.rewrite(ev)
+	if h.ct() == hook.CallTypeCompletion {
+		// the usage chunk carries the bill, which the log records too
+		if stamped := h.cs.c.stampCost(data); !bytes.Equal(stamped, data) {
+			data = stamped
+			if len(raw) > 0 {
+				raw = sse.Encode(ev.Name, data)
+			}
+		}
+	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
 	defer func() { h.events++ }()
 	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {

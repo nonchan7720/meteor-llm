@@ -16,7 +16,7 @@ import (
 // maxProxyBody is the largest request body the proxy accepts (images included).
 const maxProxyBody = 64 << 20
 
-// LLMProxy serves the OpenAI Responses API and the Anthropic Messages API.
+// LLMProxy serves the OpenAI Responses and Chat Completions APIs and the Anthropic Messages API.
 type LLMProxy struct {
 	auth    *auth.Authenticator
 	service *proxy.Proxy
@@ -33,6 +33,7 @@ type errorWriter func(http.ResponseWriter, error)
 func (h *LLMProxy) Register(mux *http.ServeMux) {
 	for _, prefix := range []string{"/v1", ""} {
 		mux.HandleFunc("POST "+prefix+"/responses", h.create(hook.CallTypeResponses, apierror.WriteOpenAI))
+		mux.HandleFunc("POST "+prefix+"/chat/completions", h.create(hook.CallTypeCompletion, apierror.WriteOpenAI))
 		mux.HandleFunc("GET "+prefix+"/responses/{id}", h.op(hook.CallTypeGetResponses, ""))
 		mux.HandleFunc("DELETE "+prefix+"/responses/{id}", h.op(hook.CallTypeDeleteResponses, ""))
 		mux.HandleFunc("POST "+prefix+"/responses/{id}/cancel", h.op(hook.CallTypeCancelResponses, "/cancel"))
@@ -52,7 +53,7 @@ func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallTyp
 		return proxy.CallInput{}, false
 	}
 	in := proxy.CallInput{
-		CallType: ct, Route: r.URL.Path, Body: body, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
+		CallType: ct, Route: r.URL.Path, Body: body, Header: r.Header, Host: r.Host, Auth: who, RequesterIP: ClientIP(r),
 	}
 	if authErr != nil {
 		h.refuse(w, r, in, cred, authErr, writeErr)
@@ -97,7 +98,7 @@ func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 		cred := KeyCredential(r)
 		who, err := h.auth.Authenticate(r.Context(), cred)
 		if err != nil {
-			h.refuse(w, r, proxy.CallInput{CallType: ct, Route: r.URL.Path, Header: r.Header, RequesterIP: ClientIP(r)}, cred, err, apierror.WriteOpenAI)
+			h.refuse(w, r, proxy.CallInput{CallType: ct, Route: r.URL.Path, Header: r.Header, Host: r.Host, RequesterIP: ClientIP(r)}, cred, err, apierror.WriteOpenAI)
 			return
 		}
 		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{

@@ -5,81 +5,17 @@ package ent
 import (
 	"time"
 
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/schema"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
 // The init function reads all schema descriptors with runtime code
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
-	apikeyFields := schema.APIKey{}.Fields()
-	_ = apikeyFields
-	// apikeyDescKeyName is the schema descriptor for key_name field.
-	apikeyDescKeyName := apikeyFields[1].Descriptor()
-	// apikey.DefaultKeyName holds the default value on creation for the key_name field.
-	apikey.DefaultKeyName = apikeyDescKeyName.Default.(string)
-	// apikey.KeyNameValidator is a validator for the "key_name" field. It is called by the builders before save.
-	apikey.KeyNameValidator = apikeyDescKeyName.Validators[0].(func(string) error)
-	// apikeyDescKeyAlias is the schema descriptor for key_alias field.
-	apikeyDescKeyAlias := apikeyFields[2].Descriptor()
-	// apikey.KeyAliasValidator is a validator for the "key_alias" field. It is called by the builders before save.
-	apikey.KeyAliasValidator = apikeyDescKeyAlias.Validators[0].(func(string) error)
-	// apikeyDescUserID is the schema descriptor for user_id field.
-	apikeyDescUserID := apikeyFields[3].Descriptor()
-	// apikey.DefaultUserID holds the default value on creation for the user_id field.
-	apikey.DefaultUserID = apikeyDescUserID.Default.(string)
-	// apikey.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
-	apikey.UserIDValidator = apikeyDescUserID.Validators[0].(func(string) error)
-	// apikeyDescTeamID is the schema descriptor for team_id field.
-	apikeyDescTeamID := apikeyFields[4].Descriptor()
-	// apikey.DefaultTeamID holds the default value on creation for the team_id field.
-	apikey.DefaultTeamID = apikeyDescTeamID.Default.(string)
-	// apikey.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
-	apikey.TeamIDValidator = apikeyDescTeamID.Validators[0].(func(string) error)
-	// apikeyDescCreatedAt is the schema descriptor for created_at field.
-	apikeyDescCreatedAt := apikeyFields[8].Descriptor()
-	// apikey.DefaultCreatedAt holds the default value on creation for the created_at field.
-	apikey.DefaultCreatedAt = apikeyDescCreatedAt.Default.(func() time.Time)
-	// apikeyDescUpdatedAt is the schema descriptor for updated_at field.
-	apikeyDescUpdatedAt := apikeyFields[9].Descriptor()
-	// apikey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
-	apikey.DefaultUpdatedAt = apikeyDescUpdatedAt.Default.(func() time.Time)
-	// apikey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
-	apikey.UpdateDefaultUpdatedAt = apikeyDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// apikeyDescCreatedBy is the schema descriptor for created_by field.
-	apikeyDescCreatedBy := apikeyFields[10].Descriptor()
-	// apikey.DefaultCreatedBy holds the default value on creation for the created_by field.
-	apikey.DefaultCreatedBy = apikeyDescCreatedBy.Default.(string)
-	// apikey.CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
-	apikey.CreatedByValidator = apikeyDescCreatedBy.Validators[0].(func(string) error)
-	// apikeyDescUpdatedBy is the schema descriptor for updated_by field.
-	apikeyDescUpdatedBy := apikeyFields[11].Descriptor()
-	// apikey.DefaultUpdatedBy holds the default value on creation for the updated_by field.
-	apikey.DefaultUpdatedBy = apikeyDescUpdatedBy.Default.(string)
-	// apikey.UpdatedByValidator is a validator for the "updated_by" field. It is called by the builders before save.
-	apikey.UpdatedByValidator = apikeyDescUpdatedBy.Validators[0].(func(string) error)
-	// apikeyDescID is the schema descriptor for id field.
-	apikeyDescID := apikeyFields[0].Descriptor()
-	// apikey.IDValidator is a validator for the "id" field. It is called by the builders before save.
-	apikey.IDValidator = func() func(string) error {
-		validators := apikeyDescID.Validators
-		fns := [...]func(string) error{
-			validators[0].(func(string) error),
-			validators[1].(func(string) error),
-		}
-		return func(id string) error {
-			for _, fn := range fns {
-				if err := fn(id); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-	}()
 	costbatchFields := schema.CostBatch{}.Fields()
 	_ = costbatchFields
 	// costbatchDescBatchID is the schema descriptor for batch_id field.
@@ -194,4 +130,68 @@ func init() {
 	costspend.DefaultUpdatedAt = costspendDescUpdatedAt.Default.(func() time.Time)
 	// costspend.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	costspend.UpdateDefaultUpdatedAt = costspendDescUpdatedAt.UpdateDefault.(func() time.Time)
+	virtualkeyFields := schema.VirtualKey{}.Fields()
+	_ = virtualkeyFields
+	// virtualkeyDescKeyName is the schema descriptor for key_name field.
+	virtualkeyDescKeyName := virtualkeyFields[1].Descriptor()
+	// virtualkey.DefaultKeyName holds the default value on creation for the key_name field.
+	virtualkey.DefaultKeyName = virtualkeyDescKeyName.Default.(string)
+	// virtualkey.KeyNameValidator is a validator for the "key_name" field. It is called by the builders before save.
+	virtualkey.KeyNameValidator = virtualkeyDescKeyName.Validators[0].(func(string) error)
+	// virtualkeyDescKeyAlias is the schema descriptor for key_alias field.
+	virtualkeyDescKeyAlias := virtualkeyFields[2].Descriptor()
+	// virtualkey.KeyAliasValidator is a validator for the "key_alias" field. It is called by the builders before save.
+	virtualkey.KeyAliasValidator = virtualkeyDescKeyAlias.Validators[0].(func(string) error)
+	// virtualkeyDescUserID is the schema descriptor for user_id field.
+	virtualkeyDescUserID := virtualkeyFields[3].Descriptor()
+	// virtualkey.DefaultUserID holds the default value on creation for the user_id field.
+	virtualkey.DefaultUserID = virtualkeyDescUserID.Default.(string)
+	// virtualkey.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	virtualkey.UserIDValidator = virtualkeyDescUserID.Validators[0].(func(string) error)
+	// virtualkeyDescTeamID is the schema descriptor for team_id field.
+	virtualkeyDescTeamID := virtualkeyFields[4].Descriptor()
+	// virtualkey.DefaultTeamID holds the default value on creation for the team_id field.
+	virtualkey.DefaultTeamID = virtualkeyDescTeamID.Default.(string)
+	// virtualkey.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
+	virtualkey.TeamIDValidator = virtualkeyDescTeamID.Validators[0].(func(string) error)
+	// virtualkeyDescCreatedAt is the schema descriptor for created_at field.
+	virtualkeyDescCreatedAt := virtualkeyFields[8].Descriptor()
+	// virtualkey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	virtualkey.DefaultCreatedAt = virtualkeyDescCreatedAt.Default.(func() time.Time)
+	// virtualkeyDescUpdatedAt is the schema descriptor for updated_at field.
+	virtualkeyDescUpdatedAt := virtualkeyFields[9].Descriptor()
+	// virtualkey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	virtualkey.DefaultUpdatedAt = virtualkeyDescUpdatedAt.Default.(func() time.Time)
+	// virtualkey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	virtualkey.UpdateDefaultUpdatedAt = virtualkeyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// virtualkeyDescCreatedBy is the schema descriptor for created_by field.
+	virtualkeyDescCreatedBy := virtualkeyFields[10].Descriptor()
+	// virtualkey.DefaultCreatedBy holds the default value on creation for the created_by field.
+	virtualkey.DefaultCreatedBy = virtualkeyDescCreatedBy.Default.(string)
+	// virtualkey.CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
+	virtualkey.CreatedByValidator = virtualkeyDescCreatedBy.Validators[0].(func(string) error)
+	// virtualkeyDescUpdatedBy is the schema descriptor for updated_by field.
+	virtualkeyDescUpdatedBy := virtualkeyFields[11].Descriptor()
+	// virtualkey.DefaultUpdatedBy holds the default value on creation for the updated_by field.
+	virtualkey.DefaultUpdatedBy = virtualkeyDescUpdatedBy.Default.(string)
+	// virtualkey.UpdatedByValidator is a validator for the "updated_by" field. It is called by the builders before save.
+	virtualkey.UpdatedByValidator = virtualkeyDescUpdatedBy.Validators[0].(func(string) error)
+	// virtualkeyDescID is the schema descriptor for id field.
+	virtualkeyDescID := virtualkeyFields[0].Descriptor()
+	// virtualkey.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	virtualkey.IDValidator = func() func(string) error {
+		validators := virtualkeyDescID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(id string) error {
+			for _, fn := range fns {
+				if err := fn(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
 }

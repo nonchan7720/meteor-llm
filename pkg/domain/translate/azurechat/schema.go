@@ -13,6 +13,11 @@ import (
 // is dropped, and the combinators at the top of an object schema are merged into it, as OpenAI's
 // validator refuses either.
 
+// SanitizedTools is sanitized_tools_update(tools, flatten_combinators_and_drop_non_python_regex_patterns):
+// the tools with each tool's JSON schema sanitized as OpenAI's validator requires. LiteLLM applies the
+// same to the tools it sends api.openai.com (package openaichat).
+func SanitizedTools(tools []any) []any { return sanitizedTools(tools) }
+
 // sanitizedTools is sanitized_tools_update: tools with each tool's schema sanitized.
 func sanitizedTools(tools []any) []any {
 	out := make([]any, len(tools))
@@ -81,7 +86,11 @@ func dropNonPythonRegex(node map[string]any) map[string]any {
 		out[key] = value
 		if m, ok := jsonvalue.Object(value); ok && slices.Contains(subschemaMapKeywords, key) {
 			kept := make(map[string]any, len(m))
-			for name, sub := range m {
+			// LiteLLM goes through the names in the order the schema gives them, which a decoded
+			// object no longer has: in the order of the names, so that the patterns dropped make the
+			// same anyOf on every call
+			for _, name := range jsonvalue.SortedKeys(m) {
+				sub := m[name]
 				if s, ok := jsonvalue.Object(sub); ok {
 					sub = dropNonPythonRegex(s)
 				}

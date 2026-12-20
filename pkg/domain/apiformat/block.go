@@ -32,6 +32,18 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 			}},
 			"usage": map[string]any{"input_tokens": in, "output_tokens": out, "total_tokens": total},
 		}
+	case hook.CallTypeCompletion:
+		return map[string]any{
+			"id":      "chatcmpl-" + ids.UUID(),
+			"object":  "chat.completion",
+			"created": time.Now().Unix(),
+			"model":   e.Model,
+			"choices": []any{map[string]any{
+				"index": 0, "finish_reason": "stop",
+				"message": map[string]any{"role": "assistant", "content": e.Message},
+			}},
+			"usage": map[string]any{"prompt_tokens": in, "completion_tokens": out, "total_tokens": total},
+		}
 	default:
 		return map[string]any{
 			"id":            "msg_" + ids.UUID(),
@@ -76,9 +88,12 @@ func blockedUsage(resp map[string]any) (in, out, total int) {
 // BlockStream is resp (from BlockResponse) as a stream of events, for a client that asked for a stream.
 func BlockStream(callType hook.CallType, resp map[string]any) []byte {
 	var events []map[string]any
-	if callType == hook.CallTypeResponses {
+	switch callType {
+	case hook.CallTypeResponses:
 		events = responsesBlockEvents(resp)
-	} else {
+	case hook.CallTypeCompletion:
+		return chatBlockStream(resp)
+	default:
 		events = anthropicBlockEvents(resp)
 	}
 	var b []byte
@@ -87,6 +102,27 @@ func BlockStream(callType hook.CallType, resp map[string]any) []byte {
 		b = append(b, sse.Encode(ev["type"].(string), data)...)
 	}
 	return b
+}
+
+// chatBlockStream is a chat completion as a Chat Completions stream: a chunk with the message, a
+// chunk with its finish reason and usage, then [DONE].
+func chatBlockStream(resp map[string]any) []byte {
+	choice, _ := asMap(asList(resp["choices"])[0])
+	msg, _ := asMap(choice["message"])
+	chunk := func(delta map[string]any, finish any) map[string]any {
+		return map[string]any{
+			"id": resp["id"], "object": "chat.completion.chunk", "created": resp["created"], "model": resp["model"],
+			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
+		}
+	}
+	last := chunk(map[string]any{}, choice["finish_reason"])
+	last["usage"] = resp["usage"]
+	var b []byte
+	for _, c := range []map[string]any{chunk(map[string]any{"role": "assistant", "content": msg["content"]}, nil), last} {
+		data, _ := json.Marshal(c)
+		b = append(b, sse.Encode("", data)...)
+	}
+	return append(b, sse.Encode("", []byte("[DONE]"))...)
 }
 
 func responsesBlockEvents(resp map[string]any) []map[string]any {

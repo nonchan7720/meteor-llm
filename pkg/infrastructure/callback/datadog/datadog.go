@@ -230,7 +230,7 @@ func Tags(p *callback.StandardLoggingPayload) []string {
 			tags = append(tags, "request_tag:"+normalizeTag(t))
 		}
 		// LiteLLM tags the team alias first; keys carry a team id only (teams are not stored).
-		if team := p.Metadata.UserAPIKeyTeamID; team != "" {
+		if team := p.Metadata.KeyTeamID; team != "" {
 			tags = append(tags, "team:"+normalizeTag(string(team)))
 		}
 	}

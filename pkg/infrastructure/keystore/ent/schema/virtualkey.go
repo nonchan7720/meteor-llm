@@ -13,13 +13,13 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// APIKey is a virtual key, stored by its hash.
-type APIKey struct {
+// VirtualKey is a virtual key, stored by its hash.
+type VirtualKey struct {
 	ent.Schema
 }
 
 // Annotations names the table.
-func (APIKey) Annotations() []schema.Annotation {
+func (VirtualKey) Annotations() []schema.Annotation {
 	return []schema.Annotation{entsql.Annotation{Table: "api_keys"}}
 }
 
@@ -28,7 +28,7 @@ func (APIKey) Annotations() []schema.Annotation {
 var precise = map[string]string{dialect.MySQL: "datetime(6)"}
 
 // Fields of a key.
-func (APIKey) Fields() []ent.Field {
+func (VirtualKey) Fields() []ent.Field {
 	return []ent.Field{
 		// the SHA-256 of the key, hex
 		field.String("id").StorageKey("token").MaxLen(64).NotEmpty().Immutable(),
@@ -47,11 +47,12 @@ func (APIKey) Fields() []ent.Field {
 	}
 }
 
-// Indexes of the keys.
-func (APIKey) Indexes() []ent.Index {
+// Indexes of the keys. Their names are the ones the schema had while it was called APIKey, so a
+// database made then keeps them.
+func (VirtualKey) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("key_alias").Unique(),
-		index.Fields("user_id"),
-		index.Fields("team_id"),
+		index.Fields("key_alias").Unique().StorageKey("apikey_key_alias"),
+		index.Fields("user_id").StorageKey("apikey_user_id"),
+		index.Fields("team_id").StorageKey("apikey_team_id"),
 	}
 }

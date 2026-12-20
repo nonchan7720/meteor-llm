@@ -33,7 +33,7 @@ func payload() *callback.StandardLoggingPayload {
 		PromptTokens:      10,
 		CompletionTokens:  5,
 		TotalTokens:       15,
-		Metadata:          callback.Metadata{UserAPIKeyHash: "h", AppliedGuardrails: []string{"g"}},
+		Metadata:          callback.Metadata{KeyHash: "h", AppliedGuardrails: []string{"g"}},
 		ModelParameters:   map[string]any{"max_tokens": json.Number("100"), "temperature": 0.5, "user": "u1", "instructions": "be brief"},
 		Messages:          []any{map[string]any{"role": "user", "content": "hi"}},
 		Response: map[string]any{"id": "resp_1", "model": "gpt-4o-2024-08-06", "output": []any{

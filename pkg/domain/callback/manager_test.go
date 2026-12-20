@@ -3,6 +3,8 @@ package callback_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +68,51 @@ func TestManagerDispatchesByEvent(t *testing.T) {
 	check("both", both, 1, 1)
 	check("success", successOnly, 1, 0)
 	check("failure", failureOnly, 0, 1)
+}
+
+type headerRecorder struct {
+	mu      sync.Mutex
+	headers http.Header
+}
+
+func (r *headerRecorder) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.headers = ev.Request.Headers
+	return nil
+}
+
+func TestManagerHidesCredentialsFromCallbacks(t *testing.T) {
+	t.Parallel()
+	r := &headerRecorder{}
+	m := callback.NewManager(nil)
+	m.Add(r, callback.EventSuccess)
+	sent := http.Header{
+		"Authorization":  {"Bearer sk-secret"},
+		"X-Api-Key":      {"provider-key"},
+		"X-Mcp-Auth":     {"mcp-token"},
+		"Cookie":         {"session=1"},
+		"X-Pass-Api-Key": {"passed-key"},
+		"Traceparent":    {"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
+		"X-Custom":       {"a", "b"},
+	}
+	req := &hook.Request{Headers: sent.Clone()}
+	m.LogSuccess(context.Background(), &callback.LogEvent{Request: req, Payload: &callback.StandardLoggingPayload{}})
+	if err := m.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := http.Header{
+		"Cookie":         {"***REDACTED***"},
+		"X-Pass-Api-Key": {"***REDACTED***"},
+		"Traceparent":    {"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
+		"X-Custom":       {"a", "b"},
+	}
+	if !reflect.DeepEqual(r.headers, want) {
+		t.Errorf("callback headers = %v, want %v", r.headers, want)
+	}
+	if !reflect.DeepEqual(req.Headers, sent) {
+		t.Errorf("the caller's request changed: %v", req.Headers)
+	}
 }
 
 func TestManagerHooksOfType(t *testing.T) {
