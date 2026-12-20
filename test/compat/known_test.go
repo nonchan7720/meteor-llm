@@ -28,7 +28,7 @@ var known = []knownDiff{
 	{
 		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
 			"calls the provider; LiteLLM serves one key's response to every key",
-		paths: []string{"$.upstream*", "$.header*", "$.log*"},
+		paths: []string{"$.upstream*", "$.header*"},
 		tests: []string{"TestResponseCachePerKey/per-key"},
 	},
 	{
