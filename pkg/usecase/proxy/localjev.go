@@ -18,8 +18,8 @@ import (
 
 // decideLocally answers the call on d, a LocalJev deployment, as LocalJev does: the questions are
 // asked of d's model group in Chat Completions calls for a strict JSON schema, their answers
-// decoded. The answer is a System One response, named for the model that answered last, and its
-// cost is that of the chat calls.
+// decoded. The answer is a System One response, named for the model that answered last; its usage
+// and cost are those of the chat calls of every LocalJev attempt of the call (c.localJev).
 func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.UpstreamResponse, error) {
 	questions := make([]localjev.Question, 0)
 	for _, q := range c.sys.call.Questions() {
@@ -34,18 +34,14 @@ func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.Upstre
 			return nil, localJevError(err)
 		}
 	}
-	var (
-		billed   float64
-		priced   bool
-		answered string
-	)
+	var answered string
 	chat := func(ctx context.Context, body []byte) (any, error) {
 		resp, p, ok, err := c.s.backendChat(ctx, c, body)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			billed, priced = billed+p.Cost, true
+			c.localJev.add(p)
 		}
 		if m, _ := resp["model"].(string); m != "" {
 			answered = m
@@ -54,12 +50,10 @@ func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.Upstre
 	}
 	result, err := localjev.Decide(ctx, questions, state, seed, cfg, chat)
 	c.completionStart = time.Now()
+	// what this attempt used counts whether it answered or not: a later attempt's answer is the call's
+	c.localJev.usage.Add(result.Usage)
 	if err != nil {
 		return nil, localJevError(err)
-	}
-	if priced {
-		// what the chat calls cost is the call's bill
-		c.billStamped, c.upstreamCost = true, json.Number(jsonFloat(billed))
 	}
 	var model any
 	if answered != "" {
@@ -68,7 +62,7 @@ func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.Upstre
 	out, err := json.Marshal(map[string]any{
 		"model":   model,
 		"answers": result.Answers,
-		"usage":   map[string]any{"input_tokens": result.Usage.InputTokens, "output_tokens": result.Usage.OutputTokens},
+		"usage":   map[string]any{"input_tokens": c.localJev.usage.InputTokens, "output_tokens": c.localJev.usage.OutputTokens},
 	})
 	if err != nil {
 		return nil, err
@@ -78,6 +72,32 @@ func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.Upstre
 		Header:     http.Header{"Content-Type": {"application/json"}},
 		Body:       io.NopCloser(bytes.NewReader(out)),
 	}, nil
+}
+
+// localJevSpend is what the LocalJev attempts of a call used and cost, the attempts that did not
+// answer included: the chat calls are not billed on their own, so the call bills them, once each.
+type localJevSpend struct {
+	usage localjev.Usage
+	// priced is what the chat calls cost, each priced on its own deployment with its discounts and
+	// margins; ok once one was priced
+	priced cost.Priced
+	ok     bool
+}
+
+func (s *localJevSpend) add(p cost.Priced) {
+	if s.ok {
+		p = s.priced.Plus(p)
+	}
+	s.priced, s.ok = p, true
+}
+
+// settled is what the chat calls cost, nil when none was priced.
+func (s *localJevSpend) settled() *cost.Priced {
+	if !s.ok {
+		return nil
+	}
+	p := s.priced
+	return &p
 }
 
 // localJevConfig is how d asks its model group: LocalJev's defaults, with d's settings.
@@ -161,10 +181,4 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 	c.response = resp
 	priced, ok = c.cost()
 	return resp, priced, ok, nil
-}
-
-// jsonFloat is f as a JSON number.
-func jsonFloat(f float64) string {
-	b, _ := json.Marshal(f)
-	return string(b)
 }

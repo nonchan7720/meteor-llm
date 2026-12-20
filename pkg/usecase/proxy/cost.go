@@ -128,6 +128,12 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices
 	}
+	// the chat calls of the call's LocalJev attempts, billed as they were priced; a LocalJev answer
+	// has no price of its own
+	r.Settled = c.localJev.settled()
+	if d.Provider == llm.ProviderLocalJev {
+		r.Models, r.Deployment, r.Prices = nil, "", nil
+	}
 	if d.Provider == llm.ProviderBedrock {
 		r.Region = d.AWS.Region
 	}

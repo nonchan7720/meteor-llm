@@ -95,6 +95,8 @@ type call struct {
 	// the call is priced by from then on
 	billStamped  bool
 	upstreamCost any
+	// localJev is what the call's LocalJev attempts used and cost
+	localJev localJevSpend
 	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
 	// once its cost was counted against them
 	scopes  []spend.Scope
@@ -265,7 +267,8 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	}
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
-		return c.decideLocally(ctx, d)
+		// the call's own checks run while its chat calls answer it (they run none of their own)
+		return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) { return c.decideLocally(ctx, d) })
 	}
 	body, err := c.upstreamBody(params)
 	if err != nil {
@@ -510,6 +513,17 @@ func (c *call) use(d llm.Deployment) error {
 
 // preCall runs the pre_call guardrails, then the callbacks' pre-call hooks.
 func (c *call) preCall(ctx context.Context) error {
+	if c.sys != nil {
+		before := systemOneSnapshot(c.req.Body)
+		if err := c.runPreCall(ctx); err != nil {
+			return err
+		}
+		return c.syncSystemOne(before)
+	}
+	return c.runPreCall(ctx)
+}
+
+func (c *call) runPreCall(ctx context.Context) error {
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.PreCall) {
 		if err := apiformat.GuardRequest(ctx, g, c.req, guardrail.PreCall); err != nil {
 			return err
@@ -587,8 +601,7 @@ type upstreamResult struct {
 	err  error
 }
 
-// send calls the provider while the during_call guardrails and moderation hooks run; a rejection
-// cancels the call.
+// send calls the provider (see moderated).
 func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, error) {
 	header := withBetas(forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header), c.betas)
 	if c.sys != nil {
@@ -603,16 +616,24 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Stream:     c.req.Stream,
 		DropParams: c.dropsParams(),
 	}
+	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
+		return c.gatewaySend(ctx, upstreamReq)
+	})
+}
+
+// moderated answers the call with answer while the during_call guardrails and moderation hooks
+// run; a rejection cancels it.
+func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm.UpstreamResponse, error)) (*llm.UpstreamResponse, error) {
 	moderations := c.moderations()
 	if len(moderations) == 0 {
-		return c.gatewaySend(ctx, upstreamReq)
+		return answer(ctx)
 	}
 	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
 	// read to its end after the checks are done.
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan upstreamResult, 1)
 	go func() {
-		resp, err := c.gatewaySend(ctx, upstreamReq)
+		resp, err := answer(ctx)
 		done <- upstreamResult{resp, err}
 	}()
 	for _, m := range moderations {

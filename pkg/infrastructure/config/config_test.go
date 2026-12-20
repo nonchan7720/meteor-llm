@@ -614,6 +614,9 @@ func TestLocalJevDeployment(t *testing.T) {
 		"zero per call":   "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {questions_per_call: 0}}}\n",
 		"temperature":     "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {temperature: 3}}}\n",
 		"unknown setting": "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {max_inflight: 3}}}\n",
+		// Bedrock's Invoke API answers no Chat Completions
+		"no chat": "  - {model_name: b, litellm_params: {model: bedrock/invoke/anthropic.claude-3-haiku-20240307-v1:0, aws_region_name: us-east-1}}\n" +
+			"  - {model_name: j, litellm_params: {model: localjev/b}}\n",
 	} {
 		cfg, err := config.Parse([]byte("model_list:\n" + src))
 		if err == nil {
@@ -622,6 +625,16 @@ func TestLocalJevDeployment(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+	// Converse does
+	cfg, err = config.Parse([]byte("model_list:\n" +
+		"  - {model_name: b, litellm_params: {model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0, aws_region_name: us-east-1}}\n" +
+		"  - {model_name: j, litellm_params: {model: localjev/b}}\n"))
+	if err == nil {
+		_, err = cfg.Deployments()
+	}
+	if err != nil {
+		t.Errorf("a Converse model group: %v", err)
 	}
 }
 
