@@ -225,7 +225,8 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 		req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev-error",
 			`,"fallbacks":[{"model":"jev","state":"a new state","extra_headers":{"x-hop":"jev"}}]`)},
 		replies: []reply{errorReply(http.StatusBadRequest, detail("invalid_request_error", "bad"), nil), jsonReply(jevAnswer)},
-		logs:    1,
+		// the failure of the first hop and the success of the fallback
+		logs: 2,
 	})
 	for name, body := range map[string]string{
 		"not-json": "not json", "no-confidence": jevAnswerNoConfidence, "bad-shape": jevAnswerBadShape,
