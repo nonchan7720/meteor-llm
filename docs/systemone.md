@@ -31,7 +31,7 @@ model_list:
 - キーは `Authorization: Bearer <api_key>` で送ります。キーのないデプロイメントへの呼び出しは 401 `AuthenticationError` です。
 - `api_base` が `http://`（TLS なし）でも、LiteLLM と同じく受け付けてキーを送ります。社内の中継などを挟む場合を除き、`https://` を使ってください。
 - `typesafe` のデプロイメントが受けるのは System One の呼び出しだけです。Responses API・Messages API・Chat Completions API の呼び出しは 400 です。
-- 逆に、System One の呼び出しを `typesafe` 以外のデプロイメントに送ると、LiteLLM と同じく 400 `"Unknown Decisions provider '<プロバイダー>'"` です。
+- 逆に、System One の呼び出しを `typesafe`・`localjev` 以外のデプロイメントに送ると、LiteLLM と同じく 400 `"Unknown Decisions provider '<プロバイダー>'"` です。
 - リトライ・フォールバック・クールダウンは、ほかの呼び出しと同じルーターの設定に従います（[ルーター](router.md)）。
 - フォールバック先に書いたパラメーター（`state`・`extra_headers`・`drop_params` など）は、そのフォールバックの呼び出しでボディより優先します。LiteLLM と同じです。たとえばボディの `drop_params: true` は、フォールバック先の `drop_params: false` で打ち消せます。
 - ログの `end_user` は、`user`・`metadata.user_id` が無ければ `safety_identifier` を使います。`safety_identifier` を落とした（`drop_params`）呼び出しでも同じです。LiteLLM と同じです。
@@ -232,6 +232,8 @@ router_settings:
 
 - `"stream": true` の呼び出しで、LiteLLM は成功のログを出しません（そのためコストも集計されません）。meteor-llm はほかの呼び出しと同じくログを出し、コストを集計します。
 - 検証のエラーの文面は meteor-llm 独自です（上述）。
+- `state` に浮動小数点数の範囲を超える数（`1e999` など）があるとき、LiteLLM は上流に送れず 500 `APIConnectionError` です。meteor-llm は JSON にない `Infinity` のまま送ります（上流はふつう読めずに拒否します）。
+- 上流の応答に 64 ビットを超える整数があるとき、LiteLLM は応答を書けずに失敗します。meteor-llm は、`usage` のトークン数なら読めない応答として失敗にし、それ以外の値はそのまま返します。
 
 ## 未対応のもの
 

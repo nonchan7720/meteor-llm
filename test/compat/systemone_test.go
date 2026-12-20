@@ -53,10 +53,12 @@ func TestSystemOne(t *testing.T) {
 		},
 		{
 			// stream asks for nothing: the answer is JSON. LiteLLM logs no success for it, meteor-llm logs it
-			// (docs/systemone.md), so the logs are not compared
+			// (docs/systemone.md), so the logs are not compared; meteor-llm's is waited for, so it does not
+			// reach the next case
 			name:    "stream",
 			req:     clientRequest{Path: "/v1/systemone", Body: systemOne("jev", `,"stream":true`)},
 			replies: []reply{jsonReply(jevAnswer)},
+			drain:   map[string]int{"meteor-llm": 1},
 		},
 		{
 			name:    "no-v1-prefix",

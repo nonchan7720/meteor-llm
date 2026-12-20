@@ -26,6 +26,9 @@ type compatCase struct {
 	replies []reply
 	// logs is how many generic_api payloads the call logs (0: none are compared, outside a survey).
 	logs int
+	// drain is how many payloads a proxy (by kind) logs that are not compared: they are waited for, so
+	// none arrives after the next case has reset the receiver.
+	drain map[string]int
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
 	allow []string
@@ -128,8 +131,8 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
-		if len(logs) != c.logs {
-			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), c.logs)
+		if want := c.logs + c.drain[p.kind()]; len(logs) != want {
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), want)
 		}
 	} else if c.logs > 0 {
 		var logs []any
@@ -137,6 +140,11 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
+	}
+	if n := c.drain[p.kind()]; n > 0 && os.Getenv("COMPAT_SURVEY") == "" {
+		if got := len(p.logs.wait(c.logs+n, 15*time.Second)); got != c.logs+n {
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
+		}
 	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same
