@@ -213,6 +213,51 @@ func TestTrackerBatchesBySession(t *testing.T) {
 	}
 }
 
+// The calls carrying a settled price go in batches of their own (version 2): a reader of version 1
+// drops those, and the session's other calls, in a batch of version 1, are still counted.
+func TestTrackerBatchesSettledApart(t *testing.T) {
+	q := newChanQueue()
+	tr := newTracker(t, spend.NewMemory(), spend.WithQueue(q))
+	a := spend.Scope{Key: "project", Value: "a"}
+	for _, settled := range []bool{false, true, false, true} {
+		c := spendtest.Call(0.1, a)
+		c.Session = "s1"
+		if settled {
+			c.Record.Settled = &cost.Priced{Cost: 0.25}
+		}
+		tr.Record(c)
+	}
+	must(t, tr.Flush(t.Context()))
+	byVersion, batches := map[int]int{}, 0
+	for len(q.ch) > 0 {
+		data := <-q.ch
+		<-q.ch // delivered twice
+		batches++
+		var v struct {
+			V int `json:"v"`
+		}
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
+		}
+		b, err := spend.DecodeBatch(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range b.Calls {
+			if (c.Record.Settled != nil) != (v.V == 2) {
+				t.Errorf("a call settled %v in a batch of version %d", c.Record.Settled != nil, v.V)
+			}
+		}
+		if b.Session != "s1" {
+			t.Errorf("session %q", b.Session)
+		}
+		byVersion[v.V] += len(b.Calls)
+	}
+	if batches != 2 || byVersion[1] != 2 || byVersion[2] != 2 {
+		t.Errorf("calls by version %v in %d batches", byVersion, batches)
+	}
+}
+
 // The calls of a session past what a message holds are sent in more batches.
 func TestTrackerSplitsALargeSession(t *testing.T) {
 	q := newChanQueue()

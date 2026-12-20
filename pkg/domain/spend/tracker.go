@@ -393,23 +393,33 @@ func (t *Tracker) write(ctx context.Context) error {
 // maxBatchBytes bounds the JSON of the calls of a batch, below what every queue takes in a message
 const maxBatchBytes = 128 << 10
 
-// batches are the batches of the calls, by session (in the order a session first appears), each at
-// most maxBatchBytes of calls.
+// batchGroup is the calls a batch may hold together: those of one session, and either all or none
+// of them carrying a settled price, so that a batch of version 2, which a reader of version 1
+// drops, holds none of the calls a batch of version 1 would carry.
+type batchGroup struct {
+	session string
+	settled bool
+}
+
+// batches are the batches of the calls, by session and whether they carry a settled price (in the
+// order such a group first appears), each at most maxBatchBytes of calls.
 func (t *Tracker) batches(calls []Call) []Batch {
 	if len(calls) == 0 {
 		return nil
 	}
 	at := t.now()
-	var sessions []string
-	bySession := map[string][]Call{}
+	var groups []batchGroup
+	byGroup := map[batchGroup][]Call{}
 	for _, c := range calls {
-		if _, ok := bySession[c.Session]; !ok {
-			sessions = append(sessions, c.Session)
+		g := batchGroup{c.Session, c.Record.Settled != nil}
+		if _, ok := byGroup[g]; !ok {
+			groups = append(groups, g)
 		}
-		bySession[c.Session] = append(bySession[c.Session], c)
+		byGroup[g] = append(byGroup[g], c)
 	}
 	var out []Batch
-	for _, session := range sessions {
+	for _, g := range groups {
+		session := g.session
 		var part []Call
 		size := 0
 		flush := func() {
@@ -418,7 +428,7 @@ func (t *Tracker) batches(calls []Call) []Batch {
 				part, size = nil, 0
 			}
 		}
-		for _, c := range bySession[session] {
+		for _, c := range byGroup[g] {
 			n := maxBatchBytes
 			if data, err := json.Marshal(c); err == nil {
 				n = len(data)
