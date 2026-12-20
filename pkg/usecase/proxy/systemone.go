@@ -103,8 +103,9 @@ func dropDeploymentFields(body map[string]any) {
 
 // useSystemOne prepares the call for d as LiteLLM's prepare_call does: a body asking for the
 // Decisions API is refused, then a deployment of a provider with no System One API, then what the
-// provider cannot take (unless the call drops it).
-func (c *call) useSystemOne(d llm.Deployment) error {
+// provider cannot take (unless the call drops it). params, what a fallback hop overrides, are laid
+// over the body first, as LiteLLM's router lays them over the call's parameters.
+func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	c.sys.call, c.sys.unprepared = nil, false
 	c.answeredModel, c.billStamped, c.upstreamCost = "", false, nil
 	unprepared := func(provider llm.Provider, err error) error {
@@ -120,11 +121,15 @@ func (c *call) useSystemOne(d llm.Deployment) error {
 			Detail: fmt.Sprintf("Unknown Decisions provider '%s'. Supported providers: %s", d.Provider, decisionsProviders)})
 	}
 	c.deployment = d
-	extra, err := c.systemOneExtraHeaders(d)
+	body, err := c.sys.body.With(params)
+	if err != nil {
+		return unprepared(d.Provider, err)
+	}
+	extra, err := c.systemOneExtraHeaders(d, params)
 	if err != nil {
 		return err
 	}
-	req, err := c.sys.body.Validate(decisions.Options{
+	req, err := body.Validate(decisions.Options{
 		Deployment: decisions.Deployment{
 			Model:                string(d.Provider) + "/" + d.UpstreamModel,
 			UpstreamModel:        d.UpstreamModel,
@@ -153,10 +158,13 @@ func (c *call) useSystemOne(d llm.Deployment) error {
 	return nil
 }
 
-// systemOneExtraHeaders is the extra_headers the call carries: the body's when it has the member,
-// whatever its value, else the deployment's, as LiteLLM's router lays the call's parameters over
-// the deployment's.
-func (c *call) systemOneExtraHeaders(d llm.Deployment) (any, error) {
+// systemOneExtraHeaders is the extra_headers the call carries: the fallback hop's (params) or the
+// body's when it has the member, whatever its value, else the deployment's, as LiteLLM's router
+// lays the call's parameters over the deployment's.
+func (c *call) systemOneExtraHeaders(d llm.Deployment, params map[string]any) (any, error) {
+	if v, ok := params["extra_headers"]; ok {
+		return v, nil
+	}
 	if v, ok := c.req.Body["extra_headers"]; ok {
 		return v, nil
 	}
@@ -172,11 +180,17 @@ func (c *call) systemOneExtraHeaders(d llm.Deployment) (any, error) {
 
 // systemOneHeaders are the headers a System One call is sent with: its extra headers and the
 // client's danger-zone ones (the gateway adds the deployment's credential and the content type,
-// as RequestHeaders does).
+// as RequestHeaders does). Two whose names differ in case alone are sent as one, their values
+// joined with ", " in their order, as httpx sends the two keys of LiteLLM's dict.
 func (c *call) systemOneHeaders() http.Header {
 	h := http.Header{}
 	for _, x := range c.sys.call.Headers() {
-		h.Set(x.Name, x.Value)
+		name := http.CanonicalHeaderKey(x.Name)
+		if v, ok := h[name]; ok {
+			h[name] = []string{v[0] + ", " + x.Value}
+			continue
+		}
+		h[name] = []string{x.Value}
 	}
 	return h
 }

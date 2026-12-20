@@ -124,7 +124,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	if err := c.parse(); err != nil {
 		return err
 	}
-	if err := c.use(c.deployment); err != nil {
+	if err := c.use(c.deployment, nil); err != nil {
 		return err
 	}
 	if c.bridge != nil {
