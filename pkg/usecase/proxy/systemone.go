@@ -29,6 +29,9 @@ var deploymentOnlyFields = []string{"model_info", "use_litellm_proxy"}
 // the proxy: the client's body, the request prepared for the deployment last tried, and its answer.
 type systemOne struct {
 	body *decisions.Body
+	// hop is the body the deployment last tried was prepared from: the client's, with what its
+	// fallback overrides
+	hop *decisions.Body
 	// call is the request prepared for the deployment last tried
 	call *decisions.Call
 	// silent: the body was refused before routing, which LiteLLM's route does without a log
@@ -125,6 +128,7 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	if err != nil {
 		return unprepared(d.Provider, err)
 	}
+	c.sys.hop = body
 	extra, err := c.systemOneExtraHeaders(d, params)
 	if err != nil {
 		return err
@@ -232,6 +236,10 @@ func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
 	case c.unknownModel:
 		// refused by the router, before asystemone logs what the call asks
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+	case c.sys.hop != nil:
+		// what the hop that served the call (or failed it last) was asked, as LiteLLM logs the call's
+		// parameters with its fallback's laid over them
+		p.Messages = []any{map[string]any{"role": "user", "content": c.sys.hop.LogContent()}}
 	case c.sys.body != nil:
 		p.Messages = []any{map[string]any{"role": "user", "content": c.sys.body.LogContent()}}
 	}
