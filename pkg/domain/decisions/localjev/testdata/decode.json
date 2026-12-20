@@ -1,0 +1,248 @@
+[
+ {
+  "name": "ok",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.1,0.8,0.1],\"q2\":[0.2,0.3,0.499],\"q3\":0.25}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"technical\",\"probabilities\":{\"billing\":0.1,\"technical\":0.8,\"sales\":0.1},\"confidence\":0.41832813428211324},\"frustration\":{\"type\":\"score\",\"score\":1.2992992992992993,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0.2002002002002002,\"1\":0.3003003003003003,\"2\":0.4994994994994995},\"confidence\":0.06246328539810453},\"urgent\":{\"type\":\"noul\",\"noul\":0.25}}"
+ },
+ {
+  "name": "order",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q3\":0.25,\"q2\":[0.2,0.3,0.5],\"q1\":[0.3,0.3,0.4]}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"sales\",\"probabilities\":{\"billing\":0.3,\"technical\":0.3,\"sales\":0.4},\"confidence\":0.00884052856778128},\"frustration\":{\"type\":\"score\",\"score\":1.3,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0.2,\"1\":0.3,\"2\":0.5},\"confidence\":0.06276943678387048},\"urgent\":{\"type\":\"noul\",\"noul\":0.25}}"
+ },
+ {
+  "name": "tie-first",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.5,0.5,0],\"q2\":[0.5,0,0.5],\"q3\":0.5}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"billing\",\"probabilities\":{\"billing\":0.5,\"technical\":0.5,\"sales\":0},\"confidence\":0.3690702464285426},\"frustration\":{\"type\":\"score\",\"score\":1,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0.5,\"1\":0,\"2\":0.5},\"confidence\":0.3690702464285426},\"urgent\":{\"type\":\"noul\",\"noul\":0.5}}"
+ },
+ {
+  "name": "tie-later",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.2,0.4,0.4],\"q2\":[0,0.5,0.5],\"q3\":0}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"technical\",\"probabilities\":{\"billing\":0.2,\"technical\":0.4,\"sales\":0.4},\"confidence\":0.03977028213923883},\"frustration\":{\"type\":\"score\",\"score\":1.5,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0,\"1\":0.5,\"2\":0.5},\"confidence\":0.3690702464285426},\"urgent\":{\"type\":\"noul\",\"noul\":0}}"
+ },
+ {
+  "name": "unnormalized",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,1,1],\"q2\":[0.9,0.9,0.9],\"q3\":1}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"billing\",\"probabilities\":{\"billing\":0.3333333333333333,\"technical\":0.3333333333333333,\"sales\":0.3333333333333333},\"confidence\":2.220446049250313e-16},\"frustration\":{\"type\":\"score\",\"score\":1,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0.3333333333333333,\"1\":0.3333333333333333,\"2\":0.3333333333333333},\"confidence\":2.220446049250313e-16},\"urgent\":{\"type\":\"noul\",\"noul\":1}}"
+ },
+ {
+  "name": "tiny",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1e-300,1e-300,0],\"q2\":[5e-324,0,0],\"q3\":5e-324}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"billing\",\"probabilities\":{\"billing\":0.5,\"technical\":0.5,\"sales\":0},\"confidence\":0.3690702464285426},\"frustration\":{\"type\":\"score\",\"score\":0,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":1,\"1\":0,\"2\":0},\"confidence\":1},\"urgent\":{\"type\":\"noul\",\"noul\":5e-324}}"
+ },
+ {
+  "name": "negzero",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[-0,1,0],\"q2\":[0,-0,1],\"q3\":-0}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"technical\",\"probabilities\":{\"billing\":0,\"technical\":1,\"sales\":0},\"confidence\":1},\"frustration\":{\"type\":\"score\",\"score\":2,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":0,\"1\":0,\"2\":1},\"confidence\":1},\"urgent\":{\"type\":\"noul\",\"noul\":0}}"
+ },
+ {
+  "name": "root-array",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "[1]",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "root-number",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "1",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "root-null",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "null",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "root-empty",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "root-extra",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":1},\"note\":\"x\"}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "root-other",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"result\":{}}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "name": "answers-array",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":[0.1,0.2]}",
+  "error": "answers must contain every requested internal question id and no others"
+ },
+ {
+  "name": "answers-null",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":null}",
+  "error": "answers must contain every requested internal question id and no others"
+ },
+ {
+  "name": "answers-missing-id",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0]}}",
+  "error": "answers must contain every requested internal question id and no others"
+ },
+ {
+  "name": "answers-extra-id",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":1,\"q4\":1}}",
+  "error": "answers must contain every requested internal question id and no others"
+ },
+ {
+  "name": "answers-wrong-id",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"department\":1}}",
+  "error": "answers must contain every requested internal question id and no others"
+ },
+ {
+  "name": "noul-string",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":\"0.5\"}}",
+  "error": "q3 must be a number"
+ },
+ {
+  "name": "noul-null",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":null}}",
+  "error": "q3 must be a number"
+ },
+ {
+  "name": "noul-array",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":[0.5]}}",
+  "error": "q3 must be a number"
+ },
+ {
+  "name": "noul-bool",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":true}}",
+  "error": "q3 must be a number"
+ },
+ {
+  "name": "noul-big",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":1.5}}",
+  "error": "q3 must be between 0 and 1"
+ },
+ {
+  "name": "noul-negative",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":-0.1}}",
+  "error": "q3 must be between 0 and 1"
+ },
+ {
+  "name": "noul-infinity",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":1e400}}",
+  "error": "q3 must be a number"
+ },
+ {
+  "name": "noul-one",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[1,0,0],\"q3\":1.0}}",
+  "answers": "{\"department\":{\"type\":\"choice\",\"choice\":\"billing\",\"probabilities\":{\"billing\":1,\"technical\":0,\"sales\":0},\"confidence\":1},\"frustration\":{\"type\":\"score\",\"score\":0,\"legend\":{\"0\":\"calm\",\"1\":\"annoyed\",\"2\":\"angry\"},\"probabilities\":{\"0\":1,\"1\":0,\"2\":0},\"confidence\":1},\"urgent\":{\"type\":\"noul\",\"noul\":1}}"
+ },
+ {
+  "name": "choice-number",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":0.5,\"q2\":[1,0,0],\"q3\":1}}",
+  "error": "q1 must be an array of exactly 3 probabilities"
+ },
+ {
+  "name": "choice-short",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1 must be an array of exactly 3 probabilities"
+ },
+ {
+  "name": "choice-long",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.25,0.25,0.25,0.25],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1 must be an array of exactly 3 probabilities"
+ },
+ {
+  "name": "choice-object",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":{\"0\":1},\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1 must be an array of exactly 3 probabilities"
+ },
+ {
+  "name": "choice-item-string",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.5,\"0.5\",0],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1[1] must be a number"
+ },
+ {
+  "name": "choice-item-null",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.5,null,0],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1[1] must be a number"
+ },
+ {
+  "name": "choice-item-big",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0, 1, 2],\"q2\":[0,0,1],\"q3\":2}}",
+  "error": "q1[2] must be between 0 and 1"
+ },
+ {
+  "name": "choice-item-negative",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.5,0.6,-0.1],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1[2] must be between 0 and 1"
+ },
+ {
+  "name": "choice-item-infinity",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1e999,0,0],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1[0] must be a number"
+ },
+ {
+  "name": "choice-zero-sum",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0,0,0],\"q2\":[0,0,1],\"q3\":1}}",
+  "error": "q1 probabilities must have a positive sum"
+ },
+ {
+  "name": "score-zero-sum",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[0,-0,0],\"q3\":1}}",
+  "error": "q2 probabilities must have a positive sum"
+ },
+ {
+  "name": "score-first-error-wins",
+  "questions": "{\n    \"department\": {\"type\": \"choice\", \"instructions\": \"Which team?\", \"criteria\": {\"billing\": \"payments\", \"technical\": \"bugs\", \"sales\": \"pricing\"}},\n    \"frustration\": {\"type\": \"score\", \"instructions\": \"How frustrated?\", \"criteria\": [\"calm\", \"annoyed\", \"angry\"]},\n    \"urgent\": {\"type\": \"noul\", \"instructions\": \"Is it urgent?\", \"criteria\": null}\n  }",
+  "raw": "{\"answers\":{\"q1\":[1,0,0],\"q2\":[0,0],\"q3\":5}}",
+  "error": "q2 must be an array of exactly 3 probabilities"
+ },
+ {
+  "name": "unicode-ok",
+  "questions": "{\n    \"料理\": {\"type\": \"choice\", \"instructions\": \"  料理の評価は？\\n<b>&amp;</b>  \", \"criteria\": {\"おいしい\": \"味が良い — とても\", \"まずい\": \"<script>alert(1)</script> & co\", \"😀 emoji\": \"\\u2028line\\u2029sep\"}},\n    \"café\": {\"type\": \"noul\", \"instructions\": \"\\t Is it \\\"open\\\"? \\u00a0\", \"criteria\": {\"true\": \" yes\\u3000\", \"false\": \"\\ufeffno\\ufeff\"}},\n    \"score ✓\": {\"type\": \"score\", \"instructions\": \"\\u0085next line\\u0085\", \"criteria\": [\"低\", \"中\", \"高\"]}\n  }",
+  "raw": "{\"answers\":{\"q1\":[0.2,0.5,0.3],\"q2\":0.75,\"q3\":[0.1,0.2,0.7]}}",
+  "answers": "{\"料理\":{\"type\":\"choice\",\"choice\":\"まずい\",\"probabilities\":{\"おいしい\":0.2,\"まずい\":0.5,\"😀 emoji\":0.3},\"confidence\":0.06276943678387048},\"café\":{\"type\":\"noul\",\"noul\":0.75},\"score ✓\":{\"type\":\"score\",\"score\":1.5999999999999999,\"legend\":{\"0\":\"低\",\"1\":\"中\",\"2\":\"高\"},\"probabilities\":{\"0\":0.1,\"1\":0.2,\"2\":0.7},\"confidence\":0.27015330083790245}}"
+ },
+ {
+  "name": "shapes-ok",
+  "questions": "{\n    \"obj\": {\"type\": \"noul\", \"instructions\": {\"b\": 1.50, \"a\": [1E2, -0, \"x<y>\"], \"c\": null}, \"criteria\": {\"true\": [\"list\", {\"k\": \"v\"}], \"false\": {\"why\": \"not\"}}},\n    \"arr\": {\"type\": \"choice\", \"instructions\": [\"first\", {\"second\": true}], \"criteria\": {\"x\": {\"desc\": \"an object\"}, \"y\": [\"an\", \"array\"], \"z\": null, \"w\": \"   \"}},\n    \"empty\": {\"type\": \"noul\", \"instructions\": \"   \", \"criteria\": {\"true\": \"\", \"false\": null}},\n    \"none\": {\"type\": \"noul\"},\n    \"onlytrue\": {\"type\": \"noul\", \"instructions\": null, \"criteria\": {\"true\": \"it is\"}},\n    \"onlyfalse\": {\"type\": \"noul\", \"instructions\": \"q\", \"criteria\": {\"false\": \"it is not\"}},\n    \"emptycrit\": {\"type\": \"noul\", \"instructions\": \"q\", \"criteria\": {}},\n    \"levels\": {\"type\": \"score\", \"instructions\": \"rate\", \"criteria\": [1, 2.50, \"  three  \", {\"four\": 4}, null, [6, 7], true, \"\", 1e21, 1e-7]},\n    \"labels\": {\"type\": \"choice\", \"instructions\": \"pick\", \"criteria\": {\"  spaced  \": \"s\", \"\": \"empty label\", \"a\\\"quote\": \"q\", \"dup\": \"first\", \"dup\": \"second\"}}\n  }",
+  "raw": "{\"answers\":{\"q1\":0.5,\"q2\":[0.4,0.3,0.2,0.1],\"q3\":0.1,\"q4\":0.9,\"q5\":0.3,\"q6\":0.4,\"q7\":0.6,\"q8\":[0.05,0.05,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2],\"q9\":[0.4,0.3,0.2,0.1]}}",
+  "answers": "{\"obj\":{\"type\":\"noul\",\"noul\":0.5},\"arr\":{\"type\":\"choice\",\"choice\":\"x\",\"probabilities\":{\"x\":0.4000000000000001,\"y\":0.30000000000000004,\"z\":0.20000000000000004,\"w\":0.10000000000000002},\"confidence\":0.07678032766449217},\"empty\":{\"type\":\"noul\",\"noul\":0.1},\"none\":{\"type\":\"noul\",\"noul\":0.9},\"onlytrue\":{\"type\":\"noul\",\"noul\":0.3},\"onlyfalse\":{\"type\":\"noul\",\"noul\":0.4},\"emptycrit\":{\"type\":\"noul\",\"noul\":0.6},\"levels\":{\"type\":\"score\",\"score\":5.3500000000000005,\"legend\":{\"0\":1,\"1\":2.5,\"2\":\"  three  \",\"3\":{\"four\":4},\"4\":null,\"5\":[6,7],\"6\":true,\"7\":\"\",\"8\":1e+21,\"9\":1e-7},\"probabilities\":{\"0\":0.05,\"1\":0.05,\"2\":0.1,\"3\":0.1,\"4\":0.1,\"5\":0.1,\"6\":0.1,\"7\":0.1,\"8\":0.1,\"9\":0.2},\"confidence\":0.03010299956639828},\"labels\":{\"type\":\"choice\",\"choice\":\"  spaced  \",\"probabilities\":{\"  spaced  \":0.4000000000000001,\"\":0.30000000000000004,\"a\\\"quote\":0.20000000000000004,\"dup\":0.10000000000000002},\"confidence\":0.07678032766449217}}"
+ },
+ {
+  "name": "shapes-score-error",
+  "questions": "{\n    \"obj\": {\"type\": \"noul\", \"instructions\": {\"b\": 1.50, \"a\": [1E2, -0, \"x<y>\"], \"c\": null}, \"criteria\": {\"true\": [\"list\", {\"k\": \"v\"}], \"false\": {\"why\": \"not\"}}},\n    \"arr\": {\"type\": \"choice\", \"instructions\": [\"first\", {\"second\": true}], \"criteria\": {\"x\": {\"desc\": \"an object\"}, \"y\": [\"an\", \"array\"], \"z\": null, \"w\": \"   \"}},\n    \"empty\": {\"type\": \"noul\", \"instructions\": \"   \", \"criteria\": {\"true\": \"\", \"false\": null}},\n    \"none\": {\"type\": \"noul\"},\n    \"onlytrue\": {\"type\": \"noul\", \"instructions\": null, \"criteria\": {\"true\": \"it is\"}},\n    \"onlyfalse\": {\"type\": \"noul\", \"instructions\": \"q\", \"criteria\": {\"false\": \"it is not\"}},\n    \"emptycrit\": {\"type\": \"noul\", \"instructions\": \"q\", \"criteria\": {}},\n    \"levels\": {\"type\": \"score\", \"instructions\": \"rate\", \"criteria\": [1, 2.50, \"  three  \", {\"four\": 4}, null, [6, 7], true, \"\", 1e21, 1e-7]},\n    \"labels\": {\"type\": \"choice\", \"instructions\": \"pick\", \"criteria\": {\"  spaced  \": \"s\", \"\": \"empty label\", \"a\\\"quote\": \"q\", \"dup\": \"first\", \"dup\": \"second\"}}\n  }",
+  "raw": "{\"answers\":{\"q1\":0.5,\"q2\":[0.4,0.3,0.2,0.1],\"q3\":0.1,\"q4\":0.9,\"q5\":0.3,\"q6\":0.4,\"q7\":0.6,\"q8\":[0.05,0.05,0.1,0.1,0.1,0.1,0.1,0.1,0.1,1.2],\"q9\":[0.4,0.3,0.2,0.1]}}",
+  "error": "q8[9] must be between 0 and 1"
+ }
+]

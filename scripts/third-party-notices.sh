@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Generates THIRD_PARTY_NOTICES.md, which the release archives and the image ship with the binaries:
 # the license of LiteLLM, which meteor-llm ports and takes its model cost data from
-# (third_party/litellm/LICENSE, copied verbatim from LiteLLM's repository), then the Go modules
+# (third_party/litellm/LICENSE, copied verbatim from LiteLLM's repository), and of LocalJev, whose engine it
+# ports (third_party/localjev/LICENSE, likewise), then the Go modules
 # linked into the meteor-llm binaries of every release target (.goreleaser.yaml): each module's
 # license and, where it has one, its NOTICE (Apache-2.0 section 4(d)). The list is the same on
 # every machine. Run from the repo root.
@@ -58,6 +59,15 @@ license_file() {
   echo
   echo '```'
   cat third_party/litellm/LICENSE
+  echo '```'
+  echo
+  echo "### LocalJev (https://github.com/githubnext/localjev)"
+  echo
+  echo "meteor-llm ports LocalJev's engine to Go (pkg/domain/decisions/localjev): its classification prompt,"
+  echo "output schema, answer decoding and confidence. LocalJev's license:"
+  echo
+  echo '```'
+  cat third_party/localjev/LICENSE
   echo '```'
   echo
   echo "## Go modules"
