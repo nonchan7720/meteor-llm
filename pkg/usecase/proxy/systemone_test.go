@@ -486,6 +486,15 @@ func TestSystemOneFallbackParams(t *testing.T) {
 	if got[1].body["state"] != "new" || got[1].header.Get("X-Hop") != "b" {
 		t.Errorf("the fallback got state %v, x-hop %q", got[1].body["state"], got[1].header.Get("X-Hop"))
 	}
+	// the success is logged with what its hop was asked
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("%d successes", len(e.rec.successes))
+	}
+	msgs := e.rec.successes[0].Payload.Messages.([]any)
+	if content, _ := msgs[0].(map[string]any)["content"].(string); !strings.Contains(content, `"state": "new"`) {
+		t.Errorf("logged %s", content)
+	}
 }
 
 // Two headers whose names differ in case alone are sent as one, their values joined in their order
