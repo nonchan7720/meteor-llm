@@ -72,6 +72,7 @@ curl http://localhost:4000/v1/systemone \
 - ボディは `model`（`typesafe/` を外したもの）・`state`・`questions`・`images`・`assets` などの、System One のフィールドだけです。`temperature` や `metadata` のような、それ以外のトップレベルのフィールドは送りません。
 - 問いの中の知らないフィールド（例: `"foo": 1`）は、そのまま送ります。
 - ヘッダーは、`extra_headers` と、クライアントの `typesafe-danger-zone-*` ヘッダーです（同じ名前なら後者が勝ちます）。
+  - 名前の比べ方は大文字小文字を区別します（LiteLLM と同じ）。クライアントのヘッダーは小文字の名前になるので、`extra_headers` に `Typesafe-Danger-Zone-Images` のような大文字を含む名前があると、両方の値を `, ` でつないだ 1 行（例: `true, false`）として送ります。TypeSafe がこの値をどう扱うかは保証できないので、`extra_headers` の danger-zone ヘッダーは小文字の名前で書いてください。
   - `extra_headers` は、ボディに `extra_headers` があればボディのもの（`null` や `{}` でも、その値）、なければデプロイメントのものです。LiteLLM と同じく、両方を混ぜません。
   - `extra_headers` は、名前と値を LiteLLM と同じ規則で検査します。不正なものは 400 です。`drop_params` が真なら、不正なものだけを落とします。
   - `Authorization` と `Content-Type` は、`extra_headers` にあっても、デプロイメントのキーと `application/json` で置き換えます。
