@@ -111,15 +111,16 @@ func (p *parser) literal(text string) bool {
 	return false
 }
 
+// value reads a JSON value whose containers are depth deep: an object or an array opens one more,
+// and at most maxDepth may be open.
 func (p *parser) value(depth int) (any, error) {
-	if depth > maxDepth {
-		return nil, errSyntax
-	}
 	p.skipSpace()
 	if p.pos == len(p.data) {
 		return nil, errSyntax
 	}
 	switch c := p.data[p.pos]; {
+	case (c == '{' || c == '[') && depth >= maxDepth:
+		return nil, errSyntax
 	case c == '{':
 		return p.object(depth)
 	case c == '[':

@@ -351,6 +351,10 @@ func checkUsage(is *issues, v any) (*Usage, any) {
 			counts[i] = n
 		}
 	}
+	if in, out := counts[0], counts[1]; out > 0 && in > math.MaxInt64-out || out < 0 && in < math.MinInt64-out {
+		// Tokens' total must be an int64 too
+		is.add("usage", "input_tokens and output_tokens add up to more than 64 bits")
+	}
 	u := &Usage{InputTokens: counts[0], OutputTokens: counts[1]}
 	out := object{{"input_tokens", counts[0]}, {"output_tokens", counts[1]}}
 	for _, m := range o {
@@ -371,6 +375,8 @@ func pythonNumber(v any) *float64 {
 	switch x := v.(type) {
 	case json.Number:
 		f = pyFloat(x)
+	case pyNumber: // Infinity, -Infinity or NaN, which Python reads as floats
+		f = float64(x)
 	case bool:
 		if x {
 			f = 1
@@ -423,8 +429,8 @@ func (a answer) output(q question) object {
 var floatText = regexp.MustCompile(`(?i)^[+-]?(?:(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:e[+-]?\d(?:_?\d)*)?|inf|infinity|nan)$`)
 
 // intText is an int as pydantic's lax mode reads text: an optional sign, digits (underscores
-// between them) and a fraction of zeros.
-var intTextPattern = regexp.MustCompile(`^[+-]?\d(?:_?\d)*(?:\.0*)?$`)
+// between them) and a fraction of one zero or more ("3.0"; "3." is no int).
+var intTextPattern = regexp.MustCompile(`^[+-]?\d(?:_?\d)*(?:\.0+)?$`)
 
 // laxFloat is pydantic's float in lax mode: a number, a bool, or text that reads as a number.
 func laxFloat(v any) (float64, string) {
