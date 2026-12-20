@@ -1,0 +1,52 @@
+{
+ "cases": [
+  {
+   "model": "jev-latest",
+   "decisions": true,
+   "mode": "evaluation",
+   "box_questions": true,
+   "audio": false,
+   "video": false
+  },
+  {
+   "model": "jev-1.14.0",
+   "decisions": true,
+   "mode": "evaluation",
+   "box_questions": true,
+   "audio": false,
+   "video": false
+  },
+  {
+   "model": "jev-1.13.0",
+   "decisions": true,
+   "mode": "evaluation",
+   "box_questions": false,
+   "audio": false,
+   "video": false
+  },
+  {
+   "model": "jev-preview",
+   "decisions": true,
+   "mode": "evaluation",
+   "box_questions": true,
+   "audio": false,
+   "video": false
+  },
+  {
+   "model": "my-jev",
+   "decisions": false,
+   "mode": null,
+   "box_questions": false,
+   "audio": false,
+   "video": false
+  },
+  {
+   "model": "jev",
+   "decisions": false,
+   "mode": null,
+   "box_questions": false,
+   "audio": false,
+   "video": false
+  }
+ ]
+}

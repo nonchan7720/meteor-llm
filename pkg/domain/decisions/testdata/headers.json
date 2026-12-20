@@ -1,0 +1,1068 @@
+{
+ "cases": [
+  {
+   "extra_headers": null,
+   "drop_params": false,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": null,
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {},
+   "drop_params": false,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {},
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": [],
+   "drop_params": false,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": [],
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": "x",
+   "drop_params": false,
+   "error": [
+    {
+     "type": "dict_type",
+     "loc": [],
+     "msg": "Input should be a valid dictionary"
+    }
+   ]
+  },
+  {
+   "extra_headers": "x",
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": 0,
+   "drop_params": false,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": 0,
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": [
+    "x"
+   ],
+   "drop_params": false,
+   "error": [
+    {
+     "type": "dict_type",
+     "loc": [],
+     "msg": "Input should be a valid dictionary"
+    }
+   ]
+  },
+  {
+   "extra_headers": [
+    "x"
+   ],
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "v"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "x-a",
+     "v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "v"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-a",
+     "v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": " v \t"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "x-a",
+     "v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": " v \t"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-a",
+     "v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "\tv v\t "
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "x-a",
+     "v v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "\tv v\t "
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-a",
+     "v v"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "v v"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": ""
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "x-a",
+     ""
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     ""
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": ""
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-a",
+     ""
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     ""
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "a\tb"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "x-a",
+     "a\tb"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "a\tb"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "a\tb"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-a",
+     "a\tb"
+    ]
+   ],
+   "request": [
+    [
+     "x-a",
+     "a\tb"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "X-A": "1",
+    "x-a": "2"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "X-A",
+     "1"
+    ],
+    [
+     "x-a",
+     "2"
+    ]
+   ],
+   "request": [
+    [
+     "X-A",
+     "1"
+    ],
+    [
+     "x-a",
+     "2"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "X-A": "1",
+    "x-a": "2"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "X-A",
+     "1"
+    ],
+    [
+     "x-a",
+     "2"
+    ]
+   ],
+   "request": [
+    [
+     "X-A",
+     "1"
+    ],
+    [
+     "x-a",
+     "2"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "bad name": "v"
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "bad",
+      "[key]"
+     ],
+     "msg": "String should match pattern '^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "bad name": "v"
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "café"
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "String should match pattern '^[\\t\\x20-\\x7e]*$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "café"
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": 1
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_type",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": 1
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": null
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_type",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": null
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": true
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_type",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": true
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "": "v"
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "",
+      "[key]"
+     ],
+     "msg": "String should match pattern '^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "": "v"
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x:a": "v"
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "x",
+      "[key]"
+     ],
+     "msg": "String should match pattern '^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x:a": "v"
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "v\n"
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "String should match pattern '^[\\t\\x20-\\x7e]*$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": "v\n"
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": ""
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "String should match pattern '^[\\t\\x20-\\x7e]*$'"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": ""
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "!#$%&'*+-.^_`|~09AZaz": "~"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "!#$%&'*+-.^_`|~09AZaz",
+     "~"
+    ]
+   ],
+   "request": [
+    [
+     "!#$%&'*+-.^_`|~09AZaz",
+     "~"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "!#$%&'*+-.^_`|~09AZaz": "~"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "!#$%&'*+-.^_`|~09AZaz",
+     "~"
+    ]
+   ],
+   "request": [
+    [
+     "!#$%&'*+-.^_`|~09AZaz",
+     "~"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "Authorization": "Bearer x",
+    "Content-Type": "text/plain",
+    "x-ok": "1"
+   },
+   "drop_params": false,
+   "outbound": [
+    [
+     "Authorization",
+     "Bearer x"
+    ],
+    [
+     "Content-Type",
+     "text/plain"
+    ],
+    [
+     "x-ok",
+     "1"
+    ]
+   ],
+   "request": [
+    [
+     "x-ok",
+     "1"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "Authorization": "Bearer x",
+    "Content-Type": "text/plain",
+    "x-ok": "1"
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "Authorization",
+     "Bearer x"
+    ],
+    [
+     "Content-Type",
+     "text/plain"
+    ],
+    [
+     "x-ok",
+     "1"
+    ]
+   ],
+   "request": [
+    [
+     "x-ok",
+     "1"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "bad name": "v",
+    "x-a": "café",
+    "x-n": 1,
+    "x-ok": " ok ",
+    "x-z": null
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "bad",
+      "[key]"
+     ],
+     "msg": "String should match pattern '^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$'"
+    },
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "String should match pattern '^[\\t\\x20-\\x7e]*$'"
+    },
+    {
+     "type": "string_type",
+     "loc": [
+      "x-n"
+     ],
+     "msg": "Input should be a valid string"
+    },
+    {
+     "type": "string_type",
+     "loc": [
+      "x-z"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "bad name": "v",
+    "x-a": "café",
+    "x-n": 1,
+    "x-ok": " ok ",
+    "x-z": null
+   },
+   "drop_params": true,
+   "outbound": [
+    [
+     "x-ok",
+     "ok"
+    ]
+   ],
+   "request": [
+    [
+     "x-ok",
+     "ok"
+    ],
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": {
+     "nested": "v"
+    }
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_type",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": {
+     "nested": "v"
+    }
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": [
+     "v"
+    ]
+   },
+   "drop_params": false,
+   "error": [
+    {
+     "type": "string_type",
+     "loc": [
+      "x-a"
+     ],
+     "msg": "Input should be a valid string"
+    }
+   ]
+  },
+  {
+   "extra_headers": {
+    "x-a": [
+     "v"
+    ]
+   },
+   "drop_params": true,
+   "outbound": [],
+   "request": [
+    [
+     "Authorization",
+     "Bearer ts-key"
+    ],
+    [
+     "Content-Type",
+     "application/json"
+    ]
+   ]
+  }
+ ]
+}
