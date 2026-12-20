@@ -183,6 +183,11 @@ func TestSystemOneRefused(t *testing.T) {
 		{name: "box-old-model", req: clientRequest{Path: "/v1/systemone", Body: `{"model":"jev-old","state":"x","questions":{"b":{"type":"box","instructions":"the mug"}}}`}, logs: 1},
 		{name: "images", req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev", `,"images":["data:image/png;base64,iVBORw0KGgo="]`)}, logs: 1},
 		{name: "bad-extra-header", req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev", `,"extra_headers":{"bad header":"v"}`)}, logs: 1},
+		// a key that does not authenticate is refused and logged before the body is checked
+		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/systemone", NoAuth: true, Body: systemOne("jev", "")}},
+		{name: "auth/missing-key-empty-body", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/systemone", NoAuth: true, Body: `{}`}},
+		{name: "auth/wrong-key-missing-state", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/systemone", NoAuth: true,
+			Header: map[string]string{"Authorization": "Bearer sk-wrong-key-0123456789"}, Body: `{"model":"jev","questions":` + jevQuestions + `}`}},
 	})
 }
 
