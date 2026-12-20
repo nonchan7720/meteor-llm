@@ -228,6 +228,23 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 		// the failure of the first hop and the success of the fallback
 		logs: 2,
 	})
+	// a fallback's drop_params wins over the body's: the first hop refuses safety_identifier unsent,
+	// the fallback drops it
+	cases = append(cases, compatCase{
+		name: "fallback-drops-params",
+		req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev-error",
+			`,"safety_identifier":"u","fallbacks":[{"model":"jev","drop_params":true}]`)},
+		replies: []reply{jsonReply(jevAnswer)},
+		logs:    2,
+	})
+	// and the other way: the first hop drops it and fails, the fallback refuses it unsent
+	cases = append(cases, compatCase{
+		name: "fallback-keeps-params",
+		req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev-error",
+			`,"drop_params":true,"safety_identifier":"u","fallbacks":[{"model":"jev","drop_params":false}]`)},
+		replies: []reply{errorReply(http.StatusBadRequest, detail("invalid_request_error", "bad"), nil), jsonReply(jevAnswer)},
+		logs:    2,
+	})
 	for name, body := range map[string]string{
 		"not-json": "not json", "no-confidence": jevAnswerNoConfidence, "bad-shape": jevAnswerBadShape,
 	} {
