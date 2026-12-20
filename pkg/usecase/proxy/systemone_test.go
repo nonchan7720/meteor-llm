@@ -19,6 +19,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
@@ -311,6 +312,47 @@ func TestSystemOneLocalJevRetryBilled(t *testing.T) {
 	want := 700*1.5e-07 + 30*6e-07
 	if p := e.rec.successes[0].Payload; p.PromptTokens != 700 || math.Abs(p.ResponseCost-want) > 1e-12 {
 		t.Errorf("logged tokens %d cost %v, want %v", p.PromptTokens, p.ResponseCost, want)
+	}
+}
+
+// A LocalJev call that fails still used its chat calls: their providers billed them, so the call's
+// scopes are charged with them, though its log has no cost, as a failure's.
+func TestSystemOneLocalJevFailureCharged(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{
+		{200, openAIChat("I think it is billing.", 300, 10)},
+		{200, openAIChat("Billing, probably.", 300, 10)},
+	}}
+	settings := router.DefaultSettings()
+	settings.NumRetries = 1
+	none := 0
+	repo := spend.NewMemory()
+	tracker := spend.NewTracker(repo, spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	t.Cleanup(func() { _ = tracker.Close(context.Background()) })
+	e := localJevEnv(t, up, settings, llm.Deployment{LocalJev: llm.LocalJev{MalformedRetries: &none}},
+		proxy.WithSpend(tracker, spend.DefaultHeaders()))
+	err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeSystemOne, Route: "/route",
+		Body: []byte(localJevBody), Header: costHeader()}, httptest.NewRecorder())
+	if err == nil {
+		t.Fatal("the call answered")
+	}
+	if n := len(up.requests()); n != 2 {
+		t.Fatalf("%d chat calls", n)
+	}
+	if err := tracker.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Spends(t.Context(), []spend.Scope{projectA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 600*1.5e-07 + 20*6e-07
+	if len(got) != 1 || !near(got[0].Amount, want) {
+		t.Errorf("spent %v, want %v", got, want)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.ResponseCost != 0 {
+		t.Errorf("failures %v", e.rec.failures)
 	}
 }
 
