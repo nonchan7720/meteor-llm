@@ -45,11 +45,16 @@ general_settings:
   #   type: redis
   #   redis_url: os.environ/REDIS_URL
   #   consume: false                           # 送るだけにして meteor-llm cost-worker が DB に書く
+  # cache_hit_cost_ratio: 1                  # 応答キャッシュのヒットにも、プロバイダが答えた場合の額を付ける（既定 0）
 
 litellm_settings:
   callbacks: [otel, audit]                   # 成功・失敗の両方
   success_callback: [s3_v2]                  # 成功のみ
   failure_callback: [datadog]                # 失敗のみ
+  cache: true                                # 応答キャッシュ（docs/cache.md）。仮想キーごとに分ける
+  cache_params:
+    type: local                              # local（プロセスのメモリ）か redis
+    ttl: 600
   s3_callback_params:
     s3_bucket_name: os.environ/S3_LOG_BUCKET
     s3_region_name: ap-northeast-1

@@ -26,6 +26,12 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
+		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
+			"calls the provider; LiteLLM serves one key's response to every key",
+		paths: []string{"$.upstream*", "$.header*", "$.log*"},
+		tests: []string{"TestResponseCachePerKey/per-key"},
+	},
+	{
 		reason: "a Messages stream the provider ends with an error event, relayed as it came, is logged as the " +
 			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
 		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",

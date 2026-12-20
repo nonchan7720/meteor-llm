@@ -96,7 +96,7 @@ type Controls struct {
 func ReadControls(body map[string]any, header http.Header) Controls {
 	c := Controls{MaxAge: -1}
 	cache, _ := body["cache"].(map[string]any)
-	for _, d := range strings.Split(header.Get("Cache-Control"), ",") {
+	for d := range strings.SplitSeq(header.Get("Cache-Control"), ",") {
 		switch name, _, _ := strings.Cut(d, "="); strings.ToLower(strings.TrimSpace(name)) {
 		case "no-cache":
 			c.NoCache = true

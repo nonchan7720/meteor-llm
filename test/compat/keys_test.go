@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,6 +28,8 @@ type keyStep struct {
 	wait    time.Duration
 	replies []reply
 	allow   []string
+	// logs is how many generic_api payloads the step logs (0: none are compared).
+	logs int
 }
 
 // keyScenario is steps run in order on each proxy, on a database with no keys.
@@ -46,7 +49,7 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 			for i, st := range sc.steps {
 				time.Sleep(st.wait)
 				want, got := onBoth(litellmDB, meteorDB, func(p *proxy) map[string]any {
-					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, placeholders: placeholders(vars[p])}
+					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, logs: st.logs, placeholders: placeholders(vars[p])}
 					snap := snapshot(t, p, c)
 					if snap == nil {
 						return nil
@@ -64,6 +67,11 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 				})
 				if want == nil || got == nil {
 					return
+				}
+				if os.Getenv("COMPAT_DUMP") != "" {
+					w, _ := json.Marshal(want["log"])
+					g, _ := json.Marshal(got["log"])
+					t.Logf("%s\nlitellm log %s\nmeteor  log %s", st.name, w, g)
 				}
 				diffs := allowed(diffJSON("$", want, got), st.allow)
 				diffs = allowedKnown(t.Name(), diffs)

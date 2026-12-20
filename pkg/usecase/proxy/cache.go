@@ -98,8 +98,13 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	if err != nil {
 		return err
 	}
-	c.costHeaders(w.Header())
-	w.Header().Set("x-litellm-cache-key", c.cache.key)
+	h := w.Header()
+	c.costHeaders(h)
+	h.Set("x-litellm-cache-key", c.cache.key)
+	h.Set("content-type", "application/json")
+	// the router served the call at once (LiteLLM's lookup is within its first attempt)
+	h.Set("x-litellm-attempted-retries", "0")
+	h.Set("x-litellm-attempted-fallbacks", "0")
 	c.writeHeader(ctx, w, nil, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
@@ -188,6 +193,13 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	}
 	if full, ok := c.fullPrice(); ok {
 		p.SavedCacheCost = full
+	}
+	// a hit is logged with no model parameters (the cached response's call sent none), and a Chat
+	// Completions or Responses hit, through response_metadata, with the model get_llm_provider
+	// leaves: without its provider
+	clear(p.ModelParameters)
+	if c.in.CallType != hook.CallTypeAnthropicMessages && c.deployment.UpstreamModel != "" {
+		p.HiddenParams.LiteLLMModelName = callback.OptionalString(c.deployment.UpstreamModel)
 	}
 	if id, _ := c.response["id"].(string); id != "" {
 		p.ID = id + "_cache_hit" + pytext.FloatRepr(float64(time.Now().UnixMicro())/1e6)

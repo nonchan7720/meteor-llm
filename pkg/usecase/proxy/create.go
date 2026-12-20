@@ -32,7 +32,7 @@ import (
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
-var proxyOnlyFields = append([]string{"guardrails", "litellm_metadata", "drop_params"}, routerFields...)
+var proxyOnlyFields = append([]string{"guardrails", "litellm_metadata", "drop_params", "cache"}, routerFields...)
 
 // routerFields are the request fields for the router.
 var routerFields = []string{

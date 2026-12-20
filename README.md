@@ -65,6 +65,7 @@ curl -s localhost:4000/v1/messages -H "x-api-key: $MASTER_KEY" \
 | [使い方](docs/usage.md) | コマンド、共通フラグ、エンドポイント、認証 |
 | [設定](docs/configuration.md) | `config.yaml` の書き方、環境変数、タイムアウト |
 | [ルーター](docs/router.md) | 振り分け方式、リトライ、フォールバック、クールダウン、Redis での共有 |
+| [応答キャッシュ](docs/cache.md) | 仮想キーごとの応答キャッシュ、リクエストごとの制御、ヒットの請求 |
 | [API 形式の相互変換](docs/api-translation.md) | Responses API・Messages API・Chat Completions API の変換、`drop_params` |
 | [AWS Bedrock](docs/bedrock.md) | InvokeModel / Converse、認証、エラー、未対応のもの |
 | [Azure OpenAI](docs/azure.md) | Responses API と Chat Completions への送り先、認証、エラー、コスト、未対応のもの |
