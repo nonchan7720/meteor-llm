@@ -116,6 +116,7 @@ func (m *Manager) LogFailure(ctx context.Context, ev *LogEvent) {
 
 func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 	ctx = context.WithoutCancel(ctx)
+	logged := redactedEvent(ev)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, e := range m.entries {
@@ -129,13 +130,13 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			if !ok {
 				continue
 			}
-			send = func() error { return l.LogSuccessEvent(ctx, ev) }
+			send = func() error { return l.LogSuccessEvent(ctx, logged) }
 		case EventFailure:
 			l, ok := e.cb.(FailureLogger)
 			if !ok {
 				continue
 			}
-			send = func() error { return l.LogFailureEvent(ctx, ev) }
+			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
 		m.wg.Go(func() {
@@ -171,4 +172,16 @@ func (m *Manager) Close(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
+// callback sees the key or another credential the caller sent.
+func redactedEvent(ev *LogEvent) *LogEvent {
+	out := *ev
+	if ev.Request != nil {
+		req := *ev.Request
+		req.Headers = redactedHeader(ev.Request.Headers)
+		out.Request = &req
+	}
+	return &out
 }

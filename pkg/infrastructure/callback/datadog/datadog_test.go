@@ -82,7 +82,7 @@ func payload(id string, status callback.Status) *callback.StandardLoggingPayload
 		ID:          id,
 		Status:      status,
 		RequestTags: []string{"My Tag!", "a/b"},
-		Metadata:    callback.Metadata{UserAPIKeyTeamID: "Team  One"},
+		Metadata:    callback.Metadata{KeyTeamID: "Team  One"},
 	}
 }
 

@@ -171,12 +171,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
 		Metadata: Metadata{
-			UserAPIKeyHash:         OptionalString(keyHash),
-			UserAPIKeyAlias:        OptionalString(req.Auth.KeyAlias),
-			UserAPIKeyUserID:       OptionalString(req.Auth.UserID),
-			UserAPIKeyTeamID:       OptionalString(req.Auth.TeamID),
-			UserAPIKeyEndUserID:    OptionalString(endUser),
-			UserAPIKeyRequestRoute: req.Route,
+			KeyHash:                OptionalString(keyHash),
+			KeyAlias:               OptionalString(req.Auth.KeyAlias),
+			KeyUserID:              OptionalString(req.Auth.UserID),
+			KeyTeamID:              OptionalString(req.Auth.TeamID),
+			KeyEndUserID:           OptionalString(endUser),
+			KeyRequestRoute:        req.Route,
 			RequesterIPAddress:     OptionalString(requesterIP),
 			UserAgent:              OptionalString(userAgent),
 			RequesterMetadata:      requesterMetadata,
@@ -553,7 +553,7 @@ func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]
 			out[k] = v
 		}
 	}
-	out["headers"] = loggedHeaders(req.Headers, req.Host)
+	out["headers"] = redactedHeaders(req.Headers, req.Host)
 	out["used_client_oauth_token"] = false
 	return out
 }
@@ -581,27 +581,47 @@ var credentialHeaders = []string{
 	"x-litellm-api-key", "cookie", "proxy-authorization", "x-amz-security-token",
 }
 
-// loggedHeaders are the request headers as LiteLLM logs them (clean_headers, then
-// redact_credential_headers): lowercased, one value each (the last), without the key headers, the
-// message redaction opt-out and the MCP credential headers, and with credentials masked.
-func loggedHeaders(h http.Header, host string) map[string]any {
+// redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then
+// redact_credential_headers): lowercased, one value each (the last), without the headers
+// keptHeader leaves out, and with credentials masked.
+func redactedHeaders(h http.Header, host string) map[string]any {
 	out := map[string]any{}
 	if host != "" {
 		out["host"] = host
 	}
-	for name, values := range h {
-		name = strings.ToLower(name)
-		if len(values) == 0 || slices.Contains(keyHeaders, name) || name == "litellm-disable-message-redaction" ||
-			strings.HasPrefix(name, "x-mcp-") {
-			continue
+	for name, values := range redactedHeader(h) {
+		if len(values) > 0 {
+			out[strings.ToLower(name)] = values[len(values)-1]
 		}
-		v := values[len(values)-1]
-		if slices.Contains(credentialHeaders, strings.TrimPrefix(name, "x-pass-")) {
-			v = "***REDACTED***"
-		}
-		out[name] = v
 	}
 	return out
+}
+
+// redactedHeader is h without the headers keptHeader leaves out, and with the value of every
+// credential header masked: the request headers a callback may see.
+func redactedHeader(h http.Header) http.Header {
+	out := http.Header{}
+	for name, values := range h {
+		lower := strings.ToLower(name)
+		switch {
+		case len(values) == 0 || !keptHeader(lower):
+		case slices.Contains(credentialHeaders, strings.TrimPrefix(lower, "x-pass-")):
+			out[name] = []string{redactedValue}
+		default:
+			out[name] = slices.Clone(values)
+		}
+	}
+	return out
+}
+
+// redactedValue is what LiteLLM logs in place of a credential (REDACTED_HEADER_VALUE).
+const redactedValue = "***REDACTED***"
+
+// keptHeader reports whether LiteLLM's clean_headers keeps the header (lowercased name): it leaves
+// out the key headers, the message redaction opt-out and the MCP credential headers.
+func keptHeader(name string) bool {
+	return !slices.Contains(keyHeaders, name) && name != "litellm-disable-message-redaction" &&
+		!strings.HasPrefix(name, "x-mcp-")
 }
 
 // ChatStreamOptions is the stream_options LiteLLM's proxy sends a Chat Completions stream with

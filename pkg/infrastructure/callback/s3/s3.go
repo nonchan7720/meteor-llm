@@ -195,8 +195,8 @@ func (l *S3Logger) add(ctx context.Context, ev *callback.LogEvent) error {
 	}
 	start := startTime(p.StartTime)
 	var prefixes []string
-	if l.cfg.UseKeyPrefix.Bool() && p.Metadata.UserAPIKeyAlias != "" {
-		prefixes = append(prefixes, string(p.Metadata.UserAPIKeyAlias))
+	if l.cfg.UseKeyPrefix.Bool() && p.Metadata.KeyAlias != "" {
+		prefixes = append(prefixes, string(p.Metadata.KeyAlias))
 	}
 	l.batch.Add(ctx, element{
 		key:      ObjectKey(l.cfg.Path, prefixes, start, p.ID, l.cfg.PartitionGranularity == "hour"),

@@ -42,7 +42,7 @@ func TestNewPayloadSuccess(t *testing.T) {
 	if p.Model != "anthropic/claude-x" || p.ModelGroup != "claude" || p.CustomLLMProvider != "anthropic" || p.APIBase != "https://api.anthropic.com" {
 		t.Errorf("model: %+v", p)
 	}
-	if p.Metadata.UserAPIKeyHash != "h" || string(p.Metadata.UserAgent) != "ua" || p.RequesterIPAddress != "10.0.0.1" || p.Metadata.UserAPIKeyRequestRoute != "/v1/messages" {
+	if p.Metadata.KeyHash != "h" || string(p.Metadata.UserAgent) != "ua" || p.RequesterIPAddress != "10.0.0.1" || p.Metadata.KeyRequestRoute != "/v1/messages" {
 		t.Errorf("metadata: %+v", p.Metadata)
 	}
 	if len(p.RequestTags) != 3 || p.RequestTags[2] != "User-Agent: ua" || p.StatusFields.GuardrailStatus != hook.GuardrailSuccess {

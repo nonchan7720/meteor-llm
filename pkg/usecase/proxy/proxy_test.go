@@ -828,7 +828,7 @@ func TestRefusedCallsAreLogged(t *testing.T) {
 		t.Fatalf("%d failures logged", len(e.rec.failures))
 	}
 	p := e.rec.failures[0].Payload
-	if p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.Metadata.UserAPIKeyHash != "wrong-key-hash" || p.ErrorInformation.ErrorCode != "401" {
+	if p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.Metadata.KeyHash != "wrong-key-hash" || p.ErrorInformation.ErrorCode != "401" {
 		t.Errorf("payload %+v", p)
 	}
 

@@ -11,11 +11,11 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
 const (
@@ -27,962 +27,11 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAPIKey    = "APIKey"
-	TypeCostBatch = "CostBatch"
-	TypeCostLimit = "CostLimit"
-	TypeCostSpend = "CostSpend"
+	TypeCostBatch  = "CostBatch"
+	TypeCostLimit  = "CostLimit"
+	TypeCostSpend  = "CostSpend"
+	TypeVirtualKey = "VirtualKey"
 )
-
-// APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
-type APIKeyMutation struct {
-	config
-	op            Op
-	typ           string
-	id            *string
-	key_name      *string
-	key_alias     *string
-	user_id       *string
-	team_id       *string
-	metadata      *map[string]interface{}
-	expires_at    *time.Time
-	blocked       *bool
-	created_at    *time.Time
-	updated_at    *time.Time
-	created_by    *string
-	updated_by    *string
-	clearedFields map[string]struct{}
-	done          bool
-	oldValue      func(context.Context) (*APIKey, error)
-	predicates    []predicate.APIKey
-}
-
-var _ ent.Mutation = (*APIKeyMutation)(nil)
-
-// apikeyOption allows management of the mutation configuration using functional options.
-type apikeyOption func(*APIKeyMutation)
-
-// newAPIKeyMutation creates new mutation for the APIKey entity.
-func newAPIKeyMutation(c config, op Op, opts ...apikeyOption) *APIKeyMutation {
-	m := &APIKeyMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeAPIKey,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withAPIKeyID sets the ID field of the mutation.
-func withAPIKeyID(id string) apikeyOption {
-	return func(m *APIKeyMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *APIKey
-		)
-		m.oldValue = func(ctx context.Context) (*APIKey, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().APIKey.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withAPIKey sets the old APIKey of the mutation.
-func withAPIKey(node *APIKey) apikeyOption {
-	return func(m *APIKeyMutation) {
-		m.oldValue = func(context.Context) (*APIKey, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m APIKeyMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m APIKeyMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of APIKey entities.
-func (m *APIKeyMutation) SetID(id string) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *APIKeyMutation) ID() (id string, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *APIKeyMutation) IDs(ctx context.Context) ([]string, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []string{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().APIKey.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetKeyName sets the "key_name" field.
-func (m *APIKeyMutation) SetKeyName(s string) {
-	m.key_name = &s
-}
-
-// KeyName returns the value of the "key_name" field in the mutation.
-func (m *APIKeyMutation) KeyName() (r string, exists bool) {
-	v := m.key_name
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldKeyName returns the old "key_name" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldKeyName(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldKeyName is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldKeyName requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldKeyName: %w", err)
-	}
-	return oldValue.KeyName, nil
-}
-
-// ResetKeyName resets all changes to the "key_name" field.
-func (m *APIKeyMutation) ResetKeyName() {
-	m.key_name = nil
-}
-
-// SetKeyAlias sets the "key_alias" field.
-func (m *APIKeyMutation) SetKeyAlias(s string) {
-	m.key_alias = &s
-}
-
-// KeyAlias returns the value of the "key_alias" field in the mutation.
-func (m *APIKeyMutation) KeyAlias() (r string, exists bool) {
-	v := m.key_alias
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldKeyAlias returns the old "key_alias" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldKeyAlias(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldKeyAlias is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldKeyAlias requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldKeyAlias: %w", err)
-	}
-	return oldValue.KeyAlias, nil
-}
-
-// ClearKeyAlias clears the value of the "key_alias" field.
-func (m *APIKeyMutation) ClearKeyAlias() {
-	m.key_alias = nil
-	m.clearedFields[apikey.FieldKeyAlias] = struct{}{}
-}
-
-// KeyAliasCleared returns if the "key_alias" field was cleared in this mutation.
-func (m *APIKeyMutation) KeyAliasCleared() bool {
-	_, ok := m.clearedFields[apikey.FieldKeyAlias]
-	return ok
-}
-
-// ResetKeyAlias resets all changes to the "key_alias" field.
-func (m *APIKeyMutation) ResetKeyAlias() {
-	m.key_alias = nil
-	delete(m.clearedFields, apikey.FieldKeyAlias)
-}
-
-// SetUserID sets the "user_id" field.
-func (m *APIKeyMutation) SetUserID(s string) {
-	m.user_id = &s
-}
-
-// UserID returns the value of the "user_id" field in the mutation.
-func (m *APIKeyMutation) UserID() (r string, exists bool) {
-	v := m.user_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUserID returns the old "user_id" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldUserID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUserID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
-	}
-	return oldValue.UserID, nil
-}
-
-// ResetUserID resets all changes to the "user_id" field.
-func (m *APIKeyMutation) ResetUserID() {
-	m.user_id = nil
-}
-
-// SetTeamID sets the "team_id" field.
-func (m *APIKeyMutation) SetTeamID(s string) {
-	m.team_id = &s
-}
-
-// TeamID returns the value of the "team_id" field in the mutation.
-func (m *APIKeyMutation) TeamID() (r string, exists bool) {
-	v := m.team_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTeamID returns the old "team_id" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldTeamID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTeamID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTeamID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTeamID: %w", err)
-	}
-	return oldValue.TeamID, nil
-}
-
-// ResetTeamID resets all changes to the "team_id" field.
-func (m *APIKeyMutation) ResetTeamID() {
-	m.team_id = nil
-}
-
-// SetMetadata sets the "metadata" field.
-func (m *APIKeyMutation) SetMetadata(value map[string]interface{}) {
-	m.metadata = &value
-}
-
-// Metadata returns the value of the "metadata" field in the mutation.
-func (m *APIKeyMutation) Metadata() (r map[string]interface{}, exists bool) {
-	v := m.metadata
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMetadata returns the old "metadata" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldMetadata(ctx context.Context) (v map[string]interface{}, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMetadata is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMetadata requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMetadata: %w", err)
-	}
-	return oldValue.Metadata, nil
-}
-
-// ClearMetadata clears the value of the "metadata" field.
-func (m *APIKeyMutation) ClearMetadata() {
-	m.metadata = nil
-	m.clearedFields[apikey.FieldMetadata] = struct{}{}
-}
-
-// MetadataCleared returns if the "metadata" field was cleared in this mutation.
-func (m *APIKeyMutation) MetadataCleared() bool {
-	_, ok := m.clearedFields[apikey.FieldMetadata]
-	return ok
-}
-
-// ResetMetadata resets all changes to the "metadata" field.
-func (m *APIKeyMutation) ResetMetadata() {
-	m.metadata = nil
-	delete(m.clearedFields, apikey.FieldMetadata)
-}
-
-// SetExpiresAt sets the "expires_at" field.
-func (m *APIKeyMutation) SetExpiresAt(t time.Time) {
-	m.expires_at = &t
-}
-
-// ExpiresAt returns the value of the "expires_at" field in the mutation.
-func (m *APIKeyMutation) ExpiresAt() (r time.Time, exists bool) {
-	v := m.expires_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldExpiresAt returns the old "expires_at" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
-	}
-	return oldValue.ExpiresAt, nil
-}
-
-// ClearExpiresAt clears the value of the "expires_at" field.
-func (m *APIKeyMutation) ClearExpiresAt() {
-	m.expires_at = nil
-	m.clearedFields[apikey.FieldExpiresAt] = struct{}{}
-}
-
-// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
-func (m *APIKeyMutation) ExpiresAtCleared() bool {
-	_, ok := m.clearedFields[apikey.FieldExpiresAt]
-	return ok
-}
-
-// ResetExpiresAt resets all changes to the "expires_at" field.
-func (m *APIKeyMutation) ResetExpiresAt() {
-	m.expires_at = nil
-	delete(m.clearedFields, apikey.FieldExpiresAt)
-}
-
-// SetBlocked sets the "blocked" field.
-func (m *APIKeyMutation) SetBlocked(b bool) {
-	m.blocked = &b
-}
-
-// Blocked returns the value of the "blocked" field in the mutation.
-func (m *APIKeyMutation) Blocked() (r bool, exists bool) {
-	v := m.blocked
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBlocked returns the old "blocked" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldBlocked(ctx context.Context) (v *bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBlocked is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBlocked requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBlocked: %w", err)
-	}
-	return oldValue.Blocked, nil
-}
-
-// ClearBlocked clears the value of the "blocked" field.
-func (m *APIKeyMutation) ClearBlocked() {
-	m.blocked = nil
-	m.clearedFields[apikey.FieldBlocked] = struct{}{}
-}
-
-// BlockedCleared returns if the "blocked" field was cleared in this mutation.
-func (m *APIKeyMutation) BlockedCleared() bool {
-	_, ok := m.clearedFields[apikey.FieldBlocked]
-	return ok
-}
-
-// ResetBlocked resets all changes to the "blocked" field.
-func (m *APIKeyMutation) ResetBlocked() {
-	m.blocked = nil
-	delete(m.clearedFields, apikey.FieldBlocked)
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *APIKeyMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *APIKeyMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *APIKeyMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (m *APIKeyMutation) SetUpdatedAt(t time.Time) {
-	m.updated_at = &t
-}
-
-// UpdatedAt returns the value of the "updated_at" field in the mutation.
-func (m *APIKeyMutation) UpdatedAt() (r time.Time, exists bool) {
-	v := m.updated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedAt returns the old "updated_at" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
-	}
-	return oldValue.UpdatedAt, nil
-}
-
-// ResetUpdatedAt resets all changes to the "updated_at" field.
-func (m *APIKeyMutation) ResetUpdatedAt() {
-	m.updated_at = nil
-}
-
-// SetCreatedBy sets the "created_by" field.
-func (m *APIKeyMutation) SetCreatedBy(s string) {
-	m.created_by = &s
-}
-
-// CreatedBy returns the value of the "created_by" field in the mutation.
-func (m *APIKeyMutation) CreatedBy() (r string, exists bool) {
-	v := m.created_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedBy returns the old "created_by" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
-	}
-	return oldValue.CreatedBy, nil
-}
-
-// ResetCreatedBy resets all changes to the "created_by" field.
-func (m *APIKeyMutation) ResetCreatedBy() {
-	m.created_by = nil
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (m *APIKeyMutation) SetUpdatedBy(s string) {
-	m.updated_by = &s
-}
-
-// UpdatedBy returns the value of the "updated_by" field in the mutation.
-func (m *APIKeyMutation) UpdatedBy() (r string, exists bool) {
-	v := m.updated_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedBy returns the old "updated_by" field's value of the APIKey entity.
-// If the APIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *APIKeyMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
-	}
-	return oldValue.UpdatedBy, nil
-}
-
-// ResetUpdatedBy resets all changes to the "updated_by" field.
-func (m *APIKeyMutation) ResetUpdatedBy() {
-	m.updated_by = nil
-}
-
-// Where appends a list predicates to the APIKeyMutation builder.
-func (m *APIKeyMutation) Where(ps ...predicate.APIKey) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the APIKeyMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *APIKeyMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.APIKey, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *APIKeyMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *APIKeyMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (APIKey).
-func (m *APIKeyMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *APIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 11)
-	if m.key_name != nil {
-		fields = append(fields, apikey.FieldKeyName)
-	}
-	if m.key_alias != nil {
-		fields = append(fields, apikey.FieldKeyAlias)
-	}
-	if m.user_id != nil {
-		fields = append(fields, apikey.FieldUserID)
-	}
-	if m.team_id != nil {
-		fields = append(fields, apikey.FieldTeamID)
-	}
-	if m.metadata != nil {
-		fields = append(fields, apikey.FieldMetadata)
-	}
-	if m.expires_at != nil {
-		fields = append(fields, apikey.FieldExpiresAt)
-	}
-	if m.blocked != nil {
-		fields = append(fields, apikey.FieldBlocked)
-	}
-	if m.created_at != nil {
-		fields = append(fields, apikey.FieldCreatedAt)
-	}
-	if m.updated_at != nil {
-		fields = append(fields, apikey.FieldUpdatedAt)
-	}
-	if m.created_by != nil {
-		fields = append(fields, apikey.FieldCreatedBy)
-	}
-	if m.updated_by != nil {
-		fields = append(fields, apikey.FieldUpdatedBy)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *APIKeyMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case apikey.FieldKeyName:
-		return m.KeyName()
-	case apikey.FieldKeyAlias:
-		return m.KeyAlias()
-	case apikey.FieldUserID:
-		return m.UserID()
-	case apikey.FieldTeamID:
-		return m.TeamID()
-	case apikey.FieldMetadata:
-		return m.Metadata()
-	case apikey.FieldExpiresAt:
-		return m.ExpiresAt()
-	case apikey.FieldBlocked:
-		return m.Blocked()
-	case apikey.FieldCreatedAt:
-		return m.CreatedAt()
-	case apikey.FieldUpdatedAt:
-		return m.UpdatedAt()
-	case apikey.FieldCreatedBy:
-		return m.CreatedBy()
-	case apikey.FieldUpdatedBy:
-		return m.UpdatedBy()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *APIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case apikey.FieldKeyName:
-		return m.OldKeyName(ctx)
-	case apikey.FieldKeyAlias:
-		return m.OldKeyAlias(ctx)
-	case apikey.FieldUserID:
-		return m.OldUserID(ctx)
-	case apikey.FieldTeamID:
-		return m.OldTeamID(ctx)
-	case apikey.FieldMetadata:
-		return m.OldMetadata(ctx)
-	case apikey.FieldExpiresAt:
-		return m.OldExpiresAt(ctx)
-	case apikey.FieldBlocked:
-		return m.OldBlocked(ctx)
-	case apikey.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case apikey.FieldUpdatedAt:
-		return m.OldUpdatedAt(ctx)
-	case apikey.FieldCreatedBy:
-		return m.OldCreatedBy(ctx)
-	case apikey.FieldUpdatedBy:
-		return m.OldUpdatedBy(ctx)
-	}
-	return nil, fmt.Errorf("unknown APIKey field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *APIKeyMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case apikey.FieldKeyName:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetKeyName(v)
-		return nil
-	case apikey.FieldKeyAlias:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetKeyAlias(v)
-		return nil
-	case apikey.FieldUserID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUserID(v)
-		return nil
-	case apikey.FieldTeamID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTeamID(v)
-		return nil
-	case apikey.FieldMetadata:
-		v, ok := value.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMetadata(v)
-		return nil
-	case apikey.FieldExpiresAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetExpiresAt(v)
-		return nil
-	case apikey.FieldBlocked:
-		v, ok := value.(bool)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBlocked(v)
-		return nil
-	case apikey.FieldCreatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case apikey.FieldUpdatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedAt(v)
-		return nil
-	case apikey.FieldCreatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedBy(v)
-		return nil
-	case apikey.FieldUpdatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedBy(v)
-		return nil
-	}
-	return fmt.Errorf("unknown APIKey field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *APIKeyMutation) AddedFields() []string {
-	return nil
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *APIKeyMutation) AddedField(name string) (ent.Value, bool) {
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *APIKeyMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	}
-	return fmt.Errorf("unknown APIKey numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *APIKeyMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(apikey.FieldKeyAlias) {
-		fields = append(fields, apikey.FieldKeyAlias)
-	}
-	if m.FieldCleared(apikey.FieldMetadata) {
-		fields = append(fields, apikey.FieldMetadata)
-	}
-	if m.FieldCleared(apikey.FieldExpiresAt) {
-		fields = append(fields, apikey.FieldExpiresAt)
-	}
-	if m.FieldCleared(apikey.FieldBlocked) {
-		fields = append(fields, apikey.FieldBlocked)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *APIKeyMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *APIKeyMutation) ClearField(name string) error {
-	switch name {
-	case apikey.FieldKeyAlias:
-		m.ClearKeyAlias()
-		return nil
-	case apikey.FieldMetadata:
-		m.ClearMetadata()
-		return nil
-	case apikey.FieldExpiresAt:
-		m.ClearExpiresAt()
-		return nil
-	case apikey.FieldBlocked:
-		m.ClearBlocked()
-		return nil
-	}
-	return fmt.Errorf("unknown APIKey nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *APIKeyMutation) ResetField(name string) error {
-	switch name {
-	case apikey.FieldKeyName:
-		m.ResetKeyName()
-		return nil
-	case apikey.FieldKeyAlias:
-		m.ResetKeyAlias()
-		return nil
-	case apikey.FieldUserID:
-		m.ResetUserID()
-		return nil
-	case apikey.FieldTeamID:
-		m.ResetTeamID()
-		return nil
-	case apikey.FieldMetadata:
-		m.ResetMetadata()
-		return nil
-	case apikey.FieldExpiresAt:
-		m.ResetExpiresAt()
-		return nil
-	case apikey.FieldBlocked:
-		m.ResetBlocked()
-		return nil
-	case apikey.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case apikey.FieldUpdatedAt:
-		m.ResetUpdatedAt()
-		return nil
-	case apikey.FieldCreatedBy:
-		m.ResetCreatedBy()
-		return nil
-	case apikey.FieldUpdatedBy:
-		m.ResetUpdatedBy()
-		return nil
-	}
-	return fmt.Errorf("unknown APIKey field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *APIKeyMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *APIKeyMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *APIKeyMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *APIKeyMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *APIKeyMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *APIKeyMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *APIKeyMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown APIKey unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *APIKeyMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown APIKey edge %s", name)
-}
 
 // CostBatchMutation represents an operation that mutates the CostBatch nodes in the graph.
 type CostBatchMutation struct {
@@ -2667,4 +1716,955 @@ func (m *CostSpendMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *CostSpendMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown CostSpend edge %s", name)
+}
+
+// VirtualKeyMutation represents an operation that mutates the VirtualKey nodes in the graph.
+type VirtualKeyMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *string
+	key_name      *string
+	key_alias     *string
+	user_id       *string
+	team_id       *string
+	metadata      *map[string]interface{}
+	expires_at    *time.Time
+	blocked       *bool
+	created_at    *time.Time
+	updated_at    *time.Time
+	created_by    *string
+	updated_by    *string
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*VirtualKey, error)
+	predicates    []predicate.VirtualKey
+}
+
+var _ ent.Mutation = (*VirtualKeyMutation)(nil)
+
+// virtualkeyOption allows management of the mutation configuration using functional options.
+type virtualkeyOption func(*VirtualKeyMutation)
+
+// newVirtualKeyMutation creates new mutation for the VirtualKey entity.
+func newVirtualKeyMutation(c config, op Op, opts ...virtualkeyOption) *VirtualKeyMutation {
+	m := &VirtualKeyMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeVirtualKey,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withVirtualKeyID sets the ID field of the mutation.
+func withVirtualKeyID(id string) virtualkeyOption {
+	return func(m *VirtualKeyMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *VirtualKey
+		)
+		m.oldValue = func(ctx context.Context) (*VirtualKey, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().VirtualKey.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withVirtualKey sets the old VirtualKey of the mutation.
+func withVirtualKey(node *VirtualKey) virtualkeyOption {
+	return func(m *VirtualKeyMutation) {
+		m.oldValue = func(context.Context) (*VirtualKey, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m VirtualKeyMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m VirtualKeyMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of VirtualKey entities.
+func (m *VirtualKeyMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *VirtualKeyMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *VirtualKeyMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().VirtualKey.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetKeyName sets the "key_name" field.
+func (m *VirtualKeyMutation) SetKeyName(s string) {
+	m.key_name = &s
+}
+
+// KeyName returns the value of the "key_name" field in the mutation.
+func (m *VirtualKeyMutation) KeyName() (r string, exists bool) {
+	v := m.key_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyName returns the old "key_name" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldKeyName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyName: %w", err)
+	}
+	return oldValue.KeyName, nil
+}
+
+// ResetKeyName resets all changes to the "key_name" field.
+func (m *VirtualKeyMutation) ResetKeyName() {
+	m.key_name = nil
+}
+
+// SetKeyAlias sets the "key_alias" field.
+func (m *VirtualKeyMutation) SetKeyAlias(s string) {
+	m.key_alias = &s
+}
+
+// KeyAlias returns the value of the "key_alias" field in the mutation.
+func (m *VirtualKeyMutation) KeyAlias() (r string, exists bool) {
+	v := m.key_alias
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyAlias returns the old "key_alias" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldKeyAlias(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyAlias is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyAlias requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyAlias: %w", err)
+	}
+	return oldValue.KeyAlias, nil
+}
+
+// ClearKeyAlias clears the value of the "key_alias" field.
+func (m *VirtualKeyMutation) ClearKeyAlias() {
+	m.key_alias = nil
+	m.clearedFields[virtualkey.FieldKeyAlias] = struct{}{}
+}
+
+// KeyAliasCleared returns if the "key_alias" field was cleared in this mutation.
+func (m *VirtualKeyMutation) KeyAliasCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldKeyAlias]
+	return ok
+}
+
+// ResetKeyAlias resets all changes to the "key_alias" field.
+func (m *VirtualKeyMutation) ResetKeyAlias() {
+	m.key_alias = nil
+	delete(m.clearedFields, virtualkey.FieldKeyAlias)
+}
+
+// SetUserID sets the "user_id" field.
+func (m *VirtualKeyMutation) SetUserID(s string) {
+	m.user_id = &s
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *VirtualKeyMutation) UserID() (r string, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *VirtualKeyMutation) ResetUserID() {
+	m.user_id = nil
+}
+
+// SetTeamID sets the "team_id" field.
+func (m *VirtualKeyMutation) SetTeamID(s string) {
+	m.team_id = &s
+}
+
+// TeamID returns the value of the "team_id" field in the mutation.
+func (m *VirtualKeyMutation) TeamID() (r string, exists bool) {
+	v := m.team_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTeamID returns the old "team_id" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldTeamID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTeamID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTeamID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTeamID: %w", err)
+	}
+	return oldValue.TeamID, nil
+}
+
+// ResetTeamID resets all changes to the "team_id" field.
+func (m *VirtualKeyMutation) ResetTeamID() {
+	m.team_id = nil
+}
+
+// SetMetadata sets the "metadata" field.
+func (m *VirtualKeyMutation) SetMetadata(value map[string]interface{}) {
+	m.metadata = &value
+}
+
+// Metadata returns the value of the "metadata" field in the mutation.
+func (m *VirtualKeyMutation) Metadata() (r map[string]interface{}, exists bool) {
+	v := m.metadata
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMetadata returns the old "metadata" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldMetadata(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMetadata is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMetadata requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMetadata: %w", err)
+	}
+	return oldValue.Metadata, nil
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (m *VirtualKeyMutation) ClearMetadata() {
+	m.metadata = nil
+	m.clearedFields[virtualkey.FieldMetadata] = struct{}{}
+}
+
+// MetadataCleared returns if the "metadata" field was cleared in this mutation.
+func (m *VirtualKeyMutation) MetadataCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldMetadata]
+	return ok
+}
+
+// ResetMetadata resets all changes to the "metadata" field.
+func (m *VirtualKeyMutation) ResetMetadata() {
+	m.metadata = nil
+	delete(m.clearedFields, virtualkey.FieldMetadata)
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *VirtualKeyMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *VirtualKeyMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *VirtualKeyMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[virtualkey.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *VirtualKeyMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *VirtualKeyMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, virtualkey.FieldExpiresAt)
+}
+
+// SetBlocked sets the "blocked" field.
+func (m *VirtualKeyMutation) SetBlocked(b bool) {
+	m.blocked = &b
+}
+
+// Blocked returns the value of the "blocked" field in the mutation.
+func (m *VirtualKeyMutation) Blocked() (r bool, exists bool) {
+	v := m.blocked
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBlocked returns the old "blocked" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldBlocked(ctx context.Context) (v *bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBlocked is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBlocked requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBlocked: %w", err)
+	}
+	return oldValue.Blocked, nil
+}
+
+// ClearBlocked clears the value of the "blocked" field.
+func (m *VirtualKeyMutation) ClearBlocked() {
+	m.blocked = nil
+	m.clearedFields[virtualkey.FieldBlocked] = struct{}{}
+}
+
+// BlockedCleared returns if the "blocked" field was cleared in this mutation.
+func (m *VirtualKeyMutation) BlockedCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldBlocked]
+	return ok
+}
+
+// ResetBlocked resets all changes to the "blocked" field.
+func (m *VirtualKeyMutation) ResetBlocked() {
+	m.blocked = nil
+	delete(m.clearedFields, virtualkey.FieldBlocked)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *VirtualKeyMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *VirtualKeyMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *VirtualKeyMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *VirtualKeyMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *VirtualKeyMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *VirtualKeyMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *VirtualKeyMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *VirtualKeyMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *VirtualKeyMutation) ResetCreatedBy() {
+	m.created_by = nil
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *VirtualKeyMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *VirtualKeyMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *VirtualKeyMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+}
+
+// Where appends a list predicates to the VirtualKeyMutation builder.
+func (m *VirtualKeyMutation) Where(ps ...predicate.VirtualKey) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the VirtualKeyMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *VirtualKeyMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.VirtualKey, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *VirtualKeyMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *VirtualKeyMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (VirtualKey).
+func (m *VirtualKeyMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *VirtualKeyMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.key_name != nil {
+		fields = append(fields, virtualkey.FieldKeyName)
+	}
+	if m.key_alias != nil {
+		fields = append(fields, virtualkey.FieldKeyAlias)
+	}
+	if m.user_id != nil {
+		fields = append(fields, virtualkey.FieldUserID)
+	}
+	if m.team_id != nil {
+		fields = append(fields, virtualkey.FieldTeamID)
+	}
+	if m.metadata != nil {
+		fields = append(fields, virtualkey.FieldMetadata)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, virtualkey.FieldExpiresAt)
+	}
+	if m.blocked != nil {
+		fields = append(fields, virtualkey.FieldBlocked)
+	}
+	if m.created_at != nil {
+		fields = append(fields, virtualkey.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, virtualkey.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, virtualkey.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, virtualkey.FieldUpdatedBy)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *VirtualKeyMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case virtualkey.FieldKeyName:
+		return m.KeyName()
+	case virtualkey.FieldKeyAlias:
+		return m.KeyAlias()
+	case virtualkey.FieldUserID:
+		return m.UserID()
+	case virtualkey.FieldTeamID:
+		return m.TeamID()
+	case virtualkey.FieldMetadata:
+		return m.Metadata()
+	case virtualkey.FieldExpiresAt:
+		return m.ExpiresAt()
+	case virtualkey.FieldBlocked:
+		return m.Blocked()
+	case virtualkey.FieldCreatedAt:
+		return m.CreatedAt()
+	case virtualkey.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case virtualkey.FieldCreatedBy:
+		return m.CreatedBy()
+	case virtualkey.FieldUpdatedBy:
+		return m.UpdatedBy()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *VirtualKeyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case virtualkey.FieldKeyName:
+		return m.OldKeyName(ctx)
+	case virtualkey.FieldKeyAlias:
+		return m.OldKeyAlias(ctx)
+	case virtualkey.FieldUserID:
+		return m.OldUserID(ctx)
+	case virtualkey.FieldTeamID:
+		return m.OldTeamID(ctx)
+	case virtualkey.FieldMetadata:
+		return m.OldMetadata(ctx)
+	case virtualkey.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case virtualkey.FieldBlocked:
+		return m.OldBlocked(ctx)
+	case virtualkey.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case virtualkey.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case virtualkey.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case virtualkey.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	}
+	return nil, fmt.Errorf("unknown VirtualKey field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VirtualKeyMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case virtualkey.FieldKeyName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyName(v)
+		return nil
+	case virtualkey.FieldKeyAlias:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyAlias(v)
+		return nil
+	case virtualkey.FieldUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case virtualkey.FieldTeamID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTeamID(v)
+		return nil
+	case virtualkey.FieldMetadata:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMetadata(v)
+		return nil
+	case virtualkey.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case virtualkey.FieldBlocked:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBlocked(v)
+		return nil
+	case virtualkey.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case virtualkey.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case virtualkey.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case virtualkey.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	}
+	return fmt.Errorf("unknown VirtualKey field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *VirtualKeyMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *VirtualKeyMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *VirtualKeyMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown VirtualKey numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *VirtualKeyMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(virtualkey.FieldKeyAlias) {
+		fields = append(fields, virtualkey.FieldKeyAlias)
+	}
+	if m.FieldCleared(virtualkey.FieldMetadata) {
+		fields = append(fields, virtualkey.FieldMetadata)
+	}
+	if m.FieldCleared(virtualkey.FieldExpiresAt) {
+		fields = append(fields, virtualkey.FieldExpiresAt)
+	}
+	if m.FieldCleared(virtualkey.FieldBlocked) {
+		fields = append(fields, virtualkey.FieldBlocked)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *VirtualKeyMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *VirtualKeyMutation) ClearField(name string) error {
+	switch name {
+	case virtualkey.FieldKeyAlias:
+		m.ClearKeyAlias()
+		return nil
+	case virtualkey.FieldMetadata:
+		m.ClearMetadata()
+		return nil
+	case virtualkey.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	case virtualkey.FieldBlocked:
+		m.ClearBlocked()
+		return nil
+	}
+	return fmt.Errorf("unknown VirtualKey nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *VirtualKeyMutation) ResetField(name string) error {
+	switch name {
+	case virtualkey.FieldKeyName:
+		m.ResetKeyName()
+		return nil
+	case virtualkey.FieldKeyAlias:
+		m.ResetKeyAlias()
+		return nil
+	case virtualkey.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case virtualkey.FieldTeamID:
+		m.ResetTeamID()
+		return nil
+	case virtualkey.FieldMetadata:
+		m.ResetMetadata()
+		return nil
+	case virtualkey.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case virtualkey.FieldBlocked:
+		m.ResetBlocked()
+		return nil
+	case virtualkey.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case virtualkey.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case virtualkey.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case virtualkey.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	}
+	return fmt.Errorf("unknown VirtualKey field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *VirtualKeyMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *VirtualKeyMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *VirtualKeyMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *VirtualKeyMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *VirtualKeyMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *VirtualKeyMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *VirtualKeyMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown VirtualKey unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *VirtualKeyMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown VirtualKey edge %s", name)
 }

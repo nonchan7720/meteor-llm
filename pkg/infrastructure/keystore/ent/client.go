@@ -14,10 +14,10 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
 // Client is the client that holds all ent builders.
@@ -25,14 +25,14 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
-	// APIKey is the client for interacting with the APIKey builders.
-	APIKey *APIKeyClient
 	// CostBatch is the client for interacting with the CostBatch builders.
 	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
 	CostSpend *CostSpendClient
+	// VirtualKey is the client for interacting with the VirtualKey builders.
+	VirtualKey *VirtualKeyClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -44,10 +44,10 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
-	c.APIKey = NewAPIKeyClient(c.config)
 	c.CostBatch = NewCostBatchClient(c.config)
 	c.CostLimit = NewCostLimitClient(c.config)
 	c.CostSpend = NewCostSpendClient(c.config)
+	c.VirtualKey = NewVirtualKeyClient(c.config)
 }
 
 type (
@@ -138,12 +138,12 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:       ctx,
-		config:    cfg,
-		APIKey:    NewAPIKeyClient(cfg),
-		CostBatch: NewCostBatchClient(cfg),
-		CostLimit: NewCostLimitClient(cfg),
-		CostSpend: NewCostSpendClient(cfg),
+		ctx:        ctx,
+		config:     cfg,
+		CostBatch:  NewCostBatchClient(cfg),
+		CostLimit:  NewCostLimitClient(cfg),
+		CostSpend:  NewCostSpendClient(cfg),
+		VirtualKey: NewVirtualKeyClient(cfg),
 	}, nil
 }
 
@@ -161,19 +161,19 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:       ctx,
-		config:    cfg,
-		APIKey:    NewAPIKeyClient(cfg),
-		CostBatch: NewCostBatchClient(cfg),
-		CostLimit: NewCostLimitClient(cfg),
-		CostSpend: NewCostSpendClient(cfg),
+		ctx:        ctx,
+		config:     cfg,
+		CostBatch:  NewCostBatchClient(cfg),
+		CostLimit:  NewCostLimitClient(cfg),
+		CostSpend:  NewCostSpendClient(cfg),
+		VirtualKey: NewVirtualKeyClient(cfg),
 	}, nil
 }
 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		APIKey.
+//		CostBatch.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -195,167 +195,34 @@ func (c *Client) Close() error {
 // Use adds the mutation hooks to all the entity clients.
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
-	c.APIKey.Use(hooks...)
 	c.CostBatch.Use(hooks...)
 	c.CostLimit.Use(hooks...)
 	c.CostSpend.Use(hooks...)
+	c.VirtualKey.Use(hooks...)
 }
 
 // Intercept adds the query interceptors to all the entity clients.
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
-	c.APIKey.Intercept(interceptors...)
 	c.CostBatch.Intercept(interceptors...)
 	c.CostLimit.Intercept(interceptors...)
 	c.CostSpend.Intercept(interceptors...)
+	c.VirtualKey.Intercept(interceptors...)
 }
 
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
-	case *APIKeyMutation:
-		return c.APIKey.mutate(ctx, m)
 	case *CostBatchMutation:
 		return c.CostBatch.mutate(ctx, m)
 	case *CostLimitMutation:
 		return c.CostLimit.mutate(ctx, m)
 	case *CostSpendMutation:
 		return c.CostSpend.mutate(ctx, m)
+	case *VirtualKeyMutation:
+		return c.VirtualKey.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
-	}
-}
-
-// APIKeyClient is a client for the APIKey schema.
-type APIKeyClient struct {
-	config
-}
-
-// NewAPIKeyClient returns a client for the APIKey from the given config.
-func NewAPIKeyClient(c config) *APIKeyClient {
-	return &APIKeyClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `apikey.Hooks(f(g(h())))`.
-func (c *APIKeyClient) Use(hooks ...Hook) {
-	c.hooks.APIKey = append(c.hooks.APIKey, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `apikey.Intercept(f(g(h())))`.
-func (c *APIKeyClient) Intercept(interceptors ...Interceptor) {
-	c.inters.APIKey = append(c.inters.APIKey, interceptors...)
-}
-
-// Create returns a builder for creating a APIKey entity.
-func (c *APIKeyClient) Create() *APIKeyCreate {
-	mutation := newAPIKeyMutation(c.config, OpCreate)
-	return &APIKeyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of APIKey entities.
-func (c *APIKeyClient) CreateBulk(builders ...*APIKeyCreate) *APIKeyCreateBulk {
-	return &APIKeyCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *APIKeyClient) MapCreateBulk(slice any, setFunc func(*APIKeyCreate, int)) *APIKeyCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &APIKeyCreateBulk{err: fmt.Errorf("calling to APIKeyClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*APIKeyCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &APIKeyCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for APIKey.
-func (c *APIKeyClient) Update() *APIKeyUpdate {
-	mutation := newAPIKeyMutation(c.config, OpUpdate)
-	return &APIKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *APIKeyClient) UpdateOne(_m *APIKey) *APIKeyUpdateOne {
-	mutation := newAPIKeyMutation(c.config, OpUpdateOne, withAPIKey(_m))
-	return &APIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *APIKeyClient) UpdateOneID(id string) *APIKeyUpdateOne {
-	mutation := newAPIKeyMutation(c.config, OpUpdateOne, withAPIKeyID(id))
-	return &APIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for APIKey.
-func (c *APIKeyClient) Delete() *APIKeyDelete {
-	mutation := newAPIKeyMutation(c.config, OpDelete)
-	return &APIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *APIKeyClient) DeleteOne(_m *APIKey) *APIKeyDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *APIKeyClient) DeleteOneID(id string) *APIKeyDeleteOne {
-	builder := c.Delete().Where(apikey.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &APIKeyDeleteOne{builder}
-}
-
-// Query returns a query builder for APIKey.
-func (c *APIKeyClient) Query() *APIKeyQuery {
-	return &APIKeyQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeAPIKey},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a APIKey entity by its id.
-func (c *APIKeyClient) Get(ctx context.Context, id string) (*APIKey, error) {
-	return c.Query().Where(apikey.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *APIKeyClient) GetX(ctx context.Context, id string) *APIKey {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *APIKeyClient) Hooks() []Hook {
-	return c.hooks.APIKey
-}
-
-// Interceptors returns the client interceptors.
-func (c *APIKeyClient) Interceptors() []Interceptor {
-	return c.inters.APIKey
-}
-
-func (c *APIKeyClient) mutate(ctx context.Context, m *APIKeyMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&APIKeyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&APIKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&APIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&APIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown APIKey mutation op: %q", m.Op())
 	}
 }
 
@@ -758,12 +625,145 @@ func (c *CostSpendClient) mutate(ctx context.Context, m *CostSpendMutation) (Val
 	}
 }
 
+// VirtualKeyClient is a client for the VirtualKey schema.
+type VirtualKeyClient struct {
+	config
+}
+
+// NewVirtualKeyClient returns a client for the VirtualKey from the given config.
+func NewVirtualKeyClient(c config) *VirtualKeyClient {
+	return &VirtualKeyClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `virtualkey.Hooks(f(g(h())))`.
+func (c *VirtualKeyClient) Use(hooks ...Hook) {
+	c.hooks.VirtualKey = append(c.hooks.VirtualKey, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `virtualkey.Intercept(f(g(h())))`.
+func (c *VirtualKeyClient) Intercept(interceptors ...Interceptor) {
+	c.inters.VirtualKey = append(c.inters.VirtualKey, interceptors...)
+}
+
+// Create returns a builder for creating a VirtualKey entity.
+func (c *VirtualKeyClient) Create() *VirtualKeyCreate {
+	mutation := newVirtualKeyMutation(c.config, OpCreate)
+	return &VirtualKeyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of VirtualKey entities.
+func (c *VirtualKeyClient) CreateBulk(builders ...*VirtualKeyCreate) *VirtualKeyCreateBulk {
+	return &VirtualKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *VirtualKeyClient) MapCreateBulk(slice any, setFunc func(*VirtualKeyCreate, int)) *VirtualKeyCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &VirtualKeyCreateBulk{err: fmt.Errorf("calling to VirtualKeyClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*VirtualKeyCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &VirtualKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for VirtualKey.
+func (c *VirtualKeyClient) Update() *VirtualKeyUpdate {
+	mutation := newVirtualKeyMutation(c.config, OpUpdate)
+	return &VirtualKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *VirtualKeyClient) UpdateOne(_m *VirtualKey) *VirtualKeyUpdateOne {
+	mutation := newVirtualKeyMutation(c.config, OpUpdateOne, withVirtualKey(_m))
+	return &VirtualKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *VirtualKeyClient) UpdateOneID(id string) *VirtualKeyUpdateOne {
+	mutation := newVirtualKeyMutation(c.config, OpUpdateOne, withVirtualKeyID(id))
+	return &VirtualKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for VirtualKey.
+func (c *VirtualKeyClient) Delete() *VirtualKeyDelete {
+	mutation := newVirtualKeyMutation(c.config, OpDelete)
+	return &VirtualKeyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *VirtualKeyClient) DeleteOne(_m *VirtualKey) *VirtualKeyDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *VirtualKeyClient) DeleteOneID(id string) *VirtualKeyDeleteOne {
+	builder := c.Delete().Where(virtualkey.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &VirtualKeyDeleteOne{builder}
+}
+
+// Query returns a query builder for VirtualKey.
+func (c *VirtualKeyClient) Query() *VirtualKeyQuery {
+	return &VirtualKeyQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeVirtualKey},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a VirtualKey entity by its id.
+func (c *VirtualKeyClient) Get(ctx context.Context, id string) (*VirtualKey, error) {
+	return c.Query().Where(virtualkey.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *VirtualKeyClient) GetX(ctx context.Context, id string) *VirtualKey {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *VirtualKeyClient) Hooks() []Hook {
+	return c.hooks.VirtualKey
+}
+
+// Interceptors returns the client interceptors.
+func (c *VirtualKeyClient) Interceptors() []Interceptor {
+	return c.inters.VirtualKey
+}
+
+func (c *VirtualKeyClient) mutate(ctx context.Context, m *VirtualKeyMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&VirtualKeyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&VirtualKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&VirtualKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&VirtualKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown VirtualKey mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		APIKey, CostBatch, CostLimit, CostSpend []ent.Hook
+		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Hook
 	}
 	inters struct {
-		APIKey, CostBatch, CostLimit, CostSpend []ent.Interceptor
+		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Interceptor
 	}
 )

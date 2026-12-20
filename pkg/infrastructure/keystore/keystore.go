@@ -23,8 +23,8 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent"
-	entapikey "github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
+	entvirtualkey "github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
 // Store is an apikey.Repository in a database.
@@ -219,7 +219,7 @@ func (s *Store) Close() error {
 
 // Create stores a new key.
 func (s *Store) Create(ctx context.Context, k apikey.Key) error {
-	q := s.client.APIKey.Create().
+	q := s.client.VirtualKey.Create().
 		SetID(k.Token).
 		SetKeyName(k.KeyName).
 		SetNillableKeyAlias(nonEmpty(k.KeyAlias)).
@@ -247,7 +247,7 @@ func orNow(t time.Time) time.Time {
 
 // Get returns the key with the token.
 func (s *Store) Get(ctx context.Context, token string) (apikey.Key, error) {
-	row, err := s.client.APIKey.Get(ctx, token)
+	row, err := s.client.VirtualKey.Get(ctx, token)
 	if err != nil {
 		return apikey.Key{}, storeError(err)
 	}
@@ -257,7 +257,7 @@ func (s *Store) Get(ctx context.Context, token string) (apikey.Key, error) {
 // Update writes the change to the key with the token, and only the change: a write to another
 // field at the same time is kept.
 func (s *Store) Update(ctx context.Context, token string, c apikey.Change) (apikey.Key, error) {
-	q := s.client.APIKey.UpdateOneID(token).
+	q := s.client.VirtualKey.UpdateOneID(token).
 		SetUpdatedAt(orNow(c.UpdatedAt)).
 		SetUpdatedBy(c.UpdatedBy).
 		SetNillableUserID(c.UserID).
@@ -291,7 +291,7 @@ func (s *Store) Update(ctx context.Context, token string, c apikey.Change) (apik
 func (s *Store) Delete(ctx context.Context, tokens []string) ([]string, error) {
 	var deleted []string
 	for _, token := range slices.Compact(slices.Sorted(slices.Values(tokens))) {
-		n, err := s.client.APIKey.Delete().Where(entapikey.ID(token)).Exec(ctx)
+		n, err := s.client.VirtualKey.Delete().Where(entvirtualkey.ID(token)).Exec(ctx)
 		if err != nil {
 			return deleted, err
 		}
@@ -304,7 +304,7 @@ func (s *Store) Delete(ctx context.Context, tokens []string) ([]string, error) {
 
 // List returns the keys the filter selects, in its order, and how many there are in all.
 func (s *Store) List(ctx context.Context, f apikey.Filter) ([]apikey.Key, int, error) {
-	q := s.client.APIKey.Query().Where(where(f)...)
+	q := s.client.VirtualKey.Query().Where(where(f)...)
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -333,33 +333,33 @@ func (s *Store) List(ctx context.Context, f apikey.Filter) ([]apikey.Key, int, e
 }
 
 // where is the filter as predicates: what apikey.Filter.Matches selects.
-func where(f apikey.Filter) []predicate.APIKey {
-	var ps []predicate.APIKey
+func where(f apikey.Filter) []predicate.VirtualKey {
+	var ps []predicate.VirtualKey
 	if f.UserID != "" {
-		ps = append(ps, ifSubstring(f.Substring, entapikey.UserID, entapikey.UserIDContainsFold)(f.UserID))
+		ps = append(ps, ifSubstring(f.Substring, entvirtualkey.UserID, entvirtualkey.UserIDContainsFold)(f.UserID))
 	}
 	if f.KeyAlias != "" {
-		ps = append(ps, ifSubstring(f.Substring, entapikey.KeyAlias, entapikey.KeyAliasContainsFold)(f.KeyAlias))
+		ps = append(ps, ifSubstring(f.Substring, entvirtualkey.KeyAlias, entvirtualkey.KeyAliasContainsFold)(f.KeyAlias))
 	}
 	if f.TeamID != "" {
-		ps = append(ps, entapikey.TeamID(f.TeamID))
+		ps = append(ps, entvirtualkey.TeamID(f.TeamID))
 	}
 	if f.KeyAliases != nil {
 		// an empty alias is stored as none: it names no key
-		ps = append(ps, entapikey.KeyAliasIn(slices.DeleteFunc(slices.Clone(f.KeyAliases), func(a string) bool { return a == "" })...))
+		ps = append(ps, entvirtualkey.KeyAliasIn(slices.DeleteFunc(slices.Clone(f.KeyAliases), func(a string) bool { return a == "" })...))
 	}
 	if f.Token != "" {
-		ps = append(ps, entapikey.ID(f.Token))
+		ps = append(ps, entvirtualkey.ID(f.Token))
 	}
 	if f.Search != "" {
-		ps = append(ps, entapikey.Or(entapikey.ID(f.Search), entapikey.KeyAliasContainsFold(f.Search)))
+		ps = append(ps, entvirtualkey.Or(entvirtualkey.ID(f.Search), entvirtualkey.KeyAliasContainsFold(f.Search)))
 	}
-	notBlocked := entapikey.Or(entapikey.BlockedIsNil(), entapikey.Blocked(false))
-	expired := entapikey.And(entapikey.ExpiresAtNotNil(), entapikey.ExpiresAtLT(f.Now))
-	notExpired := entapikey.Or(entapikey.ExpiresAtIsNil(), entapikey.ExpiresAtGTE(f.Now))
+	notBlocked := entvirtualkey.Or(entvirtualkey.BlockedIsNil(), entvirtualkey.Blocked(false))
+	expired := entvirtualkey.And(entvirtualkey.ExpiresAtNotNil(), entvirtualkey.ExpiresAtLT(f.Now))
+	notExpired := entvirtualkey.Or(entvirtualkey.ExpiresAtIsNil(), entvirtualkey.ExpiresAtGTE(f.Now))
 	switch f.Status {
 	case apikey.StatusRevoked:
-		ps = append(ps, entapikey.Blocked(true))
+		ps = append(ps, entvirtualkey.Blocked(true))
 	case apikey.StatusExpired:
 		ps = append(ps, notBlocked, expired)
 	case apikey.StatusActive:
@@ -374,7 +374,7 @@ func where(f apikey.Filter) []predicate.APIKey {
 	return ps
 }
 
-func ifSubstring(substring bool, exact, contains func(string) predicate.APIKey) func(string) predicate.APIKey {
+func ifSubstring(substring bool, exact, contains func(string) predicate.VirtualKey) func(string) predicate.VirtualKey {
 	if substring {
 		return contains
 	}
@@ -382,27 +382,27 @@ func ifSubstring(substring bool, exact, contains func(string) predicate.APIKey) 
 }
 
 // orderBy is the ordering of o: by a column, and keys that never expire last.
-func orderBy(o apikey.Order) []entapikey.OrderOption {
+func orderBy(o apikey.Order) []entvirtualkey.OrderOption {
 	dir := entsql.OrderAsc()
 	if o.Desc {
 		dir = entsql.OrderDesc()
 	}
 	switch o.Field {
 	case apikey.OrderCreatedAt:
-		return []entapikey.OrderOption{entapikey.ByCreatedAt(dir)}
+		return []entvirtualkey.OrderOption{entvirtualkey.ByCreatedAt(dir)}
 	case apikey.OrderUpdatedAt:
-		return []entapikey.OrderOption{entapikey.ByUpdatedAt(dir)}
+		return []entvirtualkey.OrderOption{entvirtualkey.ByUpdatedAt(dir)}
 	case apikey.OrderKeyAlias:
-		return []entapikey.OrderOption{entapikey.ByKeyAlias(dir)}
+		return []entvirtualkey.OrderOption{entvirtualkey.ByKeyAlias(dir)}
 	case apikey.OrderExpires:
 		// NULLS LAST, which MySQL does not have
-		nullsLast := func(s *entsql.Selector) { s.OrderExpr(entsql.Expr(s.C(entapikey.FieldExpiresAt) + " IS NULL")) }
-		return []entapikey.OrderOption{nullsLast, entapikey.ByExpiresAt(dir)}
+		nullsLast := func(s *entsql.Selector) { s.OrderExpr(entsql.Expr(s.C(entvirtualkey.FieldExpiresAt) + " IS NULL")) }
+		return []entvirtualkey.OrderOption{nullsLast, entvirtualkey.ByExpiresAt(dir)}
 	}
-	return []entapikey.OrderOption{entapikey.ByID(dir)}
+	return []entvirtualkey.OrderOption{entvirtualkey.ByID(dir)}
 }
 
-func toKey(row *ent.APIKey) apikey.Key {
+func toKey(row *ent.VirtualKey) apikey.Key {
 	k := apikey.Key{
 		Token:     row.ID,
 		KeyName:   row.KeyName,

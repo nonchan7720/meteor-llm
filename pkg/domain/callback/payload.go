@@ -98,14 +98,15 @@ type StatusFields struct {
 	GuardrailStatus hook.GuardrailStatus `json:"guardrail_status"`
 }
 
-// Metadata is StandardLoggingMetadata: who called and what was applied.
+// Metadata is StandardLoggingMetadata: who called and what was applied. The Key fields are
+// LiteLLM's user_api_key_*: what the key that called is known by, never the key itself.
 type Metadata struct {
-	UserAPIKeyHash         OptionalString    `json:"user_api_key_hash"`
-	UserAPIKeyAlias        OptionalString    `json:"user_api_key_alias"`
-	UserAPIKeyUserID       OptionalString    `json:"user_api_key_user_id"`
-	UserAPIKeyTeamID       OptionalString    `json:"user_api_key_team_id"`
-	UserAPIKeyEndUserID    OptionalString    `json:"user_api_key_end_user_id"`
-	UserAPIKeyRequestRoute string            `json:"user_api_key_request_route"`
+	KeyHash                OptionalString    `json:"user_api_key_hash"`
+	KeyAlias               OptionalString    `json:"user_api_key_alias"`
+	KeyUserID              OptionalString    `json:"user_api_key_user_id"`
+	KeyTeamID              OptionalString    `json:"user_api_key_team_id"`
+	KeyEndUserID           OptionalString    `json:"user_api_key_end_user_id"`
+	KeyRequestRoute        string            `json:"user_api_key_request_route"`
 	RequesterIPAddress     OptionalString    `json:"requester_ip_address"`
 	UserAgent              OptionalString    `json:"user_agent"`
 	RequesterMetadata      map[string]any    `json:"requester_metadata"`

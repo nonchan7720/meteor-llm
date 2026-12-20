@@ -9,44 +9,6 @@ import (
 )
 
 var (
-	// APIKeysColumns holds the columns for the "api_keys" table.
-	APIKeysColumns = []*schema.Column{
-		{Name: "token", Type: field.TypeString, Size: 64},
-		{Name: "key_name", Type: field.TypeString, Size: 64, Default: ""},
-		{Name: "key_alias", Type: field.TypeString, Nullable: true, Size: 255},
-		{Name: "user_id", Type: field.TypeString, Size: 255, Default: ""},
-		{Name: "team_id", Type: field.TypeString, Size: 255, Default: ""},
-		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
-		{Name: "expires_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
-		{Name: "blocked", Type: field.TypeBool, Nullable: true},
-		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
-		{Name: "updated_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
-		{Name: "created_by", Type: field.TypeString, Size: 255, Default: ""},
-		{Name: "updated_by", Type: field.TypeString, Size: 255, Default: ""},
-	}
-	// APIKeysTable holds the schema information for the "api_keys" table.
-	APIKeysTable = &schema.Table{
-		Name:       "api_keys",
-		Columns:    APIKeysColumns,
-		PrimaryKey: []*schema.Column{APIKeysColumns[0]},
-		Indexes: []*schema.Index{
-			{
-				Name:    "apikey_key_alias",
-				Unique:  true,
-				Columns: []*schema.Column{APIKeysColumns[2]},
-			},
-			{
-				Name:    "apikey_user_id",
-				Unique:  false,
-				Columns: []*schema.Column{APIKeysColumns[3]},
-			},
-			{
-				Name:    "apikey_team_id",
-				Unique:  false,
-				Columns: []*schema.Column{APIKeysColumns[4]},
-			},
-		},
-	}
 	// CostBatchesColumns holds the columns for the "cost_batches" table.
 	CostBatchesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -112,19 +74,54 @@ var (
 			},
 		},
 	}
+	// APIKeysColumns holds the columns for the "api_keys" table.
+	APIKeysColumns = []*schema.Column{
+		{Name: "token", Type: field.TypeString, Size: 64},
+		{Name: "key_name", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "key_alias", Type: field.TypeString, Nullable: true, Size: 255},
+		{Name: "user_id", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "team_id", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "blocked", Type: field.TypeBool, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "updated_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "created_by", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "updated_by", Type: field.TypeString, Size: 255, Default: ""},
+	}
+	// APIKeysTable holds the schema information for the "api_keys" table.
+	APIKeysTable = &schema.Table{
+		Name:       "api_keys",
+		Columns:    APIKeysColumns,
+		PrimaryKey: []*schema.Column{APIKeysColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "apikey_key_alias",
+				Unique:  true,
+				Columns: []*schema.Column{APIKeysColumns[2]},
+			},
+			{
+				Name:    "apikey_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{APIKeysColumns[3]},
+			},
+			{
+				Name:    "apikey_team_id",
+				Unique:  false,
+				Columns: []*schema.Column{APIKeysColumns[4]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
-		APIKeysTable,
 		CostBatchesTable,
 		CostLimitsTable,
 		CostSpendsTable,
+		APIKeysTable,
 	}
 )
 
 func init() {
-	APIKeysTable.Annotation = &entsql.Annotation{
-		Table: "api_keys",
-	}
 	CostBatchesTable.Annotation = &entsql.Annotation{
 		Table: "cost_batches",
 	}
@@ -133,5 +130,8 @@ func init() {
 	}
 	CostSpendsTable.Annotation = &entsql.Annotation{
 		Table: "cost_spends",
+	}
+	APIKeysTable.Annotation = &entsql.Annotation{
+		Table: "api_keys",
 	}
 }

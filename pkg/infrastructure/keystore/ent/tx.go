@@ -12,14 +12,14 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
-	// APIKey is the client for interacting with the APIKey builders.
-	APIKey *APIKeyClient
 	// CostBatch is the client for interacting with the CostBatch builders.
 	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
 	CostSpend *CostSpendClient
+	// VirtualKey is the client for interacting with the VirtualKey builders.
+	VirtualKey *VirtualKeyClient
 
 	// lazily loaded.
 	client     *Client
@@ -151,10 +151,10 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
-	tx.APIKey = NewAPIKeyClient(tx.config)
 	tx.CostBatch = NewCostBatchClient(tx.config)
 	tx.CostLimit = NewCostLimitClient(tx.config)
 	tx.CostSpend = NewCostSpendClient(tx.config)
+	tx.VirtualKey = NewVirtualKeyClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.
@@ -164,7 +164,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: APIKey.QueryXXX(), the query will be executed
+// applies a query, for example: CostBatch.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.
