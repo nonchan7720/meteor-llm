@@ -299,7 +299,7 @@ func TestDeploymentModelInfo(t *testing.T) {
 
 // The example in the repository root stays a valid config.
 func TestExampleConfig(t *testing.T) {
-	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_API_KEY", "TYPESAFE_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {
 		t.Setenv(k, "x")
 	}
 	cfg, err := config.Load("../../../config.example.yaml")
@@ -543,6 +543,84 @@ func TestProviderKeyFromEnv(t *testing.T) {
 	for i, d := range ds {
 		if d.APIKey != want[i] {
 			t.Errorf("%s: api key %q, want %q", d.ModelName, d.APIKey, want[i])
+		}
+	}
+}
+
+// A TypeSafe deployment takes its key and base from TYPESAFE_API_KEY and TYPESAFE_API_BASE when it
+// sets none, and the model_info flags System One reads (a flag that is no boolean is unset).
+func TestTypeSafeDeployment(t *testing.T) {
+	t.Setenv("TYPESAFE_API_KEY", "ts-env")
+	t.Setenv("TYPESAFE_API_BASE", "https://ts.internal/v1")
+	cfg, err := config.Parse([]byte("model_list:\n" +
+		"  - {model_name: a, litellm_params: {model: typesafe/jev-latest}, model_info: {mode: evaluation, supports_box_questions: false, supports_audio_input: \"true\"}}\n" +
+		"  - {model_name: b, litellm_params: {model: typesafe/jev-1.13.0, api_key: ts-config, api_base: \"http://h\"}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := ds[0], ds[1]
+	if a.Provider != llm.ProviderTypeSafe || a.UpstreamModel != "jev-latest" || a.APIKey != "ts-env" || a.APIBase != "https://ts.internal/v1" {
+		t.Errorf("a: %+v", a)
+	}
+	if b.APIKey != "ts-config" || b.APIBase != "http://h" || b.UpstreamModel != "jev-1.13.0" {
+		t.Errorf("b: %+v", b)
+	}
+	info := a.ModelInfo
+	if info.Mode == nil || *info.Mode != "evaluation" || info.SupportsBoxQuestions == nil || *info.SupportsBoxQuestions ||
+		info.SupportsAudioInput != nil || info.SupportsVideoInput != nil {
+		t.Errorf("model_info: %+v", info)
+	}
+}
+
+// A LocalJev deployment names a model group of chat deployments, and takes LocalJev's settings.
+func TestLocalJevDeployment(t *testing.T) {
+	cfg, err := config.Parse([]byte(`model_list:
+  - {model_name: gpt-mini, litellm_params: {model: openai/gpt-4o-mini, api_key: sk}}
+  - model_name: jev-latest
+    litellm_params:
+      model: localjev/gpt-mini
+      localjev:
+        malformed_retries: 0
+        max_output_tokens: 1024
+        temperature: 0.5
+        questions_per_call: 8
+        outcomes_per_call: 64
+        seed: true
+        chat_template_kwargs: {enable_thinking: false}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := ds[1]
+	lj := d.LocalJev
+	if d.Provider != llm.ProviderLocalJev || d.UpstreamModel != "gpt-mini" || *lj.MalformedRetries != 0 || *lj.MaxTokens != 1024 ||
+		*lj.Temperature != 0.5 || *lj.QuestionsPerCall != 8 || *lj.OutcomesPerCall != 64 || !lj.Seed ||
+		string(lj.ChatTemplateKwargs) != `{"enable_thinking":false}` {
+		t.Errorf("deployment %+v, localjev %+v", d, lj)
+	}
+	for name, src := range map[string]string{
+		"unknown group":   "  - {model_name: j, litellm_params: {model: localjev/nope}}\n",
+		"typesafe group":  "  - {model_name: ts, litellm_params: {model: typesafe/jev-latest, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/ts}}\n",
+		"localjev group":  "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j1, litellm_params: {model: localjev/a}}\n  - {model_name: j2, litellm_params: {model: localjev/j1}}\n",
+		"not localjev":    "  - {model_name: a, litellm_params: {model: openai/x, api_key: k, localjev: {seed: true}}}\n",
+		"zero per call":   "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {questions_per_call: 0}}}\n",
+		"temperature":     "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {temperature: 3}}}\n",
+		"unknown setting": "  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n  - {model_name: j, litellm_params: {model: localjev/a, localjev: {max_inflight: 3}}}\n",
+	} {
+		cfg, err := config.Parse([]byte("model_list:\n" + src))
+		if err == nil {
+			_, err = cfg.Deployments()
+		}
+		if err == nil {
+			t.Errorf("%s: no error", name)
 		}
 	}
 }

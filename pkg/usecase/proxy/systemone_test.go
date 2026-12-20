@@ -1,0 +1,236 @@
+package proxy_test
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// scripted is an upstream that answers each request with the next of its replies (the last one
+// again once they run out), and keeps the requests.
+type scripted struct {
+	mu      sync.Mutex
+	replies []scriptedReply
+	got     []scriptedRequest
+}
+
+type scriptedReply struct {
+	status int
+	body   string
+}
+
+type scriptedRequest struct {
+	path   string
+	header http.Header
+	body   map[string]any
+}
+
+func (s *scripted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	var body map[string]any
+	_ = json.Unmarshal(b, &body)
+	s.mu.Lock()
+	s.got = append(s.got, scriptedRequest{r.URL.Path, r.Header.Clone(), body})
+	rep := s.replies[min(len(s.got), len(s.replies))-1]
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(rep.status)
+	_, _ = w.Write([]byte(rep.body))
+}
+
+func (s *scripted) requests() []scriptedRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]scriptedRequest(nil), s.got...)
+}
+
+// systemOneEnv is a proxy with deployments on srv, sent through the real gateway and priced by
+// LiteLLM's cost map.
+func systemOneEnv(t *testing.T, srv *httptest.Server, settings router.Settings, ds ...llm.Deployment) *env {
+	t.Helper()
+	for i := range ds {
+		ds[i].APIBase = srv.URL + ds[i].APIBase
+	}
+	deps := llm.NewDeployments(ds)
+	rec := &recorder{}
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	cbs.Add(rec, callback.EventBoth)
+	r, err := router.New(deps.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := upstream.New(srv.Client())
+	svc := proxy.New(deps, gw, nil, cbs, proxy.WithRouter(r), proxy.WithCostMap(cost.Default()))
+	return &env{svc: svc, rec: rec, cbs: cbs}
+}
+
+func TestSystemOneTypeSafe(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, `{"model":"jev-1.14.0","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1000,"output_tokens":3}}`}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"})
+	w, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}},"temperature":0.2}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := up.requests()
+	if len(got) != 1 || got[0].path != "/v1/systemone" || got[0].header.Get("Authorization") != "Bearer ts-key" ||
+		got[0].body["model"] != "jev-latest" || got[0].body["temperature"] != nil {
+		t.Fatalf("upstream got %+v", got)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("content type %q", ct)
+	}
+	if h := w.Header().Get("llm_provider-content-type"); h != "" {
+		t.Errorf("the provider's headers were passed on: %v", w.Header())
+	}
+	if resp := decode(t, w.Body.Bytes()); resp["model"] != "jev-1.14.0" {
+		t.Errorf("response %v", resp)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("%d successes", len(e.rec.successes))
+	}
+	p := e.rec.successes[0].Payload
+	if p.CallType != "asystemone" || len(p.ModelParameters) != 0 || p.PromptTokens != 1000 || p.CompletionTokens != 3 ||
+		math.Abs(p.ResponseCost-4.2e-05) > 1e-12 {
+		t.Errorf("logged %s params %v tokens %d/%d cost %v", p.CallType, p.ModelParameters, p.PromptTokens, p.CompletionTokens, p.ResponseCost)
+	}
+}
+
+// A typesafe deployment's error is LiteLLM's exception, in the proxy's envelope: a 422 a bad
+// request, which is not retried.
+func TestSystemOneTypeSafeError(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{422, `{"detail":[{"msg":"bad"}]}`}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.StatusCode != 422 || svc.Class != "BadRequestError" || svc.Body != nil || svc.Type != "invalid_request_error" {
+		t.Fatalf("error %#v", err)
+	}
+	if n := len(up.requests()); n != 1 {
+		t.Errorf("%d calls", n)
+	}
+}
+
+// openAIChat is OpenAI's chat completion answering with content.
+func openAIChat(content string, prompt, completion int) string {
+	c, _ := json.Marshal(content)
+	return `{"id":"chatcmpl-1","object":"chat.completion","created":1765000000,"model":"gpt-4o-mini-2024-07-18",` +
+		`"choices":[{"index":0,"message":{"role":"assistant","content":` + string(c) + `},"finish_reason":"stop"}],` +
+		`"usage":{"prompt_tokens":` + itoa(prompt) + `,"completion_tokens":` + itoa(completion) + `,"total_tokens":` + itoa(prompt+completion) + `}}`
+}
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+// A LocalJev deployment asks its model group's chat deployment, again when the answer cannot be
+// read; the call is logged once, with the chat calls' tokens and cost.
+func TestSystemOneLocalJev(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{
+		{200, openAIChat("I think it is billing.", 300, 10)},
+		{200, openAIChat(`{"answers":{"q1":[0.2,0.8]}}`, 400, 20)},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: "/v1"},
+		llm.Deployment{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini"})
+	w, err := e.create(t, hook.CallTypeSystemOne,
+		`{"model":"jev-local","state":"I was charged twice","questions":{"dept":{"type":"choice","instructions":"Which team?","criteria":{"sales":"pricing","billing":"payments"}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := up.requests()
+	if len(got) != 2 {
+		t.Fatalf("%d chat calls", len(got))
+	}
+	for _, r := range got {
+		rf, _ := r.body["response_format"].(map[string]any)
+		if r.path != "/v1/chat/completions" || r.body["model"] != "gpt-4o-mini" || rf["type"] != "json_schema" {
+			t.Errorf("chat call %s %v", r.path, r.body)
+		}
+	}
+	if msgs, _ := got[1].body["messages"].([]any); len(msgs) != 4 {
+		t.Errorf("the retry is not the correction: %v", got[1].body["messages"])
+	}
+	resp := decode(t, w.Body.Bytes())
+	dept, _ := resp["answers"].(map[string]any)["dept"].(map[string]any)
+	usage, _ := resp["usage"].(map[string]any)
+	if resp["model"] != "gpt-4o-mini-2024-07-18" || dept["choice"] != "billing" || usage["input_tokens"] != 700.0 || usage["output_tokens"] != 30.0 {
+		t.Errorf("response %s", w.Body.Bytes())
+	}
+	if _, ok := usage["cost"]; ok {
+		t.Errorf("the client sees the cost: %v", usage)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 || len(e.rec.failures) != 0 {
+		t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+	}
+	p := e.rec.successes[0].Payload
+	// gpt-4o-mini's prices: 1.5e-07 an input token, 6e-07 an output one
+	want := 700*1.5e-07 + 30*6e-07
+	if p.CustomLLMProvider != "localjev" || p.Model != "localjev/gpt-mini" || p.PromptTokens != 700 || math.Abs(p.ResponseCost-want) > 1e-12 {
+		t.Errorf("logged %s %s tokens %d cost %v, want %v", p.CustomLLMProvider, p.Model, p.PromptTokens, p.ResponseCost, want)
+	}
+}
+
+// A chat call's error is the LocalJev call's, as its deployment answered it; an answer that stays
+// unreadable is a 500.
+func TestSystemOneLocalJevErrors(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		reply  scriptedReply
+		status int
+		class  string
+	}{
+		"rate limit": {scriptedReply{429, `{"error":{"message":"slow down","type":"rate_limit_error"}}`}, 429, "RateLimitError"},
+		"unreadable": {scriptedReply{200, openAIChat("no idea", 1, 1)}, 500, "InternalServerError"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			up := &scripted{replies: []scriptedReply{tc.reply}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			settings := router.DefaultSettings()
+			settings.NumRetries = 0
+			e := systemOneEnv(t, srv, settings,
+				llm.Deployment{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: "/v1"},
+				llm.Deployment{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini"})
+			_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev-local","state":"x","questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+			status, msg, _, _ := hook.Describe(err)
+			svc, _ := errors.AsType[*hook.ServiceError](err)
+			if status != tc.status || svc == nil || svc.Class != tc.class {
+				t.Fatalf("error %d %q (%#v)", status, msg, err)
+			}
+			if name == "unreadable" && !strings.Contains(msg, "LocaljevException") {
+				t.Errorf("message %q", msg)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 {
+				t.Errorf("%d failures logged", len(e.rec.failures))
+			}
+		})
+	}
+}

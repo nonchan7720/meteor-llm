@@ -59,8 +59,13 @@ func OpenAIBody(err error) (int, map[string]any) {
 	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Param != "" {
 		e["param"] = he.Param
 	}
-	if se, ok := errors.AsType[*hook.ServiceError](err); ok && se.Param != "" {
-		e["param"] = se.Param
+	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
+		if se.Param != "" {
+			e["param"] = se.Param
+		}
+		if se.Type != "" {
+			e["type"] = se.Type
+		}
 	}
 	if pe, ok := errors.AsType[*hook.ProxyError](err); ok {
 		if pe.Type != "" {

@@ -15,6 +15,8 @@ import (
 const (
 	defaultOpenAIBase    = "https://api.openai.com/v1"
 	defaultAnthropicBase = "https://api.anthropic.com"
+	// defaultTypeSafeBase is TYPESAFE_API_BASE's default (TypeSafeDecisionsConfig).
+	defaultTypeSafeBase = "https://api.typesafe.ai"
 	// DefaultAnthropicVersion is sent when the client does not name a version.
 	DefaultAnthropicVersion = "2023-06-01"
 )
@@ -98,7 +100,10 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		}
 	} else {
 		setAuth(httpReq.Header, req.Deployment)
-		setExtraHeaders(httpReq.Header, req.Deployment)
+		if req.Deployment.Provider != llm.ProviderTypeSafe {
+			// a System One call carries its extra headers itself: the body's, else the deployment's
+			setExtraHeaders(httpReq.Header, req.Deployment)
+		}
 	}
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
@@ -139,7 +144,7 @@ func setAuth(h http.Header, d llm.Deployment) {
 }
 
 // URL is where path of the deployment's API is. An Anthropic api_base may end with /v1 or
-// /v1/messages, as LiteLLM accepts.
+// /v1/messages, and a TypeSafe one with /v1, as LiteLLM accepts.
 func URL(d llm.Deployment, path, query string) string {
 	base := strings.TrimRight(d.APIBase, "/")
 	switch d.Provider {
@@ -148,6 +153,12 @@ func URL(d llm.Deployment, path, query string) string {
 			base = defaultAnthropicBase
 		}
 		base = strings.TrimSuffix(base, "/v1/messages")
+		base = strings.TrimSuffix(base, "/v1")
+	case llm.ProviderTypeSafe:
+		// get_complete_url: the base with or without /v1, then /v1/systemone
+		if base == "" {
+			base = defaultTypeSafeBase
+		}
 		base = strings.TrimSuffix(base, "/v1")
 	default:
 		if base == "" {

@@ -94,6 +94,7 @@ var providerRows = map[string][]string{
 	"anthropic": {"anthropic"},
 	"bedrock":   {"bedrock", "bedrock_converse"},
 	"azure":     {"azure"},
+	"typesafe":  {"typesafe"},
 }
 
 // Lookup is the row that prices a model of the provider: the first of the names (with or without

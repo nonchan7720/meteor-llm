@@ -16,7 +16,8 @@ import (
 // maxProxyBody is the largest request body the proxy accepts (images included).
 const maxProxyBody = 64 << 20
 
-// LLMProxy serves the OpenAI Responses and Chat Completions APIs and the Anthropic Messages API.
+// LLMProxy serves the OpenAI Responses and Chat Completions APIs, the Anthropic Messages API and
+// TypeSafe's System One API.
 type LLMProxy struct {
 	auth    *auth.Authenticator
 	service *proxy.Proxy
@@ -34,6 +35,7 @@ func (h *LLMProxy) Register(mux *http.ServeMux) {
 	for _, prefix := range []string{"/v1", ""} {
 		mux.HandleFunc("POST "+prefix+"/responses", h.create(hook.CallTypeResponses, apierror.WriteOpenAI))
 		mux.HandleFunc("POST "+prefix+"/chat/completions", h.create(hook.CallTypeCompletion, apierror.WriteOpenAI))
+		mux.HandleFunc("POST "+prefix+"/systemone", h.create(hook.CallTypeSystemOne, apierror.WriteOpenAI))
 		mux.HandleFunc("GET "+prefix+"/responses/{id}", h.op(hook.CallTypeGetResponses, ""))
 		mux.HandleFunc("DELETE "+prefix+"/responses/{id}", h.op(hook.CallTypeDeleteResponses, ""))
 		mux.HandleFunc("POST "+prefix+"/responses/{id}/cancel", h.op(hook.CallTypeCancelResponses, "/cancel"))

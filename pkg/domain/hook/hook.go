@@ -32,6 +32,8 @@ const (
 	CallTypeAnthropicMessages CallType = "anthropic_messages"
 	// CallTypeAnthropicCountTokens is POST /v1/messages/count_tokens.
 	CallTypeAnthropicCountTokens CallType = "anthropic_count_tokens"
+	// CallTypeSystemOne is POST /v1/systemone: TypeSafe's System One (Jev) decisions.
+	CallTypeSystemOne CallType = "asystemone"
 )
 
 // UserAPIKeyAuth is what authentication resolved about the caller (LiteLLM's UserAPIKeyAuth).

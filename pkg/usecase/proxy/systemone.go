@@ -1,0 +1,228 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// decisionsProviders are the providers LiteLLM's Decisions calls reach (get_provider_decisions_config),
+// which its refusal of any other deployment lists.
+const decisionsProviders = "openai, openrouter, gemini, azure, azure_ai, ollama, ollama_chat, perplexity, typesafe, " +
+	"parallel_ai, nace, strands_decider, laya, bespoke, empiriolabs, eu_jev, cloudflare, fireworks_ai, databricks, " +
+	"litellm_proxy, hosted_vllm, lm_studio, vercel_ai_gateway"
+
+// deploymentOnlyFields are the request fields only a deployment may set, which LiteLLM's System One
+// route drops from the client's body (and from its fallbacks).
+var deploymentOnlyFields = []string{"model_info", "use_litellm_proxy"}
+
+// systemOne is what a System One call (POST /v1/systemone, LiteLLM's asystemone) carries through
+// the proxy: the client's body, the request prepared for the deployment last tried, and its answer.
+type systemOne struct {
+	body *decisions.Body
+	// call is the request prepared for the deployment last tried
+	call *decisions.Call
+	// silent: the body was refused before routing, which LiteLLM's route does without a log
+	silent bool
+	// unprepared: the call failed while LiteLLM prepared it for the deployment (prepare_call), before
+	// it named the deployment: it is logged with the model group alone. provider is the provider its
+	// error names (none for a body asking for the Decisions API).
+	unprepared bool
+	provider   string
+}
+
+// parseSystemOne reads a System One body, which parse decoded: the fields only a deployment sets
+// are dropped, and it is checked as LiteLLM's route checks it before it routes the call. There is
+// no stream: a stream asked for is answered with the response.
+func (c *call) parseSystemOne() error {
+	dropDeploymentFields(c.req.Body)
+	b, err := decisions.ParseBody(c.in.Body)
+	if err == nil {
+		err = b.CheckBeforeRouting()
+	}
+	if err != nil {
+		c.sys.silent = true
+		return err
+	}
+	c.sys.body = b
+	return nil
+}
+
+// dropDeploymentFields drops the fields only a deployment sets from body and its fallbacks.
+func dropDeploymentFields(body map[string]any) {
+	for _, k := range deploymentOnlyFields {
+		delete(body, k)
+	}
+	fallbacks, _ := body["fallbacks"].([]any)
+	for _, f := range fallbacks {
+		if m, ok := f.(map[string]any); ok {
+			for _, k := range deploymentOnlyFields {
+				delete(m, k)
+			}
+		}
+	}
+	if o, ok := body["router_settings_override"].(map[string]any); ok {
+		dropDeploymentFields(o)
+	}
+}
+
+// useSystemOne prepares the call for d as LiteLLM's prepare_call does: a body asking for the
+// Decisions API is refused, then a deployment of a provider with no System One API, then what the
+// provider cannot take (unless the call drops it).
+func (c *call) useSystemOne(d llm.Deployment) error {
+	c.sys.call, c.sys.unprepared = nil, false
+	c.answeredModel, c.billStamped, c.upstreamCost = "", false, nil
+	unprepared := func(provider llm.Provider, err error) error {
+		c.sys.unprepared, c.sys.provider = true, string(provider)
+		return err
+	}
+	if _, ok := c.req.Body["input"]; ok {
+		return unprepared("", &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError",
+			Detail: "Requests with 'input' go through litellm.decisions"})
+	}
+	if d.API(hook.CallTypeSystemOne) == "" {
+		return unprepared(d.Provider, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError",
+			Detail: fmt.Sprintf("Unknown Decisions provider '%s'. Supported providers: %s", d.Provider, decisionsProviders)})
+	}
+	c.deployment = d
+	extra, err := c.systemOneExtraHeaders(d)
+	if err != nil {
+		return err
+	}
+	req, err := c.sys.body.Validate(decisions.Options{
+		Deployment: decisions.Deployment{
+			Model:                string(d.Provider) + "/" + d.UpstreamModel,
+			UpstreamModel:        d.UpstreamModel,
+			Provider:             string(d.Provider),
+			Mode:                 d.ModelInfo.Mode,
+			SupportsBoxQuestions: d.ModelInfo.SupportsBoxQuestions,
+			SupportsAudioInput:   d.ModelInfo.SupportsAudioInput,
+			SupportsVideoInput:   d.ModelInfo.SupportsVideoInput,
+		},
+		ExtraHeaders:  extra,
+		ClientHeaders: c.in.Header,
+		DropParams:    c.dropsParams(),
+	})
+	if err != nil {
+		return unprepared(d.Provider, err)
+	}
+	if d.Provider == llm.ProviderTypeSafe && d.APIKey == "" {
+		return unprepared(d.Provider, &hook.HTTPError{StatusCode: http.StatusUnauthorized, Class: "AuthenticationError",
+			Detail: fmt.Sprintf("Missing API key for Decisions provider '%s'", d.Provider)})
+	}
+	call, err := req.Prepare()
+	if err != nil {
+		return unprepared(d.Provider, err)
+	}
+	c.sys.call = call
+	return nil
+}
+
+// systemOneExtraHeaders is the extra_headers the call carries: the body's when it has the member,
+// whatever its value, else the deployment's, as LiteLLM's router lays the call's parameters over
+// the deployment's.
+func (c *call) systemOneExtraHeaders(d llm.Deployment) (any, error) {
+	if v, ok := c.req.Body["extra_headers"]; ok {
+		return v, nil
+	}
+	if len(d.ExtraHeaders) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(d.ExtraHeaders)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
+}
+
+// systemOneHeaders are the headers a System One call is sent with: its extra headers and the
+// client's danger-zone ones (the gateway adds the deployment's credential and the content type,
+// as RequestHeaders does).
+func (c *call) systemOneHeaders() http.Header {
+	h := http.Header{}
+	for _, x := range c.sys.call.Headers() {
+		h.Set(x.Name, x.Value)
+	}
+	return h
+}
+
+// readSystemOne reads the provider's answer to the call, normalized as LiteLLM answers the client:
+// an answer it cannot read fails the attempt, for the router to retry.
+func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*llm.UpstreamResponse, error) {
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	c.completionStart = time.Now()
+	c.endpoint = resp.URL
+	if err != nil {
+		return nil, unreachable(ctx, c.deployment.Provider, err)
+	}
+	parsed, err := c.sys.call.ParseResponse(raw)
+	if err != nil {
+		status, message, _, _ := hook.Describe(err)
+		return nil, &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: status,
+			Class: "InternalServerError", Message: message, Type: exceptionType(status)}
+	}
+	// the client gets the answer LiteLLM gives (ORJSONResponse), none of the provider's headers
+	return &llm.UpstreamResponse{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(parsed.Body)),
+		URL:        resp.URL,
+	}, nil
+}
+
+// systemOneLog makes p the log of a System One call as LiteLLM writes it: the call's fields as its
+// one message, no model parameters, and a call that failed before it was prepared for a deployment
+// with its model group alone.
+func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
+	p.ModelParameters = map[string]any{}
+	switch {
+	case c.unreadable:
+		// the route could not read the body: the log has none of it
+		p.Metadata.RequesterMetadata = nil
+	case c.unknownModel:
+		// refused by the router, before asystemone logs what the call asks
+		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+	case c.sys.body != nil:
+		p.Messages = []any{map[string]any{"role": "user", "content": c.sys.body.LogContent()}}
+	}
+	if _, ok := c.response["usage"].(map[string]any); !ok && p.Status == callback.StatusSuccess {
+		// an answer without usage: LiteLLM neither prices nor counts it
+		p.CostBreakdown, p.Metadata.UsageObject = nil, map[string]any{}
+	}
+	if !c.sys.unprepared || p.Status != callback.StatusFailure {
+		return
+	}
+	p.Model, p.ModelID, p.ModelGroup, p.APIBase = c.req.Model, "", "", ""
+	p.CustomLLMProvider = callback.OptionalString("")
+	p.HiddenParams.ModelID, p.HiddenParams.APIBase = "", callback.OptionalString("")
+	p.HiddenParams.LiteLLMModelName = callback.OptionalString("")
+	if p.ErrorInformation != nil {
+		p.ErrorInformation.LLMProvider = new(c.sys.provider)
+	}
+}
+
+// exceptionType is the type of the exception LiteLLM maps a provider's status to, as its proxy
+// answers it.
+func exceptionType(status int) string {
+	switch {
+	case status == http.StatusUnauthorized:
+		return "authentication_error"
+	case status == http.StatusForbidden:
+		return "permission_error"
+	case status == http.StatusTooManyRequests:
+		return "throttling_error"
+	case status >= http.StatusInternalServerError:
+		return "internal_server_error"
+	}
+	return "invalid_request_error"
+}

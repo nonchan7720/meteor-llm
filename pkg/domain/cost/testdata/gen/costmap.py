@@ -11,7 +11,7 @@ import sys
 
 import litellm
 
-PROVIDERS = {"openai", "anthropic", "bedrock", "bedrock_converse", "azure"}
+PROVIDERS = {"openai", "anthropic", "bedrock", "bedrock_converse", "azure", "typesafe"}
 # the token meters package cost prices, as the flat keys of the cost map spell them
 PRICE_PREFIXES = (
     "input_cost_per_token",

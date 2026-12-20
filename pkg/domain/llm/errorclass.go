@@ -43,6 +43,15 @@ func ProviderErrorClass(p Provider, status int, body string) string {
 	switch p {
 	case ProviderAzure:
 		return azureErrorClass(status, body, lower)
+	case ProviderTypeSafe:
+		// exception_type's mapping by status, which maps 422 as a bad request and 529 to no class of
+		// its own
+		switch status {
+		case http.StatusUnprocessableEntity:
+			return "BadRequestError"
+		case 529:
+			return "APIError"
+		}
 	case ProviderAnthropic:
 		switch {
 		case strings.Contains(body, "prompt is too long"), strings.Contains(body, "prompt: length"), contextWindowExceeded(lower):
