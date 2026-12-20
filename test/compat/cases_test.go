@@ -93,7 +93,8 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	for _, r := range p.upstream.requests() {
 		h := map[string]any{}
 		for _, k := range upstreamHeaders {
-			if v := r.Header.Get(k); v != "" {
+			// a header sent on several lines shows each of them
+			if v := strings.Join(r.Header.Values(k), " | "); v != "" {
 				if k == "content-type" {
 					v, _, _ = strings.Cut(v, ";")
 				}

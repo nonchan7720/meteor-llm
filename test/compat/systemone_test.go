@@ -134,6 +134,16 @@ func TestSystemOne(t *testing.T) {
 			logs:    1,
 		},
 		{
+			// an extra header and a client's danger-zone one whose names differ in case alone are both sent:
+			// the extra one opts in to the assets
+			name: "headers-differing-in-case",
+			req: clientRequest{Path: "/v1/systemone", Header: map[string]string{"typesafe-danger-zone-images": "false"},
+				Body: systemOne("jev", `,"extra_headers":{"Typesafe-Danger-Zone-Images":"true"},`+
+					`"assets":{"photo":{"type":"image","format":"png","data_base64":"iVBORw0KGgo="}}`)},
+			replies: []reply{jsonReply(jevAnswer)},
+			logs:    1,
+		},
+		{
 			// what the deployment drops; a question the provider cannot answer leaves the others
 			name:    "drop-params",
 			req:     clientRequest{Path: "/v1/systemone", Body: systemOne("jev-drop", `,"images":["data:image/png;base64,iVBORw0KGgo="]`)},
@@ -209,6 +219,14 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 			logs:    1,
 		})
 	}
+	// a fallback's parameters are laid over the call its group is sent
+	cases = append(cases, compatCase{
+		name: "fallback-params",
+		req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev-error",
+			`,"fallbacks":[{"model":"jev","state":"a new state","extra_headers":{"x-hop":"jev"}}]`)},
+		replies: []reply{errorReply(http.StatusBadRequest, detail("invalid_request_error", "bad"), nil), jsonReply(jevAnswer)},
+		logs:    1,
+	})
 	for name, body := range map[string]string{
 		"not-json": "not json", "no-confidence": jevAnswerNoConfidence, "bad-shape": jevAnswerBadShape,
 	} {
