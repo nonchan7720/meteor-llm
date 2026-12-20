@@ -29,6 +29,7 @@ model_list:
 
 - `api_base` は末尾の `/v1` があってもなくても構いません。どちらも `{api_base}/v1/systemone` に送ります。
 - キーは `Authorization: Bearer <api_key>` で送ります。キーのないデプロイメントへの呼び出しは 401 `AuthenticationError` です。
+- `api_base` が `http://`（TLS なし）でも、LiteLLM と同じく受け付けてキーを送ります。社内の中継などを挟む場合を除き、`https://` を使ってください。
 - `typesafe` のデプロイメントが受けるのは System One の呼び出しだけです。Responses API・Messages API・Chat Completions API の呼び出しは 400 です。
 - 逆に、System One の呼び出しを `typesafe` 以外のデプロイメントに送ると、LiteLLM と同じく 400 `"Unknown Decisions provider '<プロバイダー>'"` です。
 - リトライ・フォールバック・クールダウンは、ほかの呼び出しと同じルーターの設定に従います（[ルーター](router.md)）。
@@ -131,6 +132,13 @@ TypeSafe のエラーは、LiteLLM と同じく状態コードから例外クラ
 | 500 / 502 / 503 | `InternalServerError` / `BadGatewayError` / `ServiceUnavailableError` | `internal_server_error` | する |
 | 529 | 529 `APIError` | `internal_server_error` | する |
 
+## ガードレールとフック
+
+System One の呼び出しも、ほかの呼び出しと同じくフック（pre_call・during_call・post_call）とガードレールを通ります。pre_call のフックが書き換えたボディは、そのまま送ります。
+
+- ガードレールが検査するのは、LiteLLM と同じく `messages` だけです。System One のリクエストには `messages` がないので、`state`・`questions`・答えの `answers` は、入力・出力のどちらのガードレールにも検査されません。マスキングもされません。
+- `state` に検査が必要な内容が入る場合は、pre_call のフックで検査するか、呼び出す側で取り除いてください。
+
 ## コスト
 
 LiteLLM のコストマップの `typesafe/jev-*` の行で計算します（入力 1 トークン 4.2e-08 USD、出力 0）。
@@ -197,7 +205,7 @@ router_settings:
 - `usage` は、すべての chat の呼び出し（聞き直しも含む）のトークンの合計です。答えを読めずにルーターがリトライした試行の chat も含みます。
 - コストは、それぞれの chat の呼び出しを、答えたデプロイメントの価格と値引き・上乗せ（`cost_discount_config`・`cost_margin_config`）で計算したものの合計です。LocalJev のデプロイメント自身の価格や値引き・上乗せは使いません。予算とキーの使用量にも、この合計を 1 回だけ数えます。
 - 中の chat の呼び出しは、ガードレール・フック・応答キャッシュを通りません。外側の System One の呼び出しのフックは動きます（during_call のガードレールとモデレーションのフックは chat が答えている間に動き、拒否すると chat を取り消します）。
-- 失敗した呼び出しは、ほかの呼び出しと同じく請求しません。中の chat がそれまでに使ったトークンも数えません。
+- 最後まで失敗した呼び出しでも、中の chat がそれまでに使った分は上流に請求されています。そのため、その分のコストを予算とキーの使用量に数えます。ログは、ほかの失敗と同じくコストなしです。
 
 ### エラー
 
