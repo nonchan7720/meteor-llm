@@ -72,6 +72,9 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 					w, _ := json.Marshal(want["log"])
 					g, _ := json.Marshal(got["log"])
 					t.Logf("%s\nlitellm log %s\nmeteor  log %s", st.name, w, g)
+					w, _ = json.Marshal(want["body"])
+					g, _ = json.Marshal(got["body"])
+					t.Logf("litellm body %s\nmeteor  body %s", w, g)
 				}
 				diffs := allowed(diffJSON("$", want, got), st.allow)
 				diffs = allowedKnown(t.Name(), diffs)

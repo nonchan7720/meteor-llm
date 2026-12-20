@@ -78,12 +78,17 @@ func newCacheEnv(t *testing.T, share float64) *cacheEnv {
 
 func (e *cacheEnv) call(t *testing.T, keyHash, body string, header http.Header) *httptest.ResponseRecorder {
 	t.Helper()
+	return e.callAs(t, hook.CallTypeResponses, "/v1/responses", keyHash, body, header)
+}
+
+func (e *cacheEnv) callAs(t *testing.T, ct hook.CallType, route, keyHash, body string, header http.Header) *httptest.ResponseRecorder {
+	t.Helper()
 	w := httptest.NewRecorder()
 	if header == nil {
 		header = http.Header{}
 	}
 	err := e.svc.Create(context.Background(), proxy.CallInput{
-		CallType: hook.CallTypeResponses, Route: "/v1/responses", Body: []byte(body), Header: header,
+		CallType: ct, Route: route, Body: []byte(body), Header: header,
 		Auth: hook.UserAPIKeyAuth{APIKeyHash: keyHash},
 	}, w)
 	if err != nil {
@@ -138,7 +143,7 @@ func TestResponseCacheHit(t *testing.T) {
 	if len(logs) != 3 {
 		t.Fatalf("logged %d calls, want 3", len(logs))
 	}
-	m, h := logs[0].Payload, logs[1].Payload
+	h, m := hitAndMiss(t, logs)
 	if m.CacheHit != nil && *m.CacheHit || h.CacheHit == nil || !*h.CacheHit {
 		t.Errorf("cache_hit: miss %v, hit %v", m.CacheHit, h.CacheHit)
 	}
@@ -153,6 +158,26 @@ func TestResponseCacheHit(t *testing.T) {
 	}
 }
 
+// hitAndMiss are the first logged hit and miss: the logs of calls a test made one after the other
+// may come in either order.
+func hitAndMiss(t *testing.T, logs []*callback.LogEvent) (hit, miss *callback.StandardLoggingPayload) {
+	t.Helper()
+	for _, l := range logs {
+		switch p := l.Payload; {
+		case p.CacheHit != nil && *p.CacheHit:
+			if hit == nil {
+				hit = p
+			}
+		case miss == nil:
+			miss = p
+		}
+	}
+	if hit == nil || miss == nil {
+		t.Fatalf("logged no hit or no miss: %d logs", len(logs))
+	}
+	return hit, miss
+}
+
 // A hit can be charged the price it would have cost, though no provider was paid.
 func TestResponseCacheHitCharged(t *testing.T) {
 	t.Parallel()
@@ -164,7 +189,7 @@ func TestResponseCacheHitCharged(t *testing.T) {
 		t.Errorf("hit x-litellm-response-cost = %q, want the miss's %q", got, want)
 	}
 	e.flush(t)
-	h := e.rec.successes[1].Payload
+	h, _ := hitAndMiss(t, e.rec.successes)
 	if h.ResponseCost == 0 || h.ResponseCost != h.SavedCacheCost {
 		t.Errorf("hit response_cost %v, saved_cache_cost %v: want both the price", h.ResponseCost, h.SavedCacheCost)
 	}
@@ -187,5 +212,46 @@ func TestResponseCacheControls(t *testing.T) {
 	e.store.mu.Unlock()
 	if n != 1 {
 		t.Errorf("stored %d entries, want 1", n)
+	}
+}
+
+// A stream that ended well is stored, and replayed as a stream to the next call.
+func TestResponseCacheStream(t *testing.T) {
+	t.Parallel()
+	e := newCacheEnv(t, 0)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	body := `{"model":"claude","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	miss := e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", body, nil)
+	e.store.wait(t, 1)
+	hit := e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", body, nil)
+	if n := e.upstreamCalls(); n != 1 {
+		t.Fatalf("upstream calls = %d, want 1", n)
+	}
+	// the replay names the model the client asked for in message_start, as LiteLLM's restamps it
+	want := strings.Replace(miss.Body.String(), `"output_tokens":1}}}`, `"output_tokens":1},"model":"claude"}}`, 1)
+	if hit.Body.String() != want {
+		t.Errorf("hit stream %q, want %q", hit.Body, want)
+	}
+	if hit.Header().Get("Content-Type") != "text/event-stream" || hit.Header().Get("x-litellm-cache-key") == "" {
+		t.Errorf("hit headers %v", hit.Header())
+	}
+	// a stream and a call that is not one are different entries
+	e.gw.reply = reply(200, "application/json", `{"id":"msg_2","type":"message","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", strings.Replace(body, `"stream":true,`, "", 1), nil)
+	if n := e.upstreamCalls(); n != 2 {
+		t.Errorf("upstream calls after a call that is not a stream = %d, want 2", n)
+	}
+	e.flush(t)
+	hits := 0
+	for _, l := range e.rec.successes {
+		if h := l.Payload; h.CacheHit != nil && *h.CacheHit {
+			hits++
+			if !bool(h.Stream) || h.CacheKey != nil {
+				t.Errorf("hit log: stream %v cache_key %v", h.Stream, h.CacheKey)
+			}
+		}
+	}
+	if hits != 1 {
+		t.Errorf("logged %d hits, want 1", hits)
 	}
 }

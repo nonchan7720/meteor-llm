@@ -76,6 +76,7 @@ pre-call のガードレールやフックがボディを書き換えたとき�
 - ログ:
   - `cache_hit: true`、`response_cost: 0`、`saved_cache_cost`（プロバイダが答えていたらかかった額）を記録します。
   - `cache_key` は、ストリームと Messages API では LiteLLM と同じく `null` です。
+  - Chat Completions と Responses API のストリームでない呼び出しでは、`hidden_params.litellm_model_name` はプロバイダの接頭辞のないモデル名です（LiteLLM と同じ）。
   - `id` は `<応答の ID>_cache_hit<時刻>` です。
   - `model_parameters` は空です。
 - 予算の集計（`spend`）は増えません。
@@ -96,7 +97,18 @@ general_settings:
 
 ## ストリーム
 
-`stream: true` の呼び出しは、まだキャッシュを読みも保存もしません。
+`stream: true` の呼び出しも、LiteLLM と同じくキャッシュします（`pkg/domain/cachereplay`。期待値は LiteLLM 自身から作成）。キーには `stream` が入るので、ストリームとそうでない呼び出しは別のエントリです。
+
+- 保存するのは、最後まで正常に流れたストリームだけです。
+  - Chat Completions と Responses API は、ストリームを組み立てた応答を保存します。
+  - Messages API は、プロバイダが送ったイベントをそのまま保存します。
+- ヒットしたときは、LiteLLM と同じ形のストリームで返します。
+  - Chat Completions は単語ごとのチャンクで返し、`stream_options.include_usage` があれば usage のチャンクも付けます。プロキシはどのストリームにも usage を求めるので、`include_usage` の有無は同じエントリになります。
+  - Responses API は、`response.created` から `response.completed` までのイベントを組み立て直し、テキストを 5 文字ずつの delta で返します。
+  - Messages API は保存したイベントを返します。`message_start` のモデル名だけクライアントが指定したものに替え、出力が出るまでの ping を先に送ります。
+- ヘッダは `x-litellm-response-cost: 0.0` とストリームの内訳（すべて `0.0`）、`x-litellm-cache-key` です。
+- イベントの中の `usage.cost` には、LiteLLM と同じくプロバイダが答えていたらかかった額が入ります。
+- post-call のガードレールは、プロバイダのストリームと同じく組み立てた応答を確かめ、ブロックするとその応答を返します。
 
 ## 対応していないもの
 

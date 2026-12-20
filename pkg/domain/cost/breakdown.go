@@ -1,6 +1,7 @@
 package cost
 
 import (
+	"encoding/json"
 	"math"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -27,6 +28,31 @@ type Breakdown struct {
 	MarginPercent     float64  `json:"margin_percent"`
 	MarginFixedAmount float64  `json:"margin_fixed_amount"`
 	MarginTotalAmount float64  `json:"margin_total_amount"`
+	// Unadjusted leaves the discount and the margin out, as LiteLLM logs a breakdown its
+	// adjustments did not run on (a Responses API stream served from the cache).
+	Unadjusted bool `json:"-"`
+}
+
+// MarshalJSON writes the breakdown, without the discount and the margin when it is Unadjusted.
+func (b Breakdown) MarshalJSON() ([]byte, error) {
+	type plain Breakdown
+	if !b.Unadjusted {
+		return json.Marshal(plain(b))
+	}
+	return json.Marshal(struct {
+		TotalCost         float64  `json:"total_cost"`
+		ServiceTier       *string  `json:"service_tier"`
+		DataResidency     *string  `json:"data_residency"`
+		VertexLocation    *string  `json:"vertex_location"`
+		InputCost         float64  `json:"input_cost"`
+		OutputCost        float64  `json:"output_cost"`
+		ToolUsageCost     float64  `json:"tool_usage_cost"`
+		CacheReadCost     *float64 `json:"cache_read_cost,omitempty"`
+		CacheCreationCost *float64 `json:"cache_creation_cost,omitempty"`
+		ReasoningCost     *float64 `json:"reasoning_cost,omitempty"`
+		OriginalCost      float64  `json:"original_cost"`
+	}{b.TotalCost, b.ServiceTier, b.DataResidency, b.VertexLocation, b.InputCost, b.OutputCost, b.ToolUsageCost,
+		b.CacheReadCost, b.CacheCreationCost, b.ReasoningCost, b.OriginalCost})
 }
 
 // Breakdown is how LiteLLM logs the call's cost.

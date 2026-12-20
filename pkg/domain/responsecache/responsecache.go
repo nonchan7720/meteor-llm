@@ -201,12 +201,12 @@ func MessageCount(body map[string]any) int {
 }
 
 // Entry is a stored response: the time it was stored, and the response as the client got it
-// before the proxy's post-call hooks ran, or, for a stream, what the stream ended with.
+// before the proxy's post-call hooks ran. For a stream it is the response the stream assembled
+// (Chat Completions, the Responses API), or the events it sent as LiteLLM stores them
+// ({"litellm_cached_anthropic_sse_events": [...]}, the Messages API).
 type Entry struct {
 	Timestamp float64         `json:"timestamp"`
 	Response  json.RawMessage `json:"response"`
-	// Events are the events of a Messages API stream, which a hit replays as they were sent.
-	Events []string `json:"events,omitempty"`
 }
 
 // NewEntry is the entry of a response stored at t.

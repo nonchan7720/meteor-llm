@@ -158,6 +158,9 @@ type hop struct {
 	chat []any
 	// reported is set once the attempt that opened the stream logged its failure
 	reported bool
+	// frames are the frames of a Messages API stream as the provider sent them, which the response
+	// cache keeps
+	frames []string
 }
 
 // open starts the stream of resp, the attempt at.
@@ -215,6 +218,9 @@ func (h *hop) pass(ev sse.Event) error {
 		return errCut
 	}
 	h.assembler.Add(data)
+	if h.cs.c.cache.store && h.ct() == hook.CallTypeAnthropicMessages {
+		h.frames = append(h.frames, string(raw))
+	}
 	if h.failure == nil {
 		h.failure = h.inBandFailure(data)
 	}
@@ -830,6 +836,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
+		c.storeStream(ctx, h.frames)
 		c.log(ctx, nil)
 		return nil
 	}

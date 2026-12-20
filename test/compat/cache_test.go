@@ -45,6 +45,17 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/messages", messages, 1, jsonReply(anthropicText)),
 			cachedAs(keyAlice, "/v1/messages", messages, 1),
 		}},
+		{name: "stream", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1, streamReply(openAIStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"stream_options":{"include_usage":true},"cache":{"use-cache":true}}`, 1, streamReply(openAIChatStream)),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"stream_options":{"include_usage":true},"cache":{"use-cache":true}}`, 1),
+			// the proxy asks for the usage of every stream: one without include_usage has the same key
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
+		}},
 		{name: "controls", steps: []keyStep{
 			alice,
 			// not asked for: neither looked up nor stored (default_off)

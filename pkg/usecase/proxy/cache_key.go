@@ -12,10 +12,6 @@ import (
 // that is not cached. LiteLLM keys the request its pre-call hooks leave: a body they changed is
 // keyed as it is now, its fields in Go's order rather than the client's.
 func (c *call) requestCacheKey() (string, bool) {
-	if c.req.Stream {
-		// a stream is replayed once the replay is ported
-		return "", false
-	}
 	body := c.in.Body
 	if c.bodyChanged() {
 		changed, err := json.Marshal(c.req.Body)

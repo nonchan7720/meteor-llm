@@ -9,12 +9,15 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
 // WithResponseCache serves a call from store when it was answered before, and stores the answers,
@@ -79,14 +82,150 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	if err := json.Unmarshal(raw, &e); err != nil || !e.Fresh(time.Now(), controls.MaxAge) {
 		return false, nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(e.Response))
-	dec.UseNumber()
-	var body map[string]any
-	if err := dec.Decode(&body); err != nil || !hasOutput(c.in.CallType, body) {
+	if c.req.Stream {
+		events, body, ok := c.replay(e.Response)
+		if !ok {
+			return false, nil
+		}
+		c.cache.hit, c.cache.store = true, false
+		return true, c.serveCachedStream(ctx, w, body, events)
+	}
+	body, ok := decodeBody(e.Response)
+	if !ok || !hasOutput(c.in.CallType, body) {
 		return false, nil
 	}
 	c.cache.hit, c.cache.store = true, false
 	return true, c.serveCached(ctx, w, body, e.Response)
+}
+
+func decodeBody(raw []byte) (map[string]any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var body map[string]any
+	if err := dec.Decode(&body); err != nil || body == nil {
+		return nil, false
+	}
+	return body, true
+}
+
+// replay is the stream a stored response is replayed as, as LiteLLM streams a hit
+// (pkg/domain/cachereplay), and the response it carries; false for one that has no output.
+func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
+	var body map[string]any
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		events, err := cachereplay.Messages(stored, c.req.Model)
+		if err != nil {
+			return nil, nil, false
+		}
+		asm := apiformat.NewStreamAssembler(c.in.CallType)
+		for _, ev := range events {
+			asm.Add([]byte(ev.Data))
+		}
+		body = asm.Response()
+		return events, body, hasOutput(c.in.CallType, body)
+	}
+	body, ok := decodeBody(stored)
+	if !ok || !hasOutput(c.in.CallType, body) {
+		return nil, nil, false
+	}
+	// the usage the stream carries is priced as LiteLLM prices a replay's: what the provider would
+	// have billed
+	c.response = body
+	var price *float64
+	if full, ok := c.fullPrice(); ok {
+		price = &full
+	}
+	var events []sse.Event
+	var err error
+	if c.in.CallType == hook.CallTypeCompletion {
+		opts, _ := c.req.Body["stream_options"].(map[string]any)
+		events, err = cachereplay.Chat(stored, cachereplay.ChatOptions{
+			Model: c.req.Model, IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
+		})
+	} else {
+		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.req.Model, Cost: price})
+	}
+	if err != nil {
+		c.response = nil
+		return nil, nil, false
+	}
+	return events, body, true
+}
+
+// serveCachedStream answers a streamed call with the replay of a stored response, which the
+// post-call guardrails check as they check a provider's stream.
+func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]any, events []sse.Event) error {
+	c.completionStart = time.Now()
+	c.response, c.whole = body, true
+	cs := c.newClientStream(w)
+	if err := cs.guard(ctx); err != nil {
+		return c.blockOr(ctx, w, err)
+	}
+	h := w.Header()
+	setHeaders(h, cost.StreamHeaders())
+	h.Set("content-type", "text/event-stream")
+	// what the hit costs is known before it streams (0 unless a hit is charged)
+	h.Set("x-litellm-response-cost", "0.0")
+	if priced, ok := c.cost(); ok && priced.Cost != 0 {
+		h.Set("x-litellm-response-cost", pytext.FloatRepr(priced.Cost))
+	}
+	h.Set("x-litellm-cache-key", c.cache.key)
+	h.Set("x-litellm-attempted-retries", "0")
+	h.Set("x-litellm-attempted-fallbacks", "0")
+	c.writeHeader(ctx, w, nil, nil, http.StatusOK)
+	for _, ev := range c.keepalivesFirst(events) {
+		if _, err := w.Write(ev.Raw); err != nil {
+			break
+		}
+	}
+	w.Flush()
+	c.log(ctx, nil)
+	return nil
+}
+
+// keepalivesFirst orders a replayed Messages API stream as LiteLLM's proxy sends it, frame by
+// frame: after the first frame, the frames are held until one has output, and a ping that comes
+// meanwhile goes out at once.
+func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
+	if c.in.CallType != hook.CallTypeAnthropicMessages || len(events) == 0 {
+		return events
+	}
+	out := []sse.Event{events[0]}
+	var held []sse.Event
+	var progress midstream.Progress
+	progress.See(c.in.CallType, []byte(events[0].Data))
+	for _, ev := range events[1:] {
+		progress.See(c.in.CallType, []byte(ev.Data))
+		switch {
+		case progress.Output():
+			out = append(append(out, held...), ev)
+			held = nil
+		case isPing([]byte(ev.Data)):
+			out = append(out, ev)
+		default:
+			held = append(held, ev)
+		}
+	}
+	return append(out, held...)
+}
+
+// storeStream keeps what a stream that ended well answered: the response it assembled, or the
+// frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
+func (c *call) storeStream(ctx context.Context, frames []string) {
+	if !c.cache.store || !hasOutput(c.in.CallType, c.response) {
+		return
+	}
+	var value []byte
+	var err error
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
+	} else {
+		value, err = json.Marshal(c.response)
+	}
+	if err != nil {
+		return
+	}
+	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), value))
 }
 
 // serveCached answers the call with a stored response, which the post-call hooks check as they
@@ -198,6 +337,14 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	// Completions or Responses hit, through response_metadata, with the model get_llm_provider
 	// leaves: without its provider
 	clear(p.ModelParameters)
+	if c.req.Stream {
+		// a replayed stream is logged as the stream wrapper logs it: the deployment's model, and on the
+		// Responses API a breakdown the discount and margin did not run on
+		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 {
+			p.CostBreakdown.Unadjusted = true
+		}
+		return
+	}
 	if c.in.CallType != hook.CallTypeAnthropicMessages && c.deployment.UpstreamModel != "" {
 		p.HiddenParams.LiteLLMModelName = callback.OptionalString(c.deployment.UpstreamModel)
 	}
