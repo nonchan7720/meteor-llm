@@ -180,7 +180,8 @@ model_list:
         questions_per_call: 16          # 1 回の chat で聞く問いの数（16）
         outcomes_per_call: 128          # 1 回の chat で聞く選択肢・段階の数。noul は 1 と数える（128）
         seed: false                     # リクエストから作った seed を送る（送らない）
-        chat_template_kwargs: {enable_thinking: false}   # chat_template_kwargs を送る（送らない）
+        # chat_template_kwargs: {enable_thinking: false}   # chat_template_kwargs を送る（送らない）。
+        #                                                   # vLLM などのローカルのモデル向け。OpenAI・Bedrock では書かない（知らないパラメータとして拒否されることがある）
   - model_name: jev-cloud               # TypeSafe の Jev
     litellm_params:
       model: typesafe/jev-latest
