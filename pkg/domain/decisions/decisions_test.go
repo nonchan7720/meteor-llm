@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions/localjev"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -48,6 +49,18 @@ func TestLocalJevStateAndQuestions(t *testing.T) {
 	}
 	if got, want := string(call.State()), `{"b":1.5,"a":"é"}`; got != want {
 		t.Errorf("state %s, want %s", got, want)
+	}
+	// a number too large for a float stays one, in JSON LocalJev reads
+	overflow, err := prepare(t, `{"model":"m","state":{"big":1e400,"small":-1e400,"list":[1E+999]},"questions":{
+		"a":{"type":"noul","instructions":"ok?"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(overflow.State()), `{"big":1e999,"small":-1e999,"list":[1e999]}`; got != want {
+		t.Errorf("state %s, want %s", got, want)
+	}
+	if msg, err := localjev.StateMessage(overflow.State()); err != nil || msg != "<document>\n"+`{"big":null,"small":null,"list":[null]}`+"\n</document>" {
+		t.Errorf("LocalJev's state message %q, %v; want JSON.stringify's nulls", msg, err)
 	}
 	got := call.Questions()
 	want := []struct{ name, typ, instructions, criteria string }{

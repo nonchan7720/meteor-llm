@@ -396,6 +396,17 @@ func pythonNonFinite(f float64) string {
 	return "-Infinity"
 }
 
+// jsonNonFinite writes an infinity as a JSON number that overflows a float to it; NaN as null.
+func jsonNonFinite(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "null"
+	case f > 0:
+		return "1e999"
+	}
+	return "-1e999"
+}
+
 var (
 	// pyDumps is Python's json.dumps(v): ", " and ": ", ASCII only.
 	pyDumps = style{itemSep: ", ", keySep: ": ", ascii: true, float: pytext.FloatRepr, nonFinite: pythonNonFinite}
@@ -403,6 +414,9 @@ var (
 	// separators=(",", ":"), allow_nan=False). An infinity is written as json.dumps would with
 	// allow_nan (httpx refuses it; see the package documentation).
 	httpxJSON = style{itemSep: ",", keySep: ":", float: pytext.FloatRepr, nonFinite: pythonNonFinite}
+	// stateJSON is httpxJSON with an infinity written as a number JSON can hold, too large for a
+	// float (a state comes from JSON, so it holds no NaN; one is written as null).
+	stateJSON = style{itemSep: ",", keySep: ":", float: pytext.FloatRepr, nonFinite: jsonNonFinite}
 	// orjsonStyle is how LiteLLM's proxy writes the response (ORJSONResponse): compact, UTF-8,
 	// floats in orjson's shortest form, an infinity or NaN as null.
 	orjsonStyle = style{itemSep: ",", keySep: ":", float: pytext.OrjsonFloat,
