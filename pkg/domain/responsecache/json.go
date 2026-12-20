@@ -315,12 +315,13 @@ func (d *decoder) hex4() (rune, error) {
 	if len(d.data)-d.i < 4 {
 		return 0, d.errorf("short \\u escape")
 	}
-	n, err := strconv.ParseUint(string(d.data[d.i:d.i+4]), 16, 32)
+	// four hex digits: at most 0xffff, which a uint16 holds
+	n, err := strconv.ParseUint(string(d.data[d.i:d.i+4]), 16, 16)
 	if err != nil {
 		return 0, d.errorf("invalid \\u escape")
 	}
 	d.i += 4
-	return rune(n), nil
+	return rune(uint16(n)), nil
 }
 
 // number reads a JSON number: an int when it has neither a fraction nor an exponent, else a float.
