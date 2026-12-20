@@ -416,7 +416,51 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       azure_ad_token: ey-upstream-azure
       extra_headers:
         x-team: compat
-  # the router's groups: each case has its own, as a cooldown outlives the case
+  # TypeSafe's System One (Jev): each group that fails a call has its own, as a cooldown outlives the case
+  - model_name: jev
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+  - model_name: jev-v1
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}/v1
+      api_key: ts-upstream
+  - model_name: jev-images
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+      extra_headers:
+        typesafe-danger-zone-images: "true"
+  - model_name: jev-old
+    litellm_params:
+      model: typesafe/jev-1.13.0
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+      extra_headers:
+        typesafe-danger-zone-images: "true"
+  - model_name: jev-drop
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+      drop_params: true
+  - model_name: jev-error
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+    model_info:
+      cooldown_time: 0
+  - model_name: jev-retry
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+    model_info:
+      cooldown_time: 0
   - model_name: router-retry
     litellm_params:
       model: openai/gpt-upstream

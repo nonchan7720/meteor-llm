@@ -24,6 +24,15 @@ model_list:
       api_key: os.environ/AZURE_API_KEY      # または azure_ad_token / tenant_id・client_id・client_secret
       api_version: 2025-04-01-preview
       # messages_api: responses              # /v1/messages を Responses API へ送る（既定 chat_completions）
+  - model_name: jev
+    litellm_params:
+      model: typesafe/jev-latest             # TypeSafe の Jev → /v1/systemone だけを受ける（docs/systemone.md）
+      api_key: os.environ/TYPESAFE_API_KEY
+  - model_name: jev-local
+    litellm_params:
+      model: localjev/gpt-4o                 # LocalJev 方式: Jev の問いに model_list のグループ gpt-4o の chat で答える
+      localjev:                              # 省略時は LocalJev の既定（docs/systemone.md）
+        malformed_retries: 2
 
 router_settings:                             # 同じ model_name のデプロイメントへの振り分け（docs/router.md）
   # routing_strategy: least-busy             # 処理中の少ないデプロイメントへ（既定 simple-shuffle）

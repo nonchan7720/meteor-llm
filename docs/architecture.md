@@ -4,7 +4,7 @@
 
 | レイヤ | パッケージ | 内容 |
 | --- | --- | --- |
-| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限。フレームワークに依存しない |
+| domain | `pkg/domain/{hook,guardrail,callback,apiformat,llm,translate,apikey,cost,spend,decisions}` | フックとガードレール・コールバックの I/F、StandardLoggingPayload、API 形式の変換、デプロイメント、仮想キーとそのリポジトリ I/F、コスト計算、コストキーの集計と上限、System One の検証と応答の正規化（`decisions`）と LocalJev のエンジン（`decisions/localjev`）。フレームワークに依存しない |
 | usecase | `pkg/usecase/{proxy,applyguardrail,auth,keyadmin,costadmin}` | プロキシの処理の流れ、apply_guardrail、認証、キー管理、コスト上限の管理 |
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis / SQS / SNS / Kafka）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
