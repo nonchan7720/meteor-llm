@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -193,6 +194,9 @@ func (p *literalParser) str() (any, error) {
 		n, err := strconv.ParseUint(p.s[p.i:p.i+digits], 16, 32)
 		if err != nil {
 			return nil, p.errorf("a bad escape \\%c%s", e, p.s[p.i:p.i+digits])
+		}
+		if n > unicode.MaxRune {
+			return nil, p.errorf("an escape repr() does not write: \\%c%s", e, p.s[p.i:p.i+digits])
 		}
 		p.i += digits
 		b.WriteRune(rune(n))

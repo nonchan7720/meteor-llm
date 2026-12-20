@@ -34,7 +34,7 @@ func TestLiteral(t *testing.T) {
 // What is not a literal of these types is an error.
 func TestLiteralErrors(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"", "{", "{'a' 1}", "{'a': 1,,}", "'x", "[1] 2", "foo", "{1: 2}", "'\\q", "1_000"} {
+	for _, s := range []string{"", "{", "{'a' 1}", "{'a': 1,,}", "'x", "[1] 2", "foo", "{1: 2}", "'\\q", "1_000", "'\\U00110000'", "'\\Uffffffff'"} {
 		if v, err := pytext.Literal(s); err == nil {
 			t.Errorf("Literal(%q) = %#v, want an error", s, v)
 		}
