@@ -274,7 +274,7 @@ func (p *parser) hex() (rune, bool) {
 	if p.pos+4 > len(p.data) {
 		return 0, false
 	}
-	n, err := strconv.ParseUint(string(p.data[p.pos:p.pos+4]), 16, 32)
+	n, err := strconv.ParseUint(string(p.data[p.pos:p.pos+4]), 16, 16)
 	if err != nil {
 		return 0, false
 	}

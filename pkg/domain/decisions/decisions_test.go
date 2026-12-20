@@ -50,6 +50,15 @@ func TestLocalJevStateAndQuestions(t *testing.T) {
 	if got, want := string(call.State()), `{"b":1.5,"a":"é"}`; got != want {
 		t.Errorf("state %s, want %s", got, want)
 	}
+	// \u escapes up to \uffff, and surrogate pairs, read as the characters they name
+	escaped, err := prepare(t, `{"model":"m","state":"\uffff\u00e9\ud83d\ude00","questions":{
+		"a":{"type":"noul","instructions":"ok?"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(escaped.State()), "\"\uffffé😀\""; got != want {
+		t.Errorf("state %q, want %q", got, want)
+	}
 	// a number too large for a float stays one, in JSON LocalJev reads
 	overflow, err := prepare(t, `{"model":"m","state":{"big":1e400,"small":-1e400,"list":[1E+999]},"questions":{
 		"a":{"type":"noul","instructions":"ok?"}}}`, decisions.Options{Deployment: localJev})
