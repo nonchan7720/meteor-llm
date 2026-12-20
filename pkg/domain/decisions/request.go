@@ -360,8 +360,10 @@ func (q question) upstream() object {
 	return append(o, q.extras...)
 }
 
-// State is the client's state as JSON, written as UpstreamBody writes it.
-func (c *Call) State() json.RawMessage { return httpxJSON.encode(c.req.state) }
+// State is the client's state as JSON, written as UpstreamBody writes it, save a number too large
+// for a float: UpstreamBody writes Infinity, which no JSON parser reads, and State writes 1e999,
+// which JSON.parse reads as Infinity as it reads the client's own literal.
+func (c *Call) State() json.RawMessage { return stateJSON.encode(c.req.state) }
 
 // QuestionJSON is one question of a call.
 type QuestionJSON struct {
