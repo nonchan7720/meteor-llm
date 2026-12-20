@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -739,6 +740,9 @@ func TestSystemOneRefusedIsLogged(t *testing.T) {
 			continue
 		}
 		p := e.rec.failures[0].Payload
+		if model := cmp.Or(p.Model, "none"); strings.Contains(body, `"jev"`) && model != "typesafe/jev-latest" || p.ModelGroup != "" && p.ModelGroup != "jev" {
+			t.Errorf("%s: model %s, group %q", body, model, p.ModelGroup)
+		}
 		if m, _ := json.Marshal(p.Messages); string(m) != `[{"content":"default-message-value","role":"user"}]` {
 			t.Errorf("%s: messages %s", body, m)
 		}
