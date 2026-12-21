@@ -78,7 +78,9 @@ model_list:
 
 1. 会話から、最後の人間の発言を取り出します。ツールの出力や `<system-reminder>` は除きます。
 2. Jev に送る文書を作ります。システムプロンプト、直近の発言（既定で 3 つまで）、会話の大きさ、最後の発言の順です。Jev の入力の上限に収まるように、LiteLLM と同じ規則で切り詰めます。
-3. Jev の答え（`choice`）を段階に戻します。最後の発言に `LITELLM ESCALATE` があれば 1 段階上げます。
+   - システムプロンプトは、会話の中の `role: system` のメッセージです。Messages API のトップレベルの `system` は会話に入らないので、Jev には見せません。
+   - User-Agent が Claude Code（`claude-cli/`・`claude-code/`）なら、システムプロンプトは見せません。中身が作業環境の説明だからです。
+3. Jev の答え（`choice`）を段階に戻します。最後の発言に `LITELLM ESCALATE` があれば 1 段階上げます。`tier_definitions` で独自の段階を定義したときは、段階の順番がないので上げません。
 4. その段階のモデルグループに、元のリクエストを送ります。
 
 次のリクエストは Jev を呼ばずに振り分けます。
@@ -89,6 +91,8 @@ model_list:
 ### Jev が失敗したとき
 
 タイムアウト・エラー応答・知らない段階の答えは、ヒューリスティックで判定し直します（`classifier_fallback: heuristic`、既定）。`classifier_fallback: default_model` なら `complexity_router_default_model` へ送ります。
+
+`tier_definitions` で独自の段階を定義したときは、ヒューリスティックを使わずに `fallback_tier`（必須）の段階へ送ります。`classifier_fallback: default_model` とは一緒に使えません。
 
 ### 送り先の呼び出し
 
@@ -102,11 +106,12 @@ model_list:
 ## クライアントに返すもの
 
 - 応答の `model` は、クライアントが指定した名前（`smart`）です。ストリームのチャンクも同じです。`return_raw_model_name: true` なら、送り先のモデルの名前のままにします。
+  - 送り先のモデルグループのフォールバック（[ルーター](router.md)）が応答したときは、`return_raw_model_name: false` でも `smart` に戻さず、応答したモデルの名前のままです。LiteLLM と同じです。応答の `model` を見るクライアントは、この場合を考えに入れてください。
 - 次のヘッダーを付けます。
 
 | ヘッダー | 値 |
 | --- | --- |
-| `x-litellm-complexity-router-tier` | 選んだ段階（`complexity_router_default_model` へ送ったときはなし） |
+| `x-litellm-complexity-router-tier` | 選んだ段階。人間の発言がないときと、`classifier_fallback: default_model` で送ったときはなし。`tiers` にない段階を選んで `complexity_router_default_model` へ送ったときは、その段階 |
 | `x-litellm-complexity-router-cause` | 選んだ理由（`jev_classifier`・`heuristic_scorer`・`housekeeping`・`default_fallback` など） |
 | `x-litellm-complexity-router-score` | ヒューリスティックの点数（ヒューリスティックで判定したときだけ） |
 | `x-litellm-complexity-router-reasoning-effort` | 段階のパラメーターの `reasoning_effort` |
@@ -116,6 +121,7 @@ model_list:
 
 - 送り先の呼び出しのログは、`model_group` が自動ルーターの名前（`smart`）で、`metadata.routing_decision` に判定の中身（段階・理由・Jev の答え・確率など）が入ります。
 - Jev の呼び出しは、送り先の呼び出しとは別のログになります。`call_type` は `adecisions`、`model_group` は自動ルーターの名前、`trace_id` は送り先の呼び出しと同じです。
+  - デプロイメントを使わずに TypeSafe を直接呼んで成功したときは、LiteLLM のパススルーのログと同じく `call_type` が空です。Jev の呼び出しを数えるときは、`call_type` ではなく `model_group` と `trace_id` で見分けてください。
 - Jev の呼び出しのコストは、送り先の呼び出しのコストには足しません。同じキーで別に請求します。LiteLLM と同じです。
 - Jev の呼び出しには、予算の検査・ガードレール・応答キャッシュをかけません。
 

@@ -144,6 +144,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		for _, l := range byOutcome(p.logs.wait(c.logs, 15*time.Second)) {
 			logs = append(logs, l)
 		}
+		if c.drain == nil && len(logs) != c.logs {
+			// a payload missing on both sides would not show as a difference
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), c.logs)
+		}
 		out["log"] = logs
 	}
 	if n := c.drain[p.kind()]; n > 0 && os.Getenv("COMPAT_SURVEY") == "" {
