@@ -403,25 +403,39 @@ func TestAutoRouterIsPricedByTheAnsweringModel(t *testing.T) {
 		name string
 		ct   hook.CallType
 		body string
-		// the price of the usage at gpt-4o's 2.5e-6 an input token and 1e-5 an output one
+		// the price of the usage at gpt-4o's 2.5e-6 an input token and 1e-5 an output one, or at
+		// Claude Sonnet 4.5's 3e-6 and 1.5e-5
 		want float64
 	}{
 		{name: "responses", ct: hook.CallTypeResponses, body: `{"model":"smart","input":"design a retry system"}`, want: 0.0035},
 		{name: "chat", ct: hook.CallTypeCompletion, body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`, want: 2.25e-5},
+		{name: "messages", ct: hook.CallTypeAnthropicMessages,
+			body: `{"model":"smart","max_tokens":10,"messages":[{"role":"user","content":"design a retry system"}]}`, want: 0.0045},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			answer := responsesAnswer
-			if tt.ct == hook.CallTypeCompletion {
+			answer, upstreamModel := responsesAnswer, "gpt-big"
+			switch tt.ct {
+			case hook.CallTypeCompletion:
 				answer = strings.Replace(chatAnswer, `"model":"gpt-big"`, `"model":"gpt-4o-2024-08-06"`, 1)
+			case hook.CallTypeAnthropicMessages:
+				// a native Messages call of an Anthropic tier
+				answer, upstreamModel = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-5-20250929",`+
+					`"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":100}}`, "claude-big"
 			}
-			up := &byModel{answers: map[string]modelAnswer{"jev-latest": {body: jevComplex}, "gpt-big": {body: answer}}}
+			up := &byModel{answers: map[string]modelAnswer{"jev-latest": {body: jevComplex}, upstreamModel: {body: answer}}}
 			srv := httptest.NewServer(up)
 			t.Cleanup(srv.Close)
-			ds := append([]llm.Deployment{
+			ds := []llm.Deployment{
 				smartRouter(t, map[string]any{"deployment_name": "jev"}),
 				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
-			}, tierGroups()...)
+			}
+			for _, d := range tierGroups() {
+				if d.ModelName == "big" && upstreamModel == "claude-big" {
+					d.Provider, d.UpstreamModel, d.APIBase, d.APIKey = llm.ProviderAnthropic, "claude-big", "", "sk-ant"
+				}
+				ds = append(ds, d)
+			}
 			e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
 			w, err := e.create(t, tt.ct, tt.body)
 			if err != nil {
