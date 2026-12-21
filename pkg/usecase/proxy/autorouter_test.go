@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -452,6 +453,43 @@ func TestAutoRouterIsPricedByTheAnsweringModel(t *testing.T) {
 				t.Errorf("routed call cost %v, want %v", routed.ResponseCost, tt.want)
 			}
 		})
+	}
+}
+
+// LiteLLM retries none of the attempts on the group the router routed to, however many deployments
+// it has and whatever retries the router allows: its failure, with no fallback, answers the call,
+// which tells the classifier's cost and none of the routing.
+func TestAutoRouterRetriesNotTheTier(t *testing.T) {
+	t.Parallel()
+	up := &byModel{answers: map[string]modelAnswer{
+		"jev-latest": {body: jevComplex},
+		"gpt-big":    {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+		{ModelName: "big", ID: "big-dep-2", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-big", APIBase: "/v1"},
+	}, tierGroups()...)
+	settings := router.DefaultSettings()
+	settings.NumRetries = 2
+	e := systemOneEnv(t, srv, settings, ds...)
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`)
+	if err == nil {
+		t.Fatalf("answered %s", w.Body.String())
+	}
+	up.mu.Lock()
+	asked := slices.Clone(up.asked)
+	up.mu.Unlock()
+	if !slices.Equal(asked, []string{"jev-latest", "gpt-big"}) {
+		t.Errorf("asked %v", asked)
+	}
+	if v := w.Header().Get("x-litellm-complexity-router-tier"); v != "" {
+		t.Errorf("tier %q", v)
+	}
+	if v := w.Header().Get("x-litellm-classifier-cost"); v == "" {
+		t.Error("no classifier cost")
 	}
 }
 

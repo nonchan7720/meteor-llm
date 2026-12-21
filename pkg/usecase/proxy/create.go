@@ -372,7 +372,8 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream}
+	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
+	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != ""}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
@@ -1068,6 +1069,13 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		setHeaders(w.Header(), cost.FailedHeaders())
 		c.hookHeaders(ctx, w, nil)
 		return out
+	}
+	if c.routedGroup != "" {
+		// a failure is not the tier's answer: LiteLLM tells none of the routing, only the
+		// classifier's cost
+		for _, k := range routerHeaders {
+			w.Header().Del(k)
+		}
 	}
 	if c.unreadable {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
