@@ -101,8 +101,17 @@ func (c *call) api() cost.API {
 // record is resp, a response of the call in the client's format, as the call is priced: false when
 // nothing of it is (the call was refused before it was sent, or nothing prices calls).
 func (c *call) record(resp map[string]any) (cost.Record, bool) {
+	return c.recordOf(resp, c.cache.hit)
+}
+
+// recordOf is record, of a response served from the cache when cached: LiteLLM prices a hit afresh,
+// not by the cost the stored answer was given.
+func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	if resp == nil || c.refused || c.s.costs == nil {
 		return cost.Record{}, false
+	}
+	if cached {
+		resp = withUsageCost(resp, nil)
 	}
 	api := c.api()
 	d := c.deployment
@@ -112,11 +121,12 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	if d.BaseModel != "" {
 		models = append(models, d.BaseModel)
 	}
-	if model, _ := resp["model"].(string); model != "" && c.bridge == nil {
-		models = append(models, model)
-	}
-	if c.bridge != nil && c.answeredModel != "" {
+	switch model, _ := resp["model"].(string); {
+	case c.answeredModel != "":
+		// the model the provider answered with, before the response was given the client's
 		models = append(models, c.answeredModel)
+	case model != "" && c.bridge == nil:
+		models = append(models, model)
 	}
 	models = append(models, d.UpstreamModel)
 	if c.billStamped {

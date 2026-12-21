@@ -920,12 +920,19 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
+		if body, err = c.bridge.response(body, c.req.Body, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true
 	}
+	// the model the response named before it was given the client's, which the cache keeps
+	var answered any
 	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
+		if c.bridge == nil {
+			// the client gets the model it asked for; the call is priced by the one that answered
+			c.answeredModel, _ = model.(string)
+		}
+		answered = model
 		body["model"] = c.req.Model
 		changed = true
 	}
@@ -938,7 +945,14 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if c.cache.store {
 		answer := raw
 		if changed {
-			answer, _ = json.Marshal(body)
+			// kept as LiteLLM's cache keeps it: naming the model that answered, which a hit is
+			// priced by and gives the client's in its place as the call does
+			kept := body
+			if answered != nil {
+				kept = maps.Clone(body)
+				kept["model"] = answered
+			}
+			answer, _ = json.Marshal(kept)
 		}
 		c.storeAnswer(ctx, body, answer)
 	}
@@ -1022,6 +1036,12 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
 func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
+	if c.routedGroup != "" && c.servedGroup != "" {
+		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
+		for _, k := range routerHeaders {
+			w.Header().Del(k)
+		}
+	}
 	maps.Copy(w.Header(), clientHeaders(upstream))
 	c.hookHeaders(ctx, w, resp)
 	w.WriteHeader(status)
@@ -1112,6 +1132,8 @@ func (c *call) log(ctx context.Context, err error) {
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
+		// the fallback's call is not the one the auto router routed, as LiteLLM logs it
+		p.Metadata.RoutingDecision = nil
 	}
 	c.priced(p, in.Counted, err)
 	c.cacheHitLog(p)
@@ -1193,7 +1215,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
 	p := c.payload(in)
-	p.ModelGroup = c.deployment.ModelName
+	p.ModelGroup = c.groupOf(c.deployment.ModelName)
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
@@ -1237,7 +1259,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
-	p.ModelGroup = h.deployment.ModelName
+	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
