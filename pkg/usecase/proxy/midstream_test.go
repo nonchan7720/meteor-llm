@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -269,12 +271,17 @@ var pingThenOverloaded = sseBody(
 
 // Once a keepalive went out, the answer has started: an attempt that takes over and is refused ends
 // the stream with an error event (the frames held back are dropped), not with an error response
-// written onto the stream.
+// written onto the stream. A stream only a retry may take over sends its message_start at once too.
 func TestMidStreamRefusedAfterPing(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, body string }{
-		{"retry", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`},
-		{"fallback", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`},
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"retry", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`,
+			[]string{"ping", "message_start", "error"}},
+		{"fallback", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`,
+			[]string{"ping", "error"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := routedEnv(t, router.DefaultSettings())
@@ -284,8 +291,11 @@ func TestMidStreamRefusedAfterPing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("err = %v, body %q", err, w.Body.String())
 			}
-			got := events(t, w.Body.String())
-			if w.Code != 200 || len(got) != 2 || got[0]["type"] != "ping" || got[1]["type"] != "error" {
+			var got []string
+			for _, ev := range events(t, w.Body.String()) {
+				got = append(got, fmt.Sprint(ev["type"]))
+			}
+			if w.Code != 200 || !slices.Equal(got, tc.want) {
 				t.Fatalf("client stream %d %q", w.Code, w.Body.String())
 			}
 			if len(e.gw.reqs) != 2 {

@@ -512,6 +512,40 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-sonnet-4-5
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  # streams that fail before their output, retried and falling back (cooldown_time 0: every case
+  # fails a deployment)
+  - model_name: router-early
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-early-a
+      cooldown_time: 0
+  - model_name: router-early
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-early-b
+      cooldown_time: 0
+  - model_name: router-early-solo
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-early-solo
+      cooldown_time: 0
+  - model_name: router-early-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-early-claude
+      cooldown_time: 0
   - model_name: router-cool
     litellm_params:
       model: openai/gpt-upstream
@@ -700,7 +734,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-early-solo": ["router-backup"]}, {"router-early-claude": ["claude-sonnet"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}

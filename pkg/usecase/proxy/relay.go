@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,12 @@ type clientStream struct {
 	attempts int
 	// detached is set once the client went away: the rest of the stream is read, not sent
 	detached bool
+	// chain are the streams opened, in order: each took over the one before it
+	chain []*hop
+	// failing is set while the proxy's own event ending the stream on a failure goes out
+	failing bool
+	// messageStartSent is set once a Messages stream's message_start went out
+	messageStartSent bool
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -161,6 +168,12 @@ type hop struct {
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
 	// cache keeps
 	frames []string
+	// retryOnly is a Messages stream only a retry may take over (see router.Attempting): its
+	// message_start goes out at once
+	retryOnly bool
+	// repeats is set while the Messages stream may still send the message_start the client already
+	// got from a stream before it, which is dropped
+	repeats bool
 }
 
 // open starts the stream of resp, the attempt at.
@@ -170,6 +183,11 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
+	}
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		// a request that continues a thread names the answering attempt's message id in its next turn
+		h.retryOnly = at.RetryOnly && c.req.Body["thread"] == nil
+		h.repeats = cs.messageStartSent
 	}
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
@@ -184,6 +202,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
 	}
 	cs.last = h
+	cs.chain = append(cs.chain, h)
 	return h
 }
 
@@ -225,17 +244,35 @@ func (h *hop) pass(ev sse.Event) error {
 		h.failure = h.inBandFailure(data)
 	}
 	h.progress.See(h.ct(), data)
+	if h.repeats {
+		// the client has the message_start of a stream this one took over from: LiteLLM drops this
+		// one's, ahead of which only keepalives may come
+		if isMessageStart(data) {
+			h.repeats = false
+			return nil
+		}
+		h.repeats = isPing(data)
+	}
 	if h.holding && !h.progress.Output() {
-		if h.ct() == hook.CallTypeAnthropicMessages && isPing(data) && (len(h.held) == 0 || h.result.Fallbacks > 0) {
-			// a keepalive goes out at once, unless it would overtake the frames held: LiteLLM reads a
-			// fallback's stream frame by frame, the first stream as the transport delivers it, where a
-			// ping comes alone only ahead of the other frames
+		if h.ct() == hook.CallTypeAnthropicMessages && h.live(data) {
 			return h.cs.send(h, ev)
 		}
 		h.held = append(h.held, ev)
 		return nil
 	}
 	return h.flush(ev)
+}
+
+// live is whether a Messages stream's frame goes out while its frames are held. A keepalive does,
+// unless it would overtake the frames held: LiteLLM reads a fallback's stream frame by frame, but
+// the first stream, and one only a retry may take over, as the transport delivers it, where a ping
+// comes alone only ahead of the other frames. The message_start of a stream only a retry may take
+// over goes out too, ahead of any other frame.
+func (h *hop) live(data []byte) bool {
+	if isPing(data) {
+		return len(h.held) == 0 || h.result.Fallbacks > 0 && !h.retryOnly
+	}
+	return h.retryOnly && len(h.held) == 0 && isMessageStart(data)
 }
 
 // flush sends the events held, then ev if any.
@@ -250,11 +287,16 @@ func (h *hop) flush(ev ...sse.Event) error {
 	return nil
 }
 
-func isPing(data []byte) bool {
+func isPing(data []byte) bool { return eventType(data) == "ping" }
+
+func isMessageStart(data []byte) bool { return eventType(data) == "message_start" }
+
+func eventType(data []byte) string {
 	var ev struct {
 		Type string `json:"type"`
 	}
-	return json.Unmarshal(data, &ev) == nil && ev.Type == "ping"
+	_ = json.Unmarshal(data, &ev)
+	return ev.Type
 }
 
 // stops is whether the failure an event reports stops the stream for the client's stream to handle:
@@ -558,6 +600,9 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 		}
 		cs.ending.see(ev.Data)
 	}
+	if c.in.CallType == hook.CallTypeAnthropicMessages && isMessageStart([]byte(ev.Data)) {
+		cs.messageStartSent = true
+	}
 	if cs.detached {
 		return nil
 	}
@@ -588,10 +633,16 @@ func (cs *clientStream) start(h *hop) {
 
 // routed sets the headers that say how the router served the call through h (see call.routed): the
 // fallbacks attempted count those a stream failed on before output, but not those that refused the
-// call after a cut; a stream retried after it failed so has no fallback count, as LiteLLM's.
+// call after a cut. Once another stream took over a Responses or Messages stream, they are what
+// LiteLLM's stream wrappers carry (see takeoverHeaders).
 func (cs *clientStream) routed(h *hop) {
 	cs.c.routed(cs.w, h.result)
 	header := cs.w.Header()
+	chain := cs.chain[:slices.Index(cs.chain, h)+1]
+	if ct := cs.c.in.CallType; len(chain) > 1 && (ct == hook.CallTypeResponses || ct == hook.CallTypeAnthropicMessages) {
+		takeoverHeaders(ct, chain, !cs.failing).set(header)
+		return
+	}
 	switch n := cs.fallbacksOf(h); {
 	case n > 0 || cs.refused():
 		header.Set("x-litellm-attempted-fallbacks", strconv.Itoa(n))
@@ -613,6 +664,8 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	}
 	_ = h.flush()
 	h.ending = true
+	// what goes out from here is the proxy's own failure event (or the provider's that it raised)
+	cs.failing = true
 	re, read := errors.AsType[*llm.ReadError](h.readErr)
 	switch {
 	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
@@ -655,6 +708,7 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 	c := cs.c
 	status, message := failureOf(err)
 	h := cs.last
+	cs.failing = true
 	_ = cs.send(h, cs.ending.failure(status, message, ""))
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)

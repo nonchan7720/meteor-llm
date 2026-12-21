@@ -64,6 +64,13 @@ type Result struct {
 	level  level
 }
 
+// SameLevel is whether o was served at the level r was: an attempt at o is a retry of r's, not a
+// fallback from it.
+func (r Result) SameLevel(o Result) bool {
+	return r.Group == o.Group && r.Fallbacks == o.Fallbacks && r.level.depth == o.level.depth &&
+		(r.level.order == nil) == (o.level.order == nil) && (r.level.order == nil || *r.level.order == *o.level.order)
+}
+
 // Outcome is how the deployment's response to a call ended.
 type Outcome struct {
 	// Answered is a response read to its end; a call given up or cut short teaches the router
@@ -110,6 +117,10 @@ type Attempting struct {
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
+	// RetryOnly is whether only a retry within the level may take over, no fallback of any kind
+	// (LiteLLM's stream policy: can_retry, and neither can_fall_back nor a content policy or context
+	// window fallback): a Messages stream then sends its message_start at once.
+	RetryOnly bool
 }
 
 type attemptingKey struct{}
@@ -444,7 +455,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	}
 	start := r.now()
 	res.Deployment = d
-	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), RetryOnly: r.retryOnly(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
