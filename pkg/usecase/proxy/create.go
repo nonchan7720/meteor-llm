@@ -64,6 +64,9 @@ type call struct {
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
+	// holder is the deployment holding the call's previous response, in whatever model group: an auto
+	// router's call stays on it when it is routed to that group
+	holder *llm.Deployment
 	// done ends the call on the deployment the router picked (see router.Result.Done).
 	done func(router.Outcome)
 	// plain is the response of an attempt that served the call without a stream.
@@ -285,7 +288,12 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
 		// providers bill them whether the client waits or not, so they are read to the end to count
 		// what they cost; a refusal of the checks cancels them.
-		return c.moderated(context.WithoutCancel(ctx), func(ctx context.Context) (*llm.UpstreamResponse, error) {
+		lctx := context.WithoutCancel(ctx)
+		if c.classifies != nil {
+			// an auto router's classifier gives up on its call when it times out or the request ends
+			lctx = ctx
+		}
+		return c.moderated(lctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
 			return c.decideLocally(ctx, d)
 		})
 	}
@@ -484,9 +492,12 @@ func (c *call) parse() error {
 		// the response id names the deployment that holds the conversation: the call stays on it
 		// when it is in the model group asked for, as LiteLLM's router pins it
 		if d, ok := llm.DecodeResponseID(prev); ok {
-			if pinned, ok := c.deployments().FindByID(d.ModelID); ok && pinned.ModelName == model {
-				dep = pinned
-				c.pinned = pinned.ID
+			if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
+				c.holder = &pinned
+				if pinned.ModelName == model {
+					dep = pinned
+					c.pinned = pinned.ID
+				}
 			}
 			body["previous_response_id"] = d.ResponseID
 		}
@@ -715,7 +726,8 @@ func (b *cancelOnClose) Failure() error {
 
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
-	if c.internal {
+	// an auto router's classifier call runs none: the call it is made for runs them
+	if c.internal || c.classifies != nil {
 		return nil
 	}
 	var out []func(context.Context) error
@@ -913,14 +925,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		}
 		changed = true
 	}
-	if _, named := body["model"]; named && c.in.CallType == hook.CallTypeCompletion && c.servedGroup == "" {
-		// the model the client asked for, unless a fallback served the call
-		// (_override_openai_response_model)
+	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
 		body["model"] = c.req.Model
-	}
-	if _, named := body["model"]; named && c.routedGroup != "" && !c.rawModelName {
-		// an auto router answers as itself
-		body["model"] = c.req.Model
+		changed = true
 	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
