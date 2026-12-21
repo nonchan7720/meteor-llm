@@ -27,6 +27,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
@@ -587,6 +588,15 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
+	if c.bridge == nil {
+		// a provider of the call's own API gets the fields that API names alone
+		switch c.in.CallType {
+		case hook.CallTypeResponses:
+			body = nativeparams.Responses(body, nativeparams.MetadataOrder(c.in.Body))
+		case hook.CallTypeAnthropicMessages:
+			body = nativeparams.Messages(body)
+		}
+	}
 	model := c.deployment.UpstreamModel
 	if c.deployment.Provider == llm.ProviderAzure {
 		model = llm.AzureDeploymentName(model)
@@ -1135,13 +1145,9 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 	c.emit(ctx, in, p)
 }
 
-// payload is the logging payload of in: without the router's parameters, which the router spent,
-// and without the stream flag on a failure, as LiteLLM logs them.
+// payload is the logging payload of in: without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
-	for _, k := range routerFields {
-		delete(p.ModelParameters, k)
-	}
 	if in.Err != nil {
 		p.Stream = false
 	}

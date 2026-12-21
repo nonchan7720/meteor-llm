@@ -104,11 +104,12 @@ func (u *CountedUsage) usageObject() map[string]any {
 	return out
 }
 
-// contentKeys are the request fields that are the conversation or the proxy's own, not model
-// parameters.
-var contentKeys = map[string]bool{
-	"model": true, "messages": true, "input": true, "system": true, "tags": true,
-	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
+// loggedParam is whether the request field k, set to v, is logged in model_parameters: LiteLLM logs
+// a call's optional_params, which hold no null and not the model, less those that are no parameter of
+// any API (loggedParams). LiteLLM's own keyword arguments (fastest_response, num_retries, ...) and the
+// provider-specific fields it passes on are not logged.
+func loggedParam(k string, v any) bool {
+	return v != nil && k != "model" && loggedParams[k]
 }
 
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
@@ -211,7 +212,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
 		for k, v := range req.Body {
-			if !contentKeys[k] {
+			if loggedParam(k, v) {
 				p.ModelParameters[k] = v
 			}
 		}

@@ -227,7 +227,7 @@ func TestNewPayloadRequesterFields(t *testing.T) {
 		"end_user":                          `"u-1"`,
 		"metadata.user_api_key_end_user_id": `"u-1"`,
 		"metadata.requester_metadata":       `{"user_id":"u-1"}`,
-		"model_parameters":                  `{"num_retries":0,"stream":false}`,
+		"model_parameters":                  `{"stream":false}`,
 	} {
 		if g := lookup(got, path); g != w {
 			t.Errorf("%s = %s, want %s", path, g, w)
