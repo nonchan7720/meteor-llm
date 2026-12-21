@@ -45,6 +45,11 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/messages", messages, 1, jsonReply(anthropicText)),
 			cachedAs(keyAlice, "/v1/messages", messages, 1),
 		}},
+		{name: "messages-azure", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/messages", `{"model":"gpt-azure","max_tokens":64,"messages":[{"role":"user","content":"cache azure"}],"cache":{"use-cache":true}}`, 1, jsonReply(azureChatText)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"gpt-azure","max_tokens":64,"messages":[{"role":"user","content":"cache azure"}],"cache":{"use-cache":true}}`, 1),
+		}},
 		{name: "stream", steps: []keyStep{
 			alice,
 			cachedAs(keyAlice, "/v1/responses", `{"model":"gpt-mini-chat","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1, streamReply(openAIStream)),

@@ -288,7 +288,7 @@ var known = []knownDiff{
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/messages-azure"},
 	},
 	{
 		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
