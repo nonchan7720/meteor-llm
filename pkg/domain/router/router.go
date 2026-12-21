@@ -129,6 +129,15 @@ type pickInput struct {
 }
 
 // candidates are the deployments of the group a call may go to, and the group's cooldowns.
+// PinsResponses is whether a call of the group that continues a previous response stays on the
+// deployment holding it (responses_api_deployment_check, for the group or the router).
+func (r *Router) PinsResponses(group string) bool {
+	if on, ok := r.settings.GroupResponsesAffinity[group]; ok {
+		return on
+	}
+	return r.settings.ResponsesAffinity
+}
+
 func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment, map[string]Cooldown) {
 	all := r.groups[in.group]
 	cooling := r.state.Cooldowns(ctx, ids(all), r.now())
@@ -140,7 +149,7 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 	}
 	// LiteLLM's deployment affinity check pins the call among the healthy deployments: one cooling
 	// down is not kept, the call is routed as any other
-	if in.pinned != "" {
+	if in.pinned != "" && r.PinsResponses(in.group) {
 		for _, d := range healthy {
 			if d.ID == in.pinned {
 				return []llm.Deployment{d}, nil

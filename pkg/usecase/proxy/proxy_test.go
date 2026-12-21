@@ -146,12 +146,18 @@ func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
 // newEnvOf is newEnv with other deployments.
 func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardrail) *env {
 	t.Helper()
+	return newEnvWith(t, deployments, router.DefaultSettings(), gs...)
+}
+
+// newEnvWith is newEnvOf with the router's settings.
+func newEnvWith(t *testing.T, deployments *llm.Deployments, settings router.Settings, gs ...guardrail.Guardrail) *env {
+	t.Helper()
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
 	gw := &gateway{reply: reply(200, "application/json", `{}`)}
 	// the router picks a group's first deployment (a random 0 always does), and retries at once
-	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	r, err := router.New(deployments.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,12 +691,17 @@ func TestPreviousResponseIDRoutes(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, dep, wantDep, wantModel string
+		// check is responses_api_deployment_check: without it the call is routed as any other
+		check bool
 	}{
-		{"same group", "gpt-dep-2", "gpt-dep-2", "gpt-4o-2"},
-		{"another group", "gpt-b-dep", "gpt-dep", "gpt-4o"},
+		{"same group", "gpt-dep-2", "gpt-dep-2", "gpt-4o-2", true},
+		{"another group", "gpt-b-dep", "gpt-dep", "gpt-4o", true},
+		{"no check", "gpt-dep-2", "gpt-dep", "gpt-4o", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEnv(t)
+			s := router.DefaultSettings()
+			s.ResponsesAffinity = tt.check
+			e := newEnvWith(t, deployments, s)
 			prev := llm.EncodeResponseID("openai", tt.dep, "resp_prev")
 			if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","previous_response_id":"`+prev+`"}`); err != nil {
 				t.Fatal(err)

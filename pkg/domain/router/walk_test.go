@@ -231,7 +231,9 @@ func TestRequestCooldownTime(t *testing.T) {
 // among the healthy deployments alone.
 func TestPinnedDeploymentCoolingDown(t *testing.T) {
 	t.Parallel()
-	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	settings := router.DefaultSettings()
+	settings.ResponsesAffinity = true
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, settings)
 	s := &script{errs: []error{fail(429)}}
 	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "b"}, s.attempt)
 	s = &script{}
@@ -248,4 +250,36 @@ func cooling(r *router.Router, id string) bool {
 	s := &script{}
 	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
 	return err != nil || s.got[0] != id
+}
+
+// A call is kept on the deployment of a previous response only with responses_api_deployment_check,
+// the router's or its group's (model_group_affinity_config, which replaces the router's).
+func TestPinnedDeploymentNeedsTheCheck(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		router bool
+		group  map[string]bool
+		want   string
+	}{
+		{"no check", false, nil, "a"},
+		{"router", true, nil, "b"},
+		{"group", false, map[string]bool{"g": true}, "b"},
+		{"group off", true, map[string]bool{"g": false}, "a"},
+		{"another group", false, map[string]bool{"h": true}, "a"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			settings := router.DefaultSettings()
+			settings.ResponsesAffinity, settings.GroupResponsesAffinity = tt.router, tt.group
+			r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, settings)
+			s := &script{}
+			if _, err := r.Run(context.Background(), router.Call{Group: "g", Pinned: "b"}, s.attempt); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(s.got, []string{tt.want}) || r.PinsResponses("g") != (tt.want == "b") {
+				t.Errorf("called %v, want %s", s.got, tt.want)
+			}
+		})
+	}
 }
