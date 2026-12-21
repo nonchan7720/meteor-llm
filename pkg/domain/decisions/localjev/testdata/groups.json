@@ -1,0 +1,228 @@
+[
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"choice\",\"instructions\":\"Pick for 1\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_c0\":{\"type\":\"score\",\"instructions\":\"Rate 2\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_d0\":{\"type\":\"noul\",\"instructions\":\"Is 3 true?\"},\"question_e0\":{\"type\":\"choice\",\"instructions\":\"Pick for 4\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_f0\":{\"type\":\"score\",\"instructions\":\"Rate 5\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_g0\":{\"type\":\"noul\",\"instructions\":\"Is 6 true?\"},\"question_h0\":{\"type\":\"choice\",\"instructions\":\"Pick for 7\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_i0\":{\"type\":\"score\",\"instructions\":\"Rate 8\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_j0\":{\"type\":\"noul\",\"instructions\":\"Is 9 true?\"},\"question_k0\":{\"type\":\"choice\",\"instructions\":\"Pick for 10\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_l0\":{\"type\":\"score\",\"instructions\":\"Rate 11\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_m0\":{\"type\":\"noul\",\"instructions\":\"Is 12 true?\"},\"question_n0\":{\"type\":\"choice\",\"instructions\":\"Pick for 13\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_o0\":{\"type\":\"score\",\"instructions\":\"Rate 14\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_p0\":{\"type\":\"noul\",\"instructions\":\"Is 15 true?\"},\"question_q0\":{\"type\":\"choice\",\"instructions\":\"Pick for 16\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_r0\":{\"type\":\"score\",\"instructions\":\"Rate 17\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_s0\":{\"type\":\"noul\",\"instructions\":\"Is 18 true?\"},\"question_t0\":{\"type\":\"choice\",\"instructions\":\"Pick for 19\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_u0\":{\"type\":\"score\",\"instructions\":\"Rate 20\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_v0\":{\"type\":\"noul\",\"instructions\":\"Is 21 true?\"},\"question_w0\":{\"type\":\"choice\",\"instructions\":\"Pick for 22\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_x0\":{\"type\":\"score\",\"instructions\":\"Rate 23\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_y0\":{\"type\":\"noul\",\"instructions\":\"Is 24 true?\"},\"question_z0\":{\"type\":\"choice\",\"instructions\":\"Pick for 25\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_a1\":{\"type\":\"score\",\"instructions\":\"Rate 26\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_b1\":{\"type\":\"noul\",\"instructions\":\"Is 27 true?\"},\"question_c1\":{\"type\":\"choice\",\"instructions\":\"Pick for 28\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_d1\":{\"type\":\"score\",\"instructions\":\"Rate 29\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_e1\":{\"type\":\"noul\",\"instructions\":\"Is 30 true?\"},\"question_f1\":{\"type\":\"choice\",\"instructions\":\"Pick for 31\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_g1\":{\"type\":\"score\",\"instructions\":\"Rate 32\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_h1\":{\"type\":\"noul\",\"instructions\":\"Is 33 true?\"},\"question_i1\":{\"type\":\"choice\",\"instructions\":\"Pick for 34\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_j1\":{\"type\":\"score\",\"instructions\":\"Rate 35\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_k1\":{\"type\":\"noul\",\"instructions\":\"Is 36 true?\"},\"question_l1\":{\"type\":\"choice\",\"instructions\":\"Pick for 37\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_m1\":{\"type\":\"score\",\"instructions\":\"Rate 38\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\"]},\"question_n1\":{\"type\":\"noul\",\"instructions\":\"Is 39 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "q7",
+    "q8",
+    "q9",
+    "q10",
+    "q11",
+    "q12",
+    "q13",
+    "q14",
+    "q15",
+    "q16"
+   ],
+   [
+    "q17",
+    "q18",
+    "q19",
+    "q20",
+    "q21",
+    "q22",
+    "q23",
+    "q24",
+    "q25",
+    "q26",
+    "q27",
+    "q28",
+    "q29",
+    "q30",
+    "q31",
+    "q32"
+   ],
+   [
+    "q33",
+    "q34",
+    "q35",
+    "q36",
+    "q37",
+    "q38",
+    "q39",
+    "q40"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"choice\",\"instructions\":\"Pick for 1\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\"}},\"question_c0\":{\"type\":\"noul\",\"instructions\":\"Is 2 true?\"},\"question_d0\":{\"type\":\"noul\",\"instructions\":\"Is 3 true?\"},\"question_e0\":{\"type\":\"score\",\"instructions\":\"Rate 4\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\",\"level 4\"]},\"question_f0\":{\"type\":\"choice\",\"instructions\":\"Pick for 5\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\"}},\"question_g0\":{\"type\":\"noul\",\"instructions\":\"Is 6 true?\"},\"question_h0\":{\"type\":\"score\",\"instructions\":\"Rate 7\",\"criteria\":[\"level 0\",\"level 1\"]},\"question_i0\":{\"type\":\"choice\",\"instructions\":\"Pick for 8\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\"}},\"question_j0\":{\"type\":\"noul\",\"instructions\":\"Is 9 true?\"}}",
+  "questions_per_call": 3,
+  "outcomes_per_call": 6,
+  "groups": [
+   [
+    "q1"
+   ],
+   [
+    "q2"
+   ],
+   [
+    "q3",
+    "q4"
+   ],
+   [
+    "q5"
+   ],
+   [
+    "q6",
+    "q7",
+    "q8"
+   ],
+   [
+    "q9",
+    "q10"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"choice\",\"instructions\":\"Pick for 0\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\",\"opt_7\":\"option number 7\",\"opt_8\":\"option number 8\",\"opt_9\":\"option number 9\",\"opt_10\":\"option number 10\",\"opt_11\":\"option number 11\",\"opt_12\":\"option number 12\",\"opt_13\":\"option number 13\",\"opt_14\":\"option number 14\",\"opt_15\":\"option number 15\",\"opt_16\":\"option number 16\",\"opt_17\":\"option number 17\",\"opt_18\":\"option number 18\",\"opt_19\":\"option number 19\",\"opt_20\":\"option number 20\",\"opt_21\":\"option number 21\",\"opt_22\":\"option number 22\",\"opt_23\":\"option number 23\",\"opt_24\":\"option number 24\",\"opt_25\":\"option number 25\",\"opt_26\":\"option number 26\",\"opt_27\":\"option number 27\",\"opt_28\":\"option number 28\",\"opt_29\":\"option number 29\",\"opt_30\":\"option number 30\",\"opt_31\":\"option number 31\",\"opt_32\":\"option number 32\",\"opt_33\":\"option number 33\",\"opt_34\":\"option number 34\",\"opt_35\":\"option number 35\",\"opt_36\":\"option number 36\",\"opt_37\":\"option number 37\",\"opt_38\":\"option number 38\",\"opt_39\":\"option number 39\",\"opt_40\":\"option number 40\",\"opt_41\":\"option number 41\",\"opt_42\":\"option number 42\",\"opt_43\":\"option number 43\",\"opt_44\":\"option number 44\",\"opt_45\":\"option number 45\",\"opt_46\":\"option number 46\",\"opt_47\":\"option number 47\",\"opt_48\":\"option number 48\",\"opt_49\":\"option number 49\",\"opt_50\":\"option number 50\",\"opt_51\":\"option number 51\",\"opt_52\":\"option number 52\",\"opt_53\":\"option number 53\",\"opt_54\":\"option number 54\",\"opt_55\":\"option number 55\",\"opt_56\":\"option number 56\",\"opt_57\":\"option number 57\",\"opt_58\":\"option number 58\",\"opt_59\":\"option number 59\",\"opt_60\":\"option number 60\",\"opt_61\":\"option number 61\",\"opt_62\":\"option number 62\",\"opt_63\":\"option number 63\",\"opt_64\":\"option number 64\",\"opt_65\":\"option number 65\",\"opt_66\":\"option number 66\",\"opt_67\":\"option number 67\",\"opt_68\":\"option number 68\",\"opt_69\":\"option number 69\",\"opt_70\":\"option number 70\",\"opt_71\":\"option number 71\",\"opt_72\":\"option number 72\",\"opt_73\":\"option number 73\",\"opt_74\":\"option number 74\",\"opt_75\":\"option number 75\",\"opt_76\":\"option number 76\",\"opt_77\":\"option number 77\",\"opt_78\":\"option number 78\",\"opt_79\":\"option number 79\",\"opt_80\":\"option number 80\",\"opt_81\":\"option number 81\",\"opt_82\":\"option number 82\",\"opt_83\":\"option number 83\",\"opt_84\":\"option number 84\",\"opt_85\":\"option number 85\",\"opt_86\":\"option number 86\",\"opt_87\":\"option number 87\",\"opt_88\":\"option number 88\",\"opt_89\":\"option number 89\",\"opt_90\":\"option number 90\",\"opt_91\":\"option number 91\",\"opt_92\":\"option number 92\",\"opt_93\":\"option number 93\",\"opt_94\":\"option number 94\",\"opt_95\":\"option number 95\",\"opt_96\":\"option number 96\",\"opt_97\":\"option number 97\",\"opt_98\":\"option number 98\",\"opt_99\":\"option number 99\",\"opt_100\":\"option number 100\",\"opt_101\":\"option number 101\",\"opt_102\":\"option number 102\",\"opt_103\":\"option number 103\",\"opt_104\":\"option number 104\",\"opt_105\":\"option number 105\",\"opt_106\":\"option number 106\",\"opt_107\":\"option number 107\",\"opt_108\":\"option number 108\",\"opt_109\":\"option number 109\",\"opt_110\":\"option number 110\",\"opt_111\":\"option number 111\",\"opt_112\":\"option number 112\",\"opt_113\":\"option number 113\",\"opt_114\":\"option number 114\",\"opt_115\":\"option number 115\",\"opt_116\":\"option number 116\",\"opt_117\":\"option number 117\",\"opt_118\":\"option number 118\",\"opt_119\":\"option number 119\",\"opt_120\":\"option number 120\",\"opt_121\":\"option number 121\",\"opt_122\":\"option number 122\",\"opt_123\":\"option number 123\",\"opt_124\":\"option number 124\",\"opt_125\":\"option number 125\",\"opt_126\":\"option number 126\",\"opt_127\":\"option number 127\"}},\"question_b0\":{\"type\":\"noul\",\"instructions\":\"Is 1 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1"
+   ],
+   [
+    "q2"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"choice\",\"instructions\":\"Pick for 1\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\",\"opt_7\":\"option number 7\",\"opt_8\":\"option number 8\",\"opt_9\":\"option number 9\",\"opt_10\":\"option number 10\",\"opt_11\":\"option number 11\",\"opt_12\":\"option number 12\",\"opt_13\":\"option number 13\",\"opt_14\":\"option number 14\",\"opt_15\":\"option number 15\",\"opt_16\":\"option number 16\",\"opt_17\":\"option number 17\",\"opt_18\":\"option number 18\",\"opt_19\":\"option number 19\",\"opt_20\":\"option number 20\",\"opt_21\":\"option number 21\",\"opt_22\":\"option number 22\",\"opt_23\":\"option number 23\",\"opt_24\":\"option number 24\",\"opt_25\":\"option number 25\",\"opt_26\":\"option number 26\",\"opt_27\":\"option number 27\",\"opt_28\":\"option number 28\",\"opt_29\":\"option number 29\",\"opt_30\":\"option number 30\",\"opt_31\":\"option number 31\",\"opt_32\":\"option number 32\",\"opt_33\":\"option number 33\",\"opt_34\":\"option number 34\",\"opt_35\":\"option number 35\",\"opt_36\":\"option number 36\",\"opt_37\":\"option number 37\",\"opt_38\":\"option number 38\",\"opt_39\":\"option number 39\",\"opt_40\":\"option number 40\",\"opt_41\":\"option number 41\",\"opt_42\":\"option number 42\",\"opt_43\":\"option number 43\",\"opt_44\":\"option number 44\",\"opt_45\":\"option number 45\",\"opt_46\":\"option number 46\",\"opt_47\":\"option number 47\",\"opt_48\":\"option number 48\",\"opt_49\":\"option number 49\",\"opt_50\":\"option number 50\",\"opt_51\":\"option number 51\",\"opt_52\":\"option number 52\",\"opt_53\":\"option number 53\",\"opt_54\":\"option number 54\",\"opt_55\":\"option number 55\",\"opt_56\":\"option number 56\",\"opt_57\":\"option number 57\",\"opt_58\":\"option number 58\",\"opt_59\":\"option number 59\",\"opt_60\":\"option number 60\",\"opt_61\":\"option number 61\",\"opt_62\":\"option number 62\",\"opt_63\":\"option number 63\",\"opt_64\":\"option number 64\",\"opt_65\":\"option number 65\",\"opt_66\":\"option number 66\",\"opt_67\":\"option number 67\",\"opt_68\":\"option number 68\",\"opt_69\":\"option number 69\",\"opt_70\":\"option number 70\",\"opt_71\":\"option number 71\",\"opt_72\":\"option number 72\",\"opt_73\":\"option number 73\",\"opt_74\":\"option number 74\",\"opt_75\":\"option number 75\",\"opt_76\":\"option number 76\",\"opt_77\":\"option number 77\",\"opt_78\":\"option number 78\",\"opt_79\":\"option number 79\",\"opt_80\":\"option number 80\",\"opt_81\":\"option number 81\",\"opt_82\":\"option number 82\",\"opt_83\":\"option number 83\",\"opt_84\":\"option number 84\",\"opt_85\":\"option number 85\",\"opt_86\":\"option number 86\",\"opt_87\":\"option number 87\",\"opt_88\":\"option number 88\",\"opt_89\":\"option number 89\",\"opt_90\":\"option number 90\",\"opt_91\":\"option number 91\",\"opt_92\":\"option number 92\",\"opt_93\":\"option number 93\",\"opt_94\":\"option number 94\",\"opt_95\":\"option number 95\",\"opt_96\":\"option number 96\",\"opt_97\":\"option number 97\",\"opt_98\":\"option number 98\",\"opt_99\":\"option number 99\",\"opt_100\":\"option number 100\",\"opt_101\":\"option number 101\",\"opt_102\":\"option number 102\",\"opt_103\":\"option number 103\",\"opt_104\":\"option number 104\",\"opt_105\":\"option number 105\",\"opt_106\":\"option number 106\",\"opt_107\":\"option number 107\",\"opt_108\":\"option number 108\",\"opt_109\":\"option number 109\",\"opt_110\":\"option number 110\",\"opt_111\":\"option number 111\",\"opt_112\":\"option number 112\",\"opt_113\":\"option number 113\",\"opt_114\":\"option number 114\",\"opt_115\":\"option number 115\",\"opt_116\":\"option number 116\",\"opt_117\":\"option number 117\",\"opt_118\":\"option number 118\",\"opt_119\":\"option number 119\",\"opt_120\":\"option number 120\",\"opt_121\":\"option number 121\",\"opt_122\":\"option number 122\",\"opt_123\":\"option number 123\",\"opt_124\":\"option number 124\",\"opt_125\":\"option number 125\",\"opt_126\":\"option number 126\",\"opt_127\":\"option number 127\"}},\"question_c0\":{\"type\":\"noul\",\"instructions\":\"Is 2 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1"
+   ],
+   [
+    "q2"
+   ],
+   [
+    "q3"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"choice\",\"instructions\":\"Pick for 1\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\",\"opt_7\":\"option number 7\",\"opt_8\":\"option number 8\",\"opt_9\":\"option number 9\",\"opt_10\":\"option number 10\",\"opt_11\":\"option number 11\",\"opt_12\":\"option number 12\",\"opt_13\":\"option number 13\",\"opt_14\":\"option number 14\",\"opt_15\":\"option number 15\",\"opt_16\":\"option number 16\",\"opt_17\":\"option number 17\",\"opt_18\":\"option number 18\",\"opt_19\":\"option number 19\",\"opt_20\":\"option number 20\",\"opt_21\":\"option number 21\",\"opt_22\":\"option number 22\",\"opt_23\":\"option number 23\",\"opt_24\":\"option number 24\",\"opt_25\":\"option number 25\",\"opt_26\":\"option number 26\",\"opt_27\":\"option number 27\",\"opt_28\":\"option number 28\",\"opt_29\":\"option number 29\",\"opt_30\":\"option number 30\",\"opt_31\":\"option number 31\",\"opt_32\":\"option number 32\",\"opt_33\":\"option number 33\",\"opt_34\":\"option number 34\",\"opt_35\":\"option number 35\",\"opt_36\":\"option number 36\",\"opt_37\":\"option number 37\",\"opt_38\":\"option number 38\",\"opt_39\":\"option number 39\",\"opt_40\":\"option number 40\",\"opt_41\":\"option number 41\",\"opt_42\":\"option number 42\",\"opt_43\":\"option number 43\",\"opt_44\":\"option number 44\",\"opt_45\":\"option number 45\",\"opt_46\":\"option number 46\",\"opt_47\":\"option number 47\",\"opt_48\":\"option number 48\",\"opt_49\":\"option number 49\",\"opt_50\":\"option number 50\",\"opt_51\":\"option number 51\",\"opt_52\":\"option number 52\",\"opt_53\":\"option number 53\",\"opt_54\":\"option number 54\",\"opt_55\":\"option number 55\",\"opt_56\":\"option number 56\",\"opt_57\":\"option number 57\",\"opt_58\":\"option number 58\",\"opt_59\":\"option number 59\",\"opt_60\":\"option number 60\",\"opt_61\":\"option number 61\",\"opt_62\":\"option number 62\",\"opt_63\":\"option number 63\",\"opt_64\":\"option number 64\",\"opt_65\":\"option number 65\",\"opt_66\":\"option number 66\",\"opt_67\":\"option number 67\",\"opt_68\":\"option number 68\",\"opt_69\":\"option number 69\",\"opt_70\":\"option number 70\",\"opt_71\":\"option number 71\",\"opt_72\":\"option number 72\",\"opt_73\":\"option number 73\",\"opt_74\":\"option number 74\",\"opt_75\":\"option number 75\",\"opt_76\":\"option number 76\",\"opt_77\":\"option number 77\",\"opt_78\":\"option number 78\",\"opt_79\":\"option number 79\",\"opt_80\":\"option number 80\",\"opt_81\":\"option number 81\",\"opt_82\":\"option number 82\",\"opt_83\":\"option number 83\",\"opt_84\":\"option number 84\",\"opt_85\":\"option number 85\",\"opt_86\":\"option number 86\",\"opt_87\":\"option number 87\",\"opt_88\":\"option number 88\",\"opt_89\":\"option number 89\",\"opt_90\":\"option number 90\",\"opt_91\":\"option number 91\",\"opt_92\":\"option number 92\",\"opt_93\":\"option number 93\",\"opt_94\":\"option number 94\",\"opt_95\":\"option number 95\",\"opt_96\":\"option number 96\",\"opt_97\":\"option number 97\",\"opt_98\":\"option number 98\",\"opt_99\":\"option number 99\",\"opt_100\":\"option number 100\",\"opt_101\":\"option number 101\",\"opt_102\":\"option number 102\",\"opt_103\":\"option number 103\",\"opt_104\":\"option number 104\",\"opt_105\":\"option number 105\",\"opt_106\":\"option number 106\",\"opt_107\":\"option number 107\",\"opt_108\":\"option number 108\",\"opt_109\":\"option number 109\",\"opt_110\":\"option number 110\",\"opt_111\":\"option number 111\",\"opt_112\":\"option number 112\",\"opt_113\":\"option number 113\",\"opt_114\":\"option number 114\",\"opt_115\":\"option number 115\",\"opt_116\":\"option number 116\",\"opt_117\":\"option number 117\",\"opt_118\":\"option number 118\",\"opt_119\":\"option number 119\",\"opt_120\":\"option number 120\",\"opt_121\":\"option number 121\",\"opt_122\":\"option number 122\",\"opt_123\":\"option number 123\",\"opt_124\":\"option number 124\",\"opt_125\":\"option number 125\",\"opt_126\":\"option number 126\"}},\"question_c0\":{\"type\":\"noul\",\"instructions\":\"Is 2 true?\"},\"question_d0\":{\"type\":\"noul\",\"instructions\":\"Is 3 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1",
+    "q2"
+   ],
+   [
+    "q3",
+    "q4"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"choice\",\"instructions\":\"Pick for 0\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\",\"opt_7\":\"option number 7\",\"opt_8\":\"option number 8\",\"opt_9\":\"option number 9\"}},\"question_b0\":{\"type\":\"choice\",\"instructions\":\"Pick for 1\",\"criteria\":{\"opt_0\":\"option number 0\",\"opt_1\":\"option number 1\",\"opt_2\":\"option number 2\",\"opt_3\":\"option number 3\",\"opt_4\":\"option number 4\",\"opt_5\":\"option number 5\",\"opt_6\":\"option number 6\",\"opt_7\":\"option number 7\",\"opt_8\":\"option number 8\",\"opt_9\":\"option number 9\"}}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 5,
+  "groups": [
+   [
+    "q1"
+   ],
+   [
+    "q2"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"noul\",\"instructions\":\"Is 1 true?\"},\"question_c0\":{\"type\":\"noul\",\"instructions\":\"Is 2 true?\"}}",
+  "questions_per_call": 1,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1"
+   ],
+   [
+    "q2"
+   ],
+   [
+    "q3"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"score\",\"instructions\":\"Rate 0\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\",\"level 4\",\"level 5\",\"level 6\",\"level 7\",\"level 8\",\"level 9\"]},\"question_b0\":{\"type\":\"score\",\"instructions\":\"Rate 1\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\",\"level 4\",\"level 5\",\"level 6\",\"level 7\",\"level 8\",\"level 9\"]},\"question_c0\":{\"type\":\"score\",\"instructions\":\"Rate 2\",\"criteria\":[\"level 0\",\"level 1\",\"level 2\",\"level 3\",\"level 4\",\"level 5\",\"level 6\",\"level 7\",\"level 8\",\"level 9\"]},\"question_d0\":{\"type\":\"noul\",\"instructions\":\"Is 3 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 20,
+  "groups": [
+   [
+    "q1",
+    "q2"
+   ],
+   [
+    "q3",
+    "q4"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 1,
+  "groups": [
+   [
+    "q1"
+   ]
+  ]
+ },
+ {
+  "questions": "{\"question_a0\":{\"type\":\"noul\",\"instructions\":\"Is 0 true?\"},\"question_b0\":{\"type\":\"noul\",\"instructions\":\"Is 1 true?\"},\"question_c0\":{\"type\":\"noul\",\"instructions\":\"Is 2 true?\"},\"question_d0\":{\"type\":\"noul\",\"instructions\":\"Is 3 true?\"},\"question_e0\":{\"type\":\"noul\",\"instructions\":\"Is 4 true?\"},\"question_f0\":{\"type\":\"noul\",\"instructions\":\"Is 5 true?\"},\"question_g0\":{\"type\":\"noul\",\"instructions\":\"Is 6 true?\"},\"question_h0\":{\"type\":\"noul\",\"instructions\":\"Is 7 true?\"},\"question_i0\":{\"type\":\"noul\",\"instructions\":\"Is 8 true?\"},\"question_j0\":{\"type\":\"noul\",\"instructions\":\"Is 9 true?\"},\"question_k0\":{\"type\":\"noul\",\"instructions\":\"Is 10 true?\"},\"question_l0\":{\"type\":\"noul\",\"instructions\":\"Is 11 true?\"},\"question_m0\":{\"type\":\"noul\",\"instructions\":\"Is 12 true?\"},\"question_n0\":{\"type\":\"noul\",\"instructions\":\"Is 13 true?\"},\"question_o0\":{\"type\":\"noul\",\"instructions\":\"Is 14 true?\"},\"question_p0\":{\"type\":\"noul\",\"instructions\":\"Is 15 true?\"},\"question_q0\":{\"type\":\"noul\",\"instructions\":\"Is 16 true?\"},\"question_r0\":{\"type\":\"noul\",\"instructions\":\"Is 17 true?\"},\"question_s0\":{\"type\":\"noul\",\"instructions\":\"Is 18 true?\"},\"question_t0\":{\"type\":\"noul\",\"instructions\":\"Is 19 true?\"},\"question_u0\":{\"type\":\"noul\",\"instructions\":\"Is 20 true?\"},\"question_v0\":{\"type\":\"noul\",\"instructions\":\"Is 21 true?\"},\"question_w0\":{\"type\":\"noul\",\"instructions\":\"Is 22 true?\"},\"question_x0\":{\"type\":\"noul\",\"instructions\":\"Is 23 true?\"},\"question_y0\":{\"type\":\"noul\",\"instructions\":\"Is 24 true?\"},\"question_z0\":{\"type\":\"noul\",\"instructions\":\"Is 25 true?\"},\"question_a1\":{\"type\":\"noul\",\"instructions\":\"Is 26 true?\"},\"question_b1\":{\"type\":\"noul\",\"instructions\":\"Is 27 true?\"},\"question_c1\":{\"type\":\"noul\",\"instructions\":\"Is 28 true?\"},\"question_d1\":{\"type\":\"noul\",\"instructions\":\"Is 29 true?\"},\"question_e1\":{\"type\":\"noul\",\"instructions\":\"Is 30 true?\"},\"question_f1\":{\"type\":\"noul\",\"instructions\":\"Is 31 true?\"},\"question_g1\":{\"type\":\"noul\",\"instructions\":\"Is 32 true?\"}}",
+  "questions_per_call": 16,
+  "outcomes_per_call": 128,
+  "groups": [
+   [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "q7",
+    "q8",
+    "q9",
+    "q10",
+    "q11",
+    "q12",
+    "q13",
+    "q14",
+    "q15",
+    "q16"
+   ],
+   [
+    "q17",
+    "q18",
+    "q19",
+    "q20",
+    "q21",
+    "q22",
+    "q23",
+    "q24",
+    "q25",
+    "q26",
+    "q27",
+    "q28",
+    "q29",
+    "q30",
+    "q31",
+    "q32"
+   ],
+   [
+    "q33"
+   ]
+  ]
+ }
+]

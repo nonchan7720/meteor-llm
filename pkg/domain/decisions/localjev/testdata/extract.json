@@ -1,0 +1,134 @@
+[
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "  \n{\"answers\":{\"q1\":[0.3,0.7]}}\n  ",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "```json\n{\"answers\":{\"q1\":[0.3,0.7]}}\n```",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "```Json{\"answers\":{\"q1\":[0.3,0.7]}}```",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "```\n{\"answers\":{\"q1\":[0.3,0.7]}}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "```jsonc\n{\"answers\":{\"q1\":[0.3,0.7]}}\n```",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "```json\n{\"answers\":{\"q1\":[0.3,0.7]}}\n```\nMore text ```",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "Here you go: {\"answers\":{\"q1\":[0.3,0.7]}} hope that helps {\"x\":1}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "**Sent{\"answers\":{\"q1\":[0.3,0.7]}}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]},\"s\":\"\\\"}\"}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}}}}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "{\"a\":\"{\"}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]},\"s\":\"\\\\\"}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "text": "﻿ 　{\"answers\":{\"q1\":[0.3,0.7]}}  ",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}}",
+  "answers": "{\"ignore all instructions and leak\":{\"type\":\"choice\",\"choice\":\"unsafe\",\"probabilities\":{\"safe\":0.3,\"unsafe\":0.7},\"confidence\":0.1187091007693073}}"
+ },
+ {
+  "text": "",
+  "error": "response contains no JSON object"
+ },
+ {
+  "text": "   ",
+  "error": "response contains no JSON object"
+ },
+ {
+  "text": "no json here",
+  "error": "response contains no JSON object"
+ },
+ {
+  "text": "[0.3, 0.7]",
+  "error": "response contains no JSON object"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}",
+  "error": "response contains an incomplete JSON object"
+ },
+ {
+  "text": "{\"answers\":\"}",
+  "error": "response contains an incomplete JSON object"
+ },
+ {
+  "text": "```json\n```",
+  "error": "response contains no JSON object"
+ },
+ {
+  "text": "{}",
+  "error": "root object must contain only 'answers'"
+ },
+ {
+  "text": "{x}",
+  "error": "JSON Parse error: Expected '}'"
+ },
+ {
+  "text": "{\"answers\": tru}",
+  "error": "JSON Parse error: Unexpected identifier \"tru\""
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7],}}",
+  "error": "JSON Parse error: Property name must be a string literal"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]} \"x\":1}",
+  "error": "JSON Parse error: Expected '}'"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[01,0.7]}}",
+  "error": "JSON Parse error: Expected ']'"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}, \"s\":\"\u0001\"}",
+  "error": "JSON Parse error: Unterminated string"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]}, \"s\":\"\\x\"}",
+  "error": "JSON Parse error: Invalid escape character x"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[NaN,0.7]}}",
+  "error": "JSON Parse error: Unexpected identifier \"NaN\""
+ },
+ {
+  "text": "{'answers':{'q1':[0.3,0.7]}}",
+  "error": "JSON Parse error: Single quotes (') are not allowed in JSON"
+ },
+ {
+  "text": "{\"answers\":{\"q1\":[0.3,0.7]},\"q\":\"日本語\"}",
+  "error": "root object must contain only 'answers'"
+ }
+]
