@@ -69,7 +69,7 @@ model_list:
 | `model` | `jev-latest` | System One のボディの `model` |
 | `timeout_ms` | `3000` | 分類のタイムアウト。リトライはしません |
 | `instructions` | LiteLLM の既定の指示 | `tier` の問いの指示 |
-| `circuit_breaker_enabled` | `true` | タイムアウトの後、しばらく Jev を呼ばずにヒューリスティックで判定します |
+| `circuit_breaker_enabled` | `true` | タイムアウトの後、しばらく Jev を呼びません。その間は分類に失敗したときと同じく、`classifier_fallback` と `fallback_tier` に従って送ります（既定ではヒューリスティックで判定、`classifier_fallback: default_model` なら `complexity_router_default_model`、独自の段階なら `fallback_tier`） |
 | `circuit_breaker_cooldown_seconds` | `30` | その時間 |
 
 ## 呼び出しの流れ
@@ -100,6 +100,7 @@ model_list:
   - 上限は、そのモデルグループのデプロイメントの `model_info.max_output_tokens`、なければコストマップの値の最小です。どれか 1 つのデプロイメントにもなければ、置き換えません。
   - Responses API では `max_output_tokens` です。
   - `max_tokens_from_tier_model: clamp` なら、クライアントの値と上限の小さい方です。`false` なら置き換えません。
+  - `tiers` のエントリーの `litellm_params` に出力の上限（`max_tokens` など）があれば、`max_tokens_from_tier_model` の設定によらず、その値で呼びます。たとえば段階が `max_tokens: 4096` なら、クライアントが `100` を送っても、`clamp` でも 4096 です。
 - **段階のパラメーター**: `reasoning_effort` があれば、クライアントの `thinking`・`output_config.effort`・`reasoning.effort` を外します。
 - **リトライ・フォールバック**: 送り先のモデルグループの設定に従います（[ルーター](router.md)）。
 
@@ -124,7 +125,7 @@ model_list:
   - 送り先のモデルグループで失敗した呼び出しのログも同じです。フォールバックが応答したときのログは、`model_group` がフォールバック先のモデルグループの名前で、`metadata.routing_decision` は `null` です。LiteLLM と同じです。
 - コストは、プロバイダーが答えたモデルの料金で計算します。
 - Jev の呼び出しは、送り先の呼び出しとは別のログになります。`call_type` は `adecisions`、`model_group` は自動ルーターの名前、`trace_id` は送り先の呼び出しと同じです。
-  - デプロイメントを使わずに TypeSafe を直接呼んで成功したときは、LiteLLM のパススルーのログと同じく `call_type` が空です。Jev の呼び出しと送り先の呼び出しは `model_group` も `trace_id` も同じなので、この 2 つだけでは見分けられません。同じ `trace_id` のうち、`metadata.routing_decision` が入っている行が送り先の呼び出しで、`null` の行が Jev の呼び出しです。
+  - デプロイメントを使わずに TypeSafe を直接呼んで成功したときは、LiteLLM のパススルーのログと同じく `call_type` が空です。Jev の呼び出しと送り先の呼び出しは `model_group` も `trace_id` も同じなので、この 2 つだけでは見分けられません。同じ `trace_id` で `model_group` が自動ルーターの名前の行のうち、`metadata.routing_decision` が入っている行が送り先の呼び出しで、`null` の行が Jev の呼び出しです。フォールバックが応答した行も `routing_decision` は `null` ですが、`model_group` はフォールバック先のモデルグループの名前なので、Jev の行とは別に扱えます。
 - Jev の呼び出しのコストは、送り先の呼び出しのコストには足しません。同じキーで別に請求します。LiteLLM と同じです。
 - Jev の呼び出しには、予算の検査・ガードレール・応答キャッシュをかけません。
 

@@ -21,6 +21,8 @@ type knownDiff struct {
 	tests []string
 	// except are the tests (name prefixes) the difference is not known in, of those tests covers.
 	except []string
+	// meteor is the value meteor-llm has at paths (JSON), when the difference is known only for it.
+	meteor string
 }
 
 // proxyTests are the tests of the LLM routes.
@@ -62,9 +64,11 @@ var known = []knownDiff{
 		tests: []string{"TestRouterLoad/max-parallel/stream"},
 	},
 	{
-		reason: "meteor-llm masks X-Auth-Token in the logged headers; LiteLLM logs the token as it came",
-		paths:  []string{"$.log[*].metadata.requester_custom_headers.x-auth-token"},
-		tests:  []string{"TestProxyEdges/headers/x-auth-token"},
+		reason: "meteor-llm masks a header named for a token, a secret or a key (X-Auth-Token, X-Access-Token) " +
+			"in the logged headers; LiteLLM logs it as it came",
+		paths:  []string{"$.log[*].metadata.requester_custom_headers.*"},
+		tests:  []string{"TestProxyEdges/headers/credentials"},
+		meteor: `"***REDACTED***"`,
 	},
 	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
@@ -292,7 +296,7 @@ var known = []knownDiff{
 			"provider. The classifier's row (log[1], after the routed call's by model) is compared",
 		paths: []string{"$.log[0].messages*", "$.log[0].model_parameters.*"},
 		tests: []string{"TestComplexityRouter/messages/", "TestComplexityRouter/raw/messages", "TestComplexityRouter/raw/responses",
-			"TestResponseCache/router"},
+			"TestResponseCache/router-messages"},
 	},
 	{
 		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
@@ -350,6 +354,9 @@ func allowedKnown(test string, diffs []string) []string {
 				knownUsed["absent "+f]++
 				knownMu.Unlock()
 				matched = true
+			}
+			if k.meteor != "" && !strings.HasSuffix(d, " meteor="+k.meteor) {
+				continue
 			}
 			for _, p := range k.paths {
 				if len(allowed([]string{d}, []string{p})) == 0 {

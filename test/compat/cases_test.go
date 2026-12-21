@@ -457,8 +457,10 @@ func TestProxyEdges(t *testing.T) {
 	pr.runCases(t, []compatCase{
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
-		// a token is masked in the logged headers: LiteLLM logs it as it came (known_test.go)
-		{name: "headers/x-auth-token", logs: 1, req: clientRequest{Path: "/v1/responses", Header: map[string]string{"X-Auth-Token": "secret-token"},
+		// a credential is masked in the logged headers, LiteLLM's list's and a header named for one, which
+		// LiteLLM logs as it came (known_test.go); a count of tokens is logged
+		{name: "headers/credentials", logs: 1, req: clientRequest{Path: "/v1/responses", Header: map[string]string{
+			"X-Auth-Token": "secret-token", "X-Access-Token": "secret-token", "X-Goog-Api-Key": "secret-key", "X-Max-Tokens": "100"},
 			Body: `{"model":"gpt-native","input":"hi"}`}, replies: []reply{jsonReply(openAIText)}},
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
 		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}, logs: 1},

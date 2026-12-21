@@ -72,13 +72,17 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart", "cache router"), 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart-raw", "cache router raw"), 2, jsonReply(jevTierComplex), streamReply(openAIChatStream)),
 			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart-raw", "cache router raw"), 2, jsonReply(jevTierComplex)),
-			// the Responses API's, native to the tier, and the Messages API's, translated for it
+			// the Responses API's, native to the tier
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router responses smart","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router responses smart","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
-			cachedAs(keyAlice, "/v1/messages", `{"model":"smart","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
-			cachedAs(keyAlice, "/v1/messages", `{"model":"smart","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
+		}},
+		{name: "router-messages", steps: []keyStep{
+			alice,
+			// the router's Messages API calls, translated for its OpenAI tier
+			cachedAs(keyAlice, "/v1/messages", `{"model":"smart","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"smart","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"smart-raw","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart-raw"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"smart-raw","max_tokens":64,"messages":[{"role":"user","content":"cache router messages smart-raw"}],"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"smart","max_tokens":64,"messages":[{"role":"user","content":"cache router messages stream"}],"stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), streamReply(openAIStream)),

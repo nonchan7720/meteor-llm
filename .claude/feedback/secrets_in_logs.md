@@ -12,4 +12,4 @@ count: 1
 
 **Why:** ユーザーが「トークンがログに出ていいわけないやろ」と指示した。
 
-**How to apply:** ログやコールバックに値を渡すコードで、名前に token・key・secret・auth・password・cookie・credential を含む値を見たら、LiteLLM が伏せていなくても伏せる。そのうえで compat の既知の差分（known_test.go）に理由を書いて登録し、ドキュメントの「LiteLLM との差分」に書く。秘密かどうか迷う値は、互換を理由に出したままにせず、ユーザーに聞く。
+**How to apply:** ログやコールバックに値を渡すコードで、認証に使う値（名前が token・secret・password・auth・credential・API キー・cookie を表すヘッダーや設定）を見たら、LiteLLM が伏せていなくても伏せる。ただし `prompt_tokens`・`completion_tokens`・`max_tokens` のような件数や上限は秘密ではないので伏せない（名前は語の単位で見る）。そのうえで compat の既知の差分（known_test.go）に、meteor-llm 側の値が伏せ字のときだけ許す形で理由を書いて登録し、ドキュメントの「LiteLLM との差分」に書く。秘密かどうか迷う値は、互換を理由に出したままにせず、ユーザーに聞く。
