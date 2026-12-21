@@ -94,6 +94,7 @@ general_settings:
 - ヒットの `response_cost`、`x-litellm-response-cost`、仮想キーなどの予算の集計（`spend`）は、プロバイダが答えた場合の額にこの倍率を掛けたものになります。`0.5` なら半額です。
 - 内訳（`x-litellm-response-cost-input` など）も同じ倍率です。
 - `saved_cache_cost` は倍率によらず、プロバイダが答えた場合の額のままです。
+- 「プロバイダが答えた場合の額」は、保存した呼び出しと同じモデルの価格で計算します。翻訳した回答（Messages API を Azure などの Chat Completions に送った場合）は、LiteLLM の翻訳どおり依頼されたモデル名を持つので、プロバイダが答えたモデル名はエントリの `answered_model` に別に残します（meteor-llm 独自のキーで、LiteLLM は読みません）。
 
 ## ストリーム
 

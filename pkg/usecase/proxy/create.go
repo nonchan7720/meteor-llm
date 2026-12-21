@@ -79,6 +79,10 @@ type call struct {
 	continued    map[string]any
 	// servedGroup is the group of the fallback that served the call (or continued its stream last).
 	servedGroup string
+	// fallbackStarted is set once a fallback's stream starts the client's, which it can before the
+	// router returns it (while a retry or a further fallback could still take over) and so before
+	// servedGroup is set
+	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
@@ -1036,7 +1040,7 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
 func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
-	if c.routedGroup != "" && c.servedGroup != "" {
+	if c.routedGroup != "" && (c.servedGroup != "" || c.fallbackStarted) {
 		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
 		for _, k := range routerHeaders {
 			w.Header().Del(k)

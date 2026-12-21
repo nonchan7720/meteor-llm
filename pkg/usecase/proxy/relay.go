@@ -582,6 +582,9 @@ func (cs *clientStream) start(h *hop) {
 		return
 	}
 	cs.started = true
+	if h.result.Fallbacks > 0 {
+		cs.c.fallbackStarted = true
+	}
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}
