@@ -27,4 +27,6 @@
 
 ## LiteLLM との差分
 
+- ログに載せるリクエストヘッダー（`metadata.requester_custom_headers` など）では、LiteLLM が伏せる認証ヘッダーに加えて `X-Auth-Token`（`x-pass-` 付きも）の値も `***REDACTED***` にします。LiteLLM はこのヘッダーをそのままログに出しますが、トークンをログに残さないためです。
+
 未移植の機能は各パッケージのドキュメントコメントに書いています。

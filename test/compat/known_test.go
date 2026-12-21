@@ -32,7 +32,7 @@ var known = []knownDiff{
 			"router_config_fingerprint): LiteLLM's id is its own hash of the deployment, and its fingerprint " +
 			"a hash of its stored definition",
 		paths: []string{"$.log[*].metadata.routing_decision.router_config_id", "$.log[*].metadata.routing_decision.router_config_fingerprint"},
-		tests: []string{"TestComplexityRouter/", "TestResponseCache/router"},
+		tests: []string{"TestComplexityRouter/", "TestResponseCache/router", "TestResponseCache/responses-router-stream"},
 	},
 	{
 		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
@@ -62,10 +62,15 @@ var known = []knownDiff{
 		tests: []string{"TestRouterLoad/max-parallel/stream"},
 	},
 	{
+		reason: "meteor-llm masks X-Auth-Token in the logged headers; LiteLLM logs the token as it came",
+		paths:  []string{"$.log[*].metadata.requester_custom_headers.x-auth-token"},
+		tests:  []string{"TestProxyEdges/headers/x-auth-token"},
+	},
+	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
 		// the names a complexity router's answers give are compared
-		except: []string{"TestComplexityRouter/", "TestResponseCache/router"},
+		except: []string{"TestComplexityRouter/", "TestResponseCache/router", "TestResponseCache/responses-router-stream"},
 	},
 	{
 		reason: "LiteLLM adds the requested model to every event of a Responses stream",
