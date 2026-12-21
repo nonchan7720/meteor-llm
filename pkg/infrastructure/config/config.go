@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 
@@ -136,8 +137,86 @@ type ModelParams struct {
 	NumRetries   any `yaml:"num_retries"`
 	// MaxParallelRequests bounds the deployment's calls in flight (else its rpm or tpm does).
 	MaxParallelRequests any `yaml:"max_parallel_requests"`
+	// LocalJev are the settings of a localjev/<model group> deployment (meteor-llm's own).
+	LocalJev *LocalJevParams `yaml:"localjev"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use.
 	Unsupported map[string]any `yaml:",inline"`
+}
+
+// LocalJevParams are how a LocalJev deployment asks its model group, LocalJev's settings by its
+// environment variables' names: unset for LocalJev's defaults.
+type LocalJevParams struct {
+	MalformedRetries   *int           `yaml:"malformed_retries"`
+	MaxOutputTokens    *int           `yaml:"max_output_tokens"`
+	Temperature        *float64       `yaml:"temperature"`
+	QuestionsPerCall   *int           `yaml:"questions_per_call"`
+	OutcomesPerCall    *int           `yaml:"outcomes_per_call"`
+	Seed               bool           `yaml:"seed"`
+	ChatTemplateKwargs map[string]any `yaml:"chat_template_kwargs"`
+}
+
+// localJev are the LocalJev settings of a deployment of p; an error for one that is out of range,
+// or set on a deployment of another provider.
+func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
+	lj := m.LiteLLMParams.LocalJev
+	if lj == nil {
+		return llm.LocalJev{}, nil
+	}
+	if p != llm.ProviderLocalJev {
+		return llm.LocalJev{}, errors.New("localjev is a setting of localjev/ deployments only")
+	}
+	for name, v := range map[string]*int{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
+		"questions_per_call": lj.QuestionsPerCall, "outcomes_per_call": lj.OutcomesPerCall} {
+		if v != nil && (*v < 0 || *v == 0 && name != "malformed_retries") {
+			return llm.LocalJev{}, fmt.Errorf("localjev.%s %d: out of range", name, *v)
+		}
+	}
+	if t := lj.Temperature; t != nil && (*t < 0 || *t > 2) {
+		return llm.LocalJev{}, fmt.Errorf("localjev.temperature %v: not between 0 and 2", *t)
+	}
+	out := llm.LocalJev{
+		MalformedRetries: lj.MalformedRetries, MaxTokens: lj.MaxOutputTokens, Temperature: lj.Temperature,
+		QuestionsPerCall: lj.QuestionsPerCall, OutcomesPerCall: lj.OutcomesPerCall, Seed: lj.Seed,
+	}
+	if lj.ChatTemplateKwargs != nil {
+		b, err := json.Marshal(lj.ChatTemplateKwargs)
+		if err != nil {
+			return llm.LocalJev{}, fmt.Errorf("localjev.chat_template_kwargs: %w", err)
+		}
+		out.ChatTemplateKwargs = b
+	}
+	return out, nil
+}
+
+// checkLocalJev refuses a LocalJev deployment whose model group is not one of chat deployments:
+// every one must serve Chat Completions, the calls LocalJev makes.
+func checkLocalJev(ds []llm.Deployment) error {
+	groups := map[string][]llm.Deployment{}
+	for _, d := range ds {
+		groups[d.ModelName] = append(groups[d.ModelName], d)
+	}
+	var errs []error
+	for _, d := range ds {
+		if d.Provider != llm.ProviderLocalJev {
+			continue
+		}
+		group, ok := groups[d.UpstreamModel]
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s: localjev/%s: no model group %q in model_list", d.ModelName, d.UpstreamModel, d.UpstreamModel))
+			continue
+		}
+		for _, g := range group {
+			if g.Provider == llm.ProviderLocalJev || g.Provider == llm.ProviderTypeSafe {
+				errs = append(errs, fmt.Errorf("%s: localjev/%s: the model group asked must be of chat models, not localjev or typesafe deployments", d.ModelName, d.UpstreamModel))
+				break
+			}
+			if !g.Serves(hook.CallTypeCompletion) {
+				errs = append(errs, fmt.Errorf("%s: localjev/%s: %s/%s cannot answer Chat Completions, which LocalJev asks the model group", d.ModelName, d.UpstreamModel, g.Provider, g.UpstreamModel))
+				break
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // LiteLLMSettings are the callbacks (litellm_settings).
@@ -663,11 +742,14 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
-		if !ok || p != llm.ProviderOpenAI && p != llm.ProviderAnthropic && p != llm.ProviderBedrock && p != llm.ProviderAzure {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model> and azure/<deployment> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+		if !ok || !slices.Contains(configuredProviders, p) {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model> and localjev/<model group> are supported", i, m.ModelName, m.LiteLLMParams.Model))
 			continue
 		}
 		apiBase := m.LiteLLMParams.APIBase
+		if p == llm.ProviderTypeSafe {
+			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("TYPESAFE_API_BASE"))
+		}
 		var az llm.Azure
 		if p == llm.ProviderAzure {
 			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("AZURE_API_BASE"))
@@ -710,6 +792,10 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
 			out[len(out)-1].AssistantPrefill = &v
 		}
+		out[len(out)-1].ModelInfo = m.modelInfo()
+		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+		}
 		routing, err := m.routing()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
@@ -718,14 +804,19 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		from = append(from, i)
 	}
 	uniqueIDs(c.ModelList, out, from)
+	errs = append(errs, checkLocalJev(out))
 	return out, errors.Join(errs...)
 }
+
+// configuredProviders are the providers a deployment's model may name.
+var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev}
 
 // providerKeyEnv is the environment variable a provider's key comes from when the deployment sets
 // none, as LiteLLM's.
 var providerKeyEnv = map[llm.Provider]string{
 	llm.ProviderOpenAI:    "OPENAI_API_KEY",
 	llm.ProviderAnthropic: "ANTHROPIC_API_KEY",
+	llm.ProviderTypeSafe:  "TYPESAFE_API_KEY",
 }
 
 // providerKey is the key a deployment of p authenticates with: the configured one, else the
@@ -789,6 +880,25 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 
 func seconds[N ~float64](s N) time.Duration {
 	return time.Duration(float64(s) * float64(time.Second))
+}
+
+// modelInfo are the model_info flags a System One call reads; one that is not a boolean (a
+// string) is unset.
+func (m ModelEntry) modelInfo() llm.ModelInfo {
+	var info llm.ModelInfo
+	if v, ok := m.ModelInfo["mode"].(string); ok {
+		info.Mode = &v
+	}
+	for key, dst := range map[string]**bool{
+		"supports_box_questions": &info.SupportsBoxQuestions,
+		"supports_audio_input":   &info.SupportsAudioInput,
+		"supports_video_input":   &info.SupportsVideoInput,
+	} {
+		if v, ok := m.ModelInfo[key].(bool); ok {
+			*dst = &v
+		}
+	}
+	return info
 }
 
 // prices are the deployment's own prices: those of its model_info, and of its litellm_params, which

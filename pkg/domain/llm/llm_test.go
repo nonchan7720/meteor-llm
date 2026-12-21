@@ -129,6 +129,27 @@ func TestDeploymentAPI(t *testing.T) {
 	}
 }
 
+// A System One call is a TypeSafe deployment's alone, which takes no other call.
+func TestSystemOneAPI(t *testing.T) {
+	t.Parallel()
+	calls := []hook.CallType{hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeCompletion, hook.CallTypeAnthropicCountTokens}
+	ts := llm.Deployment{Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest"}
+	if got := ts.API(hook.CallTypeSystemOne); got != llm.ProviderTypeSafe || !ts.Serves(hook.CallTypeSystemOne) {
+		t.Errorf("typesafe: API(asystemone) = %q, Serves %v", got, ts.Serves(hook.CallTypeSystemOne))
+	}
+	for _, ct := range calls {
+		if ts.Serves(ct) || ts.API(ct) != "" {
+			t.Errorf("typesafe serves %s", ct)
+		}
+	}
+	for _, p := range []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderAzure, llm.ProviderBedrock} {
+		d := llm.Deployment{Provider: p, UpstreamModel: "amazon.nova-pro-v1:0"}
+		if d.Serves(hook.CallTypeSystemOne) || d.API(hook.CallTypeSystemOne) != "" {
+			t.Errorf("%s serves asystemone", p)
+		}
+	}
+}
+
 func TestAzureDeployment(t *testing.T) {
 	t.Parallel()
 	for model, want := range map[string]string{

@@ -2,7 +2,9 @@ package decisions
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 )
 
@@ -23,6 +25,29 @@ func ParseBody(data []byte) (*Body, error) {
 		return nil, badRequest(invalidRequestPrefix + "the body must be a JSON object, got " + kind(v))
 	}
 	return &Body{fields: o}, nil
+}
+
+// With is b with params laid over its members, as LiteLLM's router lays a fallback's parameters
+// over the call's (kwargs.update): a member b has keeps its place, a new one goes last, in the
+// order of their names. params was decoded without the order of its objects, which have their
+// members in Go's order (sorted). b is not changed.
+func (b *Body) With(params map[string]any) (*Body, error) {
+	if len(params) == 0 {
+		return b, nil
+	}
+	fields := b.fields
+	for _, k := range slices.Sorted(maps.Keys(params)) {
+		raw, err := json.Marshal(params[k])
+		if err != nil {
+			return nil, badRequest(invalidRequestPrefix + "the fallback's " + k + " is not JSON")
+		}
+		v, err := decode(raw)
+		if err != nil {
+			return nil, badRequest(invalidRequestPrefix + "the fallback's " + k + " is not JSON")
+		}
+		fields = fields.with(k, v)
+	}
+	return &Body{fields: fields}, nil
 }
 
 // Model is the body's model, if it is a string.

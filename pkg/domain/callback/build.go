@@ -144,8 +144,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the metadata the client sent with the request (Anthropic's user_id, the Responses API's
 	// key-value pairs)
 	requesterMetadata, _ := req.Body["metadata"].(map[string]any)
-	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]))
-	if req.CallType == hook.CallTypeCompletion {
+	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
+	// metadata.user_id, then safety_identifier
+	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
+	if req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne {
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
 	}
 	p := &StandardLoggingPayload{
@@ -302,6 +304,13 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 		return apiformat.ChatUsage(usage)
 	}
 	input, output := intOf(usage["input_tokens"]), intOf(usage["output_tokens"])
+	if ct == hook.CallTypeSystemOne {
+		// _decisions_usage: the tokens alone
+		return map[string]any{
+			"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output,
+			"prompt_tokens_details": nil, "completion_tokens_details": nil,
+		}
+	}
 	if ct == hook.CallTypeResponses {
 		in, _ := usage["input_tokens_details"].(map[string]any)
 		out, _ := usage["output_tokens_details"].(map[string]any)

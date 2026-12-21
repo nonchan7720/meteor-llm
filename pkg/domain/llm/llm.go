@@ -37,6 +37,11 @@ const (
 	// API an Azure deployment's Chat Completions call is sent in, and its Messages API call, as
 	// LiteLLM's /v1/messages adapter sends it (see Azure.MessagesAPI).
 	ProviderAzureChat Provider = "azure_chat"
+	// ProviderTypeSafe is TypeSafe.ai's System One API (Jev): it answers /v1/systemone calls only.
+	ProviderTypeSafe Provider = "typesafe"
+	// ProviderLocalJev answers /v1/systemone calls as LocalJev does: with the Chat Completions of a
+	// model group of the proxy's, asked for a strict JSON schema (meteor-llm's own).
+	ProviderLocalJev Provider = "localjev"
 	// ProviderOpenAIChat is OpenAI's Chat Completions API: never a deployment's provider, the API an
 	// OpenAI deployment's Chat Completions call is sent in, through LiteLLM's OpenAI chat
 	// transformation.
@@ -102,6 +107,35 @@ type Deployment struct {
 	// AssistantPrefill is model_info.supports_assistant_prefill: whether the model takes a trailing
 	// assistant turn as the start of its answer. Nil for unset (the model's capabilities say).
 	AssistantPrefill *bool
+	// ModelInfo are the deployment's model_info flags System One reads (get_model_info's): its
+	// mode and whether it takes box questions, audio and video. Nil for unset.
+	ModelInfo ModelInfo
+	// LocalJev are the settings of a LocalJev deployment, whose UpstreamModel is the model group it
+	// asks.
+	LocalJev LocalJev
+}
+
+// LocalJev are how a LocalJev deployment asks its model group (LocalJev's settings): nil for
+// LocalJev's defaults.
+type LocalJev struct {
+	// MalformedRetries is how many more times a group of questions is asked when the answer cannot
+	// be read; MaxTokens bounds each answer (max_tokens).
+	MalformedRetries, MaxTokens *int
+	Temperature                 *float64
+	// QuestionsPerCall and OutcomesPerCall bound the questions asked in one chat call, and their
+	// outcomes (choices, levels; a noul question counts one).
+	QuestionsPerCall, OutcomesPerCall *int
+	// Seed sends each chat call a seed made from the request, as LocalJev does.
+	Seed bool
+	// ChatTemplateKwargs, when set, is sent as each chat call's chat_template_kwargs (JSON).
+	ChatTemplateKwargs []byte
+}
+
+// ModelInfo are the model_info flags a System One call reads (supports_box_questions, ...), as
+// LiteLLM reads them from the deployment's model_info: a flag that is not a boolean is unset.
+type ModelInfo struct {
+	Mode                                                         *string
+	SupportsBoxQuestions, SupportsAudioInput, SupportsVideoInput *bool
 }
 
 // Routing are a deployment's router settings (LiteLLM's litellm_params and model_info).
@@ -228,6 +262,14 @@ func AzureDeploymentName(model string) string {
 // models other than Claude, its OpenAI Chat Completions and Responses, the Claude Platform,
 // bedrock-mantle) are not served.
 func (d Deployment) API(ct hook.CallType) Provider {
+	if ct == hook.CallTypeSystemOne || d.Provider == ProviderTypeSafe || d.Provider == ProviderLocalJev {
+		// System One is a Decisions provider's API alone (get_provider_decisions_config), which no
+		// other API reaches
+		if ct == hook.CallTypeSystemOne && (d.Provider == ProviderTypeSafe || d.Provider == ProviderLocalJev) {
+			return d.Provider
+		}
+		return ""
+	}
 	if ct == hook.CallTypeCompletion {
 		return d.chatAPI()
 	}
@@ -300,9 +342,10 @@ func (d Deployment) chatAPI() Provider {
 
 // Serves reports whether the deployment takes a call of the type (whether a translation to its API
 // exists is the proxy's to say). A Bedrock deployment takes the Messages, Responses and Chat
-// Completions APIs (to create a message, a response or a chat completion) when API names one.
+// Completions APIs (to create a message, a response or a chat completion) when API names one; a
+// System One call is a TypeSafe deployment's, which takes no other.
 func (d Deployment) Serves(ct hook.CallType) bool {
-	if d.Provider == ProviderBedrock {
+	if d.Provider == ProviderBedrock || d.Provider == ProviderTypeSafe || d.Provider == ProviderLocalJev || ct == hook.CallTypeSystemOne {
 		return d.API(ct) != ""
 	}
 	return true

@@ -33,6 +33,11 @@ func TestProviderErrorClass(t *testing.T) {
 		{"403", llm.ProviderOpenAI, 403, `{}`, "PermissionDeniedError"},
 		{"422", llm.ProviderOpenAI, 422, `{}`, "UnprocessableEntityError"},
 		{"402", llm.ProviderOpenAI, 402, `{}`, "APIError"},
+		// TypeSafe's, mapped by status: a 422 as a bad request, a 529 to no class of its own
+		{"typesafe 422", llm.ProviderTypeSafe, 422, `{"detail":[{"type":"value_error","loc":["body"],"msg":"bad"}]}`, "BadRequestError"},
+		{"typesafe 529", llm.ProviderTypeSafe, 529, `{"detail":{"error_type":"overloaded_error","message":"busy"}}`, "APIError"},
+		{"typesafe 429", llm.ProviderTypeSafe, 429, `{"detail":{"error_type":"rate_limit_error","message":"slow"}}`, "RateLimitError"},
+		{"typesafe 502", llm.ProviderTypeSafe, 502, `{}`, "BadGatewayError"},
 	} {
 		if got := llm.ProviderErrorClass(tc.provider, tc.status, tc.body); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)

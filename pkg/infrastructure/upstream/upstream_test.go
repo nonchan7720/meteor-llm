@@ -93,6 +93,34 @@ func TestSendAnthropic(t *testing.T) {
 	}
 }
 
+// A TypeSafe api_base may end with /v1 or not: both reach /v1/systemone (get_complete_url), with
+// the key as a bearer token. The deployment's extra_headers are the call's to send (the request
+// carries them, or the body's in their place), not the gateway's.
+func TestSendTypeSafe(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"", "/", "/v1", "/v1/"} {
+		srv, s := server(t, 200, `{}`)
+		resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+			Deployment: llm.Deployment{Provider: llm.ProviderTypeSafe, APIBase: srv.URL + base, APIKey: "ts-key",
+				ExtraHeaders: map[string]string{"typesafe-danger-zone-images": "true"}},
+			Method: http.MethodPost, Path: "/v1/systemone", Body: []byte(`{}`),
+			Header: http.Header{"X-Custom": {"1"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if s.path != "/v1/systemone" || s.header.Get("Authorization") != "Bearer ts-key" ||
+			s.header.Get("Typesafe-Danger-Zone-Images") != "" || s.header.Get("X-Custom") != "1" ||
+			s.header.Get("Content-Type") != "application/json" {
+			t.Errorf("base %q: %+v", base, s)
+		}
+	}
+	if got := upstream.URL(llm.Deployment{Provider: llm.ProviderTypeSafe}, "/v1/systemone", ""); got != "https://api.typesafe.ai/v1/systemone" {
+		t.Errorf("default base: %s", got)
+	}
+}
+
 func TestErrorStatusIsAResponse(t *testing.T) {
 	t.Parallel()
 	srv, _ := server(t, 429, `{"error":{"message":"slow down"}}`)

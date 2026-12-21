@@ -87,19 +87,24 @@ func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
 	return cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
 }
 
+// api is the API the call is priced as.
+func (c *call) api() cost.API {
+	switch c.in.CallType {
+	case hook.CallTypeAnthropicMessages:
+		return cost.MessagesAPI
+	case hook.CallTypeCompletion:
+		return cost.ChatAPI
+	}
+	return cost.ResponsesAPI
+}
+
 // record is resp, a response of the call in the client's format, as the call is priced: false when
 // nothing of it is (the call was refused before it was sent, or nothing prices calls).
 func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	if resp == nil || c.refused || c.s.costs == nil {
 		return cost.Record{}, false
 	}
-	api := cost.ResponsesAPI
-	switch c.in.CallType {
-	case hook.CallTypeAnthropicMessages:
-		api = cost.MessagesAPI
-	case hook.CallTypeCompletion:
-		api = cost.ChatAPI
-	}
+	api := c.api()
 	d := c.deployment
 	// the model the deployment serves, else the one the provider says answered (a translated
 	// response names the model asked for), else the one it was sent
@@ -127,6 +132,12 @@ func (c *call) record(resp map[string]any) (cost.Record, bool) {
 	}
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices
+	}
+	// the chat calls of the call's LocalJev attempts, billed as they were priced; a LocalJev answer
+	// has no price of its own
+	r.Settled = c.localJev.settled()
+	if d.Provider == llm.ProviderLocalJev {
+		r.Models, r.Deployment, r.Prices = nil, "", nil
 	}
 	if d.Provider == llm.ProviderBedrock {
 		r.Region = d.AWS.Region
@@ -174,7 +185,8 @@ func setHeaders(h http.Header, headers []cost.Header) {
 // stream's (counted, the usage it had so far) with the breakdown of what it used.
 //
 // The cost a call's scopes are charged is what the provider billed: a priced log's, and a whole
-// response the proxy answered with an error all the same (a post_call hook refused it).
+// response the proxy answered with an error all the same (a post_call hook refused it), and the
+// chat calls of the call's LocalJev attempts, whether the call failed or not.
 func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.CountedUsage, err error) {
 	if c.costed || c.unbilled() {
 		return
@@ -187,10 +199,12 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 		if c.whole {
 			c.charge()
 		}
+		c.chargeSettled()
 		return
 	}
 	priced, ok := c.cost()
 	if !ok {
+		c.chargeSettled()
 		p.CostBreakdown = cost.UnpricedBreakdown()
 		return
 	}
@@ -216,6 +230,18 @@ func (c *call) charge() {
 		return
 	}
 	c.hand(r)
+}
+
+// chargeSettled counts against the call's scopes what the chat calls of its LocalJev attempts cost,
+// when the call has no response that is charged with them (it failed, or the client left before
+// it was answered): their providers billed them all the same.
+func (c *call) chargeSettled() {
+	settled := c.localJev.settled()
+	if c.charged || c.s.spend == nil || c.s.costs == nil || c.refused || settled == nil {
+		return
+	}
+	c.charged = true
+	c.hand(cost.Record{API: c.api(), Settled: settled})
 }
 
 // hand hands r, a response of the call, to the tracker.

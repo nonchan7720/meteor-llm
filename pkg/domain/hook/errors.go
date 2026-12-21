@@ -139,6 +139,9 @@ type ServiceError struct {
 	// of the client's OpenAI error (as LiteLLM's proxy answers an Azure OpenAI error).
 	Param  string
 	Fields map[string]any
+	// Type, when set, is the type of the client's OpenAI error: the type of LiteLLM's exception
+	// (throttling_error, ...) instead of the status's.
+	Type string
 }
 
 func (e *ServiceError) Error() string {

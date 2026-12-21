@@ -237,6 +237,21 @@ func TestNewPayloadRequesterFields(t *testing.T) {
 	if g := lookup(marshal(t, callback.NewPayload(callback.PayloadInput{Request: req})), "end_user"); g != `"u-2"` {
 		t.Errorf("end_user of the Responses API's user = %s", g)
 	}
+	// safety_identifier is the end user of a body with no other, as LiteLLM's last check reads it
+	for _, c := range []struct {
+		body map[string]any
+		want string
+	}{
+		{map[string]any{"state": "x", "safety_identifier": "u-3"}, `"u-3"`},
+		{map[string]any{"state": "x", "safety_identifier": "u-3", "user": "u-2"}, `"u-2"`},
+		{map[string]any{"state": "x", "safety_identifier": "u-3", "metadata": map[string]any{"user_id": "u-1"}}, `"u-1"`},
+	} {
+		req = &hook.Request{CallType: hook.CallTypeSystemOne, CallID: "c", Body: c.body}
+		got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
+		if g, k := lookup(got, "end_user"), lookup(got, "metadata.user_api_key_end_user_id"); g != c.want || k != c.want {
+			t.Errorf("%v: end_user %s, key end user %s, want %s", c.body, g, k, c.want)
+		}
+	}
 }
 
 // An error the proxy raised itself (a key that does not authenticate, ...) is LiteLLM's

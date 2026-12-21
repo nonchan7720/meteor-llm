@@ -95,6 +95,8 @@ type call struct {
 	// the call is priced by from then on
 	billStamped  bool
 	upstreamCost any
+	// localJev is what the call's LocalJev attempts used and cost
+	localJev localJevSpend
 	// scopes are what the call's cost counts against; costed is set once its log was priced, charged
 	// once its cost was counted against them
 	scopes  []spend.Scope
@@ -107,10 +109,14 @@ type call struct {
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
+	// sys is what a System One call carries; nil for any other call
+	sys *systemOne
+	// internal: the call is part of another, a LocalJev call's chat call, which logs and bills it
+	internal bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
-	return &call{s: s, in: in, req: &hook.Request{
+	c := &call{s: s, in: in, req: &hook.Request{
 		CallType:  in.CallType,
 		Route:     in.Route,
 		Headers:   in.Header,
@@ -119,6 +125,10 @@ func (s *Proxy) newCall(in CallInput) *call {
 		Auth:      in.Auth,
 		StartTime: time.Now(),
 	}}
+	if in.CallType == hook.CallTypeSystemOne {
+		c.sys = &systemOne{}
+	}
+	return c
 }
 
 // Create proxies a create call (POST /v1/responses, POST /v1/messages) and writes the response to w.
@@ -148,7 +158,10 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.parse(); err != nil {
 		return err
 	}
-	w.Header().Set("x-litellm-model-id", c.deployment.ID)
+	if c.sys == nil {
+		// a System One call names its deployment once it is prepared for it
+		w.Header().Set("x-litellm-model-id", c.deployment.ID)
+	}
 	if err := c.budget(ctx); err != nil {
 		return err
 	}
@@ -249,17 +262,30 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 // overrides. A provider's error response is returned as an error, for the router to retry.
 func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
 	// a deployment that cannot take the request was not called: its health is not at stake
-	if err := c.use(d); err != nil {
+	if err := c.useWith(d, params); err != nil {
 		return nil, router.Unsent(err)
 	}
 	c.betas = nil
+	if d.Provider == llm.ProviderLocalJev {
+		// the call's own checks run while its chat calls answer it (they run none of their own). Their
+		// providers bill them whether the client waits or not, so they are read to the end to count
+		// what they cost; a refusal of the checks cancels them.
+		return c.moderated(context.WithoutCancel(ctx), func(ctx context.Context) (*llm.UpstreamResponse, error) {
+			return c.decideLocally(ctx, d)
+		})
+	}
 	body, err := c.upstreamBody(params)
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
 	// the provider answers the call, and bills it, whether the client waits or not: its answer is read
-	// to the end to count what it cost
-	resp, err := c.send(context.WithoutCancel(ctx), body)
+	// to the end to count what it cost. A LocalJev call's chat call ends with that call instead, which
+	// its moderation hooks cancel when they refuse it.
+	sendCtx := context.WithoutCancel(ctx)
+	if c.internal {
+		sendCtx = ctx
+	}
+	resp, err := c.send(sendCtx, body)
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +296,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 			return nil, &streamStartFailure{c.providerError(resp)}
 		}
 		return nil, c.providerError(resp)
+	}
+	if c.sys != nil {
+		return c.readSystemOne(ctx, resp)
 	}
 	return resp, nil
 }
@@ -388,16 +417,28 @@ func (c *call) parse() error {
 	var body map[string]any
 	if err := dec.Decode(&body); err != nil || body == nil {
 		c.unreadable = true
-		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException",
+		he := &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException",
 			Detail: "invalid JSON body: the request body must be a JSON object"}
+		if c.sys != nil {
+			// the System One route reads the body itself (Invalid JSON payload)
+			he.Param = "request_body"
+		}
+		return he
 	}
 	c.req.Body = body
+	if c.sys != nil && !c.refused {
+		// a call refused for its key never reached the route's checks, which do not log
+		if err := c.parseSystemOne(); err != nil {
+			return err
+		}
+	}
 	model, _ := body["model"].(string)
-	if model == "" {
+	if model == "" && c.sys == nil {
+		// a System One call without one names no model group of the router's
 		return badRequest("model is required")
 	}
 	c.req.Model = model
-	c.req.Stream = body["stream"] == true
+	c.req.Stream = body["stream"] == true && c.sys == nil
 	c.req.Metadata = map[string]any{}
 	if m, ok := body["litellm_metadata"].(map[string]any); ok {
 		maps.Copy(c.req.Metadata, m)
@@ -416,10 +457,10 @@ func (c *call) parse() error {
 	}
 	if !ok {
 		c.unknownModel = true
-		detail := any(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", model))
-		if c.in.CallType == hook.CallTypeCompletion {
+		detail := any(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", cmp.Or(model, "None")))
+		if endpoint := routeEndpoint(c.in.CallType); endpoint != "" {
 			// the proxy's route refuses it (ProxyModelNotFoundError), naming its endpoint
-			detail = map[string]any{"error": llm.OpenAIChatPath + ": " + detail.(string)}
+			detail = map[string]any{"error": endpoint + ": " + detail.(string)}
 		}
 		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError", Detail: detail}
 	}
@@ -439,9 +480,32 @@ func (c *call) parse() error {
 	return nil
 }
 
+// routeEndpoint is the endpoint LiteLLM's proxy names in its refusal of an unknown model
+// (ROUTE_ENDPOINT_MAPPING); empty for the routes whose refusal names none.
+func routeEndpoint(ct hook.CallType) string {
+	switch ct {
+	case hook.CallTypeCompletion:
+		return llm.OpenAIChatPath
+	case hook.CallTypeSystemOne:
+		return "/systemone"
+	}
+	return ""
+}
+
 // use makes d the deployment of the call, with the translation its API needs.
-func (c *call) use(d llm.Deployment) error {
+func (c *call) use(d llm.Deployment) error { return c.useWith(d, nil) }
+
+// useWith is use for a hop whose fallback overrides params.
+func (c *call) useWith(d llm.Deployment, params map[string]any) error {
+	if c.sys != nil {
+		c.bridge = nil
+		return c.useSystemOne(d, params)
+	}
 	model := c.req.Model
+	if d.Provider == llm.ProviderTypeSafe {
+		return badRequest(fmt.Sprintf("model=%s is a typesafe deployment of %s: it serves the System One API (/v1/systemone) alone, not %s",
+			model, d.UpstreamModel, c.in.Route))
+	}
 	if !d.Serves(c.in.CallType) {
 		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: %s on it is not served by this proxy, "+
 			"which sends Bedrock the Messages API (InvokeModel for Claude) and the models LiteLLM reaches through Converse",
@@ -462,6 +526,17 @@ func (c *call) use(d llm.Deployment) error {
 
 // preCall runs the pre_call guardrails, then the callbacks' pre-call hooks.
 func (c *call) preCall(ctx context.Context) error {
+	if c.sys != nil {
+		before := systemOneSnapshot(c.req.Body)
+		if err := c.runPreCall(ctx); err != nil {
+			return err
+		}
+		return c.syncSystemOne(before)
+	}
+	return c.runPreCall(ctx)
+}
+
+func (c *call) runPreCall(ctx context.Context) error {
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.PreCall) {
 		if err := apiformat.GuardRequest(ctx, g, c.req, guardrail.PreCall); err != nil {
 			return err
@@ -477,9 +552,17 @@ func (c *call) preCall(ctx context.Context) error {
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
 // for, instead of being refused.
-func (c *call) dropsParams() bool {
+func (c *call) dropsParams() bool { return c.dropsParamsWith(nil) }
+
+// dropsParamsWith is dropsParams for a fallback hop: its drop_params (params) wins over the body's,
+// as LiteLLM reads drop_params from the call's parameters, which the hop overrides.
+func (c *call) dropsParamsWith(params map[string]any) bool {
 	var requested *bool
-	if v, ok := c.req.Body["drop_params"]; ok {
+	v, ok := params["drop_params"]
+	if !ok {
+		v, ok = c.req.Body["drop_params"]
+	}
+	if ok {
 		on, _ := llm.ParseFlag(v)
 		requested = &on
 	}
@@ -489,6 +572,9 @@ func (c *call) dropsParams() bool {
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
 func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
+	if c.sys != nil {
+		return c.sys.call.UpstreamBody(), nil
+	}
 	body := maps.Clone(c.req.Body)
 	if c.continued != nil {
 		body = maps.Clone(c.continued)
@@ -536,28 +622,39 @@ type upstreamResult struct {
 	err  error
 }
 
-// send calls the provider while the during_call guardrails and moderation hooks run; a rejection
-// cancels the call.
+// send calls the provider (see moderated).
 func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, error) {
+	header := withBetas(forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header), c.betas)
+	if c.sys != nil {
+		header = c.systemOneHeaders()
+	}
 	upstreamReq := llm.UpstreamRequest{
 		Deployment: c.deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
-		Header:     withBetas(forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header), c.betas),
+		Header:     header,
 		Body:       body,
 		Stream:     c.req.Stream,
 		DropParams: c.dropsParams(),
 	}
+	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
+		return c.gatewaySend(ctx, upstreamReq)
+	})
+}
+
+// moderated answers the call with answer while the during_call guardrails and moderation hooks
+// run; a rejection cancels it.
+func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm.UpstreamResponse, error)) (*llm.UpstreamResponse, error) {
 	moderations := c.moderations()
 	if len(moderations) == 0 {
-		return c.gatewaySend(ctx, upstreamReq)
+		return answer(ctx)
 	}
 	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
 	// read to its end after the checks are done.
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan upstreamResult, 1)
 	go func() {
-		resp, err := c.gatewaySend(ctx, upstreamReq)
+		resp, err := answer(ctx)
 		done <- upstreamResult{resp, err}
 	}()
 	for _, m := range moderations {
@@ -602,6 +699,9 @@ func (b *cancelOnClose) Failure() error {
 
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
+	if c.internal {
+		return nil
+	}
 	var out []func(context.Context) error
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.DuringCall) {
 		out = append(out, func(ctx context.Context) error {
@@ -664,6 +764,8 @@ func upstreamPath(ct hook.CallType) string {
 		return "/v1/messages"
 	case hook.CallTypeAnthropicCountTokens:
 		return "/v1/messages/count_tokens"
+	case hook.CallTypeSystemOne:
+		return "/v1/systemone"
 	default:
 		return "/responses"
 	}
@@ -692,6 +794,11 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge == nil && c.deployment.Provider == llm.ProviderAzure {
 		azureError(svc)
+	}
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.sys != nil {
+		// LiteLLM maps the provider's error to its exception, which the client gets in the proxy's
+		// envelope
+		svc.Body, svc.Type = nil, exceptionType(svc.StatusCode)
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge != nil {
 		if c.bridge.upstreamError != nil {
@@ -812,7 +919,13 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		return err
 	}
 	c.costHeaders(w.Header())
-	c.writeHeader(ctx, w, resp.Header, body, http.StatusOK)
+	upstream := resp.Header
+	if c.sys != nil {
+		// LiteLLM answers with its own response, none of the provider's headers
+		w.Header().Set("Content-Type", "application/json")
+		upstream = nil
+	}
+	c.writeHeader(ctx, w, upstream, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil
@@ -892,6 +1005,18 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	out := c.failureHooks(ctx, err)
+	if c.sys != nil && c.sys.silent {
+		// refused by the System One route before it routes the call: no call id, and no log
+		w.Header().Del("x-litellm-call-id")
+		setHeaders(w.Header(), cost.FailedHeaders())
+		c.hookHeaders(ctx, w, nil)
+		return out
+	}
+	if c.unreadable {
+		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
+		// though it logs the failure
+		w.Header().Del("x-litellm-call-id")
+	}
 	switch {
 	case isStreamFailure(err):
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
@@ -1120,6 +1245,12 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 }
 
 func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.StandardLoggingPayload) {
+	if c.internal {
+		return
+	}
+	if c.sys != nil {
+		c.systemOneLog(p)
+	}
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
 		c.s.callbacks.LogFailure(ctx, ev)
