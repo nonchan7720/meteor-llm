@@ -288,7 +288,9 @@ func (r *Router) askJev(ctx context.Context, req Request, ask string, system *st
 	}
 	v, err := r.call(ctx, *fitted.question)
 	if err != nil {
-		timeout := isTimeout(err)
+		// a request that ended first (its deadline, or the client gone) is LiteLLM's cancelled task:
+		// a failure that is not the classifier's timeout, which leaves a closed breaker closed
+		timeout := isTimeout(err) && ctx.Err() == nil
 		if r.breaker != nil {
 			r.breaker.failure(permit, timeout)
 		}

@@ -1,8 +1,7 @@
 package complexityrouter
 
 import (
-	"strings"
-	"unicode"
+	"golang.org/x/text/cases"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -10,22 +9,9 @@ import (
 // trimPySpace is Python's str.strip().
 func trimPySpace(s string) string { return pytext.Strip(s) }
 
-// casefold approximates Python's str.casefold(): full case folding, which lowercases and expands
-// the few runes that fold to several (ß to ss).
-func casefold(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch r {
-		case 'ß', 'ẞ':
-			b.WriteString("ss")
-		case 'ς':
-			b.WriteRune('σ')
-		default:
-			b.WriteRune(unicode.ToLower(unicode.ToUpper(r)))
-		}
-	}
-	return b.String()
-}
+// casefold is Python's str.casefold(): full Unicode case folding, which expands the runes that
+// fold to several (ß to ss, ﬀ to ff, İ to i and a combining dot) and keeps the dotless ı.
+func casefold(s string) string { return cases.Fold().String(s) }
 
 // truncationMarker sits where truncate cut the text.
 const truncationMarker = "..."
