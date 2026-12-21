@@ -24,8 +24,8 @@ type Deployment struct {
 // Listing is a model group's entry on /v1/models, as far as it describes the model: its mode and
 // context window, nil for each it has none of.
 type Listing struct {
-	// Mode is the mode the entry lists (a string; nil for none).
-	Mode any
+	// Mode is the mode the entry lists, nil for none.
+	Mode *string
 	// MaxInputTokens and MaxOutputTokens are the context window it lists.
 	MaxInputTokens, MaxOutputTokens *int
 }
@@ -282,7 +282,7 @@ find:
 	for _, set := range sets {
 		for _, info := range set {
 			if s, ok := info.Mode.(string); ok {
-				out.Mode = s
+				out.Mode = &s
 				break find
 			}
 		}
@@ -296,7 +296,7 @@ find:
 	// the mode configured on the group's first deployment: a string that is not blank
 	if len(group) > 0 {
 		if m, ok := group[0].ModelInfo[fieldMode].(string); ok && strings.TrimSpace(m) != "" {
-			out.Mode = m
+			out.Mode = &m
 		}
 	}
 	return out
@@ -344,6 +344,8 @@ func widest(a, b *int) *int {
 
 // CoerceTokenLimit is coerce_token_limit: a max_input_tokens or max_output_tokens value as an int
 // (a float truncated, a string as Python's int reads it), nil when it is missing or not a number.
+// A number past an int64 is the nearest one, as the router's core holds it; a string of one is
+// none.
 func CoerceTokenLimit(v any) *int {
 	var n int
 	switch x := v.(type) {
@@ -354,15 +356,21 @@ func CoerceTokenLimit(v any) *int {
 	case int64:
 		n = int(x)
 	case uint64:
-		if x > math.MaxInt {
-			return nil
+		n = math.MaxInt
+		if x < math.MaxInt {
+			n = int(x)
 		}
-		n = int(x)
 	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) || math.Abs(x) >= math.MaxInt64 {
+		switch {
+		case math.IsNaN(x) || math.IsInf(x, 0):
 			return nil
+		case x >= math.MaxInt64:
+			n = math.MaxInt
+		case x <= math.MinInt64:
+			n = math.MinInt
+		default:
+			n = int(x)
 		}
-		n = int(x)
 	case interface{ String() string }:
 		// a JSON number: an int, else a float
 		s := x.String()
@@ -374,7 +382,7 @@ func CoerceTokenLimit(v any) *int {
 			return nil
 		}
 	case string:
-		i, ok := pyInt(x)
+		i, ok := ParseInt(x)
 		if !ok {
 			return nil
 		}
@@ -385,9 +393,9 @@ func CoerceTokenLimit(v any) *int {
 	return &n
 }
 
-// pyInt is Python's int(s) of a string: surrounding whitespace, a sign and decimal digits, which
-// single underscores may separate.
-func pyInt(s string) (int, bool) {
+// ParseInt is Python's int(s) of a string, which LiteLLM reads numbers of its settings with:
+// surrounding whitespace, a sign and decimal digits, which single underscores may separate.
+func ParseInt(s string) (int, bool) {
 	s = strings.TrimSpace(s)
 	digits := strings.TrimLeft(s, "+-")
 	if len(s)-len(digits) > 1 || digits == "" || digits[0] == '_' || digits[len(digits)-1] == '_' || strings.Contains(digits, "__") {
@@ -406,7 +414,7 @@ func stringifiedNumber(s string) any {
 		}
 		return s
 	}
-	if n, ok := pyInt(s); ok {
+	if n, ok := ParseInt(s); ok {
 		return n
 	}
 	return s

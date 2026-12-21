@@ -140,6 +140,30 @@ LISTINGS = [
             ("mixed-cfg", "anthropic/claude-sonnet-4-5", None, None),
         ],
     ),
+    (
+        "coercion",
+        [
+            # a configured window as the router's core reads it, and as the cost map holds it
+            ("spaced", "openai/zz1", None, {"max_input_tokens": " 300 "}),
+            ("underscored", "openai/zz2", None, {"max_input_tokens": "1_000"}),
+            ("signed", "openai/zz3", None, {"max_input_tokens": "+5", "max_output_tokens": "-0"}),
+            ("float-string", "openai/zz4", None, {"max_input_tokens": "300.0", "max_output_tokens": "0x10"}),
+            ("wide-float", "openai/zz5", None, {"max_input_tokens": 1e20, "max_output_tokens": -1e20}),
+            ("unsigned", "openai/zz6", None, {"max_input_tokens": 18446744073709551615, "max_output_tokens": -2.9}),
+            ("tabbed", "openai/zz7", None, {"max_input_tokens": "\t7\n"}),
+            # a mode of Unicode whitespace is blank, as the router's core trims it
+            ("nbsp", "openai/zA", None, {"mode": "\u00a0"}),
+            ("nbsp-after", "openai/zA", None, {"mode": "emb"}),
+            ("em-space", "openai/zC", None, {"mode": "\u2003"}),
+            ("em-space-after", "openai/zC", None, {"mode": "emb"}),
+            ("unit-separator", "openai/zD", None, {"mode": "\u001f"}),
+            ("unit-separator-after", "openai/zD", None, {"mode": "emb"}),
+            ("next-line", "openai/zE", None, {"mode": "\u0085"}),
+            ("next-line-after", "openai/zE", None, {"mode": "emb"}),
+            ("zero-width", "openai/zF", None, {"mode": "\u200b"}),
+            ("zero-width-after", "openai/zF", None, {"mode": "emb"}),
+        ],
+    ),
 ]
 
 

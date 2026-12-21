@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -66,6 +67,8 @@ type Proxy struct {
 	background *recentSet
 	// cache is the response cache, nil for none
 	cache *responseCache
+	// catalog is the model cost map as /v1/models reads it, with the deployments registered
+	catalog func() *cost.Catalog
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -90,6 +93,7 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 	for _, o := range opts {
 		o(s)
 	}
+	s.catalog = sync.OnceValue(func() *cost.Catalog { return cost.DefaultCatalog().Register(costDeployments(deployments.All())) })
 	if s.router == nil {
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
@@ -100,6 +104,40 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 // Models lists the model groups clients can ask for.
 func (s *Proxy) Models() []string {
 	return s.deployments.Names()
+}
+
+// ListedModel is a model group as /v1/models lists it.
+type ListedModel struct {
+	Name string
+	// Listing is the mode and context window it lists.
+	cost.Listing
+}
+
+// ListedModels are the model groups clients can ask for, each with the mode and context window
+// LiteLLM's /v1/models lists for it (create_model_info_response): what its model cost map, with
+// every deployment's model_info registered into it as its router registers them, says of the
+// models the group serves and of its name, and its deployments' own model_info.
+func (s *Proxy) ListedModels() []ListedModel {
+	groups := map[string][]cost.Deployment{}
+	for _, d := range costDeployments(s.deployments.All()) {
+		groups[d.ModelName] = append(groups[d.ModelName], d)
+	}
+	catalog := s.catalog()
+	var out []ListedModel
+	for _, name := range s.deployments.Names() {
+		out = append(out, ListedModel{Name: name, Listing: catalog.Listing(name, groups[name])})
+	}
+	return out
+}
+
+// costDeployments are the deployments as LiteLLM's router registers them into its model cost map.
+func costDeployments(deployments []llm.Deployment) []cost.Deployment {
+	out := make([]cost.Deployment, 0, len(deployments))
+	for _, d := range deployments {
+		out = append(out, cost.Deployment{ModelName: d.ModelName, Model: string(d.Provider) + "/" + d.UpstreamModel,
+			BaseModel: d.BaseModel, ModelInfo: d.ConfiguredModelInfo})
+	}
+	return out
 }
 
 // forwardedHeaders are the client headers each API forwards upstream.

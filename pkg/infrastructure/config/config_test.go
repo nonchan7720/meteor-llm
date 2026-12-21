@@ -292,8 +292,23 @@ func TestDeploymentModelInfo(t *testing.T) {
 		ds[1].BaseModel != "claude-p" || ds[1].AssistantPrefill != nil || ds[2].BaseModel != "" {
 		t.Errorf("deployments %+v", ds)
 	}
+	// /v1/models reads model_info as configured
+	if ds[0].ConfiguredModelInfo["base_model"] != "claude-i" || ds[2].ConfiguredModelInfo != nil {
+		t.Errorf("model_info %v %v", ds[0].ConfiguredModelInfo, ds[2].ConfiguredModelInfo)
+	}
 	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
 		t.Errorf("unsupported keys: %v", keys)
+	}
+}
+
+// /v1/models lists every model created at DEFAULT_MODEL_CREATED_AT_TIME, as Python's int reads it,
+// else at LiteLLM's default.
+func TestModelCreatedAt(t *testing.T) {
+	for v, want := range map[string]int64{"": 1677610602, "  ": 1677610602, " 42 ": 42, "-7": -7, "1_000": 1000, "1.5": 1677610602, "x": 1677610602} {
+		t.Setenv(config.EnvModelCreatedAt, v)
+		if got := config.ModelCreatedAt(); got != want {
+			t.Errorf("%q: %d, want %d", v, got, want)
+		}
 	}
 }
 

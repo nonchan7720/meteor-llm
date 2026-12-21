@@ -49,6 +49,13 @@ const EnvDatabaseURL = "DATABASE_URL"
 // EnvRequestTimeout is the timeout, in seconds, of a deployment without one, as LiteLLM's.
 const EnvRequestTimeout = "REQUEST_TIMEOUT"
 
+// EnvModelCreatedAt is the created time /v1/models lists every model with, as LiteLLM's
+// DEFAULT_MODEL_CREATED_AT_TIME.
+const EnvModelCreatedAt = "DEFAULT_MODEL_CREATED_AT_TIME"
+
+// defaultModelCreatedAt is LiteLLM's DEFAULT_MODEL_CREATED_AT_TIME default (litellm/constants.py).
+const defaultModelCreatedAt = 1677610602
+
 // EnvDropParams is litellm_settings.drop_params when the configuration does not set it, as LiteLLM's.
 const EnvDropParams = "LITELLM_DROP_PARAMS"
 
@@ -793,6 +800,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].ConfiguredModelInfo = m.ModelInfo
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
@@ -841,6 +849,18 @@ func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 // defaultRequestTimeout is the timeout LiteLLM gives a completion when none is configured
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
 const defaultRequestTimeout = 600 * time.Second
+
+// ModelCreatedAt is the created time of every model /v1/models lists: the
+// DEFAULT_MODEL_CREATED_AT_TIME environment variable as Python's int reads it, else LiteLLM's
+// default, which an unset, blank or unparsable value leaves (its get_env_int).
+func ModelCreatedAt() int64 {
+	if v := os.Getenv(EnvModelCreatedAt); strings.TrimSpace(v) != "" {
+		if n, ok := cost.ParseInt(v); ok {
+			return int64(n)
+		}
+	}
+	return defaultModelCreatedAt
+}
 
 // requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
 // the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
