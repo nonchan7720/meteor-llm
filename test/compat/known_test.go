@@ -266,7 +266,15 @@ var known = []knownDiff{
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/responses-anthropic",
+			"TestResponseCache/responses-bedrock"},
+	},
+	{
+		reason: "Anthropic thinking through the Responses bridge's stream: the reasoning item opens with the " +
+			"null summary LiteLLM leaves out (responsesbridge's stream approximations), and LiteLLM's " +
+			"completed response carries the thinking blocks of the stream's chunks in provider_specific_fields",
+		paths: []string{"$.body[*].data.item.summary", "$.body[*].data.response.provider_specific_fields"},
+		tests: []string{"TestResponseCache/responses-anthropic-thinking"},
 	},
 	{
 		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
@@ -287,7 +295,7 @@ var known = []knownDiff{
 		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
 		paths:  []string{"$.log[*].api_base"},
 		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-"},
+			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
 	},
 	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",

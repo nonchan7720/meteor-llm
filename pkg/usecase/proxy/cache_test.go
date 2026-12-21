@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
@@ -116,8 +118,16 @@ func TestResponseCacheHit(t *testing.T) {
 	if n := e.upstreamCalls(); n != 1 {
 		t.Fatalf("upstream calls = %d, want 1", n)
 	}
-	if hit.Body.String() != miss.Body.String() {
-		t.Errorf("hit body %s, want the miss's %s", hit.Body, miss.Body)
+	// the stored response is served as LiteLLM's ResponsesAPIResponse dumps it: with the null fields
+	// of its output models
+	var served map[string]any
+	if err := json.Unmarshal(miss.Body.Bytes(), &served); err != nil {
+		t.Fatal(err)
+	}
+	cachereplay.ServedResponse(served)
+	want, _ := json.Marshal(served)
+	if hit.Body.String() != string(want) {
+		t.Errorf("hit body %s, want %s", hit.Body, want)
 	}
 	if hit.Header().Get("x-litellm-cache-key") == "" || miss.Header().Get("x-litellm-cache-key") != "" {
 		t.Errorf("cache key headers: miss %q, hit %q", miss.Header().Get("x-litellm-cache-key"), hit.Header().Get("x-litellm-cache-key"))
