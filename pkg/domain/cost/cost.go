@@ -82,6 +82,39 @@ func (p Priced) Charged(share float64) Priced {
 	return p
 }
 
+// Plus is p and q, two calls priced on their own, as one: every amount added; a percentage, tier
+// or residency kept when both have it, else none.
+func (p Priced) Plus(q Priced) Priced {
+	same := func(a, b float64) float64 {
+		if a == b {
+			return a
+		}
+		return 0
+	}
+	if p.ServiceTier != q.ServiceTier {
+		p.ServiceTier = ""
+	}
+	if p.DataResidency != q.DataResidency {
+		p.DataResidency = ""
+	}
+	p.Cost += q.Cost
+	p.Original += q.Original
+	p.Input += q.Input
+	p.Output += q.Output
+	p.ToolUsage += q.ToolUsage
+	p.CacheRead += q.CacheRead
+	p.CacheCreation += q.CacheCreation
+	p.Reasoning += q.Reasoning
+	a, b := &p.Adjusted, q.Adjusted
+	a.Cost += b.Cost
+	a.DiscountAmount += b.DiscountAmount
+	a.MarginFixed += b.MarginFixed
+	a.MarginTotal += b.MarginTotal
+	a.DiscountPercent = same(a.DiscountPercent, b.DiscountPercent)
+	a.MarginPercent = same(a.MarginPercent, b.MarginPercent)
+	return p
+}
+
 // providersBilledFromUsage are those whose usage.cost LiteLLM does not bill, pricing their usage
 // instead (PROVIDERS_BILLED_FROM_THEIR_OWN_USAGE_FIELDS).
 var providersBilledFromUsage = map[string]bool{"xai": true, "perplexity": true, "opencode_go": true}

@@ -75,8 +75,25 @@ type Amount struct {
 // Scope is the amount's scope.
 func (a Amount) Scope() Scope { return Scope{Key: a.Key, Value: a.Value} }
 
-// batchVersion is the version of the JSON a batch is sent as.
-const batchVersion = 1
+// batchVersion is the latest version of the JSON a batch is sent as. A batch is sent as the oldest
+// version that holds what its calls carry, so that readers of that version still count it:
+//
+//   - 1: calls priced where they are read.
+//   - 2: also calls carrying a price settled already (cost.Record.Settled), which a reader of
+//     version 1 would not count: it refuses the batch, and logs it, instead of undercounting it.
+//     The Tracker sends such calls in batches of their own, so a reader of version 1 drops none
+//     of the others.
+const batchVersion = 2
+
+// version is the version the batch is sent as.
+func (b Batch) version() int {
+	for _, c := range b.Calls {
+		if c.Record.Settled != nil {
+			return 2
+		}
+	}
+	return 1
+}
 
 type batchJSON struct {
 	Version int `json:"v"`
@@ -85,7 +102,7 @@ type batchJSON struct {
 
 // Encode is the batch as a queue's message carries it.
 func (b Batch) Encode() ([]byte, error) {
-	return json.Marshal(batchJSON{Version: batchVersion, Batch: b})
+	return json.Marshal(batchJSON{Version: b.version(), Batch: b})
 }
 
 // DecodeBatch reads a batch a queue delivered. Numbers are kept as they were written, so its calls
@@ -97,8 +114,8 @@ func DecodeBatch(data []byte) (Batch, error) {
 	if err := dec.Decode(&b); err != nil {
 		return Batch{}, fmt.Errorf("spend batch: %w", err)
 	}
-	if b.Version != batchVersion {
-		return Batch{}, fmt.Errorf("spend batch: version %d, want %d", b.Version, batchVersion)
+	if b.Version < 1 || b.Version > batchVersion {
+		return Batch{}, fmt.Errorf("spend batch: version %d, want 1 to %d", b.Version, batchVersion)
 	}
 	if b.ID == "" || b.At.IsZero() {
 		return Batch{}, errors.New("spend batch: no id or time")

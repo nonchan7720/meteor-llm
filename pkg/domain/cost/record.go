@@ -28,6 +28,10 @@ type Record struct {
 	// Charge, when set, is the share of its price the call is charged: a response served from the
 	// cache, which no provider was paid for (see Priced.Charged).
 	Charge *float64 `json:"charge,omitempty"`
+	// Settled, when set, is what other calls made for the call cost, priced already on their own
+	// deployments (with their discounts and margins): it is added to the record's own price, and
+	// is the price of a record that has none (a LocalJev call's, whose chat calls answered it).
+	Settled *Priced `json:"settled,omitempty"`
 }
 
 // Input is the record to price, with the discounts and margins its cost takes.
@@ -129,6 +133,13 @@ func (p Pricer) Price(r Record) (Priced, bool) {
 		m = Default()
 	}
 	priced, ok := m.Price(r.Input(p.Adjustments))
+	if r.Settled != nil {
+		if ok {
+			priced = priced.Plus(*r.Settled)
+		} else {
+			priced, ok = *r.Settled, true
+		}
+	}
 	if ok && r.Charge != nil {
 		priced = priced.Charged(*r.Charge)
 	}

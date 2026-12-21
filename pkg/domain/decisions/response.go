@@ -1,0 +1,512 @@
+package decisions
+
+import (
+	"encoding/json"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Response is a provider's System One response as LiteLLM returns it to the client.
+type Response struct {
+	// Body is the client's response, as LiteLLM's proxy writes it (ORJSONResponse): model, answers
+	// and usage, then the provider's other members.
+	Body []byte
+	// Model is the model the provider says it used, nil when it says none.
+	Model *string
+	// Usage is the provider's usage, nil when it reports none.
+	Usage *Usage
+}
+
+// Usage is a System One response's usage.
+type Usage struct {
+	InputTokens, OutputTokens int64
+	// Cost is the cost the provider reports in usage.cost, when it is a number (a boolean too, which
+	// Python takes for an int): LiteLLM charges it instead of the model's price.
+	Cost *float64
+}
+
+// Tokens are the prompt, completion and total tokens LiteLLM logs of a Decisions call
+// (_decisions_usage): the input and output tokens and their sum; none without usage.
+func (u *Usage) Tokens() (prompt, completion, total int64) {
+	if u == nil {
+		return 0, 0, 0
+	}
+	return u.InputTokens, u.OutputTokens, u.InputTokens + u.OutputTokens
+}
+
+// answer is a validated answer (NoulAnswer, ChoiceAnswer, ScoreAnswer or BoxAnswer).
+type answer struct {
+	typ string
+	// value is the noul or the score
+	value      float64
+	choice     string
+	confidence *float64
+	// probabilities and legend keep the provider's order; probabilities' values are pyNumber
+	probabilities object
+	legend        object
+	// box is the box, its values pyNumber
+	box    object
+	extras object
+}
+
+var answerFields = map[string][]string{
+	"noul":   {"type", "noul"},
+	"choice": {"type", "choice", "confidence", "probabilities"},
+	"score":  {"type", "score", "confidence", "legend", "probabilities"},
+	"box":    {"type", "box", "confidence"},
+}
+
+var boxFields = []string{"top", "bottom", "left", "right"}
+
+// ParseResponse reads the provider's response to the call (parse_systemone_response and
+// ir_to_systemone_response): a score's legend given as an array becomes an object keyed by
+// level; the response must be a DecisionsResponse (every answer, of a question asked or not,
+// valid); each question's answer is the one under its name when its type is the question's
+// (others are left out), a score keeps the probabilities and legend of its levels only, and a
+// choice or score answer must have a confidence. A response that is not so fails with an
+// InternalServerError (500).
+func (c *Call) ParseResponse(data []byte) (*Response, error) {
+	fail := func(detail string) error { return unexpectedResponse(c.provider, detail) }
+	payload, err := decodeLax(data)
+	if err != nil {
+		return nil, fail("the body is not JSON")
+	}
+	payload, err = normalizeLegends(payload)
+	if err != nil {
+		return nil, fail(err.Error())
+	}
+	top, ok := payload.(object)
+	if !ok {
+		return nil, fail("expected a JSON object, got " + kind(payload))
+	}
+
+	var is issues
+	var model *string
+	switch m := top.value("model").(type) {
+	case nil:
+	case string:
+		model = &m
+	default:
+		is.add("model", "expected a string, got "+kind(m))
+	}
+	answers := map[string]answer{}
+	switch a, present := top.get("answers"); x := a.(type) {
+	case object:
+		for _, m := range x {
+			if ans, ok := checkAnswer(&is, joinLoc("answers", m.key), m.val); ok {
+				answers[m.key] = ans
+			}
+		}
+	default:
+		if present {
+			is.add("answers", "expected an object of answers, got "+kind(a))
+		} else {
+			is.missing("answers")
+		}
+	}
+	var usage *Usage
+	var usageOut any
+	if u := top.value("usage"); u != nil {
+		usage, usageOut = checkUsage(&is, u)
+	}
+	if len(is) > 0 {
+		return nil, fail(is.text())
+	}
+
+	out := object{{"model", nil}}
+	if model != nil {
+		out[0].val = *model
+	}
+	written := object{}
+	for _, q := range c.sent {
+		a, ok := answers[q.name]
+		if !ok || a.typ != q.typ {
+			continue
+		}
+		if (a.typ == "choice" || a.typ == "score") && a.confidence == nil {
+			return nil, fail("a choice or score answer has no confidence")
+		}
+		written = append(written, member{q.name, a.output(q)})
+	}
+	out = append(out, member{"answers", written}, member{"usage", usageOut})
+	for _, m := range top {
+		switch m.key {
+		case "model", "answers", "usage":
+		default:
+			out = append(out, m)
+		}
+	}
+	return &Response{Body: orjsonStyle.encode(out), Model: model, Usage: usage}, nil
+}
+
+// normalizeLegends is _normalize_systemone_response: a score answer's legend given as an array of
+// labels becomes {"0": label, "1": ...}. A label that is not a string fails the response.
+func normalizeLegends(payload any) (any, error) {
+	top, ok := payload.(object)
+	if !ok {
+		return payload, nil
+	}
+	answers, ok := top.value("answers").(object)
+	if !ok {
+		return payload, nil
+	}
+	normalized := make(object, len(answers))
+	for i, m := range answers {
+		normalized[i] = m
+		a, ok := m.val.(object)
+		if !ok || a.value("type") != "score" {
+			continue
+		}
+		labels, ok := a.value("legend").([]any)
+		if !ok {
+			continue
+		}
+		legend := make(object, len(labels))
+		for j, l := range labels {
+			if _, ok := l.(string); !ok {
+				return nil, issueError("answers." + m.key + ".legend[" + strconv.Itoa(j) + "]: expected a string, got " + kind(l))
+			}
+			legend[j] = member{strconv.Itoa(j), l}
+		}
+		normalized[i].val = a.with("legend", legend)
+	}
+	return top.with("answers", normalized), nil
+}
+
+type issueError string
+
+func (e issueError) Error() string { return string(e) }
+
+func checkAnswer(is *issues, loc string, v any) (answer, bool) {
+	o, ok := v.(object)
+	if !ok {
+		is.add(loc, "expected an answer object, got "+kind(v))
+		return answer{}, false
+	}
+	t, hasType := o.get("type")
+	if !hasType {
+		is.add(loc, "an answer needs a type: noul, choice, score or box")
+		return answer{}, false
+	}
+	typ, _ := t.(string)
+	fields, known := answerFields[typ]
+	if !known {
+		is.add(loc, "unknown answer type "+describe(t)+": expected noul, choice, score or box")
+		return answer{}, false
+	}
+	before := len(*is)
+	a := answer{typ: typ}
+	for _, m := range o {
+		if !slices.Contains(fields, m.key) {
+			a.extras = append(a.extras, m)
+		}
+	}
+	switch typ {
+	case "noul":
+		a.value = requiredFloat(is, loc, o, "noul")
+	case "choice":
+		switch c, present := o.get("choice"); s := c.(type) {
+		case string:
+			a.choice = s
+		default:
+			if present {
+				is.add(joinLoc(loc, "choice"), "expected a string, got "+kind(c))
+			} else {
+				is.missing(joinLoc(loc, "choice"))
+			}
+		}
+		a.confidence = optionalFloat(is, loc, o, "confidence", false)
+		a.probabilities = floatMap(is, joinLoc(loc, "probabilities"), o)
+	case "score":
+		a.value = requiredFloat(is, loc, o, "score")
+		a.confidence = optionalFloat(is, loc, o, "confidence", false)
+		a.legend = legendMap(is, joinLoc(loc, "legend"), o)
+		a.probabilities = floatMap(is, joinLoc(loc, "probabilities"), o)
+	case "box":
+		a.box = checkBox(is, joinLoc(loc, "box"), o)
+		a.confidence = optionalFloat(is, loc, o, "confidence", true)
+	}
+	return a, len(*is) == before
+}
+
+func requiredFloat(is *issues, loc string, o object, key string) float64 {
+	v, present := o.get(key)
+	if !present {
+		is.missing(joinLoc(loc, key))
+		return 0
+	}
+	f, problem := laxFloat(v)
+	if problem != "" {
+		is.add(joinLoc(loc, key), problem)
+	}
+	return f
+}
+
+// optionalFloat is a float | None field: nil for null (or absent, unless required).
+func optionalFloat(is *issues, loc string, o object, key string, required bool) *float64 {
+	v, present := o.get(key)
+	if !present {
+		if required {
+			is.missing(joinLoc(loc, key))
+		}
+		return nil
+	}
+	if v == nil {
+		return nil
+	}
+	f, problem := laxFloat(v)
+	if problem != "" {
+		is.add(joinLoc(loc, key), problem)
+		return nil
+	}
+	return &f
+}
+
+// floatMap is a required Mapping[str, float] field.
+func floatMap(is *issues, loc string, o object) object {
+	key := loc[strings.LastIndexByte(loc, '.')+1:]
+	v, present := o.get(key)
+	m, ok := v.(object)
+	if !ok {
+		if present {
+			is.add(loc, "expected an object of numbers, got "+kind(v))
+		} else {
+			is.missing(loc)
+		}
+		return nil
+	}
+	out := make(object, len(m))
+	for i, e := range m {
+		f, problem := laxFloat(e.val)
+		if problem != "" {
+			is.add(joinLoc(loc, e.key), problem)
+		}
+		out[i] = member{e.key, pyNumber(f)}
+	}
+	return out
+}
+
+// legendMap is ScoreAnswer's legend: a required Mapping[str, DecisionsJSON].
+func legendMap(is *issues, loc string, o object) object {
+	v, present := o.get("legend")
+	m, ok := v.(object)
+	if !ok {
+		if present {
+			is.add(loc, "expected an object of labels, got "+kind(v))
+		} else {
+			is.missing(loc)
+		}
+		return nil
+	}
+	for _, e := range m {
+		checkJSON(is, joinLoc(loc, e.key), e.val, false)
+	}
+	return m
+}
+
+// checkBox is a box answer's DecisionsBox: top, bottom, left and right, then its other members.
+func checkBox(is *issues, loc string, o object) object {
+	v, present := o.get("box")
+	b, ok := v.(object)
+	if !ok {
+		if present {
+			is.add(loc, "expected an object, got "+kind(v))
+		} else {
+			is.missing(loc)
+		}
+		return nil
+	}
+	out := make(object, 0, len(b))
+	for _, k := range boxFields {
+		out = append(out, member{k, pyNumber(requiredFloat(is, loc, b, k))})
+	}
+	for _, m := range b {
+		if !slices.Contains(boxFields, m.key) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+var usageFields = []string{"input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens"}
+
+// checkUsage is DecisionsUsage: four token counts (0 when absent), of which cached_tokens and
+// cache_write_tokens are not written back, then the provider's other members.
+func checkUsage(is *issues, v any) (*Usage, any) {
+	o, ok := v.(object)
+	if !ok {
+		is.add("usage", "expected an object, got "+kind(v))
+		return nil, nil
+	}
+	counts := make([]int64, len(usageFields))
+	for i, k := range usageFields {
+		if x, present := o.get(k); present {
+			n, problem := laxInt(x)
+			if problem != "" {
+				is.add(joinLoc("usage", k), problem)
+			}
+			counts[i] = n
+		}
+	}
+	if in, out := counts[0], counts[1]; out > 0 && in > math.MaxInt64-out || out < 0 && in < math.MinInt64-out {
+		// Tokens' total must be an int64 too
+		is.add("usage", "input_tokens and output_tokens add up to more than 64 bits")
+	}
+	u := &Usage{InputTokens: counts[0], OutputTokens: counts[1]}
+	out := object{{"input_tokens", counts[0]}, {"output_tokens", counts[1]}}
+	for _, m := range o {
+		if slices.Contains(usageFields, m.key) {
+			continue
+		}
+		out = append(out, m)
+		if m.key == "cost" {
+			u.Cost = pythonNumber(m.val)
+		}
+	}
+	return u, out
+}
+
+// pythonNumber is v as a float when Python takes it for an int or a float (a bool too).
+func pythonNumber(v any) *float64 {
+	var f float64
+	switch x := v.(type) {
+	case json.Number:
+		f = pyFloat(x)
+	case pyNumber: // Infinity, -Infinity or NaN, which Python reads as floats
+		f = float64(x)
+	case bool:
+		if x {
+			f = 1
+		}
+	default:
+		return nil
+	}
+	return &f
+}
+
+// output is the answer as LiteLLM writes it back for question q (_systemone_answer): its fields
+// in the model's order, then its other members.
+func (a answer) output(q question) object {
+	var conf any
+	if a.confidence != nil {
+		conf = pyNumber(*a.confidence)
+	}
+	var o object
+	switch a.typ {
+	case "noul":
+		o = object{{"type", "noul"}, {"noul", pyNumber(a.value)}}
+	case "choice":
+		o = object{{"type", "choice"}, {"choice", a.choice}, {"confidence", conf}, {"probabilities", a.probabilities}}
+	case "score":
+		levels, _ := q.criteria.([]any)
+		legend, probabilities := object{}, object{}
+		for i, level := range levels {
+			key := strconv.Itoa(i)
+			p, ok := a.probabilities.get(key)
+			if !ok {
+				continue
+			}
+			label := level
+			if l, ok := a.legend.get(key); ok {
+				label = l
+			}
+			legend = append(legend, member{key, label})
+			probabilities = append(probabilities, member{key, p})
+		}
+		o = object{{"type", "score"}, {"score", pyNumber(a.value)}, {"confidence", conf},
+			{"legend", legend}, {"probabilities", probabilities}}
+	case "box":
+		o = object{{"type", "box"}, {"box", a.box}, {"confidence", conf}}
+	}
+	return append(o, a.extras...)
+}
+
+// floatText is a number as Python's float() reads text, as pydantic's lax mode does: spaces
+// around it, an optional sign, underscores between digits, inf, infinity and nan.
+var floatText = regexp.MustCompile(`(?i)^[+-]?(?:(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:e[+-]?\d(?:_?\d)*)?|inf|infinity|nan)$`)
+
+// intText is an int as pydantic's lax mode reads text: an optional sign, digits (underscores
+// between them) and a fraction of one zero or more ("3.0"; "3." is no int).
+var intTextPattern = regexp.MustCompile(`^[+-]?\d(?:_?\d)*(?:\.0+)?$`)
+
+// laxFloat is pydantic's float in lax mode: a number, a bool, or text that reads as a number.
+func laxFloat(v any) (float64, string) {
+	switch x := v.(type) {
+	case json.Number:
+		if f := pyFloat(x); f != 0 || !isInt(x) {
+			return f, ""
+		}
+		return 0, "" // the int -0 is 0
+	case pyNumber:
+		return float64(x), ""
+	case bool:
+		if x {
+			return 1, ""
+		}
+		return 0, ""
+	case string:
+		s := strings.TrimSpace(x)
+		if !floatText.MatchString(s) {
+			return 0, "expected a number, got a string that is not one"
+		}
+		if strings.EqualFold(strings.TrimLeft(s, "+-"), "nan") {
+			return math.NaN(), ""
+		}
+		f, err := strconv.ParseFloat(strings.ReplaceAll(s, "_", ""), 64)
+		if err != nil && !isRangeError(err) {
+			return 0, "expected a number, got a string that is not one"
+		}
+		return f, ""
+	}
+	return 0, "expected a number, got " + kind(v)
+}
+
+// laxInt is pydantic's int in lax mode: an int, a bool, a float without a fraction, or text that
+// reads as one.
+func laxInt(v any) (int64, string) {
+	switch x := v.(type) {
+	case json.Number:
+		if isInt(x) {
+			n, err := strconv.ParseInt(intText(x), 10, 64)
+			if err != nil {
+				return 0, "expected an integer of at most 64 bits"
+			}
+			return n, ""
+		}
+		f := pyFloat(x)
+		if f != math.Trunc(f) || math.IsInf(f, 0) {
+			return 0, "expected an integer, got a number with a fractional part"
+		}
+		if f >= math.MaxInt64 || f < math.MinInt64 {
+			return 0, "expected an integer of at most 64 bits"
+		}
+		return int64(f), ""
+	case pyNumber:
+		return 0, "expected a finite integer"
+	case bool:
+		if x {
+			return 1, ""
+		}
+		return 0, ""
+	case string:
+		s := strings.TrimSpace(x)
+		if !intTextPattern.MatchString(s) {
+			return 0, "expected an integer, got a string that is not one"
+		}
+		s, _, _ = strings.Cut(strings.ReplaceAll(s, "_", ""), ".")
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return 0, "expected an integer of at most 64 bits"
+		}
+		return n, ""
+	}
+	return 0, "expected an integer, got " + kind(v)
+}
+
+func isRangeError(err error) bool {
+	ne, ok := err.(*strconv.NumError)
+	return ok && ne.Err == strconv.ErrRange
+}
