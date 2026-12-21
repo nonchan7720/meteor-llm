@@ -17,6 +17,9 @@ import sys
 
 import litellm
 
+# get_llm_provider prints to stdout for a model it infers no provider of
+litellm.suppress_debug_info = True
+
 # model lists: (name, [(model group, litellm_params.model, other litellm_params, model_info), ...])
 LISTINGS = [
     (
