@@ -3,7 +3,6 @@ package cost
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -125,5 +124,5 @@ func TestListingGolden(t *testing.T) {
 
 func js(v any) string {
 	b, _ := json.Marshal(v)
-	return fmt.Sprintf("%s", b)
+	return string(b)
 }
