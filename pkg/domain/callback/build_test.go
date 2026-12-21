@@ -543,14 +543,19 @@ func TestNewPayloadReportedTotal(t *testing.T) {
 }
 
 // TestNewPayloadMasksTheAuthToken: the client's x- headers are logged with their credentials masked,
-// X-Auth-Token among them, which LiteLLM logs as it came.
+// those LiteLLM logs as they came among them (a header named for a token, a secret, a password,
+// an API key); a count of tokens is not one.
 func TestNewPayloadMasksTheAuthToken(t *testing.T) {
 	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "m",
-		Headers: http.Header{"X-Auth-Token": {"secret-token"}, "X-Pass-X-Auth-Token": {"secret-token"}, "X-Custom": {"kept"}},
-		Body:    map[string]any{"model": "m", "input": "hi"}}
+		Headers: http.Header{"X-Auth-Token": {"secret-token"}, "X-Pass-X-Auth-Token": {"secret-token"}, "X-Access-Token": {"t"},
+			"X-Session_Secret": {"s"}, "X-Admin-Password": {"p"}, "X-Service-Api-Key": {"k"}, "X-Custom-Apikey": {"k"},
+			"X-Max-Tokens": {"100"}, "X-Keyword": {"kept"}, "X-Custom": {"kept"}},
+		Body: map[string]any{"model": "m", "input": "hi"}}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
-	want := `{"x-auth-token":"***REDACTED***","x-custom":"kept","x-pass-x-auth-token":"***REDACTED***"}`
+	want := `{"x-access-token":"***REDACTED***","x-admin-password":"***REDACTED***","x-auth-token":"***REDACTED***",` +
+		`"x-custom":"kept","x-custom-apikey":"***REDACTED***","x-keyword":"kept","x-max-tokens":"100",` +
+		`"x-pass-x-auth-token":"***REDACTED***","x-service-api-key":"***REDACTED***","x-session_secret":"***REDACTED***"}`
 	if g := lookup(got, "metadata.requester_custom_headers"); g != want {
 		t.Errorf("custom headers %s, want %s", g, want)
 	}
