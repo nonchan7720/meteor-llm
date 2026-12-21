@@ -207,10 +207,6 @@ func MessageCount(body map[string]any) int {
 type Entry struct {
 	Timestamp float64         `json:"timestamp"`
 	Response  json.RawMessage `json:"response"`
-	// AnsweredModel is the model the provider answered with, when the response stored does not name
-	// it (a translated response names the model asked for, as LiteLLM's translation does): a hit is
-	// priced by it, as the call that stored it was. meteor-llm's own; LiteLLM reads no other key.
-	AnsweredModel string `json:"answered_model,omitempty"`
 }
 
 // NewEntry is the entry of a response stored at t.
