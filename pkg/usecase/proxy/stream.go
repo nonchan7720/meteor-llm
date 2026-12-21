@@ -12,16 +12,13 @@ import (
 )
 
 // streamTranslator hands the provider's events to pass, translated through the call's bridge if any;
-// chunkModel is the model each chunk of a Chat Completions stream names (see streamModel).
-func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, chunkModel string) *streamTranslation {
+// model is the model the translated events name ("" for the provider's; see translatedModel).
+func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, model string) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		model := c.req.Model
-		if c.in.CallType == hook.CallTypeCompletion {
-			model = chunkModel
-		}
 		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
+		t.sniff = c.in.CallType == hook.CallTypeAnthropicMessages
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
 			t.answered = func() { c.answeredModel = m.AnsweredModel() }
@@ -40,6 +37,10 @@ type streamTranslation struct {
 	passErr error
 	// answered, if set, keeps the model the provider's stream named for the call
 	answered func()
+	// sniff is set when providerModel is kept: the model the provider's chunks named last, which
+	// the log of a translated Messages stream names (see loggedModel)
+	sniff         bool
+	providerModel string
 }
 
 func (t *streamTranslation) emit(name string, data []byte) {
@@ -58,6 +59,11 @@ func (t *streamTranslation) emit(name string, data []byte) {
 func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {
 		return t.pass(ev)
+	}
+	if t.sniff {
+		if m := eventModel(ev.Data); m != "" {
+			t.providerModel = m
+		}
 	}
 	err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit)
 	if t.answered != nil {
@@ -90,6 +96,17 @@ func (t *streamTranslation) fail(status int, message string) {
 	if f, ok := t.stream.(translate.Failer); ok {
 		_ = f.Fail(t.emit, status, message)
 	}
+}
+
+// eventModel is the model a chunk of a provider's Chat Completions stream names.
+func eventModel(data string) string {
+	var ev struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal([]byte(data), &ev) != nil {
+		return ""
+	}
+	return ev.Model
 }
 
 // answeredModeler is a translation that keeps the model the provider's stream named.

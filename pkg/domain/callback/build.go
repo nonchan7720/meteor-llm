@@ -255,9 +255,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if in.Err != nil {
 		p.Status = StatusFailure
 		p.StatusFields.LLMAPIStatus = StatusFailure
-		if p.Response == nil {
-			p.Response = map[string]any{}
-		}
+		// LiteLLM's failure log has no response, whatever a stream gave before it failed (its usage
+		// counts, above)
+		p.Response = map[string]any{}
 		if p.Metadata.UsageObject == nil {
 			p.Metadata.UsageObject = map[string]any{}
 		}

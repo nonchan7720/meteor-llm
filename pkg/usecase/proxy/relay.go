@@ -177,11 +177,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		cs.model = c.newStreamModel(at.Result)
 	}
 	cs.model.opened(at.Result)
-	chunkModel := ""
-	if c.in.CallType == hook.CallTypeCompletion {
-		chunkModel = cs.model.chunkModel(at.Result)
-	}
-	h.tr = c.streamTranslator(h.pass, cs.ending, chunkModel)
+	h.tr = c.streamTranslator(h.pass, cs.ending, cs.model.translatedModel(c, at.Result))
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
@@ -624,7 +620,7 @@ func (cs *clientStream) routed(h *hop) {
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	c.response = h.assembler.Response()
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
 	c.deployment, c.endpoint = h.deployment, h.resp.URL
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
@@ -734,7 +730,7 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	cs.detached, h.held = true, nil
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
-	c.response = h.assembler.Response()
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
 	c.deployment, c.endpoint = h.deployment, h.resp.URL
 	c.log(ctx, h.gone)
 	return nil
@@ -826,7 +822,7 @@ func (c *call) countTokens(text string) int {
 // finish ends the client's stream after h, its last stream, ended.
 func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	c := cs.c
-	c.response = h.assembler.Response()
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
 	if h.cut != nil {
 		// a failure that is neither retried nor continued
 		return cs.end(ctx, h, h.cut)

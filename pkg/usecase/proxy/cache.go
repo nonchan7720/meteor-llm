@@ -161,6 +161,12 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]any, events []sse.Event) error {
 	c.completionStart = time.Now()
 	c.response, c.whole = body, true
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		c.loggedModel = c.replayedModel()
+	case hook.CallTypeAnthropicMessages:
+		c.loggedModel = c.deployment.Model()
+	}
 	cs := c.newClientStream(w)
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
@@ -237,6 +243,8 @@ func (c *call) storeStream(ctx context.Context, frames []string) {
 func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw []byte) error {
 	c.completionStart = time.Now()
 	c.response, c.whole = body, true
+	// the proxy restamps the cached response in place, the one the hit logs
+	c.loggedModel = c.publicModel()
 	raw, err := c.postCall(ctx, w, body, raw, false)
 	if err != nil {
 		return err

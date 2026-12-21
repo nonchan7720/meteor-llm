@@ -13,12 +13,17 @@ import (
 type knownDiff struct {
 	reason string
 	paths  []string
+	// except are the paths under paths the difference does not cover: the harness compares them.
+	except []string
 	// absent are fields, at any depth, that only LiteLLM has.
 	absent []string
 	// within limits absent to the fields under this path (e.g. "$.log["); empty for anywhere.
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
+	// unstable is set when LiteLLM's own result varies from run to run, and matches meteor-llm's in
+	// some: a run no case differed in does not make the entry stale.
+	unstable bool
 }
 
 // proxyTests are the tests of the LLM routes.
@@ -36,7 +41,8 @@ var known = []knownDiff{
 			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
 		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
 			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
-			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*",
+			"$.log[0].response.model"},
 		tests: []string{"TestRouterMidStream/messages/before-content-no-fallback", "TestRouterMidStream/messages/after-content"},
 	},
 	{
@@ -155,7 +161,8 @@ var known = []knownDiff{
 		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*",
 			"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
 			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
-			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*",
+			"$.log[0].response.model"},
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
 	},
 	{
@@ -230,9 +237,18 @@ var known = []knownDiff{
 		paths: []string{"$.log[*].model_id", "$.log[*].hidden_params.model_id", "$.log[*].hidden_params.api_base"},
 	},
 	{
+		reason: "a Responses stream a fallback continued after its text on an Anthropic deployment: LiteLLM's log " +
+			"names the model asked for in some runs and the model group of the fallback in others; meteor-llm's " +
+			"names the group, as LiteLLM's does for a fallback on an OpenAI deployment",
+		paths:    []string{"$.log[1].response.model"},
+		tests:    []string{"TestRouterMidStream/responses/after-text-twice", "TestRouterMidStream/responses/after-text-to-claude"},
+		unstable: true,
+	},
+	{
 		reason: "the response is logged as the client got it; LiteLLM logs it in its own types (a chat " +
-			"completion for the Messages API)",
-		paths: []string{"$.log[*].response.*"},
+			"completion for the Messages API), though with the model meteor-llm's log names",
+		paths:  []string{"$.log[*].response.*"},
+		except: []string{"$.log[*].response.model"},
 	},
 	{
 		reason: "the usage is logged with the counts every provider has; LiteLLM's further fields depend on " +
@@ -317,6 +333,9 @@ func allowedKnown(test string, diffs []string) []string {
 				knownMu.Unlock()
 				matched = true
 			}
+			if len(allowed([]string{d}, k.except)) == 0 {
+				continue
+			}
 			for _, p := range k.paths {
 				if len(allowed([]string{d}, []string{p})) == 0 {
 					knownMu.Lock()
@@ -367,6 +386,9 @@ func staleKnown() []string {
 	defer knownMu.Unlock()
 	var out []string
 	for _, k := range known {
+		if k.unstable {
+			continue
+		}
 		for _, p := range k.paths {
 			if knownUsed[p] == 0 {
 				out = append(out, p+" ("+k.reason+")")

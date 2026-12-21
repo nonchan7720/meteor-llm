@@ -1,12 +1,14 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -126,6 +128,26 @@ func (m *streamModel) servedBy(res router.Result) {
 	m.fellBack, m.model = true, m.group
 }
 
+// translatedModel is the model the events of a translated stream of the attempt res name: on a Chat
+// Completions stream, the model its chunks name (see chunkModel); on a Responses API stream, the
+// model asked for. A stream the proxy does not restamp (a request for the raw model name,
+// fastest_response) names the model LiteLLM's translation names, which is the one it called the
+// provider with (see calledModel), but on Azure's Chat Completions, the one its chunks name; a
+// Messages API stream names the model asked for, which the proxy restamps its message_start to.
+func (m *streamModel) translatedModel(c *call, res router.Result) string {
+	model := c.req.Model
+	switch c.in.CallType {
+	case hook.CallTypeCompletion:
+		model = m.chunkModel(res)
+	case hook.CallTypeResponses:
+		model = m.named()
+	}
+	if model != "" || c.deployment.Provider == llm.ProviderAzure {
+		return model
+	}
+	return calledModel(c.deployment, c.in.CallType)
+}
+
 // named is the model the stream names, "" for the provider's.
 func (m *streamModel) named() string {
 	if m.exempt && !m.fellBack {
@@ -166,4 +188,81 @@ func (m *streamModel) chunkModel(res router.Result) string {
 // provider's.
 func (c *call) replayedModel() string {
 	return c.newStreamModel(router.Result{}).named()
+}
+
+// The model the log's response names is that of the object LiteLLM's call returned, as it stands
+// once the proxy restamped what the client gets (litellm_logging.py builds the standard logging
+// payload after the response went out):
+//
+//   - a Chat Completions response, a Responses API response from a provider of that API, and a
+//     response served from the cache: the proxy restamps that object in place
+//     (_override_openai_response_model), so the log names the public model (see publicModel);
+//   - a Messages API response from a provider of that API: the provider's;
+//   - a translated response: LiteLLM's own type of it (a chat completion, a Responses API
+//     response), which names the provider's model (or, from Converse, the model id it was given),
+//     not the one the client's translation names;
+//   - a Responses API stream: the response its events carry, which the proxy restamps in place
+//     (_restamp_nested_response_model), so the model the client's events name;
+//   - a Messages API stream: the model LiteLLM called (see calledModel), not the one the
+//     provider's message_start names; translated to Azure's Chat Completions, the model its chunks
+//     name, as LiteLLM's stream wrapper keeps it;
+//   - a stream replayed from the cache: a Responses API one, the model its events name; a Messages
+//     API one, the deployment's model with its provider, which LiteLLM's cache layer is called with;
+//   - a Chat Completions stream: the model its chunks name.
+
+// loggedResponseModel is the model the log of a call that is not streamed names, "" for the one
+// its response names; upstream is the model the provider's answer named.
+func (c *call) loggedResponseModel(upstream string) string {
+	switch {
+	case c.in.CallType == hook.CallTypeCompletion, c.in.CallType == hook.CallTypeResponses && c.bridge == nil:
+		return c.publicModel()
+	case c.bridge != nil:
+		return c.bridgedModel(upstream)
+	}
+	return ""
+}
+
+// bridgedModel is the model of LiteLLM's own type of a translated answer (see loggedResponseModel):
+// the one the provider named ("" for none), but the model id LiteLLM's Converse transformation was
+// given, and, for a Messages API call LiteLLM sends to the Responses API, the model it called
+// (its Responses API to chat completion transformation names that one).
+func (c *call) bridgedModel(named string) string {
+	switch {
+	case c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse,
+		c.in.CallType == hook.CallTypeAnthropicMessages && c.bridge.path == upstreamPath(hook.CallTypeResponses):
+		return calledModel(c.deployment, c.in.CallType)
+	}
+	return named
+}
+
+// calledModel is the model LiteLLM calls d's provider with for a call of ct, without the provider:
+// the one its stream wrapper names (CustomStreamWrapper.model), the Converse model id, Azure's
+// deployment name.
+func calledModel(d llm.Deployment, ct hook.CallType) string {
+	switch {
+	case d.API(ct) == llm.ProviderBedrockConverse:
+		return converseModel(d.UpstreamModel)
+	case d.Provider == llm.ProviderAzure:
+		return llm.AzureDeploymentName(d.UpstreamModel)
+	}
+	return d.UpstreamModel
+}
+
+// loggedModel is the model the log of the stream h ended names, "" for the one its assembled
+// response names.
+func (cs *clientStream) loggedModel(h *hop) string {
+	c := cs.c
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		if cs.model != nil {
+			return cs.model.named()
+		}
+	case hook.CallTypeAnthropicMessages:
+		if !h.bridged() {
+			return h.deployment.UpstreamModel
+		}
+		// the chunks of Azure's Chat Completions name the model LiteLLM's stream wrapper keeps
+		return cmp.Or(h.tr.providerModel, calledModel(h.deployment, c.in.CallType))
+	}
+	return ""
 }
