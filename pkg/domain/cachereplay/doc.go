@@ -23,6 +23,9 @@
 //     (litellm/llms/anthropic/messages/native/response_cache.py), with AnthropicStreamModelRestamper
 //     (litellm/proxy/anthropic_endpoints/streaming_model_restamp.py).
 //
+// The proxy's restamps of the model (RestampResponsesEvent, MessagesRestamper) are those it does to
+// every stream it sends, and the proxy uses them on the streams of providers too.
+//
 // The goldens (testdata/*.json) are LiteLLM's proxy itself, run by testdata/gen/gen.py: each case
 // is the entry its cache stored for a stream and the body it sent for the same request on the
 // cache hit that followed.

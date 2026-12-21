@@ -113,7 +113,11 @@ func decodeBody(raw []byte) (map[string]any, bool) {
 func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	var body map[string]any
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
-		events, err := cachereplay.Messages(stored, c.req.Model)
+		model := c.req.Model
+		if c.rawModelName() {
+			model = ""
+		}
+		events, err := cachereplay.Messages(stored, model)
 		if err != nil {
 			return nil, nil, false
 		}
@@ -140,10 +144,10 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if c.in.CallType == hook.CallTypeCompletion {
 		opts, _ := c.req.Body["stream_options"].(map[string]any)
 		events, err = cachereplay.Chat(stored, cachereplay.ChatOptions{
-			Model: c.req.Model, IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
+			Model: c.replayedModel(), IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
 		})
 	} else {
-		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.req.Model, Cost: price})
+		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.replayedModel(), Cost: price})
 	}
 	if err != nil {
 		c.response = nil
@@ -251,7 +255,8 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 }
 
 // postCall runs the post-call guardrails and hooks on the response, and returns what the client
-// gets: raw unless they changed it, or changed is set.
+// gets: raw unless they changed it, or changed is set, with the model the client asked for (see
+// publicModel), which they do not see.
 func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []byte, changed bool) ([]byte, error) {
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
 	for _, g := range postCall {
@@ -264,6 +269,9 @@ func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []
 		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
 			return nil, c.blockOr(ctx, w, err)
 		}
+	}
+	if public := c.withPublicModel(body); public != nil {
+		return json.Marshal(public)
 	}
 	if changed || len(postCall) > 0 || len(hooks) > 0 {
 		return json.Marshal(body)

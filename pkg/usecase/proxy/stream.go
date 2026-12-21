@@ -11,11 +11,16 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
-// streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
-func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
+// streamTranslator hands the provider's events to pass, translated through the call's bridge if any;
+// chunkModel is the model each chunk of a Chat Completions stream names (see streamModel).
+func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, chunkModel string) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
+		model := c.req.Model
+		if c.in.CallType == hook.CallTypeCompletion {
+			model = chunkModel
+		}
+		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far

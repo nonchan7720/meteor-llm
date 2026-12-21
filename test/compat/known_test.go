@@ -53,14 +53,6 @@ var known = []knownDiff{
 		tests: []string{"TestRouterLoad/max-parallel/stream"},
 	},
 	{
-		reason: "the response names the upstream model, LiteLLM the model the client asked for",
-		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
-	},
-	{
-		reason: "LiteLLM adds the requested model to every event of a Responses stream",
-		paths:  []string{"$.body[*].data.model"},
-	},
-	{
 		reason: "LiteLLM re-serializes responses through its own types: fields the provider left out appear " +
 			"as null in a response, and null fields are dropped from stream events",
 		paths: []string{
