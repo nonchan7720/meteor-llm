@@ -12,7 +12,6 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
@@ -61,17 +60,11 @@ type cacheEnv struct {
 
 func newCacheEnv(t *testing.T, share float64) *cacheEnv {
 	t.Helper()
-	return newCacheEnvOf(t, deployments, share,
-		`{"id":"resp_up","object":"response","model":"gpt-4o","output":[{"type":"message","content":[{"type":"output_text","text":"cached answer"}]}],"usage":{"input_tokens":1000,"output_tokens":1000,"total_tokens":2000}}`)
-}
-
-// newCacheEnvOf is newCacheEnv of the deployments ds, whose provider answers with answer.
-func newCacheEnvOf(t *testing.T, deployments *llm.Deployments, share float64, answer string) *cacheEnv {
-	t.Helper()
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
-	gw := &gateway{reply: reply(200, "application/json", answer)}
+	gw := &gateway{reply: reply(200, "application/json",
+		`{"id":"resp_up","object":"response","model":"gpt-4o","output":[{"type":"message","content":[{"type":"output_text","text":"cached answer"}]}],"usage":{"input_tokens":1000,"output_tokens":1000,"total_tokens":2000}}`)}
 	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
 	if err != nil {
 		t.Fatal(err)
@@ -199,32 +192,6 @@ func TestResponseCacheHitCharged(t *testing.T) {
 	h, _ := hitAndMiss(t, e.rec.successes)
 	if h.ResponseCost == 0 || h.ResponseCost != h.SavedCacheCost {
 		t.Errorf("hit response_cost %v, saved_cache_cost %v: want both the price", h.ResponseCost, h.SavedCacheCost)
-	}
-}
-
-// A translated answer names the model asked for, not the one the provider answered with: the hit is
-// priced by that one all the same, as the call that stored it was (an Azure deployment's name is
-// the user's own, which no row prices).
-func TestResponseCacheHitOfATranslatedAnswer(t *testing.T) {
-	t.Parallel()
-	ds := llm.NewDeployments([]llm.Deployment{{ModelName: "az", ID: "az-chat", Provider: llm.ProviderAzure,
-		UpstreamModel: "my-deployment", APIBase: "https://res.openai.azure.com", APIKey: "sk-azure"}})
-	e := newCacheEnvOf(t, ds, 1, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"gpt-4o-2024-08-06",`+
-		`"choices":[{"index":0,"message":{"role":"assistant","content":"cached answer"},"finish_reason":"stop"}],`+
-		`"usage":{"prompt_tokens":1000,"completion_tokens":1000,"total_tokens":2000}}`)
-	body := `{"model":"az","max_tokens":10,"messages":[{"role":"user","content":"hello"}]}`
-	miss := e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "key-a", body, nil)
-	e.store.wait(t, 1)
-	hit := e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "key-a", body, nil)
-	want := miss.Header().Get("x-litellm-response-cost")
-	if want == "" || want == "0.0" {
-		t.Fatalf("miss x-litellm-response-cost = %q, want its price", want)
-	}
-	if got := hit.Header().Get("x-litellm-response-cost"); got != want {
-		t.Errorf("hit x-litellm-response-cost = %q, want the miss's %q", got, want)
-	}
-	if e.upstreamCalls() != 1 {
-		t.Errorf("%d upstream calls", e.upstreamCalls())
 	}
 }
 

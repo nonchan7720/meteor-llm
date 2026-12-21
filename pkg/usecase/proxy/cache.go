@@ -82,10 +82,6 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	if err := json.Unmarshal(raw, &e); err != nil || !e.Fresh(time.Now(), controls.MaxAge) {
 		return false, nil
 	}
-	if e.AnsweredModel != "" {
-		// the hit is priced by the model that answered, as the call that stored it was
-		c.answeredModel = e.AnsweredModel
-	}
 	if c.req.Stream {
 		events, body, ok := c.replay(e.Response)
 		if !ok {
@@ -298,10 +294,6 @@ func (c *call) storeAnswer(ctx context.Context, body map[string]any, raw []byte)
 }
 
 func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
-	if c.bridge != nil {
-		// the translated answer names the model asked for, not the one the call was priced by
-		e.AnsweredModel = c.answeredModel
-	}
 	value, err := json.Marshal(e)
 	if err != nil {
 		return
