@@ -4,7 +4,7 @@
 
 難しさの判定（分類器）は 2 通りです。
 
-- **Jev**（`classifier_type: jev`）: 会話から作った文書を TypeSafe の Jev（System One）に送り、`tier` という `choice` の問いに答えさせます（[System One（Jev）](systemone.md)）。
+- **Jev**（`classifier_type: jev`）: 会話から作った文書を TypeSafe の Jev（System One）に送り、`tier` という `choice` の問いに答えさせます（[System One（Jev）](systemone.md)）。クライアントの `typesafe-danger-zone-*` ヘッダーは分類の呼び出しには送らず、デプロイメントに設定したヘッダーだけを送ります。LiteLLM と同じです。
 - **ヒューリスティック**（`classifier_type: heuristic`、既定）: 文字数やキーワードから点数を付ける、LiteLLM と同じ規則の判定です。外へは何も送りません。Jev が失敗したときの代わりにも使います。
 
 ## 設定

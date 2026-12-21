@@ -77,6 +77,22 @@ func TestComplexityRouter(t *testing.T) {
 			logs:    2,
 		},
 		{
+			// the client's danger-zone headers are not sent to the classifier (through a deployment or
+			// directly), only to a System One call the client makes
+			name: "chat/classifier-headers",
+			req: clientRequest{Path: "/v1/chat/completions", Header: map[string]string{"typesafe-danger-zone-long-context": "true"},
+				Body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name: "chat/direct/classifier-headers",
+			req: clientRequest{Path: "/v1/chat/completions", Header: map[string]string{"typesafe-danger-zone-long-context": "true"},
+				Body: `{"model":"smart-direct","messages":[{"role":"user","content":"design a retry system"}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
 			// the classifier's failure falls back to the heuristic scorer
 			name:    "chat/classifier-fails",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`},
