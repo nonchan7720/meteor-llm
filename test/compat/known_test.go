@@ -26,6 +26,13 @@ var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", 
 
 var known = []knownDiff{
 	{
+		reason: "a complexity router's decision does not name its deployment's config (router_config_id, " +
+			"router_config_fingerprint): LiteLLM's id is its own hash of the deployment, and its fingerprint " +
+			"a hash of its stored definition",
+		paths: []string{"$.log[*].metadata.routing_decision.router_config_id", "$.log[*].metadata.routing_decision.router_config_fingerprint"},
+		tests: []string{"TestComplexityRouter/"},
+	},
+	{
 		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
 			"calls the provider; LiteLLM serves one key's response to every key",
 		paths: []string{"$.upstream*", "$.header*"},
@@ -266,7 +273,8 @@ var known = []knownDiff{
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text",
+			"TestComplexityRouter/messages/"},
 	},
 	{
 		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +

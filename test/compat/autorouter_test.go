@@ -1,0 +1,118 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"net/http"
+	"testing"
+)
+
+// Jev's answers to the complexity router's tier question.
+const (
+	jevTierComplex = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"COMPLEX","probabilities":{"COMPLEX":0.7,"SIMPLE":0.3},"confidence":0.6}},` +
+		`"usage":{"input_tokens":1000,"output_tokens":3}}`
+	jevTierSimple = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"SIMPLE","probabilities":{"SIMPLE":0.9,"MEDIUM":0.1},"confidence":0.8}},` +
+		`"usage":{"input_tokens":800,"output_tokens":3}}`
+	jevTierUnknown = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"HUGE","probabilities":{"HUGE":1.0}}},` +
+		`"usage":{"input_tokens":800,"output_tokens":3}}`
+	jevTierError = `{"error":{"message":"overloaded"}}`
+)
+
+// TestComplexityRouter sends calls to LiteLLM's complexity router (auto_router/complexity_router
+// with classifier_type jev): the classifier's System One call, the routed call, the answer, the
+// headers and the logs of both calls are compared with LiteLLM's.
+func TestComplexityRouter(t *testing.T) {
+	pr := mainPair(t)
+	pr.runCases(t, []compatCase{
+		{
+			// Jev classifies through the typesafe deployment; the routed call gets the tier model's
+			// output limit in place of the caller's
+			name: "chat/deployment",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart","messages":[{"role":"system","content":"You are terse."},{"role":"user","content":"design a retry system"}],"max_tokens":100}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name: "chat/conversation",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"},{"role":"user","content":"what is 2+2"}]}`},
+			replies: []reply{jsonReply(jevTierSimple), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name:    "responses/deployment",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"smart","input":"design a retry system","max_output_tokens":50}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIText)},
+			logs:    2,
+		},
+		{
+			// the Messages API's system prompt is not quoted to the classifier
+			name: "messages/deployment",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart","max_tokens":20,"system":"be brief","messages":[{"role":"user","content":[{"type":"text","text":"design a retry system"}]}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIText)},
+			logs:    2,
+		},
+		{
+			// each chunk names the alias the client asked for
+			name: "chat/stream",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{jsonReply(jevTierComplex), streamReply(openAIChatStream)},
+			logs:    2,
+		},
+		{
+			name:    "responses/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"smart","input":"design a retry system","stream":true}`},
+			replies: []reply{jsonReply(jevTierComplex), streamReply(openAIStream)},
+			logs:    2,
+		},
+		{
+			name:    "chat/direct",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-direct","messages":[{"role":"user","content":"design a retry system"}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			// the classifier's failure falls back to the heuristic scorer
+			name:    "chat/classifier-fails",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, jevTierError, nil), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name:    "chat/unknown-tier",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(jevTierUnknown), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name:    "chat/escalation",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"LITELLM ESCALATE hi"}]}`},
+			replies: []reply{jsonReply(jevTierSimple), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			// Claude Code's auxiliary calls go to the cheapest tier, unclassified
+			name: "chat/housekeeping",
+			req: clientRequest{Path: "/v1/chat/completions", Header: map[string]string{"x-claude-code-request-class": "auxiliary"},
+				Body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`},
+			replies: []reply{jsonReply(openAIChatText)},
+			logs:    1,
+		},
+		{
+			name:    "chat/heuristic",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-heuristic","messages":[{"role":"user","content":"prove that the algorithm terminates, step by step"}]}`},
+			replies: []reply{jsonReply(openAIChatText)},
+			logs:    1,
+		},
+		{
+			// a conversation with no user turn goes to the default model
+			name:    "chat/no-ask",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"system","content":"s"},{"role":"assistant","content":"a"}]}`},
+			replies: []reply{jsonReply(openAIChatText)},
+			logs:    1,
+		},
+	})
+}

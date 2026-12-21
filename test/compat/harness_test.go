@@ -461,6 +461,63 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: ts-upstream
     model_info:
       cooldown_time: 0
+  # LiteLLM's complexity router (auto_router/complexity_router): Jev picks the tier through a typesafe
+  # deployment, or asks TypeSafe directly; without a classifier, the heuristic scorer
+  - model_name: smart
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-direct
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {api_key: ts-upstream, api_base: "{{.Upstream}}", circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-heuristic
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: jev-classifier
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+    model_info:
+      cooldown_time: 0
+  - model_name: tier-simple
+    litellm_params:
+      model: openai/gpt-simple
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: tier-medium
+    litellm_params:
+      model: openai/gpt-medium
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 8192
+  - model_name: tier-complex
+    litellm_params:
+      model: openai/gpt-complex
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 4096
+  - model_name: tier-reasoning
+    litellm_params:
+      model: anthropic/claude-reasoning
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      max_output_tokens: 16000
   - model_name: router-retry
     litellm_params:
       model: openai/gpt-upstream
