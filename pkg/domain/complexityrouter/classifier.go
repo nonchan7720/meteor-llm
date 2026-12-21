@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"sync"
@@ -275,7 +276,8 @@ func usageCount(v any, strict bool) (int64, bool) {
 		return 0, false
 	}
 	f, err := n.Float64()
-	if err != nil || f != math.Trunc(f) || f < 0 {
+	// pydantic's lax int refuses a float past the 64-bit range (int_parsing_size)
+	if err != nil || f != math.Trunc(f) || f < 0 || f >= math.MaxInt64 {
 		return 0, false
 	}
 	return int64(f), true
@@ -471,7 +473,8 @@ func decodeOrdered(data []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := dec.Token(); err == nil {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		// Python's json.loads refuses anything after the value, malformed or not
 		return nil, errors.New("extra data after the value")
 	}
 	return v, nil
