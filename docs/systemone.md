@@ -90,7 +90,7 @@ TypeSafe は、一部の機能を `typesafe-danger-zone-*` ヘッダーで opt-i
 | 長い入力 | `typesafe-danger-zone-long-context: true`（そのまま上流に送ります。meteor-llm は長さを検査しません） |
 
 - System One 形式の `images` は、TypeSafe では常に未対応です（400 `UnsupportedParamsError`）。
-- `audio`・`videos` も、既定では未対応です（LiteLLM のコストマップの `typesafe/jev-*` はどれも対応していません）。デプロイメントの `model_info.supports_audio_input: true`・`supports_video_input: true` で対応扱いにでき、そのときは `drop_params` が真でも落とさずに上流に送ります。LiteLLM と同じです。
+- `audio`・`videos` も、既定では未対応です（LiteLLM のコストマップの `typesafe/jev-*` はどれも対応していません）。デプロイメントの `model_info.supports_audio_input: true`・`supports_video_input: true` で対応扱いにでき、そのときは `drop_params` が真でも落とさずに上流に送ります。このフラグが効くのは、`model_info.mode` が未指定・`decisions`・`evaluation` のときだけです。`chat` などほかの mode ではフラグを無視して、コストマップのとおりに扱います。`typesafe/jev-*` はどれも未対応なので、`drop_params` が偽なら 400、真なら落とします。LiteLLM と同じです。
 - `drop_params` が真なら、未対応のものを落として送ります。落とした結果、問いが 1 つも残らなければ 400 です。
 
 ## 検証
