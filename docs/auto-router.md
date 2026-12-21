@@ -41,7 +41,8 @@ model_list:
   - モデルグループの名前
   - その一覧（呼び出しごとにランダムに 1 つ選びます）
   - `{model_name: ..., litellm_params: {...}}` の一覧（その段階で呼び出しに上書きするパラメーター。`reasoning_effort` など）
-- `tier_definitions` と `fallback_tier` で、独自の段階を 2〜8 個定義することもできます。`tier_labels` で、Jev に見せる段階の名前を変えられます。
+- `tier_definitions` と `fallback_tier` で、独自の段階を 2〜8 個定義することもできます。独自の段階の名前は `tier_definitions` に書きます。
+- `tier_labels` で、Jev に見せる組み込みの段階の名前を変えられます。組み込みの段階にだけ使えます。`tier_definitions` と空でない `tier_labels` を両方書くと、LiteLLM と同じく起動時に拒みます。
 - `complexity_router_default_model` は、判定できなかったときの送り先です。省略すると LiteLLM と同じ規則で決まります。
 - `classifier_type` は `jev`・`oss_classifier`（同じもの）・`heuristic` です。`jev` の設定は `opensource_classifier_config`、または別名の `jev_classifier_config` に書きます。
 - 設定の検査は LiteLLM と同じです。LiteLLM が起動時に拒む設定は、meteor-llm も起動時に拒みます。
@@ -85,7 +86,7 @@ model_list:
 
 次のリクエストは Jev を呼ばずに振り分けます。
 
-- **タイトルや要約を作るだけのもの**: Claude Code の `X-Claude-Code-Request-Class: auxiliary` などです。いちばん安い段階へ送ります（`route_housekeeping_to_cheapest_tier`）。
+- **タイトルや要約を作るだけのもの**: Claude Code の `X-Claude-Code-Request-Class: auxiliary` などです。`route_housekeeping_to_cheapest_tier`（既定 `true`）のときだけで、段階の順で最初の、モデルがある段階へ送ります。組み込みの段階は `NON_REASONING`（有効なとき）・`SIMPLE`・`MEDIUM`・`COMPLEX`・`REASONING` の順、独自の段階は `tier_definitions` に書いた順です。モデルの料金は比べません。`false` なら、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
 - **人間の発言がないもの**: `complexity_router_default_model` へ送ります。
 
 ### Jev が失敗したとき
