@@ -86,7 +86,10 @@ model_list:
 
 次のリクエストは Jev を呼ばずに振り分けます。
 
-- **タイトルや要約を作るだけのもの**: Claude Code の `X-Claude-Code-Request-Class: auxiliary` などです。`route_housekeeping_to_cheapest_tier`（既定 `true`）のときだけで、段階の順で最初の、モデルがある段階へ送ります。組み込みの段階は `NON_REASONING`（有効なとき）・`SIMPLE`・`MEDIUM`・`COMPLEX`・`REASONING` の順、独自の段階は `tier_definitions` に書いた順です。モデルの料金は比べません。`false` なら、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
+- **タイトルや要約を作るだけのもの**: Claude Code の `X-Claude-Code-Request-Class: auxiliary` などです。`route_housekeeping_to_cheapest_tier`（既定 `true`）のときだけで、段階の順で最初の、モデルがある段階を選びます。組み込みの段階は `NON_REASONING`（有効なとき）・`SIMPLE`・`MEDIUM`・`COMPLEX`・`REASONING` の順、独自の段階は `tier_definitions` に書いた順です。モデルの料金は比べません。
+  - 選んだ段階にも、上の 3. と同じエスカレーションがかかります。最後の発言に `LITELLM ESCALATE` があれば、たとえば `SIMPLE` を選んだあと `MEDIUM` に上げます。
+  - Jev を呼ばないのは、モデルがある段階が見つかったときだけです。見つからないとき（`tiers: {}` で `complexity_router_default_model` だけを設定したときなど）は、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
+  - `false` なら、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
 - **人間の発言がないもの**: `complexity_router_default_model` へ送ります。
 
 ### Jev が失敗したとき
