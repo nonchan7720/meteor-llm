@@ -17,6 +17,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -113,6 +114,15 @@ type call struct {
 	sys *systemOne
 	// internal: the call is part of another, a LocalJev call's chat call, which logs and bills it
 	internal bool
+	// classifies is the call an auto router's classifier call is made for, classifier that router;
+	// nil for any other call
+	classifies *call
+	classifier *autoRouter
+	question   *complexityrouter.Question
+	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
+	// answers with the routed model's own name, not the router's
+	routedGroup  string
+	rawModelName bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -162,15 +172,20 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		// a System One call names its deployment once it is prepared for it
 		w.Header().Set("x-litellm-model-id", c.deployment.ID)
 	}
-	if err := c.budget(ctx); err != nil {
-		return err
-	}
-
-	if err := c.preCall(ctx); err != nil {
-		return c.blockOr(ctx, w, err)
-	}
-	if served, err := c.lookUp(ctx, w); served {
-		return err
+	// an auto router's classifier call runs none of the checks: the call it is made for passed them
+	if c.classifies == nil {
+		if err := c.budget(ctx); err != nil {
+			return err
+		}
+		if err := c.preCall(ctx); err != nil {
+			return c.blockOr(ctx, w, err)
+		}
+		if err := c.autoRoute(ctx, w); err != nil {
+			return err
+		}
+		if served, err := c.lookUp(ctx, w); served {
+			return err
+		}
 	}
 	call, err := c.routerCall()
 	if err != nil {
@@ -178,7 +193,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	}
 	cs := c.newClientStream(w)
 	c.stream = cs
-	res, err := c.s.router.Run(ctx, call, c.attemptStream)
+	res, err := c.router().Run(ctx, call, c.attemptStream)
 	if err != nil {
 		if ce, ok := errors.AsType[*cutError](err); ok {
 			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
@@ -282,7 +297,8 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	// to the end to count what it cost. A LocalJev call's chat call ends with that call instead, which
 	// its moderation hooks cancel when they refuse it.
 	sendCtx := context.WithoutCancel(ctx)
-	if c.internal {
+	if c.internal || c.classifies != nil {
+		// an auto router's classifier gives up on its call when it times out
 		sendCtx = ctx
 	}
 	resp, err := c.send(sendCtx, body)
@@ -344,7 +360,7 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	call := router.Call{Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream}
+	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
@@ -447,7 +463,7 @@ func (c *call) parse() error {
 		c.req.Metadata["guardrails"] = g
 	}
 
-	dep, ok := c.s.deployments.Find(model)
+	dep, ok := c.deployments().Find(model)
 	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
 		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
 		c.deployment = dep
@@ -468,7 +484,7 @@ func (c *call) parse() error {
 		// the response id names the deployment that holds the conversation: the call stays on it
 		// when it is in the model group asked for, as LiteLLM's router pins it
 		if d, ok := llm.DecodeResponseID(prev); ok {
-			if pinned, ok := c.s.deployments.FindByID(d.ModelID); ok && pinned.ModelName == model {
+			if pinned, ok := c.deployments().FindByID(d.ModelID); ok && pinned.ModelName == model {
 				dep = pinned
 				c.pinned = pinned.ID
 			}
@@ -902,6 +918,10 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		// (_override_openai_response_model)
 		body["model"] = c.req.Model
 	}
+	if _, named := body["model"]; named && c.routedGroup != "" && !c.rawModelName {
+		// an auto router answers as itself
+		body["model"] = c.req.Model
+	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
@@ -914,6 +934,12 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			answer, _ = json.Marshal(body)
 		}
 		c.storeAnswer(ctx, body, answer)
+	}
+	if c.classifies != nil {
+		// an auto router's classifier call runs none of the checks
+		_, _ = w.Write(raw)
+		c.logSuccess(ctx)
+		return nil
 	}
 	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
 		return err
@@ -1250,6 +1276,9 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	}
 	if c.sys != nil {
 		c.systemOneLog(p)
+	}
+	if c.classifies != nil {
+		c.classifierLog(p)
 	}
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {

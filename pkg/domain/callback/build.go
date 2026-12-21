@@ -152,8 +152,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	p := &StandardLoggingPayload{
 		ID:                 req.CallID,
-		TraceID:            req.CallID,
-		LiteLLMCallID:      req.CallID,
+		TraceID:            cmp.Or(req.TraceID, req.CallID),
+		LiteLLMCallID:      OptionalString(req.CallID),
 		CallType:           string(req.CallType),
 		Stream:             OptionalBool(req.Stream),
 		Status:             StatusSuccess,
@@ -182,8 +182,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			RequesterIPAddress:     OptionalString(requesterIP),
 			UserAgent:              OptionalString(userAgent),
 			RequesterMetadata:      requesterMetadata,
-			RequesterCustomHeaders: map[string]string{},
+			RequesterCustomHeaders: customHeaders(req.Headers),
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
+			RoutingDecision:        req.RoutingDecision,
 		},
 		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
 	}
@@ -601,6 +602,19 @@ func redactedHeaders(h http.Header, host string) map[string]any {
 	for name, values := range redactedHeader(h) {
 		if len(values) > 0 {
 			out[strings.ToLower(name)] = values[len(values)-1]
+		}
+	}
+	return out
+}
+
+// customHeaders are the client's x- headers as LiteLLM's enterprise logging records them
+// (requester_custom_headers): from the headers it logs, so lowercased, one value each and with
+// credentials masked.
+func customHeaders(h http.Header) map[string]string {
+	out := map[string]string{}
+	for name, v := range redactedHeaders(h, "") {
+		if s, ok := v.(string); ok && strings.HasPrefix(name, "x-") {
+			out[name] = s
 		}
 	}
 	return out
