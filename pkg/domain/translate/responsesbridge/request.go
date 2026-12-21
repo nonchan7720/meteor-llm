@@ -5,6 +5,7 @@ import (
 	"regexp"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -37,6 +38,10 @@ type builtRequest struct {
 
 func buildRequest(body map[string]any, model string, opts translate.RequestOptions) (*builtRequest, error) {
 	req := jsonvalue.CloneObject(body)
+	kwargs, err := bridgedKwargs(req, "anthropic", model, opts.DropParams)
+	if err != nil {
+		return nil, err
+	}
 	if jsonvalue.Truthy(req["previous_response_id"]) {
 		return nil, excluded("previous_response_id", "previous_response_id")
 	}
@@ -54,12 +59,25 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	if err != nil {
 		return nil, err
 	}
-	chat := chatParams(req, plan)
+	// litellm.completion gets the **kwargs with the translated parameters over them: the OpenAI
+	// parameters among them are mapped, the others passed on as they are
+	// (add_provider_specific_params_to_optional_params)
+	chat := kwargs
+	maps.Copy(chat, chatParams(req, plan))
 	optional, err := mapAnthropicParams(model, chat, opts)
 	if err != nil {
 		return nil, err
 	}
-	return anthropicBody(model, developerAsSystem(messages), optional)
+	maps.Copy(optional, chatparams.ProviderSpecific(chat))
+	built, err := anthropicBody(model, developerAsSystem(messages), optional)
+	if err != nil {
+		return nil, err
+	}
+	if extra, ok := jsonvalue.Object(req["extra_body"]); ok {
+		// the request's extra_body goes on the body last, as the HTTP client merges it
+		maps.Copy(built.body, jsonvalue.CloneObject(extra))
+	}
+	return built, nil
 }
 
 // chatParams builds the Chat Completions parameters of the pivot request
