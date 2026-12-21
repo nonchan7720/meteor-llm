@@ -13,6 +13,12 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
+// IsResponsesParam is whether k is a field Responses sends besides model and input.
+func IsResponsesParam(k string) bool { return responsesParams[k] }
+
+// IsMessagesParam is whether k is a field Messages sends besides model and messages.
+func IsMessagesParam(k string) bool { return messagesParams[k] }
+
 // maxOpenAIMetadata is how many metadata entries add_openai_metadata keeps: OpenAI takes 16.
 const maxOpenAIMetadata = 16
 

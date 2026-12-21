@@ -26,6 +26,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -1148,13 +1149,39 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 	c.emit(ctx, in, p)
 }
 
-// payload is the logging payload of in: without the stream flag on a failure, as LiteLLM logs it.
+// payload is the logging payload of in: with the parameters of the call LiteLLM's optional_params
+// hold (loggedParam), and without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
+	if loggedParam := c.loggedParam(); loggedParam != nil {
+		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
+	}
 	if in.Err != nil {
 		p.Stream = false
 	}
 	return p
+}
+
+// loggedParam is whether a request field is among the optional_params LiteLLM logs of the call on
+// its deployment, or nil when they hold every field it logs: a provider of the call's own API gets
+// the fields that API names alone, and an OpenAI or Azure chat call takes the OpenAI parameters,
+// the others going in its extra_body.
+func (c *call) loggedParam() func(string) bool {
+	if c.deployment.Provider == "" || c.sys != nil {
+		return nil
+	}
+	switch {
+	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
+		return nativeparams.IsResponsesParam
+	case c.bridge == nil && c.in.CallType == hook.CallTypeAnthropicMessages:
+		return nativeparams.IsMessagesParam
+	case c.in.CallType == hook.CallTypeCompletion:
+		switch c.deployment.API(c.in.CallType) {
+		case llm.ProviderOpenAIChat, llm.ProviderAzureChat:
+			return chatparams.IsOpenAIParam
+		}
+	}
+	return nil
 }
 
 // logAttempt logs an attempt that failed with err, on its deployment.
