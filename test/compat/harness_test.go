@@ -488,6 +488,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
         context_compaction: false
         return_raw_model_name: true
         tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-pair
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: router-retry, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
   - model_name: smart-heuristic
     litellm_params:
       model: auto_router/complexity_router

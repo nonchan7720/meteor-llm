@@ -127,6 +127,39 @@ func TestComplexityRouter(t *testing.T) {
 			logs: 3,
 		},
 		{
+			// LiteLLM retries no attempt on the group the router routed to, however many deployments
+			// it has: a failure the group has no fallback for answers the call
+			name:    "chat/routed/unretried",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"num_retries":1}`},
+			replies: []reply{jsonReply(jevTierComplex), errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs:    2,
+		},
+		{
+			name:    "chat/routed/unretried/pair",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-pair","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs:    2,
+		},
+		{
+			// the fallback is retried as the router retries any group
+			name: "chat/fallback/retried",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIChatText)},
+			logs: 3,
+		},
+		{
+			// the fallback's stream could still be retried (the tier's is not): it starts the client's
+			// before the router returns it, and tells the routing no more than one it returned does
+			name: "chat/fallback/stream/held",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}],"num_retries":1,"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil), streamReply(openAIChatStream)},
+			logs: 3,
+		},
+		{
 			name: "responses/fallback/stream",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"smart","input":"hi","num_retries":0,"stream":true}`},
 			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
