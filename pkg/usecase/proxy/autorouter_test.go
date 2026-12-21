@@ -459,32 +459,7 @@ func TestAutoRouterIsPricedByTheAnsweringModel(t *testing.T) {
 // router, each of its chunks alike, the first one too.
 func TestAutoRouterStreamOfAFallback(t *testing.T) {
 	t.Parallel()
-	medStream := "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}\n\n" +
-		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" then\"}}]}\n\n" +
-		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
-		"data: [DONE]\n\n"
-	up := &byModel{answers: map[string]modelAnswer{
-		"jev-latest": {body: jevComplex},
-		"gpt-big":    {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
-		"gpt-med":    {contentType: "text/event-stream", body: medStream},
-	}}
-	srv := httptest.NewServer(up)
-	t.Cleanup(srv.Close)
-	ds := append([]llm.Deployment{
-		smartRouter(t, map[string]any{"deployment_name": "jev"}),
-		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
-	}, tierGroups()...)
-	settings := router.DefaultSettings()
-	fallbacks, err := router.ParseFallbacks([]any{map[string]any{"big": []any{"med"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings.Fallbacks, settings.NumRetries = fallbacks, 0
-	e := systemOneEnv(t, srv, settings, ds...)
-	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"stream":true}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e, w := fallbackStream(t, 0)
 	got := w.Body.String()
 	if !strings.Contains(got, "then") || strings.Count(got, `"model":"med"`) != 3 {
 		t.Errorf("answered %s", got)
@@ -506,4 +481,56 @@ func TestAutoRouterStreamOfAFallback(t *testing.T) {
 	if s := e.rec.successes[1].Payload; s.ModelGroup != "med" || s.Metadata.RoutingDecision != nil {
 		t.Errorf("fallback logged in %s with decision %v", s.ModelGroup, s.Metadata.RoutingDecision)
 	}
+}
+
+// A fallback's stream that a retry could still take over starts the client's before the router
+// returns it: its answer tells the router's decision no more than one it returned does.
+func TestAutoRouterHeldStreamOfAFallback(t *testing.T) {
+	t.Parallel()
+	_, w := fallbackStream(t, 1)
+	if got := w.Body.String(); !strings.Contains(got, "then") || strings.Count(got, `"model":"med"`) != 3 {
+		t.Errorf("answered %s", got)
+	}
+	for _, k := range []string{"x-litellm-complexity-router-tier", "x-litellm-complexity-router-cause",
+		"x-litellm-complexity-router-score", "x-litellm-complexity-router-reasoning-effort"} {
+		if v := w.Header().Get(k); v != "" {
+			t.Errorf("%s: %q", k, v)
+		}
+	}
+	if v := w.Header().Get("x-litellm-classifier-cost"); v == "" {
+		t.Error("no classifier cost")
+	}
+}
+
+// fallbackStream streams an auto router's call whose tier fails, which its fallback serves, with
+// retries retries a group.
+func fallbackStream(t *testing.T, retries int) (*env, *httptest.ResponseRecorder) {
+	t.Helper()
+	medStream := "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" then\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"
+	up := &byModel{answers: map[string]modelAnswer{
+		"jev-latest": {body: jevComplex},
+		"gpt-big":    {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+		"gpt-med":    {contentType: "text/event-stream", body: medStream},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	settings := router.DefaultSettings()
+	fallbacks, err := router.ParseFallbacks([]any{map[string]any{"big": []any{"med"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Fallbacks, settings.NumRetries = fallbacks, retries
+	e := systemOneEnv(t, srv, settings, ds...)
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"stream":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, w
 }
