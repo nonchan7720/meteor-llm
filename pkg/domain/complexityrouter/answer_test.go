@@ -111,3 +111,23 @@ func TestRequestEndingFirstLeavesTheBreakerClosed(t *testing.T) {
 		t.Fatalf("after a request that ended first: decision %+v, %d classifier calls; want jev_classifier and 2", d, calls)
 	}
 }
+
+// TestClassifierTimeoutFirstOpensTheBreaker checks that the classifier's own timeout opens the
+// breaker even when the request ends after it, before the failure is recorded.
+func TestClassifierTimeoutFirstOpensTheBreaker(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	r := jevRouter(t, map[string]any{
+		"opensource_classifier_config": map[string]any{"deployment_name": "jev", "timeout_ms": 20},
+	}, func(callCtx context.Context) (*complexityrouter.Answer, error) {
+		calls++
+		<-callCtx.Done()
+		cancel() // the request ends after the classifier's timeout, before the router records it
+		return nil, callCtx.Err()
+	})
+	r.Route(ctx, ask("hello there"))
+	if d := r.Route(context.Background(), ask("hello there")); d == nil || calls != 1 {
+		t.Fatalf("after the classifier's timeout: decision %+v, %d classifier calls; want the breaker open and 1", d, calls)
+	}
+}
