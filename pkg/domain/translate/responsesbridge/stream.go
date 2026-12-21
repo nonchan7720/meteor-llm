@@ -12,6 +12,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 )
 
 // The streaming direction, second hop: the chat chunks into Responses API events (LiteLLM's
@@ -246,6 +247,9 @@ func (s *responsesStream) inProgressResponse() map[string]any {
 		if v, ok := s.req[key]; ok && v != nil {
 			response[key] = v
 		}
+	}
+	if metadata, ok := jsonvalue.Object(s.req["metadata"]); ok {
+		response["metadata"] = nativeparams.OpenAIMetadata(metadata, nil)
 	}
 	return response
 }

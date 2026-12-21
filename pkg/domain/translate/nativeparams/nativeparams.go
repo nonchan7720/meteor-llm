@@ -16,15 +16,6 @@ import (
 // maxOpenAIMetadata is how many metadata entries add_openai_metadata keeps: OpenAI takes 16.
 const maxOpenAIMetadata = 16
 
-// routingMetadata are the metadata keys LiteLLM's pre-routing stamps for the routing attempt, or
-// clears from the request's metadata when it stamps none (_record_routing_decision and
-// _stamp_or_clear_metadata_key in router_rust/steps/prerouting.py): a client's never reaches the
-// provider.
-var routingMetadata = []string{
-	"_autorouter_baseline_route", "routing_decision", "_session_deployment_affinity_ttl",
-	"_session_deployment_affinity_conversation", "_consumed_request_tags",
-}
-
 // Responses is the body litellm.responses() sends a Responses provider for the client's body (the
 // proxy's own fields already out): model, input and the fields of ResponsesAPIOptionalRequestParams
 // that are not null (get_requested_response_api_optional_param), with the metadata OpenAI takes
@@ -39,7 +30,7 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 	}
 	if v, ok := out["metadata"]; ok {
 		if metadata, ok := jsonvalue.Object(v); ok {
-			out["metadata"] = openAIMetadata(metadata, metadataOrder)
+			out["metadata"] = OpenAIMetadata(metadata, metadataOrder)
 		} else {
 			delete(out, "metadata")
 		}
@@ -50,15 +41,15 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 	return out
 }
 
-// openAIMetadata is add_openai_metadata of the metadata left after the pre-routing: its string
-// values but hidden_params, the first 16 of them in the client's order.
-func openAIMetadata(metadata map[string]any, order []string) map[string]any {
+// OpenAIMetadata is add_openai_metadata: the string values of metadata but hidden_params, the first
+// 16 of them in the client's order (order, as MetadataOrder reads it; nil for none known).
+func OpenAIMetadata(metadata map[string]any, order []string) map[string]any {
 	out := map[string]any{}
 	for _, k := range keysInOrder(metadata, order) {
 		if len(out) == maxOpenAIMetadata {
 			break
 		}
-		if k == "hidden_params" || slices.Contains(routingMetadata, k) {
+		if k == "hidden_params" {
 			continue
 		}
 		if s, ok := metadata[k].(string); ok {

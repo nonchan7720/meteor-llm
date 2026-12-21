@@ -173,6 +173,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if served, err := c.lookUp(ctx, w); served {
 		return err
 	}
+	if c.sys == nil {
+		router.ClearStamps(jsonvalue.Map(c.req.Body["metadata"]), jsonvalue.Map(c.req.Body["litellm_metadata"]), c.req.Metadata)
+	}
 	call, err := c.routerCall()
 	if err != nil {
 		return err
