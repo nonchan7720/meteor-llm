@@ -168,6 +168,8 @@ type byModel struct {
 type modelAnswer struct {
 	contentType string
 	body        string
+	// status is the answer's status, 200 when unset
+	status int
 	// hang holds the answer until the request ends, then reports it on ended
 	hang  bool
 	ended chan struct{}
@@ -196,6 +198,9 @@ func (b *byModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", cmpOr(a.contentType, "application/json"))
+	if a.status != 0 {
+		w.WriteHeader(a.status)
+	}
 	_, _ = w.Write([]byte(a.body))
 }
 
@@ -343,6 +348,14 @@ func TestAutoRouterAnswersAsItself(t *testing.T) {
 			answer: modelAnswer{body: message}, want: `"model":"smart"`},
 		{name: "chat/raw", ct: hook.CallTypeCompletion, raw: true, body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`,
 			answer: modelAnswer{body: chatAnswer}, want: `"model":"gpt-big"`},
+		// translated for an OpenAI tier, a raw answer names the model OpenAI answered with, a raw
+		// stream the deployment's model, as LiteLLM's translation names them
+		{name: "messages/raw", ct: hook.CallTypeAnthropicMessages, raw: true,
+			body:   `{"model":"smart","max_tokens":10,"messages":[{"role":"user","content":"design a retry system"}]}`,
+			answer: modelAnswer{body: responsesAnswer}, want: `"model":"gpt-4o-2024-08-06"`},
+		{name: "messages/raw/stream", ct: hook.CallTypeAnthropicMessages, raw: true,
+			body:   `{"model":"smart","max_tokens":10,"messages":[{"role":"user","content":"design a retry system"}],"stream":true}`,
+			answer: modelAnswer{contentType: "text/event-stream", body: responsesStream}, want: `"model":"gpt-big"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -369,9 +382,114 @@ func TestAutoRouterAnswersAsItself(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := w.Body.String()
-			if !strings.Contains(got, tt.want) || strings.Contains(got, `"model":"`+upstreamModel+`"`) && !tt.raw {
+			if !strings.Contains(got, tt.want) || strings.Contains(got, `"model":"`+upstreamModel+`"`) && !tt.raw ||
+				strings.Contains(got, `"model":"smart"`) && tt.raw {
 				t.Errorf("answered %s, want %s", got, tt.want)
 			}
 		})
+	}
+}
+
+// responsesAnswer is OpenAI's Responses answer, naming the model that answered.
+const responsesAnswer = `{"id":"resp_1","object":"response","created_at":1,"status":"completed","model":"gpt-4o-2024-08-06",` +
+	`"output":[{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"ok","annotations":[]}]}],` +
+	`"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}`
+
+// A routed call is priced by the model the provider answered with, though the client is answered
+// as the router: the tier's deployment names a model no price is known for.
+func TestAutoRouterIsPricedByTheAnsweringModel(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		ct   hook.CallType
+		body string
+		// the price of the usage at gpt-4o's 2.5e-6 an input token and 1e-5 an output one
+		want float64
+	}{
+		{name: "responses", ct: hook.CallTypeResponses, body: `{"model":"smart","input":"design a retry system"}`, want: 0.0035},
+		{name: "chat", ct: hook.CallTypeCompletion, body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`, want: 2.25e-5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			answer := responsesAnswer
+			if tt.ct == hook.CallTypeCompletion {
+				answer = strings.Replace(chatAnswer, `"model":"gpt-big"`, `"model":"gpt-4o-2024-08-06"`, 1)
+			}
+			up := &byModel{answers: map[string]modelAnswer{"jev-latest": {body: jevComplex}, "gpt-big": {body: answer}}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			ds := append([]llm.Deployment{
+				smartRouter(t, map[string]any{"deployment_name": "jev"}),
+				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+			}, tierGroups()...)
+			e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+			w, err := e.create(t, tt.ct, tt.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(w.Body.String(), `"model":"smart"`) {
+				t.Errorf("answered %s", w.Body.String())
+			}
+			e.flush(t)
+			if len(e.rec.successes) != 2 {
+				t.Fatalf("%d successes", len(e.rec.successes))
+			}
+			if routed := e.rec.successes[1].Payload; math.Abs(routed.ResponseCost-tt.want) > 1e-12 {
+				t.Errorf("routed call cost %v, want %v", routed.ResponseCost, tt.want)
+			}
+		})
+	}
+}
+
+// A stream a fallback serves is named as LiteLLM names a fallback's: by its model group, not as the
+// router, each of its chunks alike, the first one too.
+func TestAutoRouterStreamOfAFallback(t *testing.T) {
+	t.Parallel()
+	medStream := "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" then\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"
+	up := &byModel{answers: map[string]modelAnswer{
+		"jev-latest": {body: jevComplex},
+		"gpt-big":    {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+		"gpt-med":    {contentType: "text/event-stream", body: medStream},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	settings := router.DefaultSettings()
+	fallbacks, err := router.ParseFallbacks([]any{map[string]any{"big": []any{"med"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Fallbacks, settings.NumRetries = fallbacks, 0
+	e := systemOneEnv(t, srv, settings, ds...)
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"stream":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.Body.String()
+	if !strings.Contains(got, "then") || strings.Count(got, `"model":"med"`) != 3 {
+		t.Errorf("answered %s", got)
+	}
+	// a fallback's answer tells only the classifier's cost, and its row no decision
+	if v := w.Header().Get("x-litellm-complexity-router-tier"); v != "" {
+		t.Errorf("tier %q", v)
+	}
+	if v := w.Header().Get("x-litellm-classifier-cost"); v == "" {
+		t.Error("no classifier cost")
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 2 || len(e.rec.failures) != 1 {
+		t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+	}
+	if f := e.rec.failures[0].Payload; f.ModelGroup != "smart" || f.Metadata.RoutingDecision == nil {
+		t.Errorf("failure logged in %s with decision %v", f.ModelGroup, f.Metadata.RoutingDecision)
+	}
+	if s := e.rec.successes[1].Payload; s.ModelGroup != "med" || s.Metadata.RoutingDecision != nil {
+		t.Errorf("fallback logged in %s with decision %v", s.ModelGroup, s.Metadata.RoutingDecision)
 	}
 }

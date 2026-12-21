@@ -309,6 +309,20 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	return nil
 }
 
+// routerHeaders are the headers that tell how an auto router routed the call; a fallback's answer
+// keeps only the classifier's cost, as LiteLLM's does.
+var routerHeaders = []string{"x-litellm-complexity-router-tier", "x-litellm-complexity-router-cause",
+	"x-litellm-complexity-router-score", "x-litellm-complexity-router-reasoning-effort"}
+
+// groupOf is the model group an attempt on a deployment of group is logged in: an auto router's,
+// for an attempt of the group it routed to, as LiteLLM logs it; group for any other.
+func (c *call) groupOf(group string) string {
+	if c.routedGroup != "" && group == c.routedGroup {
+		return c.req.Model
+	}
+	return group
+}
+
 // surfaceOf is the API a call of the type is in, for the router.
 func surfaceOf(ct hook.CallType) complexityrouter.Surface {
 	switch ct {
@@ -364,13 +378,46 @@ func (c *call) answersAsAsked() bool {
 	return c.in.CallType == hook.CallTypeCompletion
 }
 
-// asRouter is a stream event of an auto router's call as the client gets it, naming the router in
-// place of the routed model as LiteLLM restamps it (_restamp_streaming_chunk_model): a Chat
-// Completions chunk's model, the response of a Responses event, and a Messages message_start's
-// message. False when the event names no other model.
-func (c *call) asRouter(data []byte) ([]byte, bool) {
-	if c.routedGroup == "" || !c.answersAsAsked() || !bytes.Contains(data, []byte(`"model"`)) {
+// rawRouted reports whether the call is an auto router's that returns the routed model's own name
+// (return_raw_model_name), which LiteLLM's proxy stamps on no answer of the call.
+func (c *call) rawRouted() bool { return c.routedGroup != "" && c.rawModelName }
+
+// bridgeModel is the model a translated answer names: the one the client asked for, which LiteLLM's
+// proxy stamps on the answer, except on an auto router's call of rawRouted or served by a fallback,
+// which keeps the name LiteLLM's translation gives it: the model the provider answered with (resp),
+// else, on a stream (no resp), the deployment's model.
+func (c *call) bridgeModel(resp map[string]any) string {
+	if !c.rawRouted() && (c.routedGroup == "" || c.servedGroup == "") {
+		return c.req.Model
+	}
+	if model, _ := resp["model"].(string); model != "" {
+		return model
+	}
+	return c.deployment.UpstreamModel
+}
+
+// replayModel is the model a replayed stream names: the one the client asked for, which LiteLLM's
+// proxy stamps on a stream, else ("") the one stored.
+func (c *call) replayModel() string {
+	if c.rawRouted() {
+		return ""
+	}
+	return c.req.Model
+}
+
+// asRouter is a stream event of an auto router's call, sent by an attempt on a deployment of group,
+// as the client gets it: naming the router in place of the routed model as LiteLLM restamps it
+// (_restamp_streaming_chunk_model), on a Chat Completions chunk's model, the response of a Responses
+// event, and a Messages message_start's message; an attempt of a fallback (another group) names its
+// group, as LiteLLM names a fallback's stream (x-litellm-model-group). False when the event names no
+// other model, and on a call of rawRouted.
+func (c *call) asRouter(group string, data []byte) ([]byte, bool) {
+	if c.routedGroup == "" || c.rawModelName || !bytes.Contains(data, []byte(`"model"`)) {
 		return nil, false
+	}
+	target := c.req.Model
+	if group != c.routedGroup {
+		target = group
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -388,10 +435,10 @@ func (c *call) asRouter(data []byte) ([]byte, bool) {
 		}
 		named, _ = ev["message"].(map[string]any)
 	}
-	if model, ok := named["model"]; !ok || model == nil || model == c.req.Model {
+	if model, ok := named["model"]; !ok || model == nil || model == target {
 		return nil, false
 	}
-	named["model"] = c.req.Model
+	named["model"] = target
 	out, err := json.Marshal(ev)
 	return out, err == nil
 }
