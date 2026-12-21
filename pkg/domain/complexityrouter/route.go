@@ -351,6 +351,11 @@ func (r *Router) call(ctx context.Context, q Question) (*verdict, error) {
 		return v, nil
 	}
 	v.provider = "typesafe"
+	if ans.Cost != nil {
+		// the proxy priced the call itself
+		v.cost = ans.Cost
+		return v, nil
+	}
 	if usage != nil && r.env.Price != nil {
 		if cost, ok := r.env.Price(v.model, usage[0], usage[1]); ok {
 			v.cost = &cost

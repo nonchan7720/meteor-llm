@@ -37,6 +37,17 @@ func (q Question) Body() []byte {
 	return []byte(q.json(true))
 }
 
+// Request is the body of the System One call to model, a model group (a typesafe or localjev
+// deployment's), that asks the question: the router's call is the deployment's, with its model.
+func (q Question) Request(model string) []byte {
+	var b strings.Builder
+	b.WriteString(`{"model":`)
+	pytext.EncodeJSON(&b, model, ",", ":", false)
+	b.WriteByte(',')
+	b.WriteString(strings.TrimPrefix(q.json(false), "{"))
+	return []byte(b.String())
+}
+
 // json is the call's compact JSON as pydantic writes it, with or without the model.
 func (q Question) json(withModel bool) string {
 	var b strings.Builder
@@ -46,26 +57,47 @@ func (q Question) json(withModel bool) string {
 		b.WriteString(`,"model":`)
 		pytext.EncodeJSON(&b, q.Model, ",", ":", false)
 	}
-	b.WriteString(`,"questions":{"tier":{"type":"choice","instructions":`)
-	pytext.EncodeJSON(&b, q.Instructions, ",", ":", false)
-	b.WriteString(`,"criteria":{`)
+	b.WriteString(`,"questions":`)
+	q.writeQuestions(&b, ",", ":", false)
+	b.WriteByte('}')
+	return b.String()
+}
+
+// LogContent is the message LiteLLM logs for the call through a deployment (adecisions): json.dumps
+// of its questions and state.
+func (q Question) LogContent() string {
+	var b strings.Builder
+	b.WriteString(`{"questions": `)
+	q.writeQuestions(&b, ", ", ": ", true)
+	b.WriteString(`, "state": `)
+	pytext.EncodeJSON(&b, q.State, ", ", ": ", true)
+	b.WriteByte('}')
+	return b.String()
+}
+
+// writeQuestions writes the call's questions as json.dumps does with the separators given; ascii
+// escapes every character outside ASCII.
+func (q Question) writeQuestions(b *strings.Builder, itemSep, keySep string, ascii bool) {
+	b.WriteString(`{"tier"` + keySep + `{"type"` + keySep + `"choice"` + itemSep + `"instructions"` + keySep)
+	pytext.EncodeJSON(b, q.Instructions, itemSep, keySep, ascii)
+	b.WriteString(itemSep + `"criteria"` + keySep + `{`)
 	for i, k := range q.CriteriaKeys {
 		if i > 0 {
-			b.WriteByte(',')
+			b.WriteString(itemSep)
 		}
-		pytext.EncodeJSON(&b, k, ",", ":", false)
-		b.WriteByte(':')
-		pytext.EncodeJSON(&b, q.Criteria[k], ",", ":", false)
+		pytext.EncodeJSON(b, k, itemSep, keySep, ascii)
+		b.WriteString(keySep)
+		pytext.EncodeJSON(b, q.Criteria[k], itemSep, keySep, ascii)
 	}
-	b.WriteString(`}}}}`)
-	return b.String()
+	b.WriteString(`}}}`)
 }
 
 // Answer is what the classifier call answered: the System One response body, and on a call through
 // a deployment its cost and provider.
 type Answer struct {
 	Body []byte
-	// Cost is the call's cost; nil to price it from the cost map (a direct call).
+	// Cost is the call's cost, nil when it is unknown: a direct call to TypeSafe is then priced
+	// from its usage (Env.Price).
 	Cost *float64
 	// Provider is the deployment's provider ("typesafe", "localjev"); empty for a direct call.
 	Provider string
