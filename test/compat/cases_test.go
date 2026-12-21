@@ -27,7 +27,7 @@ type compatCase struct {
 	// logs is how many generic_api payloads the call logs (0: none are compared, outside a survey).
 	logs int
 	// drain is how many payloads a proxy (by kind) logs that are not compared: they are waited for, so
-	// none arrives after the next case has reset the receiver.
+	// none arrives after the next case has reset the receiver. A case with drain compares no logs.
 	drain map[string]int
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
@@ -86,6 +86,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		if k == "x-litellm-call-id" {
 			// a fresh id each call: whether the proxy gave the call one is compared
 			header[k] = "<present>"
+			if strings.Join(vs, "") == "" {
+				header[k] = "<empty>"
+			}
 			continue
 		}
 		if ignoredResponseHeaders[k] {
@@ -130,7 +133,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		for _, l := range byOutcome(p.logs.settle(15*time.Second, 3*time.Second)) {
 			logs = append(logs, l)
 		}
-		out["log"] = logs
+		if c.drain == nil {
+			out["log"] = logs
+		}
 		if want := c.logs + c.drain[p.kind()]; len(logs) != want {
 			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), want)
 		}

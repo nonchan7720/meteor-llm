@@ -90,7 +90,7 @@ TypeSafe は、一部の機能を `typesafe-danger-zone-*` ヘッダーで opt-i
 | 長い入力 | `typesafe-danger-zone-long-context: true`（そのまま上流に送ります。meteor-llm は長さを検査しません） |
 
 - System One 形式の `images` は、TypeSafe では常に未対応です（400 `UnsupportedParamsError`）。
-- `audio`・`videos` も未対応です。
+- `audio`・`videos` も、既定では未対応です（LiteLLM のコストマップの `typesafe/jev-*` はどれも対応していません）。デプロイメントの `model_info.supports_audio_input: true`・`supports_video_input: true` で対応扱いにでき、そのときは `drop_params` が真でも落とさずに上流に送ります。LiteLLM と同じです。
 - `drop_params` が真なら、未対応のものを落として送ります。落とした結果、問いが 1 つも残らなければ 400 です。
 
 ## 検証
@@ -149,7 +149,7 @@ System One の呼び出しも、ほかの呼び出しと同じくフック（pre
 LiteLLM のコストマップの `typesafe/jev-*` の行で計算します（入力 1 トークン 4.2e-08 USD、出力 0）。
 
 - 価格の行は、TypeSafe が答えた `model`（例: `jev-1.14.0`）の行、なければデプロイメントのモデルの行です。
-- `usage.cost` があれば、その値を請求します（[コスト集計と上限](cost.md)）。
+- `usage.cost` があれば、その値を請求します（[コスト集計と上限](cost.md)）。ただし、デプロイメントに単価（`input_cost_per_token` など）を設定したときは、`usage.cost` があってもその単価で計算します。ほかのプロバイダーと同じく、LiteLLM と同じです。
 - `usage` のない答えは計算しません。
 - 値引きと上乗せ（`cost_discount_config`・`cost_margin_config`）は、ほかの呼び出しと同じく `typesafe` に対しても使えます。
 - キューで集計する場合（[集計のキュー](cost.md#集計のキュー)）、価格はキューを読むプロセスがその単価表で計算します。`typesafe/jev-*` の行を持たない古いプロセスは、`usage.cost` のない答えを 0 と数えます（そのバッチは版 1 なので、捨てずに読みます）。System One を使い始める前に、キューを読むプロセスを先に新しくしてください。
@@ -200,7 +200,7 @@ router_settings:
 
 1. 問いに内部の名前（`q1`、`q2`、…）を付け、問いと選択肢を並べたシステムプロンプトと、`<document>` で囲んだ `state` を送ります。プロンプトの文面は LocalJev のものそのままです。
 2. 答えの形は strict な JSON schema（`localjev_evaluation`）で指定します。choice と score は選択肢ごとの確率の配列、noul は「はい」の確率です。
-3. 問いが多いときは、`questions_per_call` と `outcomes_per_call` の範囲で分けて、順に送ります。
+3. 問いが多いときは、`questions_per_call` と `outcomes_per_call` の範囲で分けて、順に送ります。1 つの問いだけで `outcomes_per_call` を超えるとき（選択肢が 129 個の choice など）は、その問いだけを 1 回で送ります。どちらも分け方の目安で、1 回の chat の厳密な上限ではありません。LocalJev と同じです。
 4. 答えが JSON でない、形が違う、確率が範囲の外、のどれかなら、何が違ったかを伝えて `malformed_retries` 回まで聞き直します。
 5. 確率は合計が 1 になるように割り直します。choice は確率が最大の選択肢、score は段階の期待値です。confidence は `1 − H(p) / ln n`（H はエントロピー、n は選択肢の数）です。
 
