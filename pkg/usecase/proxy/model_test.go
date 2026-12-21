@@ -194,3 +194,59 @@ func TestChatStreamNamesTheFallback(t *testing.T) {
 		t.Errorf("chunks name %v\n%s", evs, w.Body.String())
 	}
 }
+
+// The log names the model LiteLLM's logged response names: the one the client asked for where the
+// proxy restamps the logged object (a Chat Completions or Responses API answer), the provider's for
+// a Messages API answer, the deployment's for a Messages API stream, and the model LiteLLM's stream
+// wrapper names for a Chat Completions stream it does not restamp; a failure logs no response.
+func TestLogNamesTheModelLiteLLMLogs(t *testing.T) {
+	t.Parallel()
+	completed := `{"type":"response.completed","sequence_number":5,"response":{"id":"resp_a","object":"response","created_at":1,"status":"completed","model":"gpt-4o","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`
+	responsesStream := sseBody(append(append(append([]string{}, responsesStart...), responsesText...), completed)...)
+	chunk := `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":null}]}` + "\n\n"
+	done := `data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"gpt-4o-2024","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	for _, tt := range []struct {
+		name string
+		ct   hook.CallType
+		body string
+		r    upstreamReply
+		want any
+	}{
+		{"responses", hook.CallTypeResponses, `{"model":"gpt","input":"hi"}`, reply(200, "application/json",
+			`{"id":"resp_up","object":"response","model":"gpt-4o-2024","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`), "gpt"},
+		{"responses stream", hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true}`,
+			reply(200, "text/event-stream", responsesStream), "gpt"},
+		{"chat", hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"hi"}]}`, reply(200, "application/json",
+			`{"id":"c","object":"chat.completion","created":1,"model":"gpt-4o-2024","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`), "gpt"},
+		{"chat stream with fastest_response", hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"hi"}],"stream":true,"fastest_response":true}`,
+			reply(200, "text/event-stream", chunk+done), "gpt-4o"},
+		{"messages", hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`, reply(200, "application/json",
+			`{"id":"msg_1","type":"message","role":"assistant","model":"claude-x-2025","content":[],"usage":{"input_tokens":1,"output_tokens":1}}`), "claude-x-2025"},
+		{"messages stream", hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"max_tokens":5,"messages":[]}`,
+			reply(200, "text/event-stream", strings.Replace(anthropicStream, `"content":[]`, `"content":[],"model":"claude-y"`, 1)), "claude-x"},
+	} {
+		e := newEnv(t)
+		e.gw.reply = tt.r
+		if _, err := e.create(t, tt.ct, tt.body); err != nil {
+			t.Fatal(err)
+		}
+		e.flush(t)
+		if len(e.rec.successes) != 1 {
+			t.Fatalf("%s: %d successes", tt.name, len(e.rec.successes))
+		}
+		if got := e.rec.successes[0].Payload.Response.(map[string]any)["model"]; got != tt.want {
+			t.Errorf("%s: the log names %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	// a stream that failed after its text logs no response
+	e := newEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", sseBody(append(responsesStart, responsesServerError)...))
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0}`); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if n := len(e.rec.failures); n == 0 || len(e.rec.failures[n-1].Payload.Response.(map[string]any)) != 0 {
+		t.Errorf("failures %v", e.rec.failures)
+	}
+}
