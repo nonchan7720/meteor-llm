@@ -124,8 +124,8 @@ type Metadata struct {
 	RequesterCustomHeaders map[string]string `json:"requester_custom_headers"`
 	AppliedGuardrails      []string          `json:"applied_guardrails"`
 	UsageObject            map[string]any    `json:"usage_object"`
-	// RoutingDecision is how an auto router routed the call; absent when none did.
-	RoutingDecision map[string]any `json:"routing_decision,omitempty"`
+	// RoutingDecision is how an auto router routed the call; null when none did, as LiteLLM logs it.
+	RoutingDecision map[string]any `json:"routing_decision"`
 }
 
 // ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation); it is there,
