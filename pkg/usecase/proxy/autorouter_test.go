@@ -19,6 +19,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
 // jevComplex is TypeSafe's answer that the request is COMPLEX.
@@ -163,6 +164,7 @@ type byModel struct {
 	mu      sync.Mutex
 	asked   []string
 	bodies  []map[string]any
+	headers []http.Header
 	answers map[string]modelAnswer
 }
 
@@ -184,6 +186,7 @@ func (b *byModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b.mu.Lock()
 	b.asked = append(b.asked, model)
 	b.bodies = append(b.bodies, body)
+	b.headers = append(b.headers, r.Header.Clone())
 	a, ok := b.answers[model]
 	b.mu.Unlock()
 	if !ok {
@@ -490,6 +493,40 @@ func TestAutoRouterRetriesNotTheTier(t *testing.T) {
 	}
 	if v := w.Header().Get("x-litellm-classifier-cost"); v == "" {
 		t.Error("no classifier cost")
+	}
+}
+
+// The classifier's call sends the deployment's headers alone: LiteLLM forwards none of the
+// client's danger-zone headers to it, as it does to a System One call the client makes.
+func TestAutoRouterClassifierSendsNoClientHeaders(t *testing.T) {
+	t.Parallel()
+	up := &byModel{answers: map[string]modelAnswer{
+		"jev-latest": {body: jevComplex},
+		"gpt-big":    {body: chatAnswer},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+	err := e.svc.Create(context.Background(), proxy.CallInput{
+		CallType: hook.CallTypeCompletion, Route: "/route",
+		Body:   []byte(`{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`),
+		Header: http.Header{"Typesafe-Danger-Zone-Long-Context": {"true"}, "Authorization": {"Bearer client-key"}},
+		Auth:   hook.UserAPIKeyAuth{APIKeyHash: "h"},
+	}, httptest.NewRecorder())
+	if err != nil {
+		t.Fatal(err)
+	}
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	if !slices.Equal(up.asked, []string{"jev-latest", "gpt-big"}) {
+		t.Fatalf("asked %v", up.asked)
+	}
+	if v := up.headers[0].Get("Typesafe-Danger-Zone-Long-Context"); v != "" {
+		t.Errorf("the classifier got the client's danger-zone header %q", v)
 	}
 }
 
