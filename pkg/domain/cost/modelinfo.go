@@ -527,8 +527,9 @@ var authenticatingProviders = map[string]bool{"github_copilot": true, "chatgpt":
 // region, route, date or fine-tune suffix), in the map's case or any, for a row of the provider it
 // infers; else by the fallback generalization rules.
 //
-// Not ported: the providers whose model info is fetched at runtime (ollama, ollama_chat,
-// lemonade), which answer what the map says.
+// Not ported: the providers LiteLLM asks for a model's info at the time (lemonade's server for any
+// lemonade/ model, ollama's for an ollama/ or ollama_chat/ model the map does not have), which
+// answer what the map says here.
 func (c *Catalog) Lookup(model string) (ModelInfo, bool) {
 	return c.lookup(model, false)
 }
