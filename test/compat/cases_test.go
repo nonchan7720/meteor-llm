@@ -26,6 +26,9 @@ type compatCase struct {
 	replies []reply
 	// logs is how many generic_api payloads the call logs (0: none are compared, outside a survey).
 	logs int
+	// drain is how many payloads a proxy (by kind) logs that are not compared: they are waited for, so
+	// none arrives after the next case has reset the receiver. A case with drain compares no logs.
+	drain map[string]int
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
 	allow []string
@@ -34,7 +37,8 @@ type compatCase struct {
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
-var upstreamHeaders = []string{"authorization", "api-key", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team"}
+var upstreamHeaders = []string{"authorization", "api-key", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team",
+	"typesafe-danger-zone-images", "typesafe-danger-zone-long-context", "x-custom"}
 
 // sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
 // credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs
@@ -47,7 +51,7 @@ var (
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
-	"x-litellm-call-id": true, "x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
+	"x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
 	"llm_provider-date": true, "llm_provider-content-length": true, "x-litellm-version": true,
 }
 
@@ -79,6 +83,14 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	header := map[string]any{}
 	for k, vs := range resp.Header {
 		k = strings.ToLower(k)
+		if k == "x-litellm-call-id" {
+			// a fresh id each call: whether the proxy gave the call one is compared
+			header[k] = "<present>"
+			if strings.Join(vs, "") == "" {
+				header[k] = "<empty>"
+			}
+			continue
+		}
 		if ignoredResponseHeaders[k] {
 			continue
 		}
@@ -92,7 +104,8 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	for _, r := range p.upstream.requests() {
 		h := map[string]any{}
 		for _, k := range upstreamHeaders {
-			if v := r.Header.Get(k); v != "" {
+			// a header sent on several lines shows each of them
+			if v := strings.Join(r.Header.Values(k), " | "); v != "" {
 				if k == "content-type" {
 					v, _, _ = strings.Cut(v, ";")
 				}
@@ -120,9 +133,11 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		for _, l := range byOutcome(p.logs.settle(15*time.Second, 3*time.Second)) {
 			logs = append(logs, l)
 		}
-		out["log"] = logs
-		if len(logs) != c.logs {
-			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), c.logs)
+		if c.drain == nil {
+			out["log"] = logs
+		}
+		if want := c.logs + c.drain[p.kind()]; len(logs) != want {
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, len(logs), want)
 		}
 	} else if c.logs > 0 {
 		var logs []any
@@ -130,6 +145,11 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			logs = append(logs, l)
 		}
 		out["log"] = logs
+	}
+	if n := c.drain[p.kind()]; n > 0 && os.Getenv("COMPAT_SURVEY") == "" {
+		if got := len(p.logs.wait(c.logs+n, 15*time.Second)); got != c.logs+n {
+			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
+		}
 	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same
@@ -265,6 +285,10 @@ func TestNative(t *testing.T) {
 			name:    "messages/count-tokens",
 			req:     clientRequest{Path: "/v1/messages/count_tokens", Body: `{"model":"claude-native","messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(`{"input_tokens":10}`)},
+		},
+		{
+			name: "messages/count-tokens-not-json",
+			req:  clientRequest{Path: "/v1/messages/count_tokens", Body: `{not json`},
 		},
 		{
 			name:    "responses/stream-dropped",

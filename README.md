@@ -68,6 +68,7 @@ curl -s localhost:4000/v1/messages -H "x-api-key: $MASTER_KEY" \
 | [応答キャッシュ](docs/cache.md) | 仮想キーごとの応答キャッシュ、リクエストごとの制御、ヒットの請求 |
 | [API 形式の相互変換](docs/api-translation.md) | Responses API・Messages API・Chat Completions API の変換、`drop_params` |
 | [AWS Bedrock](docs/bedrock.md) | InvokeModel / Converse、認証、エラー、未対応のもの |
+| [System One（Jev）](docs/systemone.md) | TypeSafe の Jev への `/v1/systemone` の中継と、chat のモデルで Jev の問いに答える LocalJev 方式のバックエンド |
 | [Azure OpenAI](docs/azure.md) | Responses API と Chat Completions への送り先、認証、エラー、コスト、未対応のもの |
 | [ガードレール](docs/guardrails.md) | 実行のタイミング、ブロック、Bedrock Guardrails |
 | [コールバック](docs/callbacks.md) | `generic_api` / `datadog` / `s3` / `otel`、ログの形式 |
