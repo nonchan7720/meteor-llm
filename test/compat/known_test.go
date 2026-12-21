@@ -108,11 +108,6 @@ var known = []knownDiff{
 		paths:  []string{"$.header.x-litellm-key-spend"},
 	},
 	{
-		reason: "the model cost map is not ported: LiteLLM lists a model it knows with its context window " +
-			"and mode on /v1/models",
-		paths: []string{"$.body.data[*].max_input_tokens", "$.body.data[*].max_output_tokens", "$.body.data[*].mode"},
-	},
-	{
 		reason: "LiteLLM internals with no meaning for meteor-llm (callback timing, which core served)",
 		paths:  []string{"$.header.x-litellm-callback-duration-ms", "$.header.x-litellm-rust"},
 	},

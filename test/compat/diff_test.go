@@ -81,7 +81,9 @@ func normalizeIn(v any, inError bool) any {
 		out := make(map[string]any, len(x))
 		for k, item := range x {
 			text := errorTexts[k] || inError && k == "message"
-			if (volatile[k] || text) && item != nil {
+			// a listed model's id is its name and its created a constant of LiteLLM's, not a time
+			fixed := (k == "id" || k == "created") && x["object"] == "model"
+			if (volatile[k] || text) && item != nil && !fixed {
 				out[k] = volatileValue(item)
 				continue
 			}
