@@ -737,22 +737,85 @@ func TestResponsesOps(t *testing.T) {
 	}
 }
 
+// TestCountTokens: the count is rebuilt for Anthropic's count_tokens API, with the token-counting
+// beta and none of the client's headers, and answered with the provider's count, as LiteLLM's
+// AnthropicTokenCounter does.
 func TestCountTokens(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.gw.reply = reply(200, "application/json", `{"input_tokens":12}`)
+	e.gw.reply = reply(200, "application/json", `{"input_tokens":12,"context_management":{"original_input_tokens":20},"extra":1}`)
 	w := httptest.NewRecorder()
-	err := e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"claude","messages":[]}`)}, w)
+	err := e.svc.CountTokens(context.Background(), proxy.CallInput{
+		CallType: hook.CallTypeAnthropicCountTokens,
+		Header:   http.Header{"Anthropic-Beta": {"b1"}, "Anthropic-Version": {"2023-01-01"}},
+		Body: []byte(`{"model":"claude","max_tokens":5,"context_management":{"edits":[{"type":"clear_tool_uses_20250919"}]},` +
+			`"messages":[{"role":"system","content":"S"},{"role":"user","content":"hi"}]}`),
+	}, w)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req, body := e.gw.last(t)
-	if req.Path != "/v1/messages/count_tokens" || body["model"] != "claude-x" || w.Body.String() != `{"input_tokens":12}` {
-		t.Errorf("%+v %v %s", req, body, w.Body.String())
+	if req.Path != "/v1/messages/count_tokens" || body["model"] != "claude-x" || body["max_tokens"] != nil {
+		t.Errorf("%+v %v", req, body)
+	}
+	if got := req.Header.Get("Anthropic-Beta"); got != "context-management-2025-06-27,token-counting-2024-11-01" {
+		t.Errorf("anthropic-beta %q", got)
+	}
+	if got := req.Header.Get("Anthropic-Version"); got != "2023-06-01" {
+		t.Errorf("anthropic-version %q", got)
+	}
+	if fmt.Sprint(body["system"]) != "[map[text:S type:text]]" || len(body["messages"].([]any)) != 1 {
+		t.Errorf("system %v messages %v", body["system"], body["messages"])
+	}
+	if got := w.Body.String(); got != `{"input_tokens":12,"context_management":{"original_input_tokens":20},"litellm_count_source":"provider"}` {
+		t.Errorf("answer %s", got)
 	}
 	// LiteLLM's proxy gives the call an id, as any other
 	if w.Header().Get("x-litellm-call-id") == "" {
 		t.Error("no call id")
+	}
+}
+
+// TestCountTokensErrors: every failure is answered in the Anthropic envelope LiteLLM's count_tokens
+// builds, a provider's Anthropic error body passed on as it is, with none of its headers.
+func TestCountTokensErrors(t *testing.T) {
+	t.Parallel()
+	count := func(e *env, body string, header http.Header) (int, string) {
+		err := e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Header: header, Body: []byte(body)}, httptest.NewRecorder())
+		se, ok := errors.AsType[*hook.ServiceError](err)
+		if !ok {
+			t.Fatalf("err = %v", err)
+		}
+		if len(se.Header) != 0 {
+			t.Errorf("headers passed: %v", se.Header)
+		}
+		return se.StatusCode, string(se.Body)
+	}
+	e := newEnv(t)
+	for _, body := range []string{`{"model":"claude"}`, `{"model":"claude","messages":[]}`, `{"model":"nope","messages":[]}`} {
+		if status, got := count(e, body, nil); status != 400 || got != `{"error":{"message":"messages parameter is required","type":"invalid_request_error"},"type":"error"}` {
+			t.Errorf("%s: %d %s", body, status, got)
+		}
+	}
+	if len(e.gw.reqs) != 0 {
+		t.Errorf("a refused count reached the provider: %+v", e.gw.reqs)
+	}
+
+	e.gw.reply = reply(429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`)
+	status, got := count(e, `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`, http.Header{"X-Request-Id": {"rq-1"}})
+	if status != 429 || got != `{"error":{"message":"slow down","type":"rate_limit_error"},"request_id":"rq-1","type":"error"}` {
+		t.Errorf("429: %d %s", status, got)
+	}
+
+	e.gw.reply = reply(503, "text/plain", `{"message":"down"}`)
+	status, got = count(e, `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`, nil)
+	if status != 503 || got != `{"error":{"message":"down","type":"api_error"},"type":"error"}` {
+		t.Errorf("503: %d %s", status, got)
+	}
+
+	e.gw.reply = reply(200, "application/json", `{"input_tokens":null}`)
+	if status, _ = count(e, `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`, nil); status != 500 {
+		t.Errorf("a reply without a count: %d", status)
 	}
 }
 
@@ -801,8 +864,8 @@ func TestBedrock(t *testing.T) {
 			t.Errorf("%s %s: %v", tt.ct, tt.body, err)
 		}
 	}
-	err = e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"bedrock-claude","messages":[]}`)}, httptest.NewRecorder())
-	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+	err = e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"bedrock-claude","messages":[{"role":"user","content":"hi"}]}`)}, httptest.NewRecorder())
+	if status, _, _, ok := hook.Describe(err); !ok || status != http.StatusBadRequest {
 		t.Errorf("count_tokens: %v", err)
 	}
 	if len(e.gw.reqs) != n {

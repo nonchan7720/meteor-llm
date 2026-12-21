@@ -141,6 +141,13 @@ func prepareNativeMessages(rawMessages, system any, model string) ([]any, any, e
 	return cleaned, system, nil
 }
 
+// PrepareNativeMessages is prepareNativeMessages as LiteLLM's count_tokens prepares a request
+// (_counted_request_messages and _counted_request_system, drop_params off): every tool_use id is renamed, whatever
+// the deployment (native_messages_to_send with rewrites_tool_use_ids on).
+func PrepareNativeMessages(messages, system any) ([]any, any, error) {
+	return prepareNativeMessages(messages, system, "")
+}
+
 // advisorToolType is ANTHROPIC_ADVISOR_TOOL_TYPE.
 const advisorToolType = "advisor_20260301"
 

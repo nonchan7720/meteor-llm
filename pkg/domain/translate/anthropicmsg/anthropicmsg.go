@@ -5,6 +5,7 @@ package anthropicmsg
 import (
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -68,4 +69,37 @@ func IsEncryptedReasoning(block map[string]any) bool {
 	}
 	s, ok := field.(string)
 	return ok && strings.HasPrefix(s, encryptedReasoningPrefix)
+}
+
+// MapOpenAIContextManagement is AnthropicConfig.map_openai_context_management_to_anthropic: OpenAI's
+// context_management (a list of compaction entries) as Anthropic's, an Anthropic one (an object with edits) as it
+// is, or nil when it is neither.
+func MapOpenAIContextManagement(cm any) any {
+	if m, ok := cm.(map[string]any); ok {
+		if _, ok := m["edits"]; ok {
+			return cm
+		}
+	}
+	var edits []any
+	for _, entry := range jsonvalue.Maps(cm) {
+		if entry["type"] != "compaction" {
+			continue
+		}
+		edit := map[string]any{"type": "compact_20260112"}
+		if threshold := entry["compact_threshold"]; threshold != nil {
+			if n, ok := jsonvalue.Trunc(threshold); ok {
+				edit["trigger"] = map[string]any{"type": "input_tokens", "value": n}
+			}
+		}
+		for k, v := range entry {
+			if k != "type" && k != "compact_threshold" {
+				edit[k] = v
+			}
+		}
+		edits = append(edits, edit)
+	}
+	if len(edits) == 0 {
+		return nil
+	}
+	return map[string]any{"edits": edits}
 }
