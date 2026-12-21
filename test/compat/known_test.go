@@ -212,7 +212,7 @@ var known = []knownDiff{
 			"error_budget_spend", "error_cooldown_deployments", "error_provider_request_id",
 			"error_rate_limit_category", "error_rate_limit_type", "additional_headers", "batch_failed_requests",
 			"batch_models", "batch_successful_requests", "claude_subscription_usage", "cold_storage_object_key",
-			"kubernetes_pod_routing", "mcp_tool_call_metadata", "prompt_management_metadata", "routing_decision",
+			"kubernetes_pod_routing", "mcp_tool_call_metadata", "prompt_management_metadata",
 			"spend_logs_metadata", "team_alias", "team_id", "cost", "used_client_oauth_token",
 			"user_api_key_auth_metadata", "user_api_key_budget_reset_at", "user_api_key_customer_budget_scopes",
 			"user_api_key_customer_hierarchy", "user_api_key_customer_member_alias",
