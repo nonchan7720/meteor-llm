@@ -19,6 +19,8 @@ type knownDiff struct {
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
+	// except are the tests (name prefixes) the difference is not known in, of those tests covers.
+	except []string
 }
 
 // proxyTests are the tests of the LLM routes.
@@ -30,7 +32,7 @@ var known = []knownDiff{
 			"router_config_fingerprint): LiteLLM's id is its own hash of the deployment, and its fingerprint " +
 			"a hash of its stored definition",
 		paths: []string{"$.log[*].metadata.routing_decision.router_config_id", "$.log[*].metadata.routing_decision.router_config_fingerprint"},
-		tests: []string{"TestComplexityRouter/"},
+		tests: []string{"TestComplexityRouter/", "TestResponseCache/router"},
 	},
 	{
 		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
@@ -62,10 +64,14 @@ var known = []knownDiff{
 	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
+		// the names a complexity router's answers give are compared
+		except: []string{"TestComplexityRouter/", "TestResponseCache/router"},
 	},
 	{
 		reason: "LiteLLM adds the requested model to every event of a Responses stream",
 		paths:  []string{"$.body[*].data.model"},
+		// a Chat Completions chunk's model is compared on a complexity router's stream
+		except: []string{"TestComplexityRouter/chat/", "TestComplexityRouter/raw/chat/", "TestResponseCache/router"},
 	},
 	{
 		reason: "LiteLLM re-serializes responses through its own types: fields the provider left out appear " +
@@ -276,11 +282,12 @@ var known = []knownDiff{
 			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
 	},
 	{
-		reason: "a complexity router's call translated from the Messages API is logged with the request the client " +
-			"sent; LiteLLM logs the one it translated for the provider. The classifier's row (log[1], after the " +
-			"routed call's by model) is compared",
+		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
+			"deployment) is logged with the request the client sent; LiteLLM logs the one it translated for the " +
+			"provider. The classifier's row (log[1], after the routed call's by model) is compared",
 		paths: []string{"$.log[0].messages*", "$.log[0].model_parameters.*"},
-		tests: []string{"TestComplexityRouter/messages/"},
+		tests: []string{"TestComplexityRouter/messages/", "TestComplexityRouter/raw/messages", "TestComplexityRouter/raw/responses",
+			"TestResponseCache/router"},
 	},
 	{
 		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
@@ -372,6 +379,11 @@ func (k knownDiff) absentField(d string) string {
 }
 
 func (k knownDiff) in(test string) bool {
+	for _, prefix := range k.except {
+		if strings.HasPrefix(test, prefix) {
+			return false
+		}
+	}
 	if len(k.tests) == 0 {
 		return true
 	}

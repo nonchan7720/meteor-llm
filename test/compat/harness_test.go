@@ -479,6 +479,15 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
         opensource_classifier_config: {api_key: ts-upstream, api_base: "{{.Upstream}}", circuit_breaker_enabled: false}
         context_compaction: false
         tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-raw
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        return_raw_model_name: true
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
   - model_name: smart-heuristic
     litellm_params:
       model: auto_router/complexity_router
@@ -757,7 +766,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}

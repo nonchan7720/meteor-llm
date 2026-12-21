@@ -56,6 +56,27 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
 		}},
+		{name: "router", steps: []keyStep{
+			alice,
+			// a complexity router classifies each call, then the routed call is looked up: a replayed
+			// stream names the router, or, returning the raw model name, what the stored answer names
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"smart","messages":[{"role":"user","content":"cache router"}],"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex), jsonReply(openAIChatText)),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"smart","messages":[{"role":"user","content":"cache router"}],"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex)),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"smart-raw","messages":[{"role":"user","content":"cache router raw"}],"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex), jsonReply(openAIChatText)),
+			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"smart-raw","messages":[{"role":"user","content":"cache router raw"}],"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex)),
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart", "cache router"), 2, jsonReply(jevTierComplex), streamReply(openAIChatStream)),
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart", "cache router"), 2, jsonReply(jevTierComplex)),
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart-raw", "cache router raw"), 2, jsonReply(jevTierComplex), streamReply(openAIChatStream)),
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart-raw", "cache router raw"), 2, jsonReply(jevTierComplex)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"smart-raw","max_tokens":64,"messages":[{"role":"user","content":"cache router raw"}],"stream":true,"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex), streamReply(openAIStream)),
+			cachedAs(keyAlice, "/v1/messages", `{"model":"smart-raw","max_tokens":64,"messages":[{"role":"user","content":"cache router raw"}],"stream":true,"cache":{"use-cache":true}}`, 2,
+				jsonReply(jevTierComplex)),
+		}},
 		{name: "controls", steps: []keyStep{
 			alice,
 			// not asked for: neither looked up nor stored (default_off)
@@ -89,4 +110,10 @@ func TestResponseCachePerKey(t *testing.T) {
 			cachedAs(keyBob, "/v1/responses", body, 0, jsonReply(openAIText)),
 		}},
 	})
+}
+
+// routerStream is a cached Chat Completions stream of the complexity router model.
+func routerStream(model, content string) string {
+	return fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}],"stream":true,"stream_options":{"include_usage":true},"cache":{"use-cache":true}}`,
+		model, content)
 }

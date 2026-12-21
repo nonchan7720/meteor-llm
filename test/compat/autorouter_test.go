@@ -13,6 +13,8 @@ const (
 		`"usage":{"input_tokens":1000,"output_tokens":3}}`
 	jevTierSimple = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"SIMPLE","probabilities":{"SIMPLE":0.9,"MEDIUM":0.1},"confidence":0.8}},` +
 		`"usage":{"input_tokens":800,"output_tokens":3}}`
+	jevTierReasoning = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"REASONING","probabilities":{"REASONING":0.8,"COMPLEX":0.2},"confidence":0.7}},` +
+		`"usage":{"input_tokens":900,"output_tokens":3}}`
 	jevTierUnknown = `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"HUGE","probabilities":{"HUGE":1.0}}},` +
 		`"usage":{"input_tokens":800,"output_tokens":3}}`
 	jevTierError = `{"error":{"message":"overloaded"}}`
@@ -106,6 +108,71 @@ func TestComplexityRouter(t *testing.T) {
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-heuristic","messages":[{"role":"user","content":"prove that the algorithm terminates, step by step"}]}`},
 			replies: []reply{jsonReply(openAIChatText)},
 			logs:    1,
+		},
+		{
+			// the tier's group fails: its fallback serves the call, whose answer keeps the provider's
+			// model name, and whose stream names the fallback's group
+			name: "chat/fallback",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIChatText)},
+			logs: 3,
+		},
+		{
+			name: "chat/fallback/stream",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIChatStream)},
+			logs: 3,
+		},
+		{
+			name: "responses/fallback/stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"smart","input":"hi","num_retries":0,"stream":true}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIStream)},
+			logs: 3,
+		},
+		{
+			// a router that returns the raw model name leaves the routed model's own name on the
+			// answer, translated or not, streamed or not
+			name:    "raw/chat",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-raw","messages":[{"role":"user","content":"design a retry system"}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIChatText)},
+			logs:    2,
+		},
+		{
+			name: "raw/chat/stream",
+			req: clientRequest{Path: "/v1/chat/completions",
+				Body: `{"model":"smart-raw","messages":[{"role":"user","content":"design a retry system"}],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{jsonReply(jevTierComplex), streamReply(openAIChatStream)},
+			logs:    2,
+		},
+		{
+			name: "raw/messages",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart-raw","max_tokens":20,"messages":[{"role":"user","content":[{"type":"text","text":"design a retry system"}]}]}`},
+			replies: []reply{jsonReply(jevTierComplex), jsonReply(openAIText)},
+			logs:    2,
+		},
+		{
+			name: "raw/messages/stream",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart-raw","max_tokens":20,"stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"design a retry system"}]}]}`},
+			replies: []reply{jsonReply(jevTierComplex), streamReply(openAIStream)},
+			logs:    2,
+		},
+		{
+			name:    "raw/responses",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"smart-raw","input":"design a retry system","max_output_tokens":50}`},
+			replies: []reply{jsonReply(jevTierReasoning), jsonReply(anthropicText)},
+			logs:    2,
+		},
+		{
+			name:    "raw/responses/stream",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"smart-raw","input":"design a retry system","stream":true}`},
+			replies: []reply{jsonReply(jevTierReasoning), streamReply(anthropicStream)},
+			logs:    2,
 		},
 		{
 			// a conversation with no user turn goes to the default model
