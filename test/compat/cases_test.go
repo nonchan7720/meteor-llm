@@ -382,6 +382,12 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name:    "responses-to-anthropic/stream-thinking",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","stream":true}`},
+			replies: []reply{streamReply(anthropicStreamThought)},
+			logs:    1,
+		},
+		{
 			name: "responses-to-anthropic/tool-round-trip",
 			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":[` +

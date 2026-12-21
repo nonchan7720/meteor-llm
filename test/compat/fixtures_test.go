@@ -71,6 +71,21 @@ var anthropicStream = sse(
 	`message_stop`, `{"type":"message_stop"}`,
 )
 
+// anthropicStreamThought is a streamed answer that thinks before it answers.
+var anthropicStreamThought = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_8","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Let me think"}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" it over."}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2lnbmF0dXJl"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`content_block_start`, `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello from upstream."}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":1}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":9}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
 // bedrockStreamInvocationMetrics is a streamed text answer from Bedrock, whose last chunk carries
 // Bedrock's invocation metrics.
 var bedrockStreamInvocationMetrics = sse(

@@ -709,7 +709,8 @@ func TestResponsesBridgeStreamReasoningThenText(t *testing.T) {
 		"item_id": "rs_uuid-2", "output_index": 0, "summary_index": 0, "part": {"type": "summary_text", "text": "let me think"}}`)
 	testEqualJSON(t, out[6].data, `{"type": "response.output_item.done", "sequence_number": 6, "output_index": 0,
 		"item": {"id": "rs_uuid-2", "type": "reasoning", "summary": [{"type": "summary_text", "text": "let me think"}]}}`)
-	testEqualJSON(t, testItem(out[2].data), `{"id": "rs_uuid-2", "type": "reasoning", "status": "in_progress", "summary": null}`)
+	// the item opens without a summary (LiteLLM leaves the null out)
+	testEqualJSON(t, testItem(out[2].data), `{"id": "rs_uuid-2", "type": "reasoning", "status": "in_progress"}`)
 
 	var addedIDs, addedTypes []any
 	for i, e := range testOfType(out, "response.output_item.added") {
@@ -910,6 +911,11 @@ func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T)
 		testMessageStop,
 	)...)
 	streamed := testFinal(t, out)
+	// the stream's response also carries the chunks' provider_specific_fields: the last thinking
+	// block chunk, its signature
+	testEqualJSON(t, streamed["provider_specific_fields"],
+		`{"thinking_blocks": [{"type": "thinking", "thinking": "", "signature": "sig", "index": 0}]}`)
+	delete(streamed, "provider_specific_fields")
 
 	testFixIDs(t)
 	resp := testDecode(t, `{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",

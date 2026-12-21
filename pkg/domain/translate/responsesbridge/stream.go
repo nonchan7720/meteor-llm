@@ -302,6 +302,11 @@ func (s *responsesStream) complete(emit translate.Emit) {
 	response := responseBody(result, s.req, model)
 	output, _ := response["output"].([]any)
 	response["output"] = s.outputWithStreamedItemIDs(output)
+	// create_litellm_model_response puts the chunks' provider_specific_fields in the hidden params
+	// the Responses response surfaces them from
+	if result.providerFields != nil {
+		response["provider_specific_fields"] = result.providerFields
+	}
 	eventType := "response.completed"
 	if response["status"] == "incomplete" {
 		eventType = "response.incomplete"
@@ -417,7 +422,7 @@ func (s *responsesStream) ensureOutputItem(c *chatChunk) {
 		}
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.output_item.added", "output_index": s.reasoningOutputIndex(),
-			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress", "summary": nil},
+			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress"},
 		})
 	case c.toolCall != nil || carriesServerCalls(c):
 	case c.refusal != "" && c.content == "":
@@ -884,6 +889,9 @@ func (s *responsesStream) chatResult() *chatResult {
 	result.serverToolCalls, _ = fields["server_tool_calls"].([]map[string]any)
 	result.webSearchCalls, _ = fields["web_search_calls"].([]map[string]any)
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
+	if len(fields) > 0 {
+		result.providerFields = fields
+	}
 	return result
 }
 
