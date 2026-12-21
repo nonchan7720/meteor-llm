@@ -541,3 +541,17 @@ func TestNewPayloadReportedTotal(t *testing.T) {
 		}
 	}
 }
+
+// TestNewPayloadMasksTheAuthToken: the client's x- headers are logged with their credentials masked,
+// X-Auth-Token among them, which LiteLLM logs as it came.
+func TestNewPayloadMasksTheAuthToken(t *testing.T) {
+	t.Parallel()
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "m",
+		Headers: http.Header{"X-Auth-Token": {"secret-token"}, "X-Pass-X-Auth-Token": {"secret-token"}, "X-Custom": {"kept"}},
+		Body:    map[string]any{"model": "m", "input": "hi"}}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
+	want := `{"x-auth-token":"***REDACTED***","x-custom":"kept","x-pass-x-auth-token":"***REDACTED***"}`
+	if g := lookup(got, "metadata.requester_custom_headers"); g != want {
+		t.Errorf("custom headers %s, want %s", g, want)
+	}
+}

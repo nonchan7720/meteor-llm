@@ -352,8 +352,9 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	clear(p.ModelParameters)
 	if c.req.Stream {
 		// a replayed stream is logged as the stream wrapper logs it: the deployment's model, and on the
-		// Responses API a breakdown the discount and margin did not run on
-		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 {
+		// Responses API a breakdown the discount and margin did not run on (but for an auto router's
+		// call, which LiteLLM logs as it logs the router's)
+		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" {
 			p.CostBreakdown.Unadjusted = true
 		}
 		return

@@ -84,7 +84,12 @@ func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
 	if !ok {
 		return cost.Priced{}, false
 	}
-	return cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
+	priced, ok := cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
+	if !ok && c.cache.hit {
+		// LiteLLM costs a hit nothing without pricing it, whether its model has a price or not
+		return cost.Priced{}, true
+	}
+	return priced, ok
 }
 
 // api is the API the call is priced as.

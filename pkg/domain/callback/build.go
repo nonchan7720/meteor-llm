@@ -585,10 +585,11 @@ var keyHeaders = []string{
 }
 
 // credentialHeaders are the headers whose values LiteLLM masks in the logged copy
-// (redact_credential_headers), with or without an x-pass- prefix.
+// (redact_credential_headers), with or without an x-pass- prefix, and x-auth-token, a token
+// LiteLLM logs as it came: meteor-llm masks it too.
 var credentialHeaders = []string{
 	"authorization", "api-key", "x-api-key", "x-goog-api-key", "ocp-apim-subscription-key",
-	"x-litellm-api-key", "cookie", "proxy-authorization", "x-amz-security-token",
+	"x-litellm-api-key", "cookie", "proxy-authorization", "x-amz-security-token", "x-auth-token",
 }
 
 // redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then
