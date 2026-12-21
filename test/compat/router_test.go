@@ -149,5 +149,49 @@ func TestRouter(t *testing.T) {
 				jsonReply(openAIText)},
 			logs: 2,
 		},
+		{
+			// a stream a fallback served before it opened names the fallback's group on every event
+			name: "fallback/responses-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","stream":true,"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIStreamBackup)},
+			logs: 2,
+		},
+		{
+			// a Messages stream names the model asked for, a fallback's too
+			name: "fallback/messages-stream",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-client-fallback","max_tokens":20,"stream":true,` +
+				`"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["router-cut-claude"]}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, anthropicError500, nil), streamReply(anthropicStreamBackup)},
+			logs:    2,
+		},
+		{
+			name: "fallback/chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIChatText)},
+			logs: 2,
+		},
+		{
+			name: "fallback/chat-stream",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],` +
+				`"stream":true,"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIChatStream)},
+			logs: 2,
+		},
+		{
+			// a request may ask for the provider's model name
+			name:    "model/raw-name",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi","litellm_metadata":{"_complexity_router_return_raw_model_name":true}}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "model/raw-name-stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"router-cut-claude","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"hi"}],"litellm_metadata":{"_complexity_router_return_raw_model_name":true}}`},
+			replies: []reply{streamReply(anthropicStreamBackup)},
+			logs:    1,
+		},
 	})
 }

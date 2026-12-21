@@ -915,15 +915,12 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
+		// the translation names the model the client asked for when the proxy restamps it anyway,
+		// else the one LiteLLM's translation names (see publicModel)
+		if body, err = c.bridge.response(body, c.req.Body, c.publicModel(), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true
-	}
-	if _, named := body["model"]; named && c.in.CallType == hook.CallTypeCompletion && c.servedGroup == "" {
-		// the model the client asked for, unless a fallback served the call
-		// (_override_openai_response_model)
-		body["model"] = c.req.Model
 	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run

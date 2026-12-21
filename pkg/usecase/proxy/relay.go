@@ -60,6 +60,8 @@ type clientStream struct {
 	attempts int
 	// detached is set once the client went away: the rest of the stream is read, not sent
 	detached bool
+	// model is the model the events name, from the stream opened first
+	model *streamModel
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -171,7 +173,15 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
 	}
-	h.tr = c.streamTranslator(h.pass, cs.ending)
+	if cs.model == nil {
+		cs.model = c.newStreamModel(at.Result)
+	}
+	cs.model.opened(at.Result)
+	chunkModel := ""
+	if c.in.CallType == hook.CallTypeCompletion {
+		chunkModel = cs.model.chunkModel(at.Result)
+	}
+	h.tr = c.streamTranslator(h.pass, cs.ending, chunkModel)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
@@ -552,11 +562,20 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	c := cs.c
 	raw := ev.Raw
-	if c.in.CallType == hook.CallTypeResponses {
-		if data := c.stampCost(cs.stitch.Event([]byte(ev.Data))); string(data) != ev.Data {
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		data := c.stampCost(cs.stitch.Event([]byte(ev.Data)))
+		if cs.model != nil {
+			data = cs.model.responsesEvent(h, data)
+		}
+		if string(data) != ev.Data {
 			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
 		}
 		cs.ending.see(ev.Data)
+	case hook.CallTypeAnthropicMessages:
+		if cs.model != nil && len(raw) > 0 {
+			raw = []byte(cs.model.messages.Frame(string(raw)))
+		}
 	}
 	if cs.detached {
 		return nil
