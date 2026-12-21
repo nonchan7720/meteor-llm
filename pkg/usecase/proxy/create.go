@@ -604,7 +604,13 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 		if c.req.Stream {
 			body["stream"] = true
+		} else if c.bridge.asksNoStream {
+			body["stream"] = false
 		}
+	} else if !c.req.Stream && c.in.CallType == hook.CallTypeAnthropicMessages && c.deployment.Provider == llm.ProviderAnthropic {
+		// LiteLLM's Anthropic Messages transformation sends the call's stream flag, false when the
+		// client asked for none
+		body["stream"] = false
 	}
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out

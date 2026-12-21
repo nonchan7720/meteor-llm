@@ -84,10 +84,6 @@ var known = []knownDiff{
 		tests: append(slices.Clone(proxyTests), "TestRouter/"),
 	},
 	{
-		reason: "LiteLLM sends stream=false upstream for a Messages call that does not stream",
-		paths:  []string{"$.upstream[*].body.stream"},
-	},
-	{
 		reason: "LiteLLM sends the token-counting beta header with count_tokens and litellm_count_source in its answer",
 		paths:  []string{"$.upstream[*].header.anthropic-beta", "$.body.litellm_count_source"},
 		tests:  []string{"TestNative/messages/count-tokens"},
