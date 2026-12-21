@@ -688,6 +688,62 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       id: router-shared-fails
       allowed_fails: 1
       cooldown_time: 30
+  # listed on /v1/models only: a group's context window is the widest of its deployments'
+  - model_name: listing-wide
+    litellm_params:
+      model: openai/gpt-4o
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: listing-wide
+    litellm_params:
+      model: openai/gpt-4.1
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # model_info's context window and mode replace the model's
+  - model_name: listing-configured
+    litellm_params:
+      model: openai/gpt-listing-cfg
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_input_tokens: 4096
+      max_output_tokens: "1_024"
+      mode: embedding
+  - model_name: listing-configured-known
+    litellm_params:
+      model: openai/gpt-4.1-mini
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_input_tokens: 1000
+      mode: responses
+  # a model only a fallback generalization rule knows
+  - model_name: listing-family
+    litellm_params:
+      model: anthropic/claude-newfamily-5
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  # a deployment of a base_model
+  - model_name: listing-base
+    litellm_params:
+      model: azure/gpt-listing-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+    model_info:
+      base_model: azure/gpt-4o
+  # groups named after a model: the name describes an unknown model, and the rule a generalized
+  # one registers lists before the name
+  - model_name: gpt-4.1-nano
+    litellm_params:
+      model: openai/gpt-listing-alias
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: claude-opus-4-1
+    litellm_params:
+      model: anthropic/claude-newfamily-6
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}
