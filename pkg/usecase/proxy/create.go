@@ -175,7 +175,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		return err
 	}
 	if c.sys == nil {
-		router.ClearStamps(jsonvalue.Map(c.req.Body["metadata"]), jsonvalue.Map(c.req.Body["litellm_metadata"]), c.req.Metadata)
+		router.ClearStamps(c.req.Metadata)
 	}
 	call, err := c.routerCall()
 	if err != nil {
@@ -431,6 +431,10 @@ func (c *call) parse() error {
 		return he
 	}
 	c.req.Body = body
+	if c.sys == nil {
+		// what the proxy owns of the client's metadata, LiteLLM's proxy drops before it reads it
+		hook.StripProxyOwnedMetadata(jsonvalue.Map(body["metadata"]), jsonvalue.Map(body["litellm_metadata"]))
+	}
 	if c.sys != nil && !c.refused {
 		// a call refused for its key never reached the route's checks, which do not log
 		if err := c.parseSystemOne(); err != nil {
@@ -591,6 +595,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	maps.Copy(body, params)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
+	}
+	for _, k := range []string{"metadata", "litellm_metadata"} {
+		if m, ok := body[k].(map[string]any); ok {
+			body[k] = router.WithoutStamps(m)
+		}
 	}
 	if c.bridge == nil {
 		// a provider of the call's own API gets the fields that API names alone

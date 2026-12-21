@@ -559,22 +559,13 @@ func providerErrorCode(err error) string {
 func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range client {
-		if !strings.HasPrefix(k, "user_api_key_") && !slices.Contains(untrustedMetadataFields, k) {
+		if !hook.ProxyOwnedMetadataKey(k) {
 			out[k] = v
 		}
 	}
 	out["headers"] = redactedHeaders(req.Headers, req.Host)
 	out["used_client_oauth_token"] = false
 	return out
-}
-
-// untrustedMetadataFields are the metadata keys LiteLLM strips from a client's metadata
-// (_UNTRUSTED_METADATA_CONTROL_FIELDS) before it snapshots the rest.
-var untrustedMetadataFields = []string{
-	"used_client_oauth_token", "claude_subscription_usage", "disable_global_guardrails",
-	"disable_global_guardrail", "opted_out_global_guardrails", "pillar_response_headers",
-	"_pillar_response_headers_trusted", "pillar_flagged", "pillar_scanners", "pillar_evidence",
-	"pillar_evidence_truncated", "pillar_session_id_response",
 }
 
 // keyHeaders are the headers LiteLLM reads a key from (SpecialHeaders), which clean_headers
