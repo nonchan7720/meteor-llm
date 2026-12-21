@@ -81,7 +81,7 @@ var known = []knownDiff{
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
 		paths: []string{"$.body.error.*"},
-		tests: append(slices.Clone(proxyTests), "TestRouter/"),
+		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/"),
 	},
 	{
 		reason: "LiteLLM sends stream=false upstream for a Messages call that does not stream",

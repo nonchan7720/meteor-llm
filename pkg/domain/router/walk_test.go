@@ -232,3 +232,45 @@ func cooling(r *router.Router, id string) bool {
 	_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
 	return err != nil || s.got[0] != id
 }
+
+// A request num_retries that is no count: a call answered at once never reads it; a failure ends
+// with the error reading it raises, unless a retry policy sets the count, and the fallbacks still
+// serve the call.
+func TestRetryCountError(t *testing.T) {
+	t.Parallel()
+	const raised = "'>' not supported between instances of 'str' and 'int'"
+	call := router.Call{Group: "g", RetryCountError: raised}
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	sc := &script{}
+	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil {
+		t.Fatalf("answered: %v", err)
+	}
+	sc = &script{errs: []error{fail(500)}}
+	_, err := r.Run(context.Background(), call, sc.attempt)
+	if pe, ok := errors.AsType[*hook.ProxyError](err); !ok || pe.Message != raised || pe.StatusCode != 500 ||
+		pe.Type != "internal_server_error" || len(sc.got) != 1 {
+		t.Errorf("%v %v, want one try and the error reading the count raised", sc.got, err)
+	}
+	// a failure no retry serves answers as it is
+	bad := fail(400)
+	sc = &script{errs: []error{bad}}
+	if _, err := r.Run(context.Background(), call, sc.attempt); !errors.Is(err, bad) {
+		t.Errorf("%v, want the 400", err)
+	}
+	s := router.DefaultSettings()
+	s.DisableCooldowns = true
+	s.RetryPolicy = router.RetryPolicy{"InternalServerErrorRetries": 1}
+	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+	sc = &script{errs: []error{fail(500)}}
+	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil || len(sc.got) != 2 {
+		t.Errorf("%v %v, want the policy's retry", sc.got, err)
+	}
+	s = router.DefaultSettings()
+	s.Fallbacks = list(t, `[{"g": ["backup"]}]`)
+	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("backup", "backup")}, s)
+	sc = &script{errs: []error{fail(500)}}
+	res, err := r.Run(context.Background(), call, sc.attempt)
+	if err != nil || !slices.Equal(sc.got, []string{"a", "backup"}) || res.Group != "backup" {
+		t.Errorf("%v %v, want the fallback to serve it", sc.got, err)
+	}
+}
