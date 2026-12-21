@@ -121,7 +121,7 @@ model_list:
 
 - 送り先の呼び出しのログは、`model_group` が自動ルーターの名前（`smart`）で、`metadata.routing_decision` に判定の中身（段階・理由・Jev の答え・確率など）が入ります。
 - Jev の呼び出しは、送り先の呼び出しとは別のログになります。`call_type` は `adecisions`、`model_group` は自動ルーターの名前、`trace_id` は送り先の呼び出しと同じです。
-  - デプロイメントを使わずに TypeSafe を直接呼んで成功したときは、LiteLLM のパススルーのログと同じく `call_type` が空です。Jev の呼び出しを数えるときは、`call_type` ではなく `model_group` と `trace_id` で見分けてください。
+  - デプロイメントを使わずに TypeSafe を直接呼んで成功したときは、LiteLLM のパススルーのログと同じく `call_type` が空です。Jev の呼び出しと送り先の呼び出しは `model_group` も `trace_id` も同じなので、この 2 つだけでは見分けられません。同じ `trace_id` のうち、`metadata.routing_decision` が入っている行が送り先の呼び出しで、`null` の行が Jev の呼び出しです。
 - Jev の呼び出しのコストは、送り先の呼び出しのコストには足しません。同じキーで別に請求します。LiteLLM と同じです。
 - Jev の呼び出しには、予算の検査・ガードレール・応答キャッシュをかけません。
 
