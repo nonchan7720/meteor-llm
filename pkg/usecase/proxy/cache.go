@@ -177,9 +177,13 @@ func (c *call) replayBridged(stored []byte) ([]sse.Event, map[string]any, bool) 
 		return nil, nil, false
 	}
 	var events []sse.Event
+	// the bridge's response id is encoded with the deployment the call was routed to, as the
+	// provider's stream's is (LiteLLM's bridge encodes it on a hit as on a miss)
+	ids := &streamIDs{c: c}
 	emit := func(name string, data []byte) {
 		if name != translate.Unsent {
-			events = append(events, sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
+			raw, data := ids.rewrite(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
+			events = append(events, sse.Event{Name: name, Data: string(data), Raw: raw})
 		}
 	}
 	out := responsesbridge.NewChatStream(c.req.Body, c.req.Model)

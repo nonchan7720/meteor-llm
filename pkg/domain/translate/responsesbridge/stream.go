@@ -409,7 +409,7 @@ func carriesServerCalls(c *chatChunk) bool {
 
 // carriesOutput is _delta_carries_output.
 func carriesOutput(c *chatChunk) bool {
-	return c.content != "" || visibleReasoning(c) || c.toolCall != nil || c.refusal != "" ||
+	return c.content != "" || visibleReasoning(c) || len(c.toolCalls) > 0 || c.refusal != "" ||
 		carriesServerCalls(c) || hasSignedThinkingBlock(c)
 }
 
@@ -429,7 +429,7 @@ func (s *responsesStream) ensureOutputItem(c *chatChunk) {
 			"type": "response.output_item.added", "output_index": s.reasoningOutputIndex(),
 			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress", "summary": nil},
 		})
-	case c.toolCall != nil || carriesServerCalls(c):
+	case len(c.toolCalls) > 0 || carriesServerCalls(c):
 	case c.refusal != "" && c.content == "":
 		s.queueMessageItemAdded()
 	default:
@@ -446,7 +446,7 @@ func (s *responsesStream) queueReasoningDoneOnReasoningEnd(c *chatChunk) {
 		s.reasoningParts = append(s.reasoningParts, *c.reasoningContent)
 		return
 	}
-	if len(c.thinkingBlocks) == 0 && (c.content != "" || c.toolCall != nil || c.finishReason != "") {
+	if len(c.thinkingBlocks) == 0 && (c.content != "" || len(c.toolCalls) > 0 || c.finishReason != "") {
 		s.queueReasoningDone()
 	}
 }
@@ -511,8 +511,8 @@ func (s *responsesStream) queueArrivedWebSearchCalls(c *chatChunk) {
 	for _, call := range serverCalls {
 		claimed[jsonvalue.TextOr(call["id"], "")] = true
 	}
-	if c.toolCall != nil {
-		claimed[c.toolCall.id] = true
+	for _, tc := range c.toolCalls {
+		claimed[tc.id] = true
 	}
 	for _, callID := range arrived {
 		if claimed[callID] || s.queuedWebSearchCalls[callID] {
@@ -580,16 +580,14 @@ func (s *responsesStream) queueChunkEvents(c *chatChunk) {
 		if !s.sentContentPartAdded {
 			s.queueMessageItemAndPartAdded()
 		}
-		if c.toolCall != nil {
-			s.heldToolCalls = append(s.heldToolCalls, c.toolCall)
-		}
+		s.heldToolCalls = append(s.heldToolCalls, c.toolCalls...)
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.output_text.delta", "item_id": itemID, "output_index": s.messageOutputIndex(),
 			"content_index": 0, "delta": c.content,
 		})
 		return
-	case c.toolCall != nil:
-		calls := append(s.heldToolCalls, c.toolCall)
+	case len(c.toolCalls) > 0:
+		calls := append(s.heldToolCalls, c.toolCalls...)
 		s.heldToolCalls = nil
 		s.queueToolCallDeltaEvents(calls)
 	}
@@ -832,7 +830,7 @@ func (s *responsesStream) chatResult() *chatResult {
 		if c.finishReason != "" {
 			finish = c.finishReason
 		}
-		if tc := c.toolCall; tc != nil {
+		for _, tc := range c.toolCalls {
 			call := calls[tc.index]
 			if call == nil {
 				call = &combinedToolCall{}

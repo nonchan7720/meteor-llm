@@ -35,6 +35,19 @@ var anthropicStreamThinking = sse(
 	`message_stop`, `{"type":"message_stop"}`,
 )
 
+// anthropicStreamTwoTools is a streamed answer that calls two tools.
+var anthropicStreamTwoTools = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_10","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":40,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_up_10a","name":"get_weather","input":{}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\": \"Tokyo\"}"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`content_block_start`, `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_up_10b","name":"get_weather","input":{}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\": \"Osaka\"}"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":1}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":30}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
 // keyOf makes the key the scenario calls with; what /key/generate answers is TestKeys' to compare.
 func keyOf(key, alias string) keyStep {
 	s := generate(fmt.Sprintf(`{"key":%q,"key_alias":%q}`, key, alias))
@@ -50,6 +63,7 @@ func TestResponseCache(t *testing.T) {
 	chat := `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache chat"}],"max_tokens":64,"cache":{"use-cache":true}}`
 	messages := `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache messages"}],"cache":{"use-cache":true}}`
 	translatedTool := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache tool","stream":true,"cache":{"use-cache":true}}`
+	translatedTools := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache two tools","stream":true,"cache":{"use-cache":true}}`
 	translatedThinking := `{"model":"claude-sonnet","input":"cache thinking","stream":true,"cache":{"use-cache":true}}`
 	converseBody := `{"model":"claude-bedrock","input":"cache converse stream","stream":true,"cache":{"use-cache":true}}`
 	converseTool := `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"input":"cache converse tool","stream":true,"cache":{"use-cache":true}}`
@@ -84,6 +98,8 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-sonnet","input":"cache translated stream","max_output_tokens":64,"stream":true,"cache":{"use-cache":true}}`, 1),
 			cachedAs(keyAlice, "/v1/responses", translatedTool, 1, streamReply(anthropicStreamToolUse)),
 			cachedAs(keyAlice, "/v1/responses", translatedTool, 1),
+			cachedAs(keyAlice, "/v1/responses", translatedTools, 1, streamReply(anthropicStreamTwoTools)),
+			cachedAs(keyAlice, "/v1/responses", translatedTools, 1),
 		}},
 		// and with a thinking block
 		{name: "responses-anthropic-thinking", steps: []keyStep{

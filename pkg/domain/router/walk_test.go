@@ -251,6 +251,12 @@ func TestRetryCountError(t *testing.T) {
 		pe.Type != "internal_server_error" || len(sc.got) != 1 {
 		t.Errorf("%v %v, want one try and the error reading the count raised", sc.got, err)
 	}
+	// a stream that failed before its output is retried as if no num_retries was given
+	sc = &script{errs: []error{router.BeforeOutput(fail(500))}}
+	res, err := r.Run(context.Background(), call, sc.attempt)
+	if err != nil || len(sc.got) != 2 || res.Retries != 1 || res.MaxRetries != router.DefaultSettings().NumRetries {
+		t.Errorf("%v %v %d/%d, want the stream retried with the router's retries", sc.got, err, res.Retries, res.MaxRetries)
+	}
 	// a failure no retry serves answers as it is
 	bad := fail(400)
 	sc = &script{errs: []error{bad}}
@@ -269,7 +275,7 @@ func TestRetryCountError(t *testing.T) {
 	s.Fallbacks = list(t, `[{"g": ["backup"]}]`)
 	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("backup", "backup")}, s)
 	sc = &script{errs: []error{fail(500)}}
-	res, err := r.Run(context.Background(), call, sc.attempt)
+	res, err = r.Run(context.Background(), call, sc.attempt)
 	if err != nil || !slices.Equal(sc.got, []string{"a", "backup"}) || res.Group != "backup" {
 		t.Errorf("%v %v, want the fallback to serve it", sc.got, err)
 	}

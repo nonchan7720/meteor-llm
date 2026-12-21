@@ -18,7 +18,8 @@ func (r *Router) canRetry(w *walk, d llm.Deployment, group string, res Result) b
 	if res.Retries > 0 {
 		return res.MaxRetries > res.Retries
 	}
-	ceiling, _ := r.budget(w.call, d, Failure{}, group)
+	// only a stream's failure before its output is held back for
+	ceiling, _ := r.budget(w.call, d, Failure{beforeOutput: true}, group)
 	if w.call.NumRetries == nil || *w.call.NumRetries != 0 {
 		policy, ok := r.settings.GroupRetryPolicy[group]
 		if !ok {
