@@ -226,6 +226,23 @@ func TestRequestCooldownTime(t *testing.T) {
 	}
 }
 
+// A call is kept on the deployment of a previous response only while that one is healthy: cooling
+// down, the call is routed to another deployment of the group, as LiteLLM's affinity check pins
+// among the healthy deployments alone.
+func TestPinnedDeploymentCoolingDown(t *testing.T) {
+	t.Parallel()
+	r, _ := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+	s := &script{errs: []error{fail(429)}}
+	_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "b"}, s.attempt)
+	s = &script{}
+	if _, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "b"}, s.attempt); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.got, []string{"a"}) {
+		t.Errorf("called %v, want the healthy a", s.got)
+	}
+}
+
 // cooling is whether the deployment id of group g, the one random 0 picks first, is cooling down.
 func cooling(r *router.Router, id string) bool {
 	s := &script{}

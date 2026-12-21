@@ -118,7 +118,7 @@ type pickInput struct {
 	order *int
 	// skip are deployments already failed in this call, left out while others remain.
 	skip map[string]bool
-	// pinned is a deployment the call must stay on (the one holding a previous response).
+	// pinned is a deployment the call stays on while it is healthy (the one holding a previous response).
 	pinned string
 	// refused are the call's picks full deployments refused, by deployment id: least-busy counts
 	// them in flight.
@@ -131,18 +131,20 @@ type pickInput struct {
 // candidates are the deployments of the group a call may go to, and the group's cooldowns.
 func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment, map[string]Cooldown) {
 	all := r.groups[in.group]
-	if in.pinned != "" {
-		for _, d := range all {
-			if d.ID == in.pinned {
-				return []llm.Deployment{d}, nil
-			}
-		}
-	}
 	cooling := r.state.Cooldowns(ctx, ids(all), r.now())
 	var healthy []llm.Deployment
 	for _, d := range all {
 		if _, ok := cooling[d.ID]; !ok {
 			healthy = append(healthy, d)
+		}
+	}
+	// LiteLLM's deployment affinity check pins the call among the healthy deployments: one cooling
+	// down is not kept, the call is routed as any other
+	if in.pinned != "" {
+		for _, d := range healthy {
+			if d.ID == in.pinned {
+				return []llm.Deployment{d}, nil
+			}
 		}
 	}
 	order := in.order

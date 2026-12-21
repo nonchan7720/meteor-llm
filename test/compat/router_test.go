@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // openAIError500 is a provider failing on its side.
@@ -96,6 +98,23 @@ func TestRouter(t *testing.T) {
 			name: "cooldown/no-deployments",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
 			logs: 1,
+		},
+		{
+			// a rate limit cools down the deployment a previous response is on
+			name: "pin/cool",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-pin","input":"hi","num_retries":0,"previous_response_id":"` +
+				llm.EncodeResponseID("openai", "router-pin-a", "resp_prev") + `"}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"})},
+			logs:    1,
+		},
+		{
+			// the call is kept on the previous response's deployment only while it is healthy: cooling
+			// down, the call goes to another deployment of the group
+			name: "pin/cooling",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-pin","input":"hi","num_retries":0,"previous_response_id":"` +
+				llm.EncodeResponseID("openai", "router-pin-a", "resp_prev") + `"}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// a deployment of weight 0 is never picked while another has weight
