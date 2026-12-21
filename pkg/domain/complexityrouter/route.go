@@ -286,11 +286,11 @@ func (r *Router) askJev(ctx context.Context, req Request, ask string, system *st
 			return out
 		}
 	}
-	v, err := r.call(ctx, *fitted.question)
+	v, requestEnded, err := r.call(ctx, *fitted.question)
 	if err != nil {
 		// a request that ended first (its deadline, or the client gone) is LiteLLM's cancelled task:
 		// a failure that is not the classifier's timeout, which leaves a closed breaker closed
-		timeout := isTimeout(err) && ctx.Err() == nil
+		timeout := isTimeout(err) && !requestEnded
 		if r.breaker != nil {
 			r.breaker.failure(permit, timeout)
 		}
@@ -314,18 +314,31 @@ func (r *Router) askJev(ctx context.Context, req Request, ask string, system *st
 		classifierFee: v.cost}
 }
 
-// call asks Jev the question within the classifier's timeout and reads its verdict.
-func (r *Router) call(ctx context.Context, q Question) (*verdict, error) {
+// errClassifierTimeout is the cause of a classifier call its own timeout ended.
+var errClassifierTimeout = errors.New("the classifier timed out")
+
+// call asks Jev the question within the classifier's timeout and reads its verdict. requestEnded
+// reports that the request's context ended the call before the classifier's timeout did: the
+// context's cause is fixed by whichever ended it first, however late the call returns.
+func (r *Router) call(ctx context.Context, q Question) (v *verdict, requestEnded bool, err error) {
 	c, j := r.Config, r.Config.Jev
-	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
+	callCtx, cancel := context.WithTimeoutCause(ctx, j.Timeout, errClassifierTimeout)
 	defer cancel()
-	ans, err := r.env.Classify(ctx, q)
-	if err == nil && ctx.Err() != nil {
-		err = ctx.Err()
+	ans, err := r.env.Classify(callCtx, q)
+	if err == nil && callCtx.Err() != nil {
+		err = callCtx.Err()
 	}
 	if err != nil {
-		return nil, err
+		ended := callCtx.Err() != nil && !errors.Is(context.Cause(callCtx), errClassifierTimeout)
+		return nil, ended, err
 	}
+	v, err = r.verdict(c, ans)
+	return v, false, err
+}
+
+// verdict reads Jev's answer to the tier question.
+func (r *Router) verdict(c *Config, ans *Answer) (*verdict, error) {
+	j := c.Jev
 	answers, model, usage, err := parseAnswer(ans.Body)
 	if err != nil {
 		return nil, err
