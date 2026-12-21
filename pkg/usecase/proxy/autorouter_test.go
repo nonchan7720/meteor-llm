@@ -1,11 +1,19 @@
 package proxy_test
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"maps"
 	"math"
+	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -22,10 +30,17 @@ const chatAnswer = `{"id":"c1","object":"chat.completion","model":"gpt-big","cho
 // config names, routing to small, med, big and deep.
 func smartRouter(t *testing.T, classifier map[string]any) llm.Deployment {
 	t.Helper()
+	return smartRouterWith(t, classifier, nil)
+}
+
+// smartRouterWith is smartRouter with the other settings of its config.
+func smartRouterWith(t *testing.T, classifier, settings map[string]any) llm.Deployment {
+	t.Helper()
 	raw := map[string]any{
 		"classifier_type": "jev", "opensource_classifier_config": classifier, "context_compaction": false,
 		"tiers": map[string]any{"SIMPLE": "small", "MEDIUM": "med", "COMPLEX": "big", "REASONING": "deep"},
 	}
+	maps.Copy(raw, settings)
 	if _, err := complexityrouter.ParseConfig(raw, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +153,225 @@ func TestAutoRouterDirect(t *testing.T) {
 	}
 	if f := e.rec.failures[0].Payload; f.ModelGroup != "smart" || f.CallType != "adecisions" {
 		t.Errorf("failure logged %s in %s", f.CallType, f.ModelGroup)
+	}
+}
+
+// byModel is an upstream that answers each request by the model its body names, and keeps the
+// models it was asked for.
+type byModel struct {
+	mu      sync.Mutex
+	asked   []string
+	bodies  []map[string]any
+	answers map[string]modelAnswer
+}
+
+type modelAnswer struct {
+	contentType string
+	body        string
+	// hang holds the answer until the request ends, then reports it on ended
+	hang  bool
+	ended chan struct{}
+}
+
+func (b *byModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	model, _ := body["model"].(string)
+	b.mu.Lock()
+	b.asked = append(b.asked, model)
+	b.bodies = append(b.bodies, body)
+	a, ok := b.answers[model]
+	b.mu.Unlock()
+	if !ok {
+		http.Error(w, `{"error":{"message":"no such model"}}`, http.StatusNotFound)
+		return
+	}
+	if a.hang {
+		select {
+		case <-r.Context().Done():
+			close(a.ended)
+		case <-time.After(10 * time.Second):
+		}
+		return
+	}
+	w.Header().Set("Content-Type", cmpOr(a.contentType, "application/json"))
+	_, _ = w.Write([]byte(a.body))
+}
+
+func (b *byModel) requests() ([]string, []map[string]any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.asked...), append([]map[string]any(nil), b.bodies...)
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// calls notes the call type of each call its moderation hook checks.
+type calls struct {
+	mu    sync.Mutex
+	types []hook.CallType
+}
+
+func (c *calls) Moderation(_ context.Context, req *hook.Request) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.types = append(c.types, req.CallType)
+	return nil
+}
+
+// The classifier's call runs none of the call's during_call checks: the call it is made for runs
+// them, once.
+func TestAutoRouterClassifierIsNotModerated(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, jevComplex}, {200, chatAnswer}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+	checked := &calls{}
+	e.cbs.Add(checked, callback.EventBoth)
+	if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := checked.types; len(got) != 1 || got[0] != hook.CallTypeCompletion {
+		t.Errorf("moderation checked %v", got)
+	}
+}
+
+// A classifier on a LocalJev deployment gives up on its chat call when it times out: the call is
+// routed by the heuristic scorer without waiting for the chat call's answer.
+func TestAutoRouterLocalJevClassifierTimesOut(t *testing.T) {
+	t.Parallel()
+	ended := make(chan struct{})
+	up := &byModel{answers: map[string]modelAnswer{
+		"gpt-4o-mini": {hang: true, ended: ended},
+		"gpt-small":   {body: chatAnswer}, "gpt-med": {body: chatAnswer}, "gpt-big": {body: chatAnswer}, "gpt-deep": {body: chatAnswer},
+	}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev-local", "timeout_ms": 100}),
+		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: "/v1"},
+		{ModelName: "jev-local", ID: "local-dep", Provider: llm.ProviderLocalJev, UpstreamModel: "gpt-mini"},
+	}, tierGroups()...)
+	e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+	start := time.Now()
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the call took %v", d)
+	}
+	if v := w.Header().Get("x-litellm-complexity-router-cause"); v != "heuristic_scorer" {
+		t.Errorf("cause %q", v)
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the classifier's chat call was not canceled")
+	}
+}
+
+// A Responses call that continues a response stays on the deployment holding it when it is routed
+// to that deployment's model group, as LiteLLM's router pins it within the group it routes to.
+func TestAutoRouterKeepsThePreviousResponsesDeployment(t *testing.T) {
+	t.Parallel()
+	answer := `{"id":"resp_2","object":"response","model":"gpt-big-2","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}`
+	up := &byModel{answers: map[string]modelAnswer{"jev-latest": {body: jevComplex}, "gpt-big": {body: answer}, "gpt-big-2": {body: answer}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	ds = append(ds, llm.Deployment{ModelName: "big", ID: "big-dep-2", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-big-2", APIBase: "/v1"})
+	e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+	prev := llm.EncodeResponseID("openai", "big-dep-2", "resp_1")
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"smart","input":"design a retry system","previous_response_id":"`+prev+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, bodies := up.requests()
+	if len(asked) != 2 || asked[1] != "gpt-big-2" || bodies[1]["previous_response_id"] != "resp_1" {
+		t.Errorf("upstream asked for %v: %v", asked, bodies)
+	}
+	if v := w.Header().Get("x-litellm-model-id"); v != "big-dep-2" {
+		t.Errorf("model id %q", v)
+	}
+}
+
+// The client is answered as the router: in a stream's events and in a response whose format the
+// proxy does not translate. With return_raw_model_name the routed model's own name is kept.
+func TestAutoRouterAnswersAsItself(t *testing.T) {
+	t.Parallel()
+	chatStream := "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-big\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-big\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+		"data: [DONE]\n\n"
+	responsesStream := "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-big\",\"status\":\"in_progress\",\"output\":[]}}\n\n" +
+		"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-big\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":1,\"total_tokens\":4}}}\n\n"
+	messagesStream := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-big\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\n" +
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	message := `{"id":"msg_1","type":"message","role":"assistant","model":"claude-big","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`
+	for _, tt := range []struct {
+		name      string
+		ct        hook.CallType
+		body      string
+		answer    modelAnswer
+		raw       bool
+		anthropic bool
+		want      string
+	}{
+		{name: "chat/stream", ct: hook.CallTypeCompletion, body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}],"stream":true}`,
+			answer: modelAnswer{contentType: "text/event-stream", body: chatStream}, want: `"model":"smart"`},
+		{name: "responses/stream", ct: hook.CallTypeResponses, body: `{"model":"smart","input":"design a retry system","stream":true}`,
+			answer: modelAnswer{contentType: "text/event-stream", body: responsesStream}, want: `"model":"smart"`},
+		{name: "messages/stream", ct: hook.CallTypeAnthropicMessages, anthropic: true,
+			body:   `{"model":"smart","max_tokens":10,"messages":[{"role":"user","content":"design a retry system"}],"stream":true}`,
+			answer: modelAnswer{contentType: "text/event-stream", body: messagesStream}, want: `"model":"smart"`},
+		{name: "messages", ct: hook.CallTypeAnthropicMessages, anthropic: true,
+			body:   `{"model":"smart","max_tokens":10,"messages":[{"role":"user","content":"design a retry system"}]}`,
+			answer: modelAnswer{body: message}, want: `"model":"smart"`},
+		{name: "chat/raw", ct: hook.CallTypeCompletion, raw: true, body: `{"model":"smart","messages":[{"role":"user","content":"design a retry system"}]}`,
+			answer: modelAnswer{body: chatAnswer}, want: `"model":"gpt-big"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			upstreamModel := "gpt-big"
+			if tt.anthropic {
+				upstreamModel = "claude-big"
+			}
+			up := &byModel{answers: map[string]modelAnswer{"jev-latest": {body: jevComplex}, upstreamModel: tt.answer}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			ds := []llm.Deployment{
+				smartRouterWith(t, map[string]any{"deployment_name": "jev"}, map[string]any{"return_raw_model_name": tt.raw}),
+				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+			}
+			for _, d := range tierGroups() {
+				if d.ModelName == "big" && tt.anthropic {
+					d.Provider, d.UpstreamModel, d.APIBase, d.APIKey = llm.ProviderAnthropic, "claude-big", "", "sk-ant"
+				}
+				ds = append(ds, d)
+			}
+			e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+			w, err := e.create(t, tt.ct, tt.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := w.Body.String()
+			if !strings.Contains(got, tt.want) || strings.Contains(got, `"model":"`+upstreamModel+`"`) && !tt.raw {
+				t.Errorf("answered %s, want %s", got, tt.want)
+			}
+		})
 	}
 }

@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -285,6 +287,11 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
 		c.deployment = dep
 	}
+	if c.holder != nil && c.holder.ModelName == d.Group {
+		// the routed group holds the previous response: the call stays on its deployment, as
+		// LiteLLM's router pins it within the group it routes to
+		c.deployment, c.pinned = *c.holder, c.holder.ID
+	}
 	h := w.Header()
 	if d.Tier != "" {
 		h.Set("x-litellm-complexity-router-tier", d.Tier)
@@ -342,4 +349,49 @@ func pinTierParams(ct hook.CallType, body, params map[string]any) {
 		}
 	}
 	maps.Copy(body, params)
+}
+
+// answersAsAsked reports whether the response names the model the client asked for
+// (_override_openai_response_model): a Chat Completions call's, and an auto router's, which answers
+// as itself unless it returns the routed model's own name; not when a fallback served the call.
+func (c *call) answersAsAsked() bool {
+	switch {
+	case c.servedGroup != "":
+		return false
+	case c.routedGroup != "":
+		return !c.rawModelName
+	}
+	return c.in.CallType == hook.CallTypeCompletion
+}
+
+// asRouter is a stream event of an auto router's call as the client gets it, naming the router in
+// place of the routed model as LiteLLM restamps it (_restamp_streaming_chunk_model): a Chat
+// Completions chunk's model, the response of a Responses event, and a Messages message_start's
+// message. False when the event names no other model.
+func (c *call) asRouter(data []byte) ([]byte, bool) {
+	if c.routedGroup == "" || !c.answersAsAsked() || !bytes.Contains(data, []byte(`"model"`)) {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var ev map[string]any
+	if dec.Decode(&ev) != nil || ev == nil {
+		return nil, false
+	}
+	named := ev
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		named, _ = ev["response"].(map[string]any)
+	case hook.CallTypeAnthropicMessages:
+		if ev["type"] != "message_start" {
+			return nil, false
+		}
+		named, _ = ev["message"].(map[string]any)
+	}
+	if model, ok := named["model"]; !ok || model == nil || model == c.req.Model {
+		return nil, false
+	}
+	named["model"] = c.req.Model
+	out, err := json.Marshal(ev)
+	return out, err == nil
 }
