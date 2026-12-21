@@ -8,7 +8,8 @@
 #   scripts/cost-map.sh            write them
 #   scripts/cost-map.sh --check    fail if the files written differ from those generated
 #   scripts/cost-map.sh --update   pin the cost map of LiteLLM's main and write them, when what they
-#                                  generate changes (a change to other models' rows alone moves no pin)
+#                                  generate changes (a change to fields of the map they do not read
+#                                  alone moves no pin)
 #
 # LiteLLM's virtualenv and the cost maps are kept in $METEOR_LITELLM_CACHE
 # (default ~/.cache/meteor-llm/litellm). Run from anywhere.
