@@ -141,6 +141,15 @@ func TestComplexityRouter(t *testing.T) {
 			logs:    2,
 		},
 		{
+			// the routed group's next order is a fallback step, retried as LiteLLM retries it
+			name: "chat/routed/unretried/order",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart-order","messages":[{"role":"user","content":"hi"}],"num_retries":1}`},
+			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil), errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIChatText)},
+			logs: 2,
+		},
+		{
 			// the fallback is retried as the router retries any group
 			name: "chat/fallback/retried",
 			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`},

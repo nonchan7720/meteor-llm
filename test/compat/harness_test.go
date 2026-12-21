@@ -496,6 +496,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
         opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
         context_compaction: false
         tiers: {SIMPLE: router-retry, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-order
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-order, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
   - model_name: smart-heuristic
     litellm_params:
       model: auto_router/complexity_router
@@ -624,6 +632,25 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       order: 2
+  # a tier with deployment orders (cooldown_time 0: every case fails both)
+  - model_name: tier-order
+    litellm_params:
+      model: openai/gpt-primary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 1
+    model_info:
+      id: tier-order-1
+      cooldown_time: 0
+  - model_name: tier-order
+    litellm_params:
+      model: openai/gpt-secondary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 2
+    model_info:
+      id: tier-order-2
+      cooldown_time: 0
   - model_name: router-nest-a
     litellm_params:
       model: openai/gpt-nest-a
