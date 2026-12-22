@@ -411,7 +411,7 @@ func TestGuardrails(t *testing.T) {
 		mode := strings.TrimPrefix(g, "guard-") + "/"
 		// LiteLLM's answer to a block during the call says whether the provider answered first: it does
 		guard := []reply{{Delay: 300 * time.Millisecond}}
-		for _, text := range []string{"clean", "BLOCKME"} {
+		for _, text := range []string{"clean", "BLOCKME", "MASKME"} {
 			name := mode + "input-" + strings.ToLower(text)
 			cases = append(cases,
 				compatCase{name: "responses/" + name, req: guardedResponses(g, "a "+text), logs: 1, guard: guard, replies: fine("responses")},
@@ -419,9 +419,5 @@ func TestGuardrails(t *testing.T) {
 				compatCase{name: "messages/" + name, req: guardedMessages(g, []any{textBlock("a " + text)}), logs: 1, guard: guard, replies: fine("messages")})
 		}
 	}
-	// a request masked before the call
-	cases = append(cases,
-		compatCase{name: "chat/pre/input-maskme", req: guardedChat("guard-pre", obj{"role": "system", "content": "s MASKME"}, obj{"role": "user", "content": []any{textBlock("a MASKME")}}), logs: 1, replies: fine("chat")},
-		compatCase{name: "messages/pre/input-maskme", req: guardedMessages("guard-pre", []any{textBlock("a MASKME")}), logs: 1, replies: fine("messages")})
 	pair{litellmDB, meteorDB}.runCases(t, cases)
 }

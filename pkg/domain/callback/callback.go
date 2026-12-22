@@ -196,17 +196,22 @@ func (m *Manager) Close(ctx context.Context) error {
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
-// callback sees the key or another credential the caller sent; and, when a guardrail refused the call,
-// nothing of what was written in it (see withoutBlocked).
+// callback sees the key or another credential the caller sent. When a guardrail refused the call it has
+// nothing of what was written in it (see withoutBlocked), and it is without what a guardrail masked of the
+// call (see withoutMasked).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
-	if ev.Request != nil {
-		req := *ev.Request
-		req.Headers = redactedHeader(ev.Request.Headers)
-		out.Request = &req
-		if req.Block != nil {
-			return withoutBlocked(&out)
-		}
+	if ev.Request == nil {
+		return &out
+	}
+	req := *ev.Request
+	req.Headers = redactedHeader(ev.Request.Headers)
+	out.Request = &req
+	if req.Block != nil {
+		out = *withoutBlocked(&out)
+	}
+	if len(req.Masked) > 0 {
+		out = *withoutMasked(&out)
 	}
 	return &out
 }

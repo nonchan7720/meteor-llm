@@ -409,7 +409,8 @@ func (g GuardrailEntry) Base() guardrail.Base {
 	return guardrail.Base{
 		Name:                g.GuardrailName,
 		Provider:            g.LiteLLMParams.Guardrail,
-		Mode:                guardrail.Mode(g.LiteLLMParams.Mode),
+		Mode:                g.LiteLLMParams.Mode.Events,
+		ModeList:            g.LiteLLMParams.Mode.List,
 		DefaultOn:           bool(g.LiteLLMParams.DefaultOn),
 		MaskRequestContent:  bool(g.LiteLLMParams.MaskRequestContent),
 		MaskResponseContent: bool(g.LiteLLMParams.MaskResponseContent),
@@ -419,7 +420,11 @@ func (g GuardrailEntry) Base() guardrail.Base {
 }
 
 // Mode is a guardrail's mode, written as one event hook or a list of them.
-type Mode guardrail.Mode
+type Mode struct {
+	Events guardrail.Mode
+	// List is whether it is written as a list, which LiteLLM tells from the one event in it.
+	List bool
+}
 
 // UnmarshalYAML reads a string or a list of strings.
 func (m *Mode) UnmarshalYAML(node *yaml.Node) error {
@@ -439,7 +444,7 @@ func (m *Mode) UnmarshalYAML(node *yaml.Node) error {
 	if err != nil {
 		return fmt.Errorf("line %d: %w", node.Line, err)
 	}
-	*m = Mode(mode)
+	*m = Mode{Events: mode, List: node.Kind == yaml.SequenceNode}
 	return nil
 }
 
@@ -695,7 +700,7 @@ func (c *Config) validate() error {
 		if g.LiteLLMParams.Guardrail == "" {
 			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.guardrail is required", i))
 		}
-		if len(g.LiteLLMParams.Mode) == 0 {
+		if len(g.LiteLLMParams.Mode.Events) == 0 {
 			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.mode is required (pre_call, during_call, post_call or logging_only)", i))
 		}
 	}

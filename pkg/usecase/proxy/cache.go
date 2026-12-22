@@ -319,10 +319,9 @@ func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
 }
 
 // storeStream keeps what a stream that ended well answered: the response it assembled, or the
-// frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them), before
-// the guardrails masked it: a hit is checked again.
+// frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
 func (c *call) storeStream(ctx context.Context, answer map[string]any, frames []string, chat map[string]any) {
-	if !c.cache.store || !hasOutput(c.in.CallType, answer) {
+	if !c.cache.store || !c.storable() || !hasOutput(c.in.CallType, answer) {
 		return
 	}
 	var value []byte
@@ -340,7 +339,7 @@ func (c *call) storeStream(ctx context.Context, answer map[string]any, frames []
 	if err != nil {
 		return
 	}
-	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), value))
+	c.storeEntry(ctx, value)
 }
 
 // serveCached answers the call with a stored response, which the post-call hooks check as they
@@ -405,17 +404,13 @@ func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []
 	return raw, false, nil
 }
 
-// storeAnswer keeps the answer the client gets (before the post-call hooks run), when the call is
-// to be stored and the answer has output, without holding the call up (async_set_cache).
-func (c *call) storeAnswer(ctx context.Context, body map[string]any, raw []byte) {
-	if !c.cache.store || !hasOutput(c.in.CallType, body) {
-		return
-	}
-	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), raw))
-}
+// storable is whether nothing a guardrail masked can be in the answer as the cache would keep it.
+func (c *call) storable() bool { return !c.req.AnswerMasked && !c.req.SentUnmasked }
 
-func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
-	value, err := json.Marshal(e)
+// storeEntry keeps answer, without holding the call up (async_set_cache). An answer that a guardrail masked or
+// blocked is not kept: the cache would hold what no log may, and give it to a call the guardrail does not check.
+func (c *call) storeEntry(ctx context.Context, answer []byte) {
+	value, err := json.Marshal(responsecache.NewEntry(time.Now(), answer))
 	if err != nil {
 		return
 	}
@@ -502,7 +497,7 @@ func (c *call) refusedHitLog(p *callback.StandardLoggingPayload) {
 	if c.whole && c.req.Stream && c.in.CallType == hook.CallTypeCompletion {
 		// logged at the price the provider would have asked, though no scope is charged with it
 		if priced, ok := c.uncached(); ok {
-			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Unguarded()
+			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, new(priced.Unguarded())
 			p.CostBreakdown = priced.Breakdown()
 			return
 		}

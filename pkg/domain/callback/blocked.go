@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 )
 
 // Blocked is what the logs of a call a guardrail refused say in place of what the client and the model
@@ -27,7 +27,8 @@ const Blocked = "[blocked by guardrail]"
 //     request it is of. The answer keeps its id, its model, why it ended and its usage; a guardrail's
 //     reply in its place (ev.Reply) is kept, but for what it quotes of the call.
 //   - the parameters keep their numbers and flags; those that may be text are Blocked.
-//   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked.
+//   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked, their
+//     names too when they are made of a word of the call.
 //     So is the host, a tag, a header, an end user, a session or a trace that repeats a text of the call.
 //   - which guardrail refused the call and why is kept. The error of an attempt before it is not, but
 //     for its class and code, as a provider's may quote the request.
@@ -79,9 +80,12 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	m.KeyEndUserID, m.UserAgent = p.EndUser, p.UserAgent
 	m.RoutingDecision = routing(m.RoutingDecision)
 	m.RequesterMetadata = w.requesterMetadata(req.CallType, m.RequesterMetadata)
-	m.RequesterCustomHeaders = maps.Clone(m.RequesterCustomHeaders)
-	for name, v := range m.RequesterCustomHeaders {
-		m.RequesterCustomHeaders[name] = w.headerValue(name, v)
+	if m.RequesterCustomHeaders != nil {
+		headers := make(map[string]string, len(m.RequesterCustomHeaders))
+		for name, v := range m.RequesterCustomHeaders {
+			headers[w.headerName(name)] = w.headerValue(name, v)
+		}
+		m.RequesterCustomHeaders = headers
 	}
 	if ev.Err != nil && p.ErrorStr != nil && p.ErrorInformation != nil {
 		info := *p.ErrorInformation
@@ -237,7 +241,22 @@ func routing(decision map[string]any) map[string]any {
 }
 
 // writing are the texts of a refused call, to find them again where a log says something else.
-type writing []string
+type writing struct {
+	// texts are the longest first, so that none is taken out in parts
+	texts []string
+	// said is all of them in lower case
+	said string
+	// written finds the texts of an ordinary length however they are written: in another case, with other spaces,
+	// escaped
+	written *mask.Mask
+}
+
+// maxWritten is how long a text is that is looked for as it may be written, and maxSearched, in bytes, what it is
+// looked for in: the search takes the product of both.
+const (
+	maxWritten  = 256
+	maxSearched = 4096
+)
 
 // minRepeated is how long a text is before it is looked for inside other words too, in characters: a shorter
 // one is part of unrelated words, and looked for as a word of its own.
@@ -247,21 +266,27 @@ func newWriting(req *hook.Request) writing {
 	slots, _ := apiformat.RequestSlots(req.CallType, req.Body)
 	var w writing
 	for _, text := range slices.Concat(req.Block.Texts, apiformat.Texts(slots)) {
-		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w, text) {
-			w = append(w, text)
+		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w.texts, text) {
+			w.texts = append(w.texts, text)
 		}
 	}
-	// the longest first, so that none is taken out in parts
-	slices.SortStableFunc(w, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	slices.SortStableFunc(w.texts, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	w.said = strings.ToLower(strings.Join(w.texts, "\n"))
+	w.written = mask.New(slices.DeleteFunc(slices.Clone(w.texts), func(text string) bool {
+		return !long(text) || utf8.RuneCountInString(text) > maxWritten
+	}))
 	return w
 }
 
 // withheld is s, or Blocked when it is one of the texts or holds one. A name that a text mentions is no copy
 // of it.
 func (w writing) withheld(s string) string {
+	if len(s) > maxSearched || w.written.ID(s) != s {
+		return Blocked
+	}
 	trimmed := strings.TrimSpace(s)
-	for _, text := range w {
-		if trimmed == text || long(text) && strings.Contains(s, text) {
+	for _, text := range w.texts {
+		if strings.EqualFold(trimmed, text) || long(text) && strings.Contains(s, text) {
 			return Blocked
 		}
 	}
@@ -275,12 +300,15 @@ const taken = "\x00"
 // it, as a number, a password or an account is, out of a longer one.
 func (w writing) without(s string) string {
 	s = strings.ReplaceAll(s, taken, "")
-	for _, text := range w {
+	for _, text := range w.texts {
 		if long(text) {
 			s = strings.ReplaceAll(s, text, taken)
 		} else {
 			s = replaceWord(s, text)
 		}
+	}
+	if len(s) <= maxSearched {
+		s = w.written.ID(s)
 	}
 	return strings.ReplaceAll(w.withoutCodes(s), taken, Blocked)
 }
@@ -352,7 +380,7 @@ func (w writing) withoutCodes(s string) string {
 		}
 		word := s[:end]
 		if strings.ContainsFunc(word, unicode.IsDigit) && utf8.RuneCountInString(word) >= minCode &&
-			slices.ContainsFunc(w, func(text string) bool { return strings.Contains(text, word) }) {
+			strings.Contains(w.said, strings.ToLower(word)) {
 			word = taken
 		}
 		out.WriteString(word)
@@ -397,11 +425,26 @@ func applied(req *hook.Request, names []string) []string {
 func (w writing) header(h http.Header) http.Header {
 	out := http.Header{}
 	for name, values := range h {
+		logged := w.headerName(name)
 		for _, v := range values {
-			out[name] = append(out[name], w.headerValue(name, v))
+			out[logged] = append(out[logged], w.headerValue(name, v))
 		}
 	}
 	return out
+}
+
+// headerName is the name of a header as a log holds it: Blocked when the client made it of a word of its texts.
+func (w writing) headerName(name string) string {
+	lower := strings.ToLower(name)
+	if plainHeaders[lower] || strings.HasPrefix(lower, "x-stainless-") {
+		return name
+	}
+	for word := range strings.FieldsFuncSeq(lower, func(r rune) bool { return kindOf(r) == otherRune }) {
+		if utf8.RuneCountInString(word) >= minCode && strings.Contains(w.said, word) {
+			return Blocked
+		}
+	}
+	return name
 }
 
 // requesterMetadata is what the proxy wrote of the requester metadata: the request's headers and the
@@ -417,7 +460,7 @@ func (w writing) requesterMetadata(callType hook.CallType, metadata map[string]a
 		logged := map[string]any{}
 		for name, v := range headers {
 			if s, ok := v.(string); ok {
-				logged[name] = w.headerValue(name, s)
+				logged[w.headerName(name)] = w.headerValue(name, s)
 			}
 		}
 		out["headers"], out["used_client_oauth_token"] = logged, used

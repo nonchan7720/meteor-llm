@@ -72,9 +72,13 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 	var unscannable []string
 	var documents, images []types.GuardrailContentBlock
 	for _, a := range inputs.Attachments {
-		switch {
-		case a.Text != "":
+		if a.Text != "" {
 			documents = append(documents, textBlock(a.Text))
+		}
+		switch {
+		case a.Unscannable:
+			unscannable = append(unscannable, a.Label)
+		case a.Text != "":
 		case a.Image != "":
 			block, why := imageBlock(a.Label, a.Image)
 			if why != "" {
