@@ -211,6 +211,27 @@ func TestOwnResponse(t *testing.T) {
 	}
 }
 
+// A provider that has no such response is no less healthy: the deployment takes the next calls.
+func TestMissingResponseIsNoFailureOfTheDeployment(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	id := e.made(t, aliceKey)
+	made := e.gw.reply
+	for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems} {
+		e.gw.reply = reply(404, "application/json", `{"error":{"message":"Response with id 'resp_up' not found.","type":"invalid_request_error"}}`)
+		for range 5 {
+			_, err := e.op(aliceKey, ct, id)
+			if se, ok := errors.AsType[*hook.ServiceError](err); !ok || se.StatusCode != http.StatusNotFound {
+				t.Fatalf("%s: %v", ct, err)
+			}
+		}
+		e.gw.reply = made
+		if w, err := e.as(aliceKey, `{"model":"gpt","input":"x"}`); err != nil || w.Header().Get("x-litellm-model-id") != "gpt-dep" {
+			t.Errorf("after %s: %v, served by %q", ct, err, w.Header().Get("x-litellm-model-id"))
+		}
+	}
+}
+
 // A deletion addressed by an id that is not encrypted is answered with the provider's.
 func TestDeletedID(t *testing.T) {
 	t.Parallel()
