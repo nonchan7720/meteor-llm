@@ -36,7 +36,8 @@ const dropHint = "To drop unsupported params set `litellm.drop_params = True`"
 // Map is the request body with the parameters the deployment d is sent; body holds no null field
 // (nativeparams.Responses), and is not changed.
 func Map(body map[string]any, d llm.Deployment, o Options) (map[string]any, error) {
-	r := &request{params: maps.Clone(body), model: strings.TrimPrefix(d.UpstreamModel, "responses/"), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams}
+	r := &request{params: maps.Clone(body), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams}
+	r.model = strings.TrimPrefix(r.caps.Aliased(string(d.Provider), d.UpstreamModel), "responses/")
 	r.levels, _ = cost.EffortLevels(d.Info["reasoning_effort_levels"])
 	if r.levels != nil {
 		r.roundEffort(roundsDown(d))
@@ -81,14 +82,15 @@ func (r *request) azureReasons() bool {
 // its o-series mapping takes the temperature out; nothing takes context_management out, so it is sent
 // all the same, for Azure to answer.
 func (r *request) checkAzure(reasons bool) error {
-	unsupported := map[string]any{}
-	names := []string{"context_management"}
-	if reasons {
-		names = append(names, "temperature")
+	// in the order of litellm.responses()'s arguments
+	names := []string{"temperature", "context_management"}
+	if !reasons {
+		names = names[1:]
 	}
+	var unsupported []string
 	for _, k := range names {
 		if v, ok := r.params[k]; ok {
-			unsupported[k] = v
+			unsupported = append(unsupported, pytext.Repr(k)+": "+pytext.Repr(v))
 		}
 	}
 	if len(unsupported) == 0 {
@@ -100,7 +102,7 @@ func (r *request) checkAzure(reasons bool) error {
 		}
 		return nil
 	}
-	return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: " + pytext.Repr(unsupported) + ", for model=" + r.model +
+	return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: {" + strings.Join(unsupported, ", ") + "}, for model=" + r.model +
 		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n")
 }
 

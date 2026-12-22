@@ -63,7 +63,10 @@ def reasoning(key, row):
         return {"supports_reasoning": True}
     if row.get("litellm_provider") not in REASONING_PROVIDERS:
         return {}
-    return {k: v for k, v in row.items() if k in REASONING_FIELDS}
+    fields = {k: v for k, v in row.items() if k in REASONING_FIELDS}
+    # an alias shares the row of the model it stands for, which the map as published names in alias_of
+    names = getattr(row, "names", ())
+    return fields | {"alias_of": names[0]} if names and names[0] != key else fields
 
 
 def kept(key):

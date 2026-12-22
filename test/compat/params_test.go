@@ -66,9 +66,8 @@ func TestLiteLLMParams(t *testing.T) {
 		// fields of other APIs, and those the Responses API has that LiteLLM does not name
 		responses("responses/other-fields", "gpt-native", `"conversation":"conv_1","max_tokens":100,"stop":["x"],"n":1`, jsonReply(openAIText)),
 		responses("responses/extra-body", "gpt-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(openAIText)),
-		// a chat reasoning_effort is the reasoning of a request without one (on Azure: LiteLLM's router puts
-		// gpt-native's model in the cost map without supports_reasoning, so it refuses an effort there,
-		// which meteor-llm does not: OpenAIResponsesAPIConfig.supports_reasoning_param)
+		// a chat reasoning_effort is the reasoning of a request without one (on Azure: gpt-native's model is
+		// not known to reason, so an effort is refused there, see TestResponsesParams)
 		responses("responses/reasoning-effort", "gpt-azure", `"reasoning_effort":"low"`, jsonReply(openAIText)),
 		responses("responses/reasoning-effort-stream", "gpt-azure", `"stream":true,"reasoning":null,"reasoning_effort":"low"`, streamReply(openAIStream)),
 		responses("responses/reasoning-effort-object", "gpt-azure", `"reasoning_effort":{"effort":"low","summary":"auto"}`, jsonReply(openAIText)),
@@ -140,5 +139,72 @@ func TestLiteLLMParams(t *testing.T) {
 		chat("chat/openai-null", "gpt-mini-chat", `"temperature":null,"top_p":0.5,"unknown_field":null`, jsonReply(openAIChatText)),
 		chat("chat/openai-metadata", "gpt-mini-chat", clientMetadata, jsonReply(openAIChatText)),
 		translated(chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText))),
+	})
+}
+
+// TestResponsesParams: the parameters of a Responses call are those LiteLLM's
+// map_openai_params_for_deployment (llms/openai/responses/transformation.py) sends the deployment's
+// model, sent and logged, and what the model does not take is refused, or dropped under drop_params.
+// Package responsesparams has every model's cases; these are one a rule, through the proxy.
+func TestResponsesParams(t *testing.T) {
+	pr := mainPair(t)
+	body := func(model, fields string) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: `{"model":"` + model + `","input":"Say hello",` + fields + `}`}
+	}
+	sent := func(name, model, fields string) compatCase {
+		return compatCase{name: name, logs: 1, replies: []reply{jsonReply(openAIText)}, req: body(model, fields)}
+	}
+	refused := func(name, model, fields string) compatCase {
+		return compatCase{name: name, logs: 1, req: body(model, fields)}
+	}
+	messages := func(name, model, fields string, replies ...reply) compatCase {
+		return compatCase{name: name, logs: 0, drain: map[string]int{"litellm": 1, "meteor-llm": 1}, replies: replies,
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"` + model + `","max_tokens":2048,"messages":[{"role":"user","content":"Say hello"}],` + fields + `}`}}
+	}
+	const drop = `,"drop_params":true`
+	pr.runCases(t, []compatCase{
+		// an effort, on a model not known to reason
+		refused("effort/refused", "gpt-native", `"reasoning":{"effort":"low"}`),
+		refused("effort/refused-stream", "gpt-native", `"stream":true,"reasoning":{"effort":"low"}`),
+		refused("effort/refused-chat-param", "gpt-native", `"reasoning_effort":"low"`),
+		sent("effort/dropped", "gpt-native", `"reasoning":{"effort":"low","summary":"auto"},"temperature":0.2`+drop),
+		sent("effort/none-given", "gpt-native", `"reasoning":{"effort":null,"summary":"auto"}`),
+		refused("effort/not-in-extra-body", "gpt-native", `"reasoning":{"effort":"low"},"extra_body":{"reasoning":{"effort":"high"}}`),
+		{name: "effort/dropped-stream", logs: 1, replies: []reply{streamReply(openAIStream)},
+			req: body("gpt-native", `"stream":true,"reasoning":{"effort":"low"}`+drop)},
+		// the levels a deployment declares
+		sent("levels/declared", "gpt-levels", `"reasoning":{"effort":"low"}`),
+		sent("levels/rounded", "gpt-levels", `"reasoning":{"effort":"medium","summary":"auto"}`),
+		sent("levels/default", "gpt-levels", `"reasoning":{"effort":"default"}`),
+		sent("levels/none", "gpt-levels", `"reasoning":{"effort":"none"}`),
+		sent("levels/none-dropped", "gpt-levels", `"reasoning":{"effort":"none"}`+drop),
+		// the GPT-5 models: the levels their row turns off, temperature and top_p while they reason
+		sent("gpt-5/effort", "gpt-5", `"reasoning":{"effort":"minimal"},"temperature":1`),
+		refused("gpt-5/effort-refused", "gpt-5", `"reasoning":{"effort":"xhigh"}`),
+		sent("gpt-5/effort-dropped", "gpt-5", `"reasoning":{"effort":"xhigh","summary":"auto"}`+drop),
+		refused("gpt-5/temperature", "gpt-5", `"temperature":0.2`),
+		refused("gpt-5/top-p", "gpt-5", `"top_p":0.9`),
+		sent("gpt-5/sampling-dropped", "gpt-5", `"temperature":0.2,"top_p":0.9`+drop),
+		sent("gpt-5/sampling-not-reasoning", "gpt-51", `"temperature":0.2,"top_p":0.9`),
+		refused("gpt-5/sampling-reasoning", "gpt-51", `"temperature":0.2,"reasoning":{"effort":"low"}`),
+		// the o-series
+		sent("o-series/temperature", "gpt-o3", `"temperature":0.2,"reasoning":{"effort":"low"}`),
+		sent("o-series/temperature-dropped", "gpt-o3", `"temperature":0.2`+drop),
+		// the least max_output_tokens OpenAI takes
+		sent("max-output-tokens/raised", "gpt-native", `"max_output_tokens":5`),
+		sent("max-output-tokens/zero", "gpt-native", `"max_output_tokens":0`),
+		sent("max-output-tokens/extra-body", "gpt-native", `"max_output_tokens":5,"extra_body":{"max_output_tokens":6}`),
+		sent("stream-options", "gpt-native", `"stream_options":{"include_usage":true,"include_obfuscation":false}`),
+		// Azure's, which has the o-series refuse a temperature
+		refused("azure/gpt-5-temperature", "gpt-azure-5", `"temperature":0.2`),
+		sent("azure/gpt-5-dropped", "gpt-azure-5", `"temperature":0.2,"reasoning":{"effort":"none"},"max_output_tokens":5`+drop),
+		refused("azure/o-series-temperature", "gpt-azure-o3", `"temperature":0.2`),
+		sent("azure/o-series-temperature-dropped", "gpt-azure-o3", `"temperature":0.2,"max_output_tokens":5`+drop),
+		// the Messages API translated to the Responses API
+		messages("messages/refused", "gpt-5", `"temperature":0.2`),
+		messages("messages/dropped", "gpt-5", `"temperature":0.2`+drop, jsonReply(openAIText)),
+		messages("messages/thinking", "gpt-native", `"thinking":{"type":"enabled","budget_tokens":1024}`),
+		messages("messages/thinking-dropped", "gpt-native", `"thinking":{"type":"enabled","budget_tokens":1024}`+drop, jsonReply(openAIText)),
+		messages("messages/thinking-rounded", "gpt-levels", `"thinking":{"type":"enabled","budget_tokens":1024}`, jsonReply(openAIText)),
 	})
 }

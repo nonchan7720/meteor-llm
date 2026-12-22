@@ -423,6 +423,43 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       azure_ad_token: ey-upstream-azure
       extra_headers:
         x-team: compat
+  # models whose reasoning effort, temperature and top_p LiteLLM maps for the Responses API, by its cost
+  # map or by the deployment's model_info
+  - model_name: gpt-5
+    litellm_params:
+      model: openai/gpt-5
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-51
+    litellm_params:
+      model: openai/gpt-5.1
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-o3
+    litellm_params:
+      model: openai/o3
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-levels
+    litellm_params:
+      model: openai/gpt-levels-up
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      supports_reasoning: true
+      reasoning_effort_levels: [low, high]
+  - model_name: gpt-azure-5
+    litellm_params:
+      model: azure/gpt-5
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+  - model_name: gpt-azure-o3
+    litellm_params:
+      model: azure/o3
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
   # TypeSafe's System One (Jev): each group that fails a call has its own, as a cooldown outlives the case
   - model_name: jev
     litellm_params:

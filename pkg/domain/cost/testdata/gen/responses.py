@@ -14,6 +14,7 @@ import multiprocessing
 
 import litellm
 from litellm import Router
+from litellm.litellm_core_utils.get_llm_provider_logic import is_non_openai_azure_model
 from litellm.responses import main as responses
 
 litellm.suppress_debug_info = True
@@ -41,10 +42,12 @@ def deployment(model, **model_info):
 
 
 def catalog(provider):
+    """The provider's models the map has. LiteLLM sends azure/<a Cohere or Mistral model> to OpenAI's API instead."""
     return [
         deployment(key if key.startswith(provider + "/") else f"{provider}/{key}")
         for key, row in sorted(litellm.model_cost.items())
         if isinstance(row, dict) and row.get("litellm_provider") == provider
+        and not (provider == "azure" and is_non_openai_azure_model(key))
     ]
 
 
@@ -56,7 +59,7 @@ NAMES = (
     "org/o3 org/gpt-4o openai/gpt-5.1 responses/gpt-5.1 responses/corp-model ft:gpt-5:org::id ft:gpt-5.1:org::id "
     "ft:gpt-4o-2024-08-06:org::id ft:gpt-4o:gpt-5-org::id ft:o4-mini-2025-04-16:org::id gpt-35-turbo gpt-41 ada "
     "claude-sonnet-5 claude-opus-9 claude-3-haiku-20240307 gemini-2.5-pro google/gemini-2.5-pro google/gemini-9-pro "
-    "us.anthropic.claude-opus-5 us.anthropic.claude-opus-99 jev-latest grok-4 command-a-reasoning-08-2025"
+    "us.anthropic.claude-opus-5 us.anthropic.claude-opus-99 jev-latest grok-4"
 ).split()
 AZURE_NAMES = "gpt5_series/corp gpt5_series/gpt-5.1 o_series/corp o_series/gpt-5 azure_ai/gpt-5.1 azure_ai/o3".split()
 

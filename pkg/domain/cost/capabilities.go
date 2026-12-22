@@ -44,6 +44,7 @@ type generalization struct {
 
 const (
 	generalizations = "fallback_generalizations"
+	aliasField      = "alias_of"
 	providerField   = "litellm_provider"
 	reasoningField  = "supports_reasoning"
 	levelsField     = "reasoning_effort_levels"
@@ -79,11 +80,11 @@ func (m *Map) Capabilities(deployments []Registration) *Capabilities {
 		c.fold(k)
 	}
 	for _, d := range deployments {
+		if d.ID != "" {
+			c.register(d.ID, d.Info)
+		}
 		if d.Provider != "openai" && d.Provider != "azure" {
 			continue
-		}
-		if d.ID != "" {
-			c.register(d.ID, d.Provider, d.Info)
 		}
 		key := d.Provider + "/" + d.Model
 		shared := map[string]any{}
@@ -97,7 +98,7 @@ func (m *Map) Capabilities(deployments []Registration) *Capabilities {
 			keys = append(keys, strings.ReplaceAll(key, "responses/", ""))
 		}
 		for _, k := range keys {
-			c.register(k, "", c.withMode(k, shared, d.Info[modeField]))
+			c.register(k, c.withMode(k, shared, d.Info[modeField]))
 		}
 	}
 	return c
@@ -142,7 +143,7 @@ func (c *Capabilities) withMode(key string, shared map[string]any, mode any) map
 	if !ok || routableMode(s) {
 		return shared
 	}
-	if landing, base := c.landing(key, "", shared); c.rows[landing][modeField] == "responses" || base[modeField] == "responses" {
+	if landing, base := c.landing(key, shared); c.rows[landing][modeField] == "responses" || base[modeField] == "responses" {
 		return shared
 	}
 	out := maps.Clone(shared)
@@ -151,8 +152,8 @@ func (c *Capabilities) withMode(key string, shared map[string]any, mode any) map
 }
 
 // register lays fields over the row key resolves to, as register_model does.
-func (c *Capabilities) register(key, provider string, fields map[string]any) {
-	landing, base := c.landing(key, provider, fields)
+func (c *Capabilities) register(key string, fields map[string]any) {
+	landing, base := c.landing(key, fields)
 	row := maps.Clone(c.rows[landing])
 	if row == nil {
 		row = map[string]any{}
@@ -170,8 +171,8 @@ func (c *Capabilities) register(key, provider string, fields map[string]any) {
 // landing is the key of the row a registration of key is written to, and the fields it starts from
 // (registration_base): the row key resolves to, else one of its own, made of the rules' fields and of
 // the row its name ends in (_fallback_registration).
-func (c *Capabilities) landing(key, provider string, fields map[string]any) (string, map[string]any) {
-	if found, info, ruled := c.info(key, provider); info != nil && !ruled {
+func (c *Capabilities) landing(key string, fields map[string]any) (string, map[string]any) {
+	if found, info, ruled := c.info(key, ""); info != nil && !ruled {
 		return found, info
 	}
 	out := map[string]any{}
@@ -209,13 +210,30 @@ func (c *Capabilities) landing(key, provider string, fields map[string]any) (str
 	return key, out
 }
 
-// key is the key of the row named name, whatever its case (get_model_cost_key).
+// key is the key of the row named name, whatever its case (get_model_cost_key); an alias's is that of
+// the model it stands for, whose row it shares.
 func (c *Capabilities) key(name string) (string, bool) {
-	if _, ok := c.rows[name]; ok {
-		return name, true
+	if _, ok := c.rows[name]; !ok {
+		if name, ok = c.folded[strings.ToLower(name)]; !ok {
+			return "", false
+		}
 	}
-	k, ok := c.folded[strings.ToLower(name)]
-	return k, ok
+	if target, ok := c.catalog[name][aliasField].(string); ok && c.rows[target] != nil {
+		return target, true
+	}
+	return name, true
+}
+
+// Aliased is the model of the provider that one of the map's aliases stands for (gpt-sol-latest), which
+// LiteLLM calls in its place (resolve_model_latest_alias); any other model is itself.
+func (c *Capabilities) Aliased(provider, model string) string {
+	for _, key := range []string{provider + "/" + model, model} {
+		row := c.catalog[key]
+		if target, ok := row[aliasField].(string); ok && (key != model || row[providerField] == provider) {
+			return strings.TrimPrefix(target, provider+"/")
+		}
+	}
+	return model
 }
 
 // info is the row of a provider's model and its key, with the fields the rules fill it with, or what
@@ -247,7 +265,12 @@ func (c *Capabilities) info(model, provider string) (key string, info map[string
 		}
 		known = true
 		if row := c.rows[k]; providerMatches(row, provider) {
-			return k, c.filled(k, row), false
+			info := c.filled(k, row)
+			if info[providerField] == nil && provider != "" {
+				info = maps.Clone(info)
+				info[providerField] = provider
+			}
+			return k, info, false
 		}
 	}
 	if known {

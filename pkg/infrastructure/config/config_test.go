@@ -273,13 +273,15 @@ func TestDeployment(t *testing.T) {
 }
 
 // A deployment's base_model (model_info's, else litellm_params') and model_info's
-// supports_assistant_prefill say what model it serves, as LiteLLM reads them.
+// supports_assistant_prefill say what model it serves, as LiteLLM reads them; the whole model_info, and
+// the settings' reasoning_effort_rounding, what its model takes.
 func TestDeploymentModelInfo(t *testing.T) {
 	t.Parallel()
 	cfg, err := config.Parse([]byte(`model_list:
   - {model_name: a, litellm_params: {model: openai/x, api_key: k, base_model: claude-p}, model_info: {base_model: claude-i, supports_assistant_prefill: false}}
   - {model_name: b, litellm_params: {model: openai/y, api_key: k, base_model: claude-p}}
   - {model_name: c, litellm_params: {model: openai/z, api_key: k}}
+litellm_settings: {reasoning_effort_rounding: down}
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -291,6 +293,9 @@ func TestDeploymentModelInfo(t *testing.T) {
 	if ds[0].BaseModel != "claude-i" || ds[0].AssistantPrefill == nil || *ds[0].AssistantPrefill ||
 		ds[1].BaseModel != "claude-p" || ds[1].AssistantPrefill != nil || ds[2].BaseModel != "" {
 		t.Errorf("deployments %+v", ds)
+	}
+	if ds[0].Info["base_model"] != "claude-i" || ds[0].Info["supports_assistant_prefill"] != false || ds[0].EffortRounding != "down" || len(ds[2].Info) != 0 {
+		t.Errorf("model_info %v, rounding %q", ds[0].Info, ds[0].EffortRounding)
 	}
 	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
 		t.Errorf("unsupported keys: %v", keys)
