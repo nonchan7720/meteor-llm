@@ -105,6 +105,11 @@ type Catalog struct {
 	builtin map[string]map[string]any
 	// lower is the key of each lower-cased key, as the map finds a key in any case
 	lower map[string]string
+	// client asks the providers' servers get_model_info asks (nil for none to reach), as settings
+	// say; cache keeps the lookups' answers
+	client   ServerClient
+	settings ServerSettings
+	cache    *lookupCache
 }
 
 var (
@@ -165,7 +170,8 @@ func parseCatalog(data []byte) (*Catalog, error) {
 		}
 		t.capability = append(t.capability, capabilityRule{pattern: re, info: r.ModelInfo, fillFor: set(r.FillMissingForProviders)})
 	}
-	c := &Catalog{t: t, rows: make(map[string]map[string]any, len(d.Rows)), lower: map[string]string{}}
+	c := &Catalog{t: t, rows: make(map[string]map[string]any, len(d.Rows)), lower: map[string]string{},
+		settings: ServerSettings{CacheSize: DefaultCacheSize}, cache: newLookupCache(DefaultCacheSize)}
 	for key, row := range d.Rows {
 		fields := map[string]any{}
 		for i, f := range rowFields {
@@ -525,18 +531,16 @@ var authenticatingProviders = map[string]bool{"github_copilot": true, "chatgpt":
 // model it has not mapped). It looks the model up as get_model_info does with no provider given:
 // under each name get_potential_model_names makes of it (with and without its provider, its
 // region, route, date or fine-tune suffix), in the map's case or any, for a row of the provider it
-// infers; else by the fallback generalization rules.
-//
-// Not ported: the providers LiteLLM asks for a model's info at the time (lemonade's server for any
-// lemonade/ model, ollama's for an ollama/ or ollama_chat/ model the map does not have), which
-// answer what the map says here.
+// infers; else by the fallback generalization rules. A model of lemonade, and one of ollama or
+// ollama_chat the map does not have, is what the provider's server says of it (serverLookup).
+// What a lookup answered is kept, as _cached_get_model_info keeps it (lookupCache).
 func (c *Catalog) Lookup(model string) (ModelInfo, bool) {
-	return c.lookup(model, false)
+	return c.cachedLookup(model, listedJSONDepth)
 }
 
 // lookup is _look_up_model_info; catalogOnly skips the providers' own lookups, as the cost map
-// registration's does.
-func (c *Catalog) lookup(model string, catalogOnly bool) (ModelInfo, bool) {
+// registration's does. maxDepth is how deeply a server's answer may nest (pyLoads).
+func (c *Catalog) lookup(model string, catalogOnly bool, maxDepth int) (ModelInfo, lookupOutcome) {
 	if m, ok := c.t.azureLLMs[model]; ok {
 		model = m
 	}
@@ -546,8 +550,13 @@ func (c *Catalog) lookup(model string, catalogOnly bool) (ModelInfo, bool) {
 	}
 	names := c.potentialNames(model, declared)
 	provider := names.provider
+	if !catalogOnly && c.t.providerEnum[provider] {
+		if info, outcome, ok := c.serverLookup(model, provider, maxDepth); ok {
+			return info, outcome
+		}
+	}
 	if !catalogOnly && provider == "huggingface" {
-		return ModelInfo{Key: model, Mode: "chat", Provider: "huggingface"}, true
+		return ModelInfo{Key: model, Mode: "chat", Provider: "huggingface"}, lookupFound
 	}
 	order := names.lookupOrder(model)
 	key, row := "", map[string]any(nil)
@@ -572,7 +581,7 @@ func (c *Catalog) lookup(model string, catalogOnly bool) (ModelInfo, bool) {
 	} else {
 		key, row = c.generalization(order, provider)
 		if row == nil {
-			return ModelInfo{}, false
+			return ModelInfo{}, lookupMissing
 		}
 	}
 	info := ModelInfo{Key: key, Mode: row[fieldMode], MaxInputTokens: row[fieldMaxInput], MaxOutputTokens: row[fieldMaxOutput]}
@@ -581,7 +590,7 @@ func (c *Catalog) lookup(model string, catalogOnly bool) (ModelInfo, bool) {
 	} else {
 		info.Provider = provider
 	}
-	return info, true
+	return info, lookupFound
 }
 
 // mappedFillMissing is mapped_model_fill_missing.
