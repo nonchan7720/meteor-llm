@@ -1057,8 +1057,8 @@ func testJSONModeContents(t *testing.T, schema string, fragments ...string) []st
 	t.Helper()
 	chunks := testParse(t, testParserContext(t, schema), testJSONToolEvents(t, fragments...)...)
 	for _, c := range chunks {
-		if c.toolCall != nil {
-			t.Errorf("tool call %+v", c.toolCall)
+		if len(c.toolCalls) > 0 {
+			t.Errorf("tool call %+v", c.toolCalls)
 		}
 	}
 	if last := chunks[len(chunks)-1]; last.finishReason != "stop" {
@@ -1186,8 +1186,8 @@ func TestResponsesBridgeStreamJSONProseBeforeTheTool(t *testing.T) {
 	testEqualJSON(t, testDecode(t, strings.Join(testContents(chunks), "")), p)
 	var reasoning strings.Builder
 	for _, c := range chunks {
-		if c.toolCall != nil {
-			t.Errorf("tool call %+v", c.toolCall)
+		if len(c.toolCalls) > 0 {
+			t.Errorf("tool call %+v", c.toolCalls)
 		}
 		if c.reasoningContent != nil {
 			reasoning.WriteString(*c.reasoningContent)
@@ -1217,7 +1217,7 @@ func TestResponsesBridgeStreamJSONProseAheadOfACallerTool(t *testing.T) {
 	)...)
 	toolAt := -1
 	for i, c := range chunks {
-		if c.toolCall != nil {
+		if len(c.toolCalls) > 0 {
 			toolAt = i
 			break
 		}
@@ -1228,8 +1228,8 @@ func TestResponsesBridgeStreamJSONProseAheadOfACallerTool(t *testing.T) {
 	if got := strings.Join(testContents(chunks[:toolAt+1]), ""); got != "**Working it out:** the count is **120**" {
 		t.Errorf("text before the tool = %q", got)
 	}
-	if chunks[toolAt].toolCall.name != "get_weather" {
-		t.Errorf("tool = %+v", chunks[toolAt].toolCall)
+	if chunks[toolAt].toolCalls[0].name != "get_weather" {
+		t.Errorf("tool = %+v", chunks[toolAt].toolCalls[0])
 	}
 }
 
@@ -1271,11 +1271,11 @@ func TestResponsesBridgeStreamJSONAnswerBesideAClientTool(t *testing.T) {
 	)...)
 	var arguments strings.Builder
 	for _, c := range chunks {
-		if c.toolCall != nil {
-			if c.toolCall.index != 0 {
-				t.Errorf("tool call index %d", c.toolCall.index)
+		if len(c.toolCalls) > 0 {
+			if c.toolCalls[0].index != 0 {
+				t.Errorf("tool call index %d", c.toolCalls[0].index)
 			}
-			arguments.WriteString(c.toolCall.arguments)
+			arguments.WriteString(c.toolCalls[0].arguments)
 		}
 	}
 	if got := strings.Join(testContents(chunks), ""); got != a {

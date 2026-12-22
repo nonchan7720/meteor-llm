@@ -93,6 +93,7 @@ func TestManagerHidesCredentialsFromCallbacks(t *testing.T) {
 		"X-Mcp-Auth":     {"mcp-token"},
 		"Cookie":         {"session=1"},
 		"X-Pass-Api-Key": {"passed-key"},
+		"X-Auth-Token":   {"auth-token"},
 		"Traceparent":    {"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
 		"X-Custom":       {"a", "b"},
 	}
@@ -104,6 +105,7 @@ func TestManagerHidesCredentialsFromCallbacks(t *testing.T) {
 	want := http.Header{
 		"Cookie":         {"***REDACTED***"},
 		"X-Pass-Api-Key": {"***REDACTED***"},
+		"X-Auth-Token":   {"***REDACTED***"},
 		"Traceparent":    {"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
 		"X-Custom":       {"a", "b"},
 	}

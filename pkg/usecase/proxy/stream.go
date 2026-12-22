@@ -15,7 +15,7 @@ import (
 func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
+		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
@@ -86,6 +86,18 @@ func (t *streamTranslation) fail(status int, message string) {
 		_ = f.Fail(t.emit, status, message)
 	}
 }
+
+// chatCompletion is the chat response the translation assembled, if it is a bridge to Chat
+// Completions that keeps it (nil otherwise).
+func (t *streamTranslation) chatCompletion() map[string]any {
+	if cc, ok := t.stream.(chatCompleter); ok {
+		return cc.ChatCompletion()
+	}
+	return nil
+}
+
+// chatCompleter is a translation that keeps the chat response it assembled.
+type chatCompleter interface{ ChatCompletion() map[string]any }
 
 // answeredModeler is a translation that keeps the model the provider's stream named.
 type answeredModeler interface{ AnsweredModel() string }

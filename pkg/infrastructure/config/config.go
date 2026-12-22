@@ -58,6 +58,8 @@ const envPrefix = "os.environ/"
 type Config struct {
 	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
 	costMap *cost.Map
+	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
+	permitUnsafeMasterKey bool
 
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
@@ -139,6 +141,10 @@ type ModelParams struct {
 	MaxParallelRequests any `yaml:"max_parallel_requests"`
 	// LocalJev are the settings of a localjev/<model group> deployment (meteor-llm's own).
 	LocalJev *LocalJevParams `yaml:"localjev"`
+	// ComplexityRouterConfig and ComplexityRouterDefaultModel set up an
+	// auto_router/complexity_router deployment (LiteLLM's complexity router).
+	ComplexityRouterConfig       map[string]any `yaml:"complexity_router_config"`
+	ComplexityRouterDefaultModel string         `yaml:"complexity_router_default_model"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use.
 	Unsupported map[string]any `yaml:",inline"`
 }
@@ -278,8 +284,11 @@ type GeneralSettings struct {
 	// CacheHitCostRatio is the part of a call's price a response cache hit is charged: 0 (LiteLLM's)
 	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
 	// either way. meteor-llm's own setting.
-	CacheHitCostRatio Number         `yaml:"cache_hit_cost_ratio"`
-	Unsupported       map[string]any `yaml:",inline"`
+	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
+	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
+	// reads it as it is written).
+	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
+	Unsupported           map[string]any `yaml:",inline"`
 }
 
 // CostQueue types.
@@ -528,6 +537,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &root); err != nil {
 		return nil, err
 	}
+	permitUnsafe := permitsUnsafeMasterKey(&root)
 	if err := resolveEnv(&root); err != nil {
 		return nil, err
 	}
@@ -546,8 +556,8 @@ func Parse(b []byte) (*Config, error) {
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
-			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 && v != "" {
-				// set to something, but no key: refused rather than read as no master key
+			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 {
+				// set, but no key: refused rather than read as no master key
 				return nil, fmt.Errorf("%s is set but holds no key", EnvMasterKey)
 			}
 		}
@@ -563,6 +573,7 @@ func Parse(b []byte) (*Config, error) {
 		return nil, err
 	}
 	cfg.costMap = m
+	cfg.permitUnsafeMasterKey = permitUnsafe
 	return cfg, nil
 }
 
@@ -685,7 +696,7 @@ func (c *Config) validate() error {
 	}
 	if c.GeneralSettings.MasterKey != nil && len(c.GeneralSettings.MasterKey) == 0 {
 		// written but empty (an empty environment variable, ""): refused rather than read as no master key,
-		// which lets every caller in
+		// which the settings may permit to let every caller in
 		errs = append(errs, errors.New("general_settings.master_key is set but holds no key"))
 	}
 	for _, name := range accessSettings {
@@ -697,7 +708,8 @@ func (c *Config) validate() error {
 		errs = append(errs, q.validate(c.GeneralSettings.DatabaseURL)...)
 	}
 	if c.GeneralSettings.DatabaseURL != "" && len(c.GeneralSettings.MasterKey) == 0 {
-		// without a master key every caller is let in, so the virtual keys would check nothing
+		// without a master key nobody could manage the virtual keys, and where the settings let every
+		// caller in they would check nothing
 		errs = append(errs, fmt.Errorf("general_settings.database_url (or %s) needs a master_key (or %s)", EnvDatabaseURL, EnvMasterKey))
 	}
 	return errors.Join(errs...)
@@ -742,8 +754,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
-		if !ok || !slices.Contains(configuredProviders, p) {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model> and localjev/<model group> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+		if !ok || !slices.Contains(configuredProviders, p) || p == llm.ProviderAutoRouter && !strings.HasPrefix(model, "complexity_router") {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", i, m.ModelName, m.LiteLLMParams.Model))
 			continue
 		}
 		apiBase := m.LiteLLMParams.APIBase
@@ -793,6 +805,12 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
+		if p == llm.ProviderAutoRouter {
+			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			}
+		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
@@ -809,7 +827,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 }
 
 // configuredProviders are the providers a deployment's model may name.
-var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev}
+var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev,
+	llm.ProviderAutoRouter}
 
 // providerKey is the key a deployment of p authenticates with: the configured one, else the
 // provider's environment variable (an Azure deployment's AZURE_OPENAI_API_KEY, else AZURE_API_KEY,

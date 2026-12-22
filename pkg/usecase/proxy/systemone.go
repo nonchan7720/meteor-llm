@@ -152,7 +152,7 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 			SupportsVideoInput:   d.ModelInfo.SupportsVideoInput,
 		},
 		ExtraHeaders:  extra,
-		ClientHeaders: c.in.Header,
+		ClientHeaders: c.clientSystemOneHeaders(),
 		DropParams:    c.dropsParamsWith(params),
 	})
 	if err != nil {
@@ -347,4 +347,14 @@ func exceptionType(status int) string {
 		return "internal_server_error"
 	}
 	return "invalid_request_error"
+}
+
+// clientSystemOneHeaders are the client headers a System One call may forward (its danger-zone
+// headers): none for an auto router's classifier call, which LiteLLM makes with the deployment's
+// own headers alone, whatever the client sent.
+func (c *call) clientSystemOneHeaders() http.Header {
+	if c.classifies != nil {
+		return nil
+	}
+	return c.in.Header
 }

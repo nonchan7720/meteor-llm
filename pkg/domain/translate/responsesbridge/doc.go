@@ -36,7 +36,8 @@
 //     tool-call-id recovery (modify_params);
 //   - in the stream (NewResponsesStream): annotation (citation) events, the accumulation of event data
 //     that is not complete JSON until it parses (such data is an error here), encoded or affinity response ids, the usage billed for a client that disconnects,
-//     and the caller field of server tool calls.
+//     the caller field of server tool calls, and the provider_specific_fields (the thinking blocks of
+//     the chunks) of the completed response.
 //
 // Stream approximations: events keep the nulls LiteLLM leaves out on the wire, as the
 // non-streaming response does (response.failed has none); a stream that ends before a finish
