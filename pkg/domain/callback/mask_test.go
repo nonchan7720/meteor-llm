@@ -10,17 +10,19 @@ import (
 )
 
 // The parameters a tier gives its calls are logged as LiteLLM's mask_credentials_in_payload returned
-// them, but for the headers and the credentials of an endpoint's URL, which it leaves in.
+// them, but for a secret of less than 32 characters, the headers and the credentials of an endpoint's URL, which it leaves in.
 func TestNewPayloadMasksTierParams(t *testing.T) {
 	t.Parallel()
 	const (
 		params = `{"api_key":"sk-secret-value","aws_secret_access_key":"short","aws_region_name":"us-east-1",` +
 			`"extra_headers":{"Authorization":"Bearer secret","x-team":"a","X-Api-Key":"abcdefghi"},"keys":["abcdefghij",{"token":"abcdefghij","a":1}],` +
 			`"input_cost_per_token":"0.5","private-key":["abcdefghij",null,3],"timeout":7,"vertex_credentials":{"type":"service"},"api_key2":"x","token":"",` +
+			`"client_secret":"0123456789abcdef0123456789abcdef","headers":{"a":"Bearer 0123456789abcdef0123456789abcde","b":"Bearer 0123456789abcdef0123456789abcdef"},` +
 			`"api_base":"https://user:pass@host/v1"}`
-		masked = `{"api_key":"sk-s*******alue","aws_secret_access_key":"*****","aws_region_name":"us-east-1",` +
-			`"extra_headers":{"Authorization":"Bear*****cret","x-team":"*","X-Api-Key":"abcd*fghi"},"keys":["abcdefghij",{"token":"abcd**ghij","a":1}],` +
-			`"input_cost_per_token":"0.5","private-key":["abcd**ghij",null,3],"timeout":7,"vertex_credentials":{"type":"service"},"api_key2":"x","token":"",` +
+		masked = `{"api_key":"***************","aws_secret_access_key":"*****","aws_region_name":"us-east-1",` +
+			`"extra_headers":{"Authorization":"*************","x-team":"*","X-Api-Key":"*********"},"keys":["abcdefghij",{"token":"**********","a":1}],` +
+			`"input_cost_per_token":"0.5","private-key":["**********",null,3],"timeout":7,"vertex_credentials":{"type":"service"},"api_key2":"x","token":"",` +
+			`"client_secret":"0123************************cdef","headers":{"a":"**************************************","b":"Bear*******************************cdef"},` +
 			`"api_base":"https://REDACTED@host/v1"}`
 	)
 	var given, unchanged, want map[string]any
@@ -44,10 +46,10 @@ func TestNewPayloadMasksTierParams(t *testing.T) {
 // Neither an endpoint's credentials nor a parameter that is no provider's reach a log.
 func TestNewPayloadLogsNoCredentials(t *testing.T) {
 	t.Parallel()
-	p := callback.NewPayload(callback.PayloadInput{APIBase: "https://user:p@ss@host/v1?api-key=k&v=1",
+	p := callback.NewPayload(callback.PayloadInput{APIBase: "https://user:p@ss@host/v1?api-key=k&v=1&to%6ben=k=&w=1?token=k&deployment=production",
 		Request: &hook.Request{Body: map[string]any{"temperature": 0.5, "api_key": "k", "api_base": "b", "extra_headers": map[string]any{"a": "b"},
 			"aws_secret_access_key": "s", "client_secret": "s", "extra_body": map[string]any{"api_key": "k"}, "timeout": 1, "num_retries": 1}}})
-	if p.APIBase != "https://REDACTED@host/v1?api-key=REDACTED&v=1" {
+	if p.APIBase != "https://REDACTED@host/v1?api-key=REDACTED&v=1&to%6ben=REDACTED&w=REDACTED&deployment=production" {
 		t.Errorf("api_base %s", p.APIBase)
 	}
 	if want := map[string]any{"temperature": 0.5}; !reflect.DeepEqual(p.ModelParameters, want) {
