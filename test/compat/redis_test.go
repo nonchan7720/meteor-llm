@@ -486,6 +486,8 @@ func usageCases() []usageCase {
 		one("cut/messages-nova-ended-early", messages("router-count-nova", stream), nova(converseStream, 2)),
 		one("cut/messages-nova-no-usage", messages("router-count-nova", stream), nova(converseStream, 5)),
 		one("cut/responses-nova-no-usage", responses("router-count-nova", stream), nova(converseStream, 5)),
+		one("cut/responses-to-claude-ended-early", responses("router-count-claude", stream), cut(anthropicStream, 4, ": end")),
+		one("cut/responses-to-claude-not-continued", responses("router-count-claude", stream+fallback), cut(anthropicStream, 7, "compat:drop"), streamReply(openAIStreamBackup)),
 		one("cut/responses-to-claude-after-its-finish", responses("router-count-claude", stream), cut(anthropicStream, 7, "compat:drop")),
 		one("cut/messages-azure-after-its-finish", messages("router-count-azure", stream), cut(azureChatStream, 5, "compat:drop")),
 		one("cut/messages-azure-ended-early", messages("router-count-azure", stream), cut(azureChatStream, 3, ": end")),

@@ -164,7 +164,7 @@ type hop struct {
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
 	// cache keeps
 	frames []string
-	// chunked is whether the provider sent a chat chunk (or one of Converse's events) and metered
+	// chunked is whether the provider sent a chat chunk (or an event that makes one) and metered
 	// whether one had a usage; finished is whether its stream reached its end: a Responses stream's
 	// terminal event, a chat stream's finish reason
 	chunked, metered, finished bool
@@ -298,10 +298,11 @@ func (h *hop) raisedAfterFirst() bool {
 	return h.ct() == hook.CallTypeAnthropicMessages && h.deployment.Provider == llm.ProviderBedrock && h.events > 0
 }
 
-// continuable is whether the stream, cut after it sent text, may go on with a fallback.
+// continuable is whether the stream, cut after it sent text, may go on with a fallback: LiteLLM does
+// not see a chat stream fail whose connection broke once it gave its finish reason.
 func (h *hop) continuable(status int) bool {
 	return h.ct() == hook.CallTypeResponses && h.progress.Output() && h.progress.Text() != "" &&
-		!h.progress.ToolCall() && midstream.Continuable(status)
+		!h.progress.ToolCall() && !h.passedOn() && midstream.Continuable(status)
 }
 
 func statusOf(err error) int {
@@ -383,7 +384,10 @@ func (h *hop) follow(name string, data []byte) {
 		Choices *[]struct {
 			FinishReason *string `json:"finish_reason"`
 		} `json:"choices"`
-		Usage any `json:"usage"`
+		Usage   any `json:"usage"`
+		Message struct {
+			Usage any `json:"usage"`
+		} `json:"message"`
 		Delta struct {
 			StopReason *string `json:"stop_reason"`
 		} `json:"delta"`
@@ -404,6 +408,8 @@ func (h *hop) follow(name string, data []byte) {
 		}
 	case h.bridged() && ev.Type != "":
 		// Claude's events: its chat stream finishes with the stop reason
+		h.chunked = h.chunked || ev.Type == "content_block_delta"
+		h.metered = h.metered || ev.Usage != nil || ev.Message.Usage != nil
 		h.finished = h.finished || ev.Delta.StopReason != nil
 	case h.chat != nil:
 		// Converse's events, of which messageStart makes no chunk
