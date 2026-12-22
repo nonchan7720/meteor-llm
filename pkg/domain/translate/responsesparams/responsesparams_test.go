@@ -49,7 +49,7 @@ func TestMapAsLiteLLM(t *testing.T) {
 	}
 	var g golden
 	decode(t, data, &g)
-	for _, scenario := range g.Scenarios {
+	for n, scenario := range g.Scenarios {
 		deployments := make([]llm.Deployment, len(scenario))
 		registered := make([]cost.Registration, len(scenario))
 		for i, d := range scenario {
@@ -64,7 +64,7 @@ func TestMapAsLiteLLM(t *testing.T) {
 				probe, drop := g.Probes[j%len(g.Probes)], j >= len(g.Probes)
 				got, err := responsesparams.Map(nativeparams.Responses(probe, nil), deployments[i], responsesparams.Options{Capabilities: capabilities, DropParams: drop})
 				if diff := differs(t, probe, got, err, want, d.Model); diff != "" {
-					t.Errorf("%s %v, probe %v, drop_params %v: %s", d.Model, d.ModelInfo, probe, drop, diff)
+					t.Errorf("scenario %d, %s %v, probe %v, drop_params %v: %s", n, d.Model, d.ModelInfo, probe, drop, diff)
 				}
 			}
 		}
