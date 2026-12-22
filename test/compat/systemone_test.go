@@ -253,7 +253,7 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 		req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev-error",
 			`,"drop_params":true,"safety_identifier":"u","fallbacks":[{"model":"jev","drop_params":false}]`)},
 		replies: []reply{errorReply(http.StatusBadRequest, detail("invalid_request_error", "bad"), nil), jsonReply(jevAnswer)},
-		logs:    2,
+		logs:    1,
 	})
 	for name, body := range map[string]string{
 		"not-json": "not json", "no-confidence": jevAnswerNoConfidence, "bad-shape": jevAnswerBadShape,
