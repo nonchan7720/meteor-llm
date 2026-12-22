@@ -18,11 +18,18 @@ var anthropicToolNameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 // request body for the upstream model `model`. `stream` is left out: the caller
 // sets it for the upstream call.
 func ToAnthropicRequest(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error) {
+	request, _, err := ToAnthropicCall(body, model, opts)
+	return request, err
+}
+
+// ToAnthropicCall is ToAnthropicRequest with the parameters of the Chat Completions call the translation
+// goes through: those of litellm.completion, which LiteLLM logs.
+func ToAnthropicCall(body map[string]any, model string, opts translate.RequestOptions) (request, chat map[string]any, err error) {
 	built, err := buildRequest(body, model, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return built.body, nil
+	return built.body, built.chat, nil
 }
 
 // answeredRequest are the options a request that was answered is rebuilt with, to read its
@@ -33,6 +40,8 @@ var answeredRequest = translate.RequestOptions{DropParams: true}
 // builtRequest is the Anthropic request body with what the response conversion needs to know.
 type builtRequest struct {
 	body map[string]any
+	// chat are the parameters of the Chat Completions call it was built from
+	chat map[string]any
 	responseContext
 }
 
@@ -64,6 +73,7 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	// (add_provider_specific_params_to_optional_params)
 	chat := kwargs
 	maps.Copy(chat, chatParams(req, plan))
+	asked := maps.Clone(chat) // the mapping takes out what it drops
 	optional, err := mapAnthropicParams(model, chat, opts)
 	if err != nil {
 		return nil, err
@@ -73,6 +83,7 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	if err != nil {
 		return nil, err
 	}
+	built.chat = asked
 	if extra, ok := jsonvalue.Object(req["extra_body"]); ok {
 		// the request's extra_body goes on the body last, as the HTTP client merges it
 		maps.Copy(built.body, jsonvalue.CloneObject(extra))

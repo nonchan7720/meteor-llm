@@ -13,8 +13,11 @@ import (
 type bridge struct {
 	// path is the upstream path of the other API.
 	path string
-	// request translates the client's body for the upstream model.
-	request func(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, error)
+	// request translates the client's body for the upstream model. chat are the parameters of the Chat
+	// Completions call the translation goes through, which LiteLLM logs as the call's (see
+	// chatparams.Logged): set as soon as they are known, so also with an error of a later step; nil if it
+	// goes through none, or the call is one itself.
+	request func(body map[string]any, model string, opts translate.RequestOptions) (translated, chat map[string]any, err error)
 	// response translates the upstream response for the client; req is the client's body, model the
 	// model it names and upstream the deployment's.
 	response func(resp, req map[string]any, model, upstream string) (map[string]any, error)
@@ -59,8 +62,11 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	// LiteLLM's LiteLLMMessagesToResponsesAPIHandler
 	hook.CallTypeAnthropicMessages: {
 		llm.ProviderOpenAI: {
-			path:    "/responses",
-			request: messagesbridge.ToResponsesRequest,
+			path: "/responses",
+			request: func(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+				translated, err := messagesbridge.ToResponsesRequest(body, model, opts)
+				return translated, nil, err
+			},
 			response: func(resp, _ map[string]any, model, _ string) (map[string]any, error) {
 				return messagesbridge.ToMessagesResponse(resp, model)
 			},
@@ -78,7 +84,7 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	hook.CallTypeResponses: {
 		llm.ProviderAnthropic: {
 			path:    "/v1/messages",
-			request: responsesbridge.ToAnthropicRequest,
+			request: responsesbridge.ToAnthropicCall,
 			betas:   responsesbridge.AnthropicBetas,
 			response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
 				return responsesbridge.ToResponsesResponse(resp, req, model)
