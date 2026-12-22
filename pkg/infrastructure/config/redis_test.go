@@ -194,6 +194,10 @@ func TestRedisCacheKwargs(t *testing.T) {
 		// next to a URL, or without ssl, what only the other connection takes is not used
 		{url, `unix_socket_path: /x, foo: 1, db: 4, host: h, single_connection_client: true, ssl_cert_reqs: none, driver_info: x, ssl_ca_path: /x`, nil, o{}},
 		{url, `socket_read_size: 100, socket_type: x`, nil, o{}},
+		// these LiteLLM's RedisCache takes itself, with a URL too
+		{host, `namespace: n`, nil, o{Namespace: "n"}},
+		{url, `namespace: n, redis_flush_size: 10`, nil, o{Namespace: "n"}},
+		{url, `namespace: null, startup_nodes: [], sentinel_nodes: null, service_name: m`, nil, o{}},
 		{host, `ssl_cert_reqs: none, ssl_ca_certs: /x, ssl_ciphers: x`, nil, o{}},
 		{host, `ssl: true, ssl_cert_reqs: none, ssl_check_hostname: false`, nil, o{TLS: true, TLSOptions: &redisstore.TLSOptions{NoVerify: true}}},
 		{host, `ssl: true, ssl_check_hostname: "yes"`, nil, o{TLS: true}},
@@ -285,7 +289,7 @@ func TestRedisCacheKwargsFail(t *testing.T) {
 		`socket_timeout: [a]`, `encoding: null`, `encoding_errors: null`, `unix_socket_path: null`,
 		`single_connection_client: false`, `cache_config: null`, `connection_pool: null`, `charset: utf-8`, `errors: null`,
 		`ssl_validate_ocsp: false`, `ssl_ca_path: /x`, `ssl: true, ssl_password: secret`, `db: -1`, `db: 2.0`, `db: true`,
-		`port: 1.5`, `username: [a]`, `namespace: 5`, `redis_connect_func: x`, `ssl: true, ssl_cert_reqs: NONE`,
+		`port: 1.5`, `username: [a]`, `redis_connect_func: x`, `ssl: true, ssl_cert_reqs: NONE`,
 		`ssl: true, ssl_cert_reqs: 0`, `ssl: true, ssl_cert_reqs: none, ssl_check_hostname: true`,
 		`ssl: true, ssl_min_version: "772"`, `ssl: true, ssl_min_version: 5`, `ssl: true, ssl_ciphers: 5`,
 	} {
@@ -305,12 +309,44 @@ func TestRedisCacheKwargsErrors(t *testing.T) {
 		`auto_close_connection_pool: true`, `event_dispatcher: x`, `driver_info: null`, `maint_notifications_config: null`,
 		`legacy_responses: false`, `socket_read_size: 100`, `metadata_resolver: null`, `ssl_include_verify_flags: [32]`,
 		`retry_on_timeout: true, retry_on_error: x`,
-		`socket_keepalive_options: {4: 30}`, `aws_iam_auth: true`, `sentinel_nodes: null`,
+		`socket_keepalive_options: {4: 30}`, `aws_iam_auth: true`, `sentinel_nodes: null`, `namespace: 5`, `namespace: 0`,
 	} {
 		cfg := load(t, "model_list: []\nrouter_settings: {redis_host: r, redis_port: 1, cache_kwargs: {"+kwargs+"}}\n")
 		if got, err := cfg.Redis(env(nil)); err == nil {
 			t.Errorf("%s: %+v, want an error", kwargs, got)
 		}
+	}
+}
+
+// A cluster is the Redis LiteLLM connects to even next to a URL, and a URL of the environment gives way to
+// a cluster or Sentinel of the settings.
+func TestRedisClusterNextToURL(t *testing.T) {
+	t.Parallel()
+	nodes := `[{host: c, port: 1}]`
+	for _, settings := range []string{
+		`router_settings: {redis_url: "redis://r:1", cache_kwargs: {startup_nodes: ` + nodes + `}}`,
+		`router_settings: {redis_url: "redis://r:1", cache_kwargs: {namespace: 5}}`,
+		`router_settings: {redis_url: "redis://r:1", cache_kwargs: {sentinel_nodes: "x"}}`,
+		`litellm_settings: {cache: true, cache_params: {type: redis, startup_nodes: ` + nodes + `}}`,
+		`litellm_settings: {cache: true, cache_params: {type: redis, sentinel_nodes: [[s, 1]], service_name: m}}`,
+	} {
+		cfg := load(t, "model_list: []\n"+settings+"\n")
+		vars := env(map[string]string{"REDIS_URL": "redis://e:1"})
+		var err error
+		if strings.HasPrefix(settings, "router") {
+			_, err = cfg.Redis(vars)
+		} else {
+			_, err = cfg.ResponseCache(vars)
+		}
+		if err == nil || strings.Contains(err.Error(), "no host") {
+			t.Errorf("%s: err = %v", settings, err)
+		}
+	}
+	// next to a URL LiteLLM uses no Sentinel
+	cfg := load(t, `{model_list: [], router_settings: {redis_url: "redis://r:1", cache_kwargs: {sentinel_nodes: [[s, 1]], service_name: m}}}`)
+	got, err := cfg.Redis(env(nil))
+	if err != nil || got.Options != (redisstore.Options{URL: "redis://r:1"}) || len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "sentinel_nodes") {
+		t.Errorf("a Sentinel next to a URL: %+v, %v", got, err)
 	}
 }
 
