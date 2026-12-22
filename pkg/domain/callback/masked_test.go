@@ -59,6 +59,10 @@ func TestMaskErr(t *testing.T) {
 			if se.StatusCode != 400 || name == "provider" && (se.ProviderCode() != "c" || se.Header.Get("X-A") != "b") {
 				t.Errorf("%s: %+v", name, se)
 			}
+			if name == "message" && se.Body != nil {
+				// a body, though empty, is what the client gets
+				t.Errorf("%s: got the body %q", name, se.Body)
+			}
 		}
 		if all := got.Error() + string(b); strings.Contains(all, "Zoe") || !strings.Contains(all, "[REDACTED]") {
 			t.Errorf("%s: %s", name, all)
