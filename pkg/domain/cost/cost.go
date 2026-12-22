@@ -58,13 +58,27 @@ type Priced struct {
 	Adjusted                            Adjusted
 	// ServiceTier is the tier the call was priced at, DataResidency the residency (empty: none).
 	ServiceTier, DataResidency string
+	// zeroed are the lines of a cache hit's breakdown the price it was charged nothing of had
+	// (Charged(0)): LiteLLM itemizes them at 0.
+	zeroed zeroedLines
 }
 
+// zeroedLines are the lines a breakdown itemizes at 0.
+type zeroedLines struct{ cacheRead, cacheCreation, reasoning bool }
+
 // Charged is the share of p a call is charged: every amount times share (the percentages kept). A
-// share of 0 is LiteLLM's price of a cache hit, every amount and percentage 0.
+// share of 0 is LiteLLM's price of a cache hit (_cache_hit_cost_breakdown): every amount 0, the
+// rates, tier and residency of the price kept, and its cache and reasoning lines itemized at 0.
 func (p Priced) Charged(share float64) Priced {
 	if share == 0 {
-		return Priced{ServiceTier: p.ServiceTier, DataResidency: p.DataResidency}
+		return Priced{
+			ServiceTier: p.ServiceTier, DataResidency: p.DataResidency,
+			Adjusted: Adjusted{DiscountPercent: p.Adjusted.DiscountPercent, MarginPercent: p.Adjusted.MarginPercent},
+			zeroed: zeroedLines{
+				cacheRead: p.CacheRead > 0 || p.zeroed.cacheRead, cacheCreation: p.CacheCreation > 0 || p.zeroed.cacheCreation,
+				reasoning: p.Reasoning > 0 || p.zeroed.reasoning,
+			},
+		}
 	}
 	p.Cost *= share
 	p.Original *= share

@@ -51,16 +51,21 @@ func TestAuthenticateMasterKey(t *testing.T) {
 	}
 }
 
-func TestNoMasterKeyAllowsAll(t *testing.T) {
+// TestNoMasterKey: nobody gets in without a master key, unless everyone is let in on purpose.
+func TestNoMasterKey(t *testing.T) {
 	t.Parallel()
-	a := auth.New(nil, nil)
-	if a.Enabled() {
-		t.Error("enabled without keys")
-	}
-	for _, c := range []auth.Credential{{}, {Presented: true}, key("anything")} {
-		if _, err := a.Authenticate(t.Context(), c); err != nil {
-			t.Errorf("%+v: %v", c, err)
+	closed, open := auth.New(nil, nil), auth.New(nil, nil, auth.AllowAnyone())
+	for _, c := range []auth.Credential{{}, {Presented: true}, key("anything"), key("sk-1")} {
+		if got, err := closed.Authenticate(t.Context(), c); asDenial(err).status != 401 {
+			t.Errorf("%+v: %+v %v, want a 401", c, got, err)
 		}
+		if got, err := open.Authenticate(t.Context(), c); err != nil || got.UserRole == hook.RoleProxyAdmin {
+			t.Errorf("%+v, everyone let in: %+v %v", c, got, err)
+		}
+	}
+	// a master key is asked for all the same
+	if _, err := auth.New([]string{"sk-1"}, nil, auth.AllowAnyone()).Authenticate(t.Context(), auth.Credential{}); asDenial(err).status != 401 {
+		t.Errorf("with a master key: %v, want a 401", err)
 	}
 }
 
