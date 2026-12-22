@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -73,7 +76,10 @@ func (n *nativeStream) failure(status int, message, providerCode string) sse.Eve
 	if n.ct == hook.CallTypeResponses {
 		name = "response.failed"
 		errObj := map[string]any{"code": responsesbridge.FailureCode(status), "message": message}
-		if providerCode != "" {
+		if _, err := strconv.Atoi(providerCode); providerCode != "" && err != nil {
+			if !uncoded[providerCode] {
+				errObj["code"] = clientCode(status, providerCode)
+			}
 			errObj["provider_specific_fields"] = map[string]any{"code": providerCode}
 		}
 		// the response the client's events named; before any did, LiteLLM names one of its own, made
@@ -207,6 +213,151 @@ func inBandFailure(ct hook.CallType, service string, data []byte) error {
 	return &hook.ServiceError{Service: service, StatusCode: status, Message: message}
 }
 
+// inStreamStatus is the status LiteLLM gives each error code or type of a provider's Responses
+// stream (_ERROR_CODE_HTTP_STATUS); one it does not name is a 500.
+var inStreamStatus = map[string]int{
+	"rate_limit_exceeded":            http.StatusTooManyRequests,
+	"insufficient_quota":             http.StatusTooManyRequests,
+	"resource_unavailable":           http.StatusTooManyRequests,
+	"flex_unavailable":               http.StatusTooManyRequests,
+	"vector_store_timeout":           http.StatusGatewayTimeout,
+	"server_error":                   http.StatusInternalServerError,
+	"invalid_prompt":                 http.StatusBadRequest,
+	"invalid_image":                  http.StatusBadRequest,
+	"invalid_image_format":           http.StatusBadRequest,
+	"invalid_base64_image":           http.StatusBadRequest,
+	"invalid_image_url":              http.StatusBadRequest,
+	"image_too_large":                http.StatusBadRequest,
+	"image_too_small":                http.StatusBadRequest,
+	"image_parse_error":              http.StatusBadRequest,
+	"image_content_policy_violation": http.StatusBadRequest,
+	"invalid_image_mode":             http.StatusBadRequest,
+	"image_file_too_large":           http.StatusBadRequest,
+	"unsupported_image_media_type":   http.StatusBadRequest,
+	"empty_image_file":               http.StatusBadRequest,
+	"failed_to_download_image":       http.StatusBadRequest,
+	"image_file_not_found":           http.StatusBadRequest,
+	"invalid_request_error":          http.StatusBadRequest,
+	"context_length_exceeded":        http.StatusBadRequest,
+	"content_policy_violation":       http.StatusBadRequest,
+	"cyber_policy":                   http.StatusBadRequest,
+	"model_not_found":                http.StatusBadRequest,
+}
+
+// responsesFailure is the failure a provider's own Responses stream reports with an event.
+type responsesFailure struct {
+	err *hook.ServiceError
+	// class and code are the exception LiteLLM maps the provider's error to, and its code
+	class, code string
+	// midStream is whether LiteLLM logs the MidStreamFallbackError its router handles rather than that
+	// exception: it does for an error event another deployment may serve, while it logs a failed
+	// response before the router sees it
+	midStream bool
+}
+
+// logged is the failure as LiteLLM logs it, once it logs the provider's error.
+func (f *responsesFailure) logged() error {
+	se := *f.err
+	se.Class, se.Code = f.class, f.code
+	return &se
+}
+
+// readResponsesFailure is the failure an event of a provider's own Responses stream reports (error
+// or response.failed) as LiteLLM's map_stream_error_to_exception reads it; nil for another event.
+func readResponsesFailure(p llm.Provider, data []byte) *responsesFailure {
+	var ev struct {
+		streamError
+		Error    *streamError `json:"error"`
+		Response *struct {
+			Error *streamError `json:"error"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(data, &ev) != nil {
+		return nil
+	}
+	var e streamError
+	switch {
+	case ev.Type == "response.failed" && ev.Response != nil:
+		if ev.Response.Error != nil {
+			e = *ev.Response.Error
+		}
+	case ev.Type == "error" && ev.Error != nil:
+		e = *ev.Error
+		if e.Code == nil {
+			e.Code = unknownCode
+		}
+	case ev.Type == "error":
+		e = ev.streamError
+		e.Type = ""
+	default:
+		return nil
+	}
+	code := errorCodeText(e.Code)
+	status := inStreamStatusOf(code, e.Type)
+	message := cmp.Or(e.Message, "Response API in-stream error")
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": message, "type": e.Type, "code": code}})
+	class := llm.ProviderErrorClass(p, status, string(body))
+	switch {
+	case code == "context_length_exceeded":
+		class = "ContextWindowExceededError"
+	case code == "cyber_policy":
+		class = "ContentPolicyViolationError"
+	case class == "UnprocessableEntityError":
+		class = "BadRequestError"
+	}
+	if class == "Timeout" {
+		code = "" // raised without the provider's code
+	}
+	return &responsesFailure{
+		err:   &hook.ServiceError{Service: string(p), StatusCode: status, Message: message},
+		class: class, code: code,
+		midStream: ev.Type == "error" && (midstream.Continuable(status) || class == "ContentPolicyViolationError"),
+	}
+}
+
+// inStreamStatusOf is LiteLLM's _status_code_for_error_fields: a rate limit first, then the status
+// of the code, else of the type.
+func inStreamStatusOf(code, typ string) int {
+	fields := []string{code, typ}
+	for _, f := range fields {
+		if strings.HasPrefix(f, "rate_limit") || f == "insufficient_quota" {
+			return http.StatusTooManyRequests
+		}
+	}
+	for _, f := range fields {
+		if n, err := strconv.Atoi(f); err == nil && n >= 400 && n <= 599 {
+			return n
+		}
+		if n := inStreamStatus[f]; n != 0 {
+			return n
+		}
+	}
+	return http.StatusInternalServerError
+}
+
+// unknownCode is the code LiteLLM gives the error of an error event that has none.
+const unknownCode = "unknown_error"
+
+// uncoded are the codes LiteLLM maps to an exception that does not keep them: the failure event names
+// the code of its status.
+var uncoded = map[string]bool{"context_length_exceeded": true, "vector_store_timeout": true}
+
+// clientCode is the code the client's failure event names for a provider's (_response_error_code).
+func clientCode(status int, code string) string {
+	if strings.HasPrefix(code, "rate_limit") || code == unknownCode && status == http.StatusTooManyRequests {
+		return "rate_limit_exceeded"
+	}
+	return code
+}
+
+// errorCodeText is an error's code, a string or an integer, as text; "" for another value.
+func errorCodeText(v any) string {
+	if n, ok := v.(float64); ok && n == float64(int64(n)) {
+		return strconv.FormatInt(int64(n), 10)
+	}
+	return codeOf(v)
+}
+
 // inBandCode is the code of a Responses stream's failure event, "" when it has none.
 func inBandCode(data []byte) string {
 	var ev struct {
@@ -222,6 +373,8 @@ func inBandCode(data []byte) string {
 	switch {
 	case ev.Response != nil && ev.Response.Error != nil:
 		return codeOf(ev.Response.Error.Code)
+	case ev.Error != nil && ev.Error.Code == nil:
+		return unknownCode
 	case ev.Error != nil:
 		return codeOf(ev.Error.Code)
 	}
