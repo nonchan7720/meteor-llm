@@ -1071,9 +1071,9 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	if c.req.Stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
-		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp))
+		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp, c.blockedStream))
 	} else {
-		out, mErr := json.Marshal(resp)
+		out, mErr := json.Marshal(apiformat.BlockAnswer(c.in.CallType, resp))
 		if mErr != nil {
 			return mErr
 		}

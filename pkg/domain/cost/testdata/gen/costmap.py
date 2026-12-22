@@ -29,7 +29,14 @@ PRICE_PREFIXES = (
     "explicit_cache_read_input_token_cost",
     "cache_creation_input_token_cost",
 )
-FIELDS = {"litellm_provider", "provider_specific_entry", "search_context_cost_per_query", "fedramp_uplift_multiplier"}
+FIELDS = {
+    "litellm_provider",
+    "provider_specific_entry",
+    "search_context_cost_per_query",
+    "fedramp_uplift_multiplier",
+    # what a guardrail's row prices
+    "guardrail_cost_per_unit",
+}
 
 
 def kept(key):

@@ -1,6 +1,7 @@
 package apiformat
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -14,6 +15,10 @@ import (
 // though it is not asked.
 func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook) error {
 	slots, images := RequestSlots(req.CallType, req.Body)
+	if event == guardrail.DuringCall {
+		// LiteLLM's moderation hook reads a Messages request's messages, then what they leave out
+		slices.SortStableFunc(slots, func(a, b Slot) int { return cmp.Compare(a.part, b.part) })
+	}
 	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body), false)
 }
 

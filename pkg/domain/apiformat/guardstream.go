@@ -49,8 +49,8 @@ func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Req
 	return nil
 }
 
-func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot) error {
-	return guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, false)
+func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, calls bool) error {
+	return guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, calls)
 }
 
 func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
@@ -64,7 +64,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 			}
 		}
 	}
-	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response)); err != nil {
+	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
 		return err
 	}
 	s.Events = chatAsChunk(s.Response)
@@ -237,7 +237,7 @@ func messageAsStream(msg map[string]any) []sse.Event {
 		}
 	}
 	for _, k := range []string{"cache_creation_input_tokens", "cache_read_input_tokens"} {
-		if n, _ := reported[k].(float64); n > 0 {
+		if tokens(reported[k]) > 0 {
 			usage[k] = reported[k]
 		}
 	}
@@ -347,8 +347,8 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		outside = append(outside, Slot{Text: slot.Text, Set: func(string) { rs.dropped = to != nil }})
 	}
 
-	for _, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
-		if err := guardStreamed(ctx, g, req, slots); err != nil {
+	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
+		if err := guardStreamed(ctx, g, req, slots, i == 0 && callsTools(req.CallType, envelope)); err != nil {
 			return err
 		}
 	}

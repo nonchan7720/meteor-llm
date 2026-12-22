@@ -17,6 +17,7 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 	} else {
 		slots = append(slots, textBlockSlots(asList(body["system"]))...)
 	}
+	ofPart(partSystem, slots)
 	for _, m := range asList(body["messages"]) {
 		msg, ok := asMap(m)
 		if !ok {
@@ -33,13 +34,11 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 			}
 			switch block["type"] {
 			case "tool_result", "mcp_tool_result":
-				if s, ok := fieldSlot(block, "content"); ok {
-					if s.Text != "" {
-						slots = append(slots, s)
-					}
+				if _, ok := block["content"].(string); ok {
+					slots = append(slots, ofPart(partToolResult, nonEmpty(block, "content"))...)
 				} else {
 					inner := asList(block["content"])
-					slots = append(slots, textBlockSlots(inner)...)
+					slots = append(slots, ofPart(partToolResult, textBlockSlots(inner))...)
 					images = append(images, blockImages(inner)...)
 				}
 				continue

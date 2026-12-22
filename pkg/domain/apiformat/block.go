@@ -30,7 +30,7 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 				"role":    "assistant",
 				"content": []any{map[string]any{"type": "output_text", "text": e.Message, "annotations": []any{}}},
 			}},
-			"usage": map[string]any{"input_tokens": in, "output_tokens": out, "total_tokens": total},
+			"usage": responsesUsage(e.OriginalResponse, map[string]any{"input_tokens": in, "output_tokens": out, "total_tokens": total}),
 		}
 	case hook.CallTypeCompletion:
 		return map[string]any{
@@ -39,10 +39,10 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 			"created": time.Now().Unix(),
 			"model":   e.Model,
 			"choices": []any{map[string]any{
-				"index": 0, "finish_reason": "stop",
+				"index": 0, "finish_reason": "content_filter",
 				"message": map[string]any{"role": "assistant", "content": e.Message},
 			}},
-			"usage": map[string]any{"prompt_tokens": in, "completion_tokens": out, "total_tokens": total},
+			"usage": chatUsage(e.OriginalResponse, map[string]any{"prompt_tokens": in, "completion_tokens": out, "total_tokens": total}),
 		}
 	default:
 		return map[string]any{
@@ -58,20 +58,85 @@ func BlockResponse(callType hook.CallType, e *hook.ModifyResponseError) map[stri
 	}
 }
 
+// responsesUsage is usage with the details of the usage of the response it is of.
+func responsesUsage(original, usage map[string]any) map[string]any {
+	from, _ := asMap(original["usage"])
+	for _, k := range []string{"input_tokens_details", "output_tokens_details"} {
+		if d, ok := asMap(from[k]); ok {
+			usage[k] = d
+		}
+	}
+	return usage
+}
+
+// chatUsage is responsesUsage of a chat completion.
+func chatUsage(original, usage map[string]any) map[string]any {
+	from, _ := asMap(original["usage"])
+	for _, k := range []string{"prompt_tokens_details", "completion_tokens_details"} {
+		if d, ok := asMap(from[k]); ok {
+			usage[k] = d
+		}
+	}
+	return usage
+}
+
+// BlockAnswer is resp (from BlockResponse) as the body of an answer that is not streamed: with every
+// field LiteLLM's response object has, null when it is not set.
+func BlockAnswer(callType hook.CallType, resp map[string]any) map[string]any {
+	out := maps.Clone(resp)
+	usage, _ := asMap(resp["usage"])
+	switch callType {
+	case hook.CallTypeResponses:
+		for _, k := range []string{"error", "incomplete_details", "instructions", "metadata", "parallel_tool_calls", "temperature",
+			"tool_choice", "tools", "top_p", "max_output_tokens", "previous_response_id", "reasoning", "text", "truncation", "user", "store"} {
+			out[k] = nil
+		}
+		item, _ := asMap(asList(resp["output"])[0])
+		item = maps.Clone(item)
+		item["phase"] = nil
+		out["output"] = []any{item}
+		usage = maps.Clone(usage)
+		usage["cost"] = nil
+		usage["input_tokens_details"] = withNulls(usage["input_tokens_details"],
+			"audio_tokens", "cached_tokens", "cached_tokens_details", "image_tokens", "text_tokens", "video_tokens")
+		usage["output_tokens_details"] = withNulls(usage["output_tokens_details"], "audio_tokens", "reasoning_tokens", "text_tokens")
+		out["usage"] = usage
+	case hook.CallTypeCompletion:
+		choice, _ := asMap(asList(resp["choices"])[0])
+		msg, _ := asMap(choice["message"])
+		choice = maps.Clone(choice)
+		choice["message"] = withNulls(msg, "tool_calls", "function_call", "provider_specific_fields")
+		out["choices"] = []any{choice}
+		out["system_fingerprint"] = nil
+		out["usage"] = ChatUsage(usage)
+	default:
+		delete(out, "stop_sequence")
+	}
+	return out
+}
+
+// withNulls is the object v with the fields keys it has not set to null, nil when v is no object.
+func withNulls(v any, keys ...string) any {
+	m, ok := asMap(v)
+	if !ok {
+		return nil
+	}
+	m = maps.Clone(m)
+	for _, k := range keys {
+		if _, ok := m[k]; !ok {
+			m[k] = nil
+		}
+	}
+	return m
+}
+
 // blockedUsage is the usage of the response a block replaced (zero for a block before the call).
 func blockedUsage(resp map[string]any) (in, out, total int) {
 	usage, _ := asMap(resp["usage"])
 	num := func(keys ...string) int {
 		for _, k := range keys {
-			switch v := usage[k].(type) {
-			case float64:
-				return int(v)
-			case int:
-				return v
-			case json.Number:
-				if i, err := v.Int64(); err == nil {
-					return int(i)
-				}
+			if n := tokens(usage[k]); n != 0 {
+				return n
 			}
 		}
 		return 0
@@ -85,14 +150,29 @@ func blockedUsage(resp map[string]any) (in, out, total int) {
 	return in, out, total
 }
 
+// tokens is the count v of a usage, 0 when it is none.
+func tokens(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	}
+	return 0
+}
+
 // BlockStream is resp (from BlockResponse) as a stream of events, for a client that asked for a stream.
-func BlockStream(callType hook.CallType, resp map[string]any) []byte {
+// replaces is whether it replaces the provider's stream, not a call that got none.
+func BlockStream(callType hook.CallType, resp map[string]any, replaces bool) []byte {
 	var events []map[string]any
 	switch callType {
 	case hook.CallTypeResponses:
 		events = responsesBlockEvents(resp)
 	case hook.CallTypeCompletion:
-		return chatBlockStream(resp)
+		return chatBlockStream(resp, replaces)
 	default:
 		events = anthropicBlockEvents(resp)
 	}
@@ -104,25 +184,30 @@ func BlockStream(callType hook.CallType, resp map[string]any) []byte {
 	return b
 }
 
-// chatBlockStream is a chat completion as a Chat Completions stream: a chunk with the message, a
-// chunk with its finish reason and usage, then [DONE].
-func chatBlockStream(resp map[string]any) []byte {
-	choice, _ := asMap(asList(resp["choices"])[0])
-	msg, _ := asMap(choice["message"])
-	chunk := func(delta map[string]any, finish any) map[string]any {
-		return map[string]any{
-			"id": resp["id"], "object": "chat.completion.chunk", "created": resp["created"], "model": resp["model"],
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
+// chatBlockStream is a chat completion as a Chat Completions stream: a chunk with the message, its
+// finish reason and usage, then [DONE]. Where it replaces no stream, the finish reason has a chunk of
+// its own, and there is no usage.
+func chatBlockStream(resp map[string]any, replaces bool) []byte {
+	events := chatAsChunk(resp)
+	if !replaces {
+		choice, _ := asMap(asList(resp["choices"])[0])
+		part := func(choice map[string]any) sse.Event {
+			chunk := maps.Clone(resp)
+			chunk["choices"] = []any{choice}
+			delete(chunk, "usage")
+			return chatAsChunk(chunk)[0]
+		}
+		events = []sse.Event{
+			part(map[string]any{"index": 0, "message": choice["message"]}),
+			part(map[string]any{"index": 0, "finish_reason": choice["finish_reason"]}),
+			events[1],
 		}
 	}
-	last := chunk(map[string]any{}, choice["finish_reason"])
-	last["usage"] = resp["usage"]
 	var b []byte
-	for _, c := range []map[string]any{chunk(map[string]any{"role": "assistant", "content": msg["content"]}, nil), last} {
-		data, _ := json.Marshal(c)
-		b = append(b, sse.Encode("", data)...)
+	for _, ev := range events {
+		b = append(b, ev.Raw...)
 	}
-	return append(b, sse.Encode("", []byte("[DONE]"))...)
+	return b
 }
 
 func responsesBlockEvents(resp map[string]any) []map[string]any {
@@ -169,7 +254,7 @@ func anthropicBlockEvents(resp map[string]any) []map[string]any {
 		{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}},
 		{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": block["text"]}},
 		{"type": "content_block_stop", "index": 0},
-		{"type": "message_delta", "delta": map[string]any{"stop_reason": resp["stop_reason"], "stop_sequence": resp["stop_sequence"]}, "usage": map[string]any{"output_tokens": usage["output_tokens"]}},
-		{"type": "message_stop"},
+		{"type": "message_delta", "delta": map[string]any{"stop_reason": resp["stop_reason"], "stop_sequence": resp["stop_sequence"]}, "usage": usage},
+		{"type": "message_stop", "usage": usage},
 	}
 }
