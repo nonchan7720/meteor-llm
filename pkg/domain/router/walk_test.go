@@ -251,6 +251,12 @@ func TestRetryCountError(t *testing.T) {
 		pe.Type != "internal_server_error" || len(sc.got) != 1 {
 		t.Errorf("%v %v, want one try and the error reading the count raised", sc.got, err)
 	}
+	// a stream that failed before its output is retried as if no num_retries was given
+	sc = &script{errs: []error{router.BeforeOutput(fail(500))}}
+	res, err := r.Run(context.Background(), call, sc.attempt)
+	if err != nil || len(sc.got) != 2 || res.Retries != 1 || res.MaxRetries != router.DefaultSettings().NumRetries {
+		t.Errorf("%v %v %d/%d, want the stream retried with the router's retries", sc.got, err, res.Retries, res.MaxRetries)
+	}
 	// a failure no retry serves answers as it is
 	bad := fail(400)
 	sc = &script{errs: []error{bad}}
@@ -266,10 +272,25 @@ func TestRetryCountError(t *testing.T) {
 		t.Errorf("%v %v, want the policy's retry", sc.got, err)
 	}
 	s = router.DefaultSettings()
+	s.DisableCooldowns = true
+	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, s)
+	// the count is read once: a retry of a stream that failed before its output does not read it when it
+	// fails before its stream starts
+	sc = &script{errs: []error{router.BeforeOutput(fail(500)), fail(500)}}
+	res, err = r.Run(context.Background(), call, sc.attempt)
+	if err != nil || len(sc.got) != 3 || res.Retries != 2 {
+		t.Errorf("%v %v %d, want the router's second retry", sc.got, err, res.Retries)
+	}
+	last := fail(500)
+	sc = &script{errs: []error{router.BeforeOutput(fail(500)), fail(500), last}}
+	if _, err := r.Run(context.Background(), call, sc.attempt); !errors.Is(err, last) || len(sc.got) != 3 {
+		t.Errorf("%v %v, want the last failure once the router's retries are spent", sc.got, err)
+	}
+	s = router.DefaultSettings()
 	s.Fallbacks = list(t, `[{"g": ["backup"]}]`)
 	r, _ = newRouter(t, []llm.Deployment{dep("g", "a"), dep("backup", "backup")}, s)
 	sc = &script{errs: []error{fail(500)}}
-	res, err := r.Run(context.Background(), call, sc.attempt)
+	res, err = r.Run(context.Background(), call, sc.attempt)
 	if err != nil || !slices.Equal(sc.got, []string{"a", "backup"}) || res.Group != "backup" {
 		t.Errorf("%v %v, want the fallback to serve it", sc.got, err)
 	}

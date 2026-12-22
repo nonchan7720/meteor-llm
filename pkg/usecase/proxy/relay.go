@@ -545,7 +545,7 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	}
 	_ = h.resp.Body.Close()
 	h.cs.cut = true
-	return &cutError{hop: h, err: err}
+	return router.BeforeOutput(&cutError{hop: h, err: err})
 }
 
 // send sends one event to the client.
