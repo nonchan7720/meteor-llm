@@ -6963,7 +6963,8 @@
    },
    "housekeeping_patterns": [
     "",
-    " "
+    " ",
+    "SUMMARIZE:"
    ]
   },
   "default_model": null,
@@ -7051,6 +7052,52 @@
       "tier_litellm_params": {
        "max_tokens": 4096
       }
+     }
+    }
+   },
+   {
+    "kwargs": {
+     "model": "smart",
+     "messages": [
+      {
+       "role": "user",
+       "content": "SUMMARIZE: the log"
+      }
+     ]
+    },
+    "reply": {
+     "model": "jev-1.14.0",
+     "answers": {
+      "tier": {
+       "type": "choice",
+       "choice": "COMPLEX",
+       "probabilities": {
+        "COMPLEX": 0.7,
+        "SIMPLE": 0.3
+       },
+       "confidence": 0.6
+      }
+     },
+     "usage": {
+      "input_tokens": 1000,
+      "output_tokens": 3
+     }
+    },
+    "sent": [],
+    "got": {
+     "model": "small",
+     "litellm_params": {},
+     "routing_decision": {
+      "router_model_name": "smart",
+      "router_type": "complexity",
+      "routed_model": "small",
+      "cause": "housekeeping",
+      "tier": "SIMPLE",
+      "signals": [
+       "housekeeping"
+      ],
+      "matched_keyword": "SUMMARIZE:",
+      "conversation_continuing": false
      }
     }
    }

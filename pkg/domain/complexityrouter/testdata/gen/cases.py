@@ -190,7 +190,8 @@ case("escalate_newest_only", cfg(), chat(user("LITELLM ESCALATE"), {"role": "use
 case("housekeeping_title", cfg(), chat(user("You are coming up with a succinct title for a coding session. ...")))
 case("housekeeping_header", cfg(), {**chat(user("design a system")),
                                     "proxy_server_request": {"headers": {"X-Claude-Code-Request-Class": " Auxiliary "}}})
-case("housekeeping_blank_patterns", cfg(housekeeping_patterns=["", " "]), chat(user("fix the bug")))
+case("housekeeping_blank_patterns", cfg(housekeeping_patterns=["", " ", "SUMMARIZE:"]), chat(user("fix the bug")),
+     chat(user("SUMMARIZE: the log")))
 case("housekeeping_padded_pattern", cfg(housekeeping_patterns=[" SUMMARIZE: "]), chat(user("SUMMARIZE:the log")))
 case("housekeeping_custom", cfg(housekeeping_patterns=["SUMMARIZE:"]), chat(user("SUMMARIZE: the log")))
 case("housekeeping_off", cfg(route_housekeeping_to_cheapest_tier=False),
