@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -47,7 +48,9 @@ func TestOpenAIEnvelope(t *testing.T) {
 		{"param", &hook.HTTPError{StatusCode: 400, Detail: "no verbosity", Param: "text.verbosity"}, 400,
 			`{"error":{"code":"400","message":"no verbosity","param":"text.verbosity","type":"invalid_request_error"}}`},
 		{"string detail", &hook.HTTPError{StatusCode: 404, Detail: "Guardrail 'x' not found."}, 404,
-			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"not_found_error"}}`},
+			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"invalid_request_error"}}`},
+		{"forbidden", &hook.HTTPError{StatusCode: 403, Detail: "not yours"}, 403,
+			`{"error":{"code":"403","message":"not yours","param":null,"type":"permission_error"}}`},
 		{"raised", &hook.GuardrailRaisedError{GuardrailName: "g", Message: "no"}, 400,
 			`{"error":{"code":"400","message":"no","param":null,"type":"invalid_request_error"}}`},
 		{"service", &hook.ServiceError{Service: "bedrock", StatusCode: 503, Message: "down"}, 503,
@@ -106,6 +109,23 @@ func TestAnthropicEnvelope(t *testing.T) {
 	apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": map[string]any{"message": "nested"}}})
 	if want := `{"error":{"message":"nested","type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
 		t.Errorf("got %s", w.Body.String())
+	}
+}
+
+// TestAnthropicErrorText: a failure whose message is an Anthropic error body is answered with that
+// body, and one that quotes such a body keeps its details.
+func TestAnthropicErrorText(t *testing.T) {
+	const quoted = `{"type": "error", "error": {"type": "not_found_error", "message": "gone", "details": {"error_code": "thread_not_found"}}}`
+	for _, tt := range []struct{ detail, want string }{
+		{quoted, `{"error":{"details":{"error_code":"thread_not_found"},"message":"gone","type":"not_found_error"},"type":"error"}`},
+		{"upstream said " + quoted, `{"error":{"details":{"error_code":"thread_not_found"},"message":` +
+			strconv.Quote("upstream said "+quoted) + `,"type":"invalid_request_error"},"type":"error"}`},
+	} {
+		w := httptest.NewRecorder()
+		apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: tt.detail})
+		if w.Body.String() != tt.want+"\n" {
+			t.Errorf("%s: got %s", tt.detail, w.Body.String())
+		}
 	}
 }
 
