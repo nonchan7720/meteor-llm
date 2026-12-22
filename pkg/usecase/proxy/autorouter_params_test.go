@@ -339,6 +339,9 @@ func TestChatStreamFailsOnItsFirstEvent(t *testing.T) {
 			if (err != nil) != tt.fails || strings.Contains(w.Body.String(), "ok") == tt.fails {
 				t.Errorf("answered %q (%v)", w.Body.String(), err)
 			}
+			if !tt.fails && !strings.Contains(w.Body.String(), `"model":"next"`) {
+				t.Errorf("the stream names another than the fallback that served it: %q", w.Body.String())
+			}
 			if got, _ := up.requests(); len(got) != tt.sent {
 				t.Errorf("upstream got %v", got)
 			}

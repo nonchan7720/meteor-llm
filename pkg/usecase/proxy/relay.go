@@ -146,6 +146,8 @@ type hop struct {
 	// or ended before the first (see unopened)
 	events int
 	unread bool
+	// named is the model the client's stream named before this one was opened, nil when it is the first
+	named *streamModel
 	// partial is the usage of a stream cut short, when known
 	partial *midstream.Usage
 	// attempt is the number of the attempt that opened the stream
@@ -178,6 +180,8 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	}
 	if cs.model == nil {
 		cs.model = c.newStreamModel(at.Result)
+	} else {
+		h.named = new(*cs.model)
 	}
 	cs.model.opened(at.Result)
 	h.tr = c.streamTranslator(h.pass, cs.ending, cs.model.translatedModel(c, at.Result))
@@ -563,6 +567,8 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	}
 	_ = h.resp.Body.Close()
 	if h.unread {
+		// LiteLLM's router opened no stream: the next attempt's is told as if this one had not been
+		h.cs.model = h.named
 		return &cutError{hop: h, err: err}
 	}
 	h.cs.cut = true
