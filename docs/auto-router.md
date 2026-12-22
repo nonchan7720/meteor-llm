@@ -81,13 +81,15 @@ model_list:
 2. Jev に送る文書を作ります。システムプロンプト、直近の発言（既定で 3 つまで）、会話の大きさ、最後の発言の順です。Jev の入力の上限に収まるように、LiteLLM と同じ規則で切り詰めます。
    - システムプロンプトは、会話の中の `role: system` のメッセージです。Messages API のトップレベルの `system` は会話に入らないので、Jev には見せません。
    - User-Agent が Claude Code（`claude-cli/`・`claude-code/`）なら、システムプロンプトは見せません。中身が作業環境の説明だからです。
-3. Jev の答え（`choice`）を段階に戻します。最後の発言に `LITELLM ESCALATE` があれば 1 段階上げます。`tier_definitions` で独自の段階を定義したときは、段階の順番がないので上げません。
+3. Jev の答え（`choice`）を段階に戻します。最後の発言にエスカレーションのキーワードがあれば 1 段階上げます。
+   - キーワードは `escalation_keywords` で決めます。省略すると `LITELLM ESCALATE` です。書くと既定の代わりに書いたものだけで判定し、`[]` なら上げません。大文字と小文字は区別します。
+   - `tier_definitions` で独自の段階を定義したときは、段階の順番がないので上げません。`escalation_keywords` に 1 つ以上書くと、起動時のエラーです。
 4. その段階のモデルグループに、元のリクエストを送ります。
 
 次のリクエストは Jev を呼ばずに振り分けます。
 
 - **タイトルや要約を作るだけのもの**: Claude Code の `X-Claude-Code-Request-Class: auxiliary` などです。`route_housekeeping_to_cheapest_tier`（既定 `true`）のときだけで、段階の順で最初の、モデルがある段階を選びます。組み込みの段階は `NON_REASONING`（有効なとき）・`SIMPLE`・`MEDIUM`・`COMPLEX`・`REASONING` の順、独自の段階は `tier_definitions` に書いた順です。モデルの料金は比べません。
-  - 選んだ段階にも、上の 3. と同じエスカレーションがかかります。最後の発言に `LITELLM ESCALATE` があれば、たとえば `SIMPLE` を選んだあと `MEDIUM` に上げます。
+  - 選んだ段階にも、上の 3. と同じエスカレーションがかかります。たとえばキーワードが既定のままなら、最後の発言に `LITELLM ESCALATE` があると、`SIMPLE` を選んだあと `MEDIUM` に上げます。
   - Jev を呼ばないのは、モデルがある段階が見つかったときだけです。見つからないとき（`tiers: {}` で `complexity_router_default_model` だけを設定したときなど）は、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
   - `false` なら、ほかのリクエストと同じく分類します（`jev` なら Jev を呼びます）。
 - **人間の発言がないもの**: `complexity_router_default_model` へ送ります。
