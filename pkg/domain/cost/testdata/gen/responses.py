@@ -11,6 +11,7 @@ one a probe without drop_params and then one with it, are an entry of outcomes, 
 import json
 import logging
 import multiprocessing
+from itertools import batched
 
 import litellm
 from litellm import Router
@@ -64,8 +65,8 @@ NAMES = (
 AZURE_NAMES = "gpt5_series/corp gpt5_series/gpt-5.1 o_series/corp o_series/gpt-5 azure_ai/gpt-5.1 azure_ai/o3".split()
 
 SCENARIOS = [
-    catalog("openai"),
-    catalog("azure"),
+    # apart, to run beside each other: 40 models a Router
+    *(list(models) for provider in ("openai", "azure") for models in batched(catalog(provider), 40)),
     *([deployment(f"openai/{name}")] for name in NAMES),
     *([deployment(f"azure/{name}")] for name in (*NAMES, *AZURE_NAMES)),
     # what a deployment says of its model
@@ -161,7 +162,7 @@ def run(scenario):
 
 
 def main():
-    with multiprocessing.get_context("fork").Pool(2, maxtasksperchild=1) as pool:
+    with multiprocessing.get_context("fork").Pool(maxtasksperchild=1) as pool:
         results = pool.map(run, SCENARIOS, chunksize=1)
     outcomes, scenarios = [], []
     for scenario, found in zip(SCENARIOS, results, strict=True):
