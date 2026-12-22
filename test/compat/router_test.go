@@ -201,5 +201,12 @@ func TestRouter(t *testing.T) {
 			replies: []reply{streamReply(anthropicStreamBackup)},
 			logs:    1,
 		},
+		{
+			// the chunks Azure names a model in, and those LiteLLM's stream wrapper names it in
+			name:    "model/raw-name-azure-chat-stream",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true},"litellm_metadata":{"_complexity_router_return_raw_model_name":true}}`},
+			replies: []reply{streamReply(azureChatStream)},
+			logs:    1,
+		},
 	})
 }
