@@ -25,7 +25,7 @@
 
 | メソッドとパス | 内容 |
 | --- | --- |
-| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる 16 文字以上の任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します。すでにあるキーを指定すると 400 です（LiteLLM は上書きします） |
+| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる 16 文字以上の任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します。すでにあるキーを指定すると、LiteLLM と同じく指定した内容で 200 を返しますが、保存済みのキーは何も変わりません（変えるときは `/key/update`）。発行できるのは master key だけなので、仮想キーからは自分のキーも含めて 401 です |
 | `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` か `"-1"` で無期限、`""` で変更なし |
 | `POST /key/delete` | `keys`（なければ `key_aliases`）のキーを削除。ひとつも見つからなければ 404 |
 | `GET /key/info?key=...` | キーの情報と `status`（`active` / `expired` / `revoked`）。`key` を省くと呼び出したキー自身 |

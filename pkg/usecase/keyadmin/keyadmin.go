@@ -77,7 +77,8 @@ type Generated struct {
 	Key    apikey.Key
 }
 
-// Generate makes and stores a key.
+// Generate makes and stores a key. A key that is stored already is answered as if it were made, and
+// stays as it is stored (see made). Only the master key makes keys (the route refuses the others).
 func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, error) {
 	if err := validAlias(in.KeyAlias); err != nil {
 		return Generated{}, err
@@ -129,26 +130,34 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 		}
 		k.ExpiresAt = &expires
 	}
-	if err := s.keys.Create(ctx, k); err != nil {
-		if errors.Is(err, apikey.ErrAliasTaken) {
-			return Generated{}, s.conflict(ctx, k)
-		}
+	err := s.keys.Create(ctx, k)
+	if errors.Is(err, apikey.ErrAliasTaken) {
+		k, err = s.made(ctx, k)
+	}
+	if err != nil {
 		return Generated{}, err
 	}
 	return Generated{Secret: secret, Key: k}, nil
 }
 
-// keyTaken is the error of a key whose value is in use (by a stored key or a master key).
+// keyTaken is the error of a key whose value is a master key's.
 var keyTaken = &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: typeBadRequest, Param: "key",
 	Message: "This key already exists. Choose another key, or leave key out to have one made."}
 
-// conflict is the error of a key that could not be stored for its alias or token.
-func (s *Service) conflict(ctx context.Context, k apikey.Key) error {
+// made is what a key that could not be stored is answered with: an error when its alias is another
+// key's, and what was asked for when the key itself is stored, with the times of the stored key.
+// LiteLLM's insert_data upserts the key with nothing to update: the stored key keeps its alias, user,
+// team, metadata, expiry and block, and the answer does not tell.
+func (s *Service) made(ctx context.Context, k apikey.Key) (apikey.Key, error) {
 	if err := s.aliasFree(ctx, k.KeyAlias, k.Token); err != nil {
-		return err
+		return apikey.Key{}, err
 	}
-	// LiteLLM overwrites the stored key; here a key is never replaced by making it again
-	return keyTaken
+	stored, err := s.keys.Get(ctx, k.Token)
+	if err != nil {
+		return apikey.Key{}, err
+	}
+	k.CreatedAt, k.UpdatedAt = stored.CreatedAt, stored.UpdatedAt
+	return k, nil
 }
 
 // aliasFree is the error of an alias another key than token has (LiteLLM's _enforce_unique_key_alias).
