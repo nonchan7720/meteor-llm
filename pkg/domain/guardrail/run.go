@@ -92,6 +92,7 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 			if f.Start.IsZero() {
 				f.Start = start
 			}
+			req.Masked = append(req.Masked, masked(f.Response)...)
 			req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
 				GuardrailName:     base.Name,
 				GuardrailProvider: provider,
@@ -157,7 +158,7 @@ func named(err error, base *Base) error {
 			detail["guardrail_name"] = base.Name
 		}
 		if _, ok := detail["guardrail_mode"]; !ok && len(base.Mode) > 0 {
-			detail["guardrail_mode"] = base.Mode.value()
+			detail["guardrail_mode"] = base.modeValue()
 		}
 		out.Detail = detail
 	}
@@ -181,15 +182,21 @@ func forLog(v any) any {
 	return v
 }
 
-// Redact returns a copy of v in which every "match" and "regex" value, at any depth, is
-// "[REDACTED]", so what the user wrote is never echoed in an error or a log (LiteLLM's
-// redact_nested_match_and_regex_keys). Values other than JSON maps and lists are kept as they are.
+// quotes are the fields of a guardrail's findings that quote what it checked: LiteLLM's match and regex, and
+// those in which the findings of Bedrock's automated reasoning tell its statements.
+var quotes = map[string]bool{
+	"match": true, "regex": true, "naturalLanguage": true, "logic": true,
+	"untranslatedPremises": true, "untranslatedClaims": true,
+}
+
+// Redact returns a copy of v in which every value of quotes, at any depth, is "[REDACTED]", so what the user
+// wrote is never echoed in an error or a log (LiteLLM's redact_nested_match_and_regex_keys). Values other than JSON maps and lists are kept as they are.
 func Redact(v any) any {
 	switch n := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(n))
 		for k, child := range n {
-			if k == "match" || k == "regex" {
+			if quotes[k] {
 				out[k] = "[REDACTED]"
 				continue
 			}
@@ -210,6 +217,26 @@ func Redact(v any) any {
 		return out
 	}
 	return v
+}
+
+// masked are the spans that the finding v says were masked, not blocked: the "match" of what has the action
+// ANONYMIZED, at any depth.
+func masked(v any) []string {
+	var out []string
+	switch n := v.(type) {
+	case map[string]any:
+		if match, ok := n["match"].(string); ok && match != "" && n["action"] == "ANONYMIZED" {
+			out = append(out, match)
+		}
+		for _, child := range n {
+			out = append(out, masked(child)...)
+		}
+	case []any:
+		for _, child := range n {
+			out = append(out, masked(child)...)
+		}
+	}
+	return out
 }
 
 type recorderKey struct{}

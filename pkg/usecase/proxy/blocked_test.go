@@ -26,14 +26,14 @@ const marker = "MARKER-7f3a"
 
 // markedBodies are requests of each API with the marker wherever the client writes.
 var markedBodies = map[hook.CallType]string{
-	hook.CallTypeResponses: `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"MARKER-7f3a"}]},
+	hook.CallTypeResponses: `{"model":"gpt","prompt":{"id":"pmpt_1","variables":{"name":"MARKER-7f3a","MARKER-7f3a":{"type":"input_text","text":"MARKER-7f3a"}}},"input":[{"role":"user","content":[{"type":"input_text","text":"MARKER-7f3a"}]},
 		{"type":"function_call","call_id":"c","name":"f","arguments":"{\"q\":\"MARKER-7f3a\"}"},{"type":"function_call_output","call_id":"c","output":"tool MARKER-7f3a"}],
 		"instructions":"system MARKER-7f3a","tools":[{"type":"function","name":"f","description":"MARKER-7f3a","parameters":{}}],
-		"metadata":{"k":"MARKER-7f3a"},"litellm_metadata":{"tags":["MARKER-7f3a"],"note":"MARKER-7f3a"},"user":"MARKER-7f3a","temperature":0.5}`,
-	hook.CallTypeCompletion: `{"model":"gpt","messages":[{"role":"system","content":"system MARKER-7f3a"},{"role":"user","content":"MARKER-7f3a"}],
+		"metadata":{"k":"MARKER-7f3a"},"litellm_metadata":{"tags":["MARKER-7f3a"],"note":"MARKER-7f3a"},"user":"marker-7F3A","temperature":0.5}`,
+	hook.CallTypeCompletion: `{"model":"gpt","prompt":{"id":"pmpt_1","variables":{"name":"MARKER-7f3a","MARKER-7f3a":{"type":"input_text","text":"MARKER-7f3a"}}},"messages":[{"role":"system","content":"system MARKER-7f3a"},{"role":"user","content":"MARKER-7f3a"}],
 		"tools":[{"type":"function","function":{"name":"f","description":"MARKER-7f3a","parameters":{}}}],"stop":["MARKER-7f3a"],
 		"metadata":{"k":"MARKER-7f3a","tags":["MARKER-7f3a"]},"user":"MARKER-7f3a","temperature":0.5}`,
-	hook.CallTypeAnthropicMessages: `{"model":"claude","max_tokens":5,"system":[{"type":"text","text":"system MARKER-7f3a"}],
+	hook.CallTypeAnthropicMessages: `{"model":"claude","prompt":{"id":"pmpt_1","variables":{"name":"MARKER-7f3a","MARKER-7f3a":{"type":"input_text","text":"MARKER-7f3a"}}},"max_tokens":5,"system":[{"type":"text","text":"system MARKER-7f3a"}],
 		"messages":[{"role":"user","content":[{"type":"text","text":"MARKER-7f3a"},{"type":"document","title":"MARKER-7f3a","source":{"type":"text","media_type":"text/plain","data":"doc MARKER-7f3a"}}]}],
 		"stop_sequences":["MARKER-7f3a"],"metadata":{"user_id":"MARKER-7f3a"},"litellm_metadata":{"tags":["MARKER-7f3a"]},"temperature":0.5}`,
 }
@@ -132,7 +132,7 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 							}
 							w := httptest.NewRecorder()
 							err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"},
-								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent " + marker}, "X-Note": {"part of it: 7f3a"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker}}}, w)
+								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent Marker-7F3A"}, "X-Note": {"part of it: 7f3a"}, "X-Marker-7f3a": {"1"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker}}}, w)
 							if soft != (err == nil) && !stream {
 								t.Fatalf("err %v: %s", err, w.Body)
 							}
@@ -142,7 +142,7 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 								t.Fatal("nothing logged")
 							}
 							logged := everything(t, events...)
-							if i := strings.Index(logged, marker); i >= 0 {
+							if i := strings.Index(strings.ToUpper(logged), strings.ToUpper(marker)); i >= 0 {
 								t.Errorf("logged: …%s…", logged[max(0, i-200):min(len(logged), i+100)])
 							}
 							if strings.Contains(logged, "part of it") {
@@ -213,6 +213,54 @@ func TestBlockedCallNamesNoGuardrailOfTheClient(t *testing.T) {
 						}
 						if ev.Request.Host != callback.Blocked {
 							t.Errorf("host %q", ev.Request.Host)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// What one guardrail masked of a call that another refused is in no log of it, wherever the client repeats it: in
+// what it says of itself, in another case, or in a name.
+func TestMaskedTextOfABlockedCallIsNotLogged(t *testing.T) {
+	t.Parallel()
+	for ct, texts := range privateCalls {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, mode, stream), func(t *testing.T) {
+					t.Parallel()
+					e := newEnv(t, &masker{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall, guardrail.PostCall}}},
+						&guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{mode}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+							return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "not allowed, " + private}
+						}})
+					body, answer, contentType := fmt.Sprintf(texts[0], private), texts[1], "application/json"
+					more := `,"user":"ZOE-7F3A","metadata":{"user_id":"zoe-7f3a","Zoe-7f3a":"1"},"litellm_metadata":{"tags":["Zoe-7f3a"]},"prompt":{"id":"p","variables":{"zoe-7f3a":"Zoe-7f3a"}}}`
+					if stream {
+						more, answer, contentType = `,"stream":true`+more, texts[2], "text/event-stream"
+					}
+					e.gw.reply = reply(http.StatusOK, contentType, fmt.Sprintf(answer, private))
+					err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(strings.TrimSuffix(body, "}") + more), Host: "zoe-7f3a.example.com",
+						Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"}, Header: http.Header{"X-Litellm-Tags": {"zoe-7f3a"}, "User-Agent": {"cli of Zoe-7F3A"}, "X-Zoe-7f3a": {"1"},
+							"X-Litellm-Trace-Id": {private}, "X-Litellm-Session-Id": {private}}}, httptest.NewRecorder())
+					if err == nil && !stream {
+						t.Fatal("not refused")
+					}
+					e.flush(t)
+					events := append(e.rec.successes, e.rec.failures...)
+					if len(events) == 0 {
+						t.Fatal("nothing logged")
+					}
+					for _, ev := range events {
+						if ev.Request.Block == nil {
+							t.Error("logged as allowed")
+						}
+						b, err := json.Marshal([]any{ev.Payload, ev.Response, ev.Request.Body, ev.Request.Metadata, ev.Request.Headers, ev.Request.Host, ev.Request.TraceID, ev.Request.Auth, ev.Request.Block})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if logged := strings.ToLower(fmt.Sprintf("%s %+v", b, ev.Err)); strings.Contains(logged, "zoe") || !strings.Contains(logged, "not allowed") {
+							t.Errorf("logged %s", logged)
 						}
 					}
 				})

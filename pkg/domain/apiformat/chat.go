@@ -7,8 +7,8 @@ import (
 
 // The OpenAI Chat Completions API (POST /v1/chat/completions).
 
-// chatRequestSlots: each message's string content and the texts of its content parts (a refusal's
-// refusal), as LiteLLM's OpenAIChatCompletionsHandler reads them; the images of its image_url parts.
+// chatRequestSlots: the content of each message (see contentSlots), what an assistant refused with and what a
+// tool's searches found, then the answer the client predicts.
 func chatRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
 	var images []string
@@ -17,30 +17,13 @@ func chatRequestSlots(body map[string]any) ([]Slot, []string) {
 		if !ok {
 			continue
 		}
-		if s, ok := fieldSlot(msg, "content"); ok {
-			slots = append(slots, s)
-			continue
-		}
-		for _, p := range asList(msg["content"]) {
-			part, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			// a text is read whatever the part's type, as LiteLLM reads it
-			if s, ok := fieldSlot(part, "text"); ok {
-				slots = append(slots, s)
-			}
-			switch part["type"] {
-			case "refusal":
-				if s, ok := fieldSlot(part, "refusal"); ok {
-					slots = append(slots, s)
-				}
-			case "image_url":
-				if url := chatImageURL(part); url != "" {
-					images = append(images, url)
-				}
-			}
-		}
+		texts, pictures := contentSlots(msg, "content")
+		slots, images = append(slots, texts...), append(images, pictures...)
+		slots = append(append(slots, nonEmpty(msg, "refusal")...), stringSlots(msg["search_results"])...)
+	}
+	if prediction, ok := asMap(body["prediction"]); ok {
+		texts, _ := contentSlots(prediction, "content")
+		slots = append(slots, texts...)
 	}
 	return slots, images
 }

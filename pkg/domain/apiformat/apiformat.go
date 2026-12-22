@@ -37,16 +37,21 @@ func ofPart(part requestPart, slots []Slot) []Slot {
 // RequestSlots returns the texts of a request body in a fixed order, and the images it carries. Call
 // types without a request body to check return nothing.
 func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string) {
+	var slots []Slot
+	var images []string
 	switch callType {
 	case hook.CallTypeResponses:
-		return responsesRequestSlots(body)
+		slots, images = responsesRequestSlots(body)
 	case hook.CallTypeAnthropicMessages:
-		return anthropicRequestSlots(body)
+		slots, images = anthropicRequestSlots(body)
 	case hook.CallTypeCompletion:
-		return chatRequestSlots(body)
+		slots, images = chatRequestSlots(body)
 	default:
 		return nil, nil
 	}
+	// whichever API the client calls, the provider may be OpenAI's
+	texts, pictures := promptSlots(body)
+	return append(slots, texts...), append(images, pictures...)
 }
 
 // ResponseSlots returns the texts of a response in a fixed order.
