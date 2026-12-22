@@ -36,6 +36,8 @@ type Stream struct {
 //     as a stream. With mask_response_content a block is an error event of a stream that is otherwise a success.
 //   - Responses: the texts of the final event are masked, and those of the events before it.
 //
+// What no guardrail reads of a masked answer is masked too (see unreadMask).
+//
 // LiteLLM masks a Messages stream, and the events of a Responses stream before its last, only with
 // mask_response_content: without it the client gets what the guardrail masked.
 func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
@@ -68,6 +70,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
 		return err
 	}
+	unreadOf(req, maskToolArguments).in(s.Response)
 	s.Events = chatAsChunk(s.Response)
 	return nil
 }
@@ -189,6 +192,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		s.Events = []sse.Event{unassembled(g)}
 		return nil
 	}
+	unreadOf(req, maskToolArguments).in(s.Response)
 	s.Events = messageAsStream(s.Response)
 	return nil
 }
@@ -370,6 +374,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			return err
 		}
 	}
+	rs.maskUnread(unreadOf(req, maskToolArguments), streamed)
 	switch {
 	case rs.final < 0 && streamed != nil:
 		s.Response = streamed

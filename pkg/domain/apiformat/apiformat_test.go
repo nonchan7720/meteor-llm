@@ -209,7 +209,7 @@ func TestAnthropicAttachments(t *testing.T) {
 	if got := strings.Join(texts(slots), "|"); got != "" {
 		t.Errorf("texts = %s", got)
 	}
-	want := "document:pdf title|document|document:t\nc\ndoc text|document:doc part|image=data:image/png;base64,AAA|document:doc string|" +
+	want := "document:pdf title|document:t\nc\ndoc text|document:doc part|image=data:image/png;base64,AAA|document:doc string|" +
 		"image (url or file source)|container_upload|image=data:image/png;base64,BBB|document:tool doc"
 	if got := attached(apiformat.RequestAttachments(hook.CallTypeAnthropicMessages, body)); got != want {
 		t.Errorf("attachments =\n%s\nwant\n%s", got, want)
