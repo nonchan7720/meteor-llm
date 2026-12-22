@@ -261,7 +261,7 @@ callback_settings:
 
 	for name, out := range map[string]string{"standard output": stdout.String(), "standard error": stderr.String()} {
 		for line := range strings.Lines(out) {
-			if i := strings.Index(strings.ToLower(line), "7f3a"); i >= 0 {
+			if i := strings.Index(strings.ToLower(line), "marker"); i >= 0 {
 				t.Errorf("%s: …%s…", name, line[max(0, i-200):min(len(line), i+100)])
 			}
 		}
