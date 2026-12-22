@@ -134,6 +134,37 @@ func TestWriterStuck(t *testing.T) {
 	})
 }
 
+// What waits holds nothing of the call it is of but what is stored: not the body its texts are parts of, however
+// short they are.
+func TestWriterHoldsNoBody(t *testing.T) {
+	t.Parallel()
+	repo := &rows{block: make(chan struct{})}
+	logger, out := logged()
+	w := NewWriter(repo, sealer(t, "sk-1"), logger)
+	for name, part := range map[string]func(string) (Call, Texts){
+		"cut":   func(s string) (Call, Texts) { return call(), Texts{Refused: []string{s}} },
+		"short": func(s string) (Call, Texts) { return call(), Texts{Refused: []string{s[:5]}} },
+		"name":  func(s string) (Call, Texts) { return call(), Texts{Request: map[string]any{s[:3]: s[:3]}} },
+		"model": func(s string) (Call, Texts) {
+			c := call()
+			c.Model = s[:3]
+			return c, Texts{}
+		},
+	} {
+		text, held := body(2 * MaxBytes)
+		w.Add(part(text))
+		text = ""
+		if held() {
+			t.Errorf("%s: the body is kept", name)
+		}
+		_ = text
+	}
+	close(repo.block)
+	if err := w.Close(t.Context()); err != nil || len(repo.rows) != 4 || out.Len() != 0 {
+		t.Errorf("%d rows, %v, %s", len(repo.rows), err, out)
+	}
+}
+
 func TestWriterBoundsTheirNumber(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
