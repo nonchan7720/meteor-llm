@@ -25,6 +25,9 @@ type Failure struct {
 	// unsent is a call refused before it reached the deployment: it says nothing of the
 	// deployment's health.
 	unsent bool
+	// outside is a refusal that says nothing of the deployment's health: the message thread the call
+	// continues is gone.
+	outside bool
 	// hopeless is a failure no retry within the group serves; a fallback may.
 	hopeless bool
 	// routerCooldown is a deployment the router refused for its own limit: it cools down for the
@@ -164,7 +167,7 @@ func FailureOf(err error) Failure {
 		}
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
-		f := Failure{Status: e.StatusCode, Class: e.Class}
+		f := Failure{Status: e.StatusCode, Class: e.Class, outside: threadNotFound(e.StatusCode, e.Message+string(e.Body))}
 		if f.Class == "" {
 			f.Class = llm.StatusClass(f.Status)
 		}
@@ -174,7 +177,7 @@ func FailureOf(err error) Failure {
 		return f
 	}
 	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
-		f := Failure{Status: e.StatusCode, Class: e.Class}
+		f := Failure{Status: e.StatusCode, Class: e.Class, outside: threadNotFound(e.StatusCode, e.Error())}
 		if f.Class == "" {
 			f.Class = llm.StatusClass(f.Status)
 		}
@@ -185,6 +188,12 @@ func FailureOf(err error) Failure {
 	}
 	// a failure that is none of the proxy's (the call's context ended, ...)
 	return Failure{final: true}
+}
+
+// threadNotFound is LiteLLM's is_message_thread_not_found: the 404 of a thread whose previous message is
+// gone, after which Anthropic's SDK sends the whole conversation.
+func threadNotFound(status int, text string) bool {
+	return status == http.StatusNotFound && strings.Contains(text, "thread_not_found")
 }
 
 // retryAfter is a Retry-After header in whole seconds; 0 when absent or not a number of seconds.

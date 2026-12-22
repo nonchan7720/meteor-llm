@@ -36,6 +36,9 @@ func withoutPing(stream string) string {
 	return strings.Replace(stream, "event: ping\ndata: {\"type\": \"ping\"}\n\n", "", 1)
 }
 
+// anthropicNoThread is Anthropic refusing to continue a thread whose previous message is gone.
+const anthropicNoThread = `{"type":"error","error":{"type":"not_found_error","message":"message thread not found","details":{"error_code":"thread_not_found"}}}`
+
 func continues(id string) string {
 	return fmt.Sprintf(`"thread":{"type":"continue","previous_message_id":%q}`, id)
 }
@@ -118,6 +121,13 @@ func TestMessageThreads(t *testing.T) {
 			callAs("bob compares with no one's", keyBob, messages, threadMessage("claude-native", inExtraBody(compares("msg_extra_9"))), nil, answered("msg_extra_5")),
 			callAs("alice continues what bob compared", keyAlice, messages, threadMessage("claude-native", continues("msg_extra_5")), nil, answered("msg_extra_6")),
 			callAs("alice continues hers and no one's", keyAlice, messages, threadMessage("claude-native", continues("msg_extra_1")+","+inExtraBody(continues("msg_extra_9"))), nil, answered("msg_extra_6")),
+		)},
+		// a thread that is gone from the provider is no failure of the deployment: it does not cool down, as it
+		// would by any other 404
+		{name: "gone", steps: append(owned("msg_gone_1", nil),
+			callAs("alice continues", keyAlice, messages, threadMessage("claude-native", continues("msg_gone_1")), nil, errorReply(http.StatusNotFound, anthropicNoThread, nil)),
+			callAs("alice streams", keyAlice, messages, threadMessage("claude-native", `"stream":true,`+continues("msg_gone_1")), nil, errorReply(http.StatusNotFound, anthropicNoThread, nil)),
+			callAs("alice starts over", keyAlice, messages, threadMessage("claude-native", createThread), nil, answered("msg_gone_2")),
 		)},
 		// what the proxy refuses besides, the thread is refused before
 		{name: "before", steps: append(owned("msg_before_1", nil),
