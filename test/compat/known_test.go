@@ -19,8 +19,6 @@ type knownDiff struct {
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
-	// except are the tests (name prefixes) the difference is not known in, of those tests covers.
-	except []string
 	// meteor is the value meteor-llm has at paths (JSON), when the difference is known only for it.
 	meteor string
 }
@@ -379,11 +377,6 @@ func (k knownDiff) absentField(d string) string {
 }
 
 func (k knownDiff) in(test string) bool {
-	for _, prefix := range k.except {
-		if strings.HasPrefix(test, prefix) {
-			return false
-		}
-	}
 	if len(k.tests) == 0 {
 		return true
 	}
