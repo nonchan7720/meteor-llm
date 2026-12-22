@@ -15,5 +15,8 @@ type CostLimit func(*sql.Selector)
 // CostSpend is the predicate function for costspend builders.
 type CostSpend func(*sql.Selector)
 
+// ResponseItem is the predicate function for responseitem builders.
+type ResponseItem func(*sql.Selector)
+
 // VirtualKey is the predicate function for virtualkey builders.
 type VirtualKey func(*sql.Selector)

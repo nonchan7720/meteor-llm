@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/responseitem"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
@@ -27,10 +28,11 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeCostBatch  = "CostBatch"
-	TypeCostLimit  = "CostLimit"
-	TypeCostSpend  = "CostSpend"
-	TypeVirtualKey = "VirtualKey"
+	TypeCostBatch    = "CostBatch"
+	TypeCostLimit    = "CostLimit"
+	TypeCostSpend    = "CostSpend"
+	TypeResponseItem = "ResponseItem"
+	TypeVirtualKey   = "VirtualKey"
 )
 
 // CostBatchMutation represents an operation that mutates the CostBatch nodes in the graph.
@@ -1716,6 +1718,494 @@ func (m *CostSpendMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *CostSpendMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown CostSpend edge %s", name)
+}
+
+// ResponseItemMutation represents an operation that mutates the ResponseItem nodes in the graph.
+type ResponseItemMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	item_hash     *string
+	owner         *string
+	team_id       *string
+	created_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*ResponseItem, error)
+	predicates    []predicate.ResponseItem
+}
+
+var _ ent.Mutation = (*ResponseItemMutation)(nil)
+
+// responseitemOption allows management of the mutation configuration using functional options.
+type responseitemOption func(*ResponseItemMutation)
+
+// newResponseItemMutation creates new mutation for the ResponseItem entity.
+func newResponseItemMutation(c config, op Op, opts ...responseitemOption) *ResponseItemMutation {
+	m := &ResponseItemMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeResponseItem,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withResponseItemID sets the ID field of the mutation.
+func withResponseItemID(id int) responseitemOption {
+	return func(m *ResponseItemMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ResponseItem
+		)
+		m.oldValue = func(ctx context.Context) (*ResponseItem, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ResponseItem.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withResponseItem sets the old ResponseItem of the mutation.
+func withResponseItem(node *ResponseItem) responseitemOption {
+	return func(m *ResponseItemMutation) {
+		m.oldValue = func(context.Context) (*ResponseItem, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ResponseItemMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ResponseItemMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ResponseItemMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ResponseItemMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ResponseItem.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetItemHash sets the "item_hash" field.
+func (m *ResponseItemMutation) SetItemHash(s string) {
+	m.item_hash = &s
+}
+
+// ItemHash returns the value of the "item_hash" field in the mutation.
+func (m *ResponseItemMutation) ItemHash() (r string, exists bool) {
+	v := m.item_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldItemHash returns the old "item_hash" field's value of the ResponseItem entity.
+// If the ResponseItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResponseItemMutation) OldItemHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldItemHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldItemHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldItemHash: %w", err)
+	}
+	return oldValue.ItemHash, nil
+}
+
+// ResetItemHash resets all changes to the "item_hash" field.
+func (m *ResponseItemMutation) ResetItemHash() {
+	m.item_hash = nil
+}
+
+// SetOwner sets the "owner" field.
+func (m *ResponseItemMutation) SetOwner(s string) {
+	m.owner = &s
+}
+
+// Owner returns the value of the "owner" field in the mutation.
+func (m *ResponseItemMutation) Owner() (r string, exists bool) {
+	v := m.owner
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwner returns the old "owner" field's value of the ResponseItem entity.
+// If the ResponseItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResponseItemMutation) OldOwner(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwner is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwner requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwner: %w", err)
+	}
+	return oldValue.Owner, nil
+}
+
+// ResetOwner resets all changes to the "owner" field.
+func (m *ResponseItemMutation) ResetOwner() {
+	m.owner = nil
+}
+
+// SetTeamID sets the "team_id" field.
+func (m *ResponseItemMutation) SetTeamID(s string) {
+	m.team_id = &s
+}
+
+// TeamID returns the value of the "team_id" field in the mutation.
+func (m *ResponseItemMutation) TeamID() (r string, exists bool) {
+	v := m.team_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTeamID returns the old "team_id" field's value of the ResponseItem entity.
+// If the ResponseItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResponseItemMutation) OldTeamID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTeamID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTeamID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTeamID: %w", err)
+	}
+	return oldValue.TeamID, nil
+}
+
+// ResetTeamID resets all changes to the "team_id" field.
+func (m *ResponseItemMutation) ResetTeamID() {
+	m.team_id = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ResponseItemMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ResponseItemMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ResponseItem entity.
+// If the ResponseItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ResponseItemMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ResponseItemMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the ResponseItemMutation builder.
+func (m *ResponseItemMutation) Where(ps ...predicate.ResponseItem) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ResponseItemMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ResponseItemMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ResponseItem, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ResponseItemMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ResponseItemMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ResponseItem).
+func (m *ResponseItemMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ResponseItemMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.item_hash != nil {
+		fields = append(fields, responseitem.FieldItemHash)
+	}
+	if m.owner != nil {
+		fields = append(fields, responseitem.FieldOwner)
+	}
+	if m.team_id != nil {
+		fields = append(fields, responseitem.FieldTeamID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, responseitem.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ResponseItemMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case responseitem.FieldItemHash:
+		return m.ItemHash()
+	case responseitem.FieldOwner:
+		return m.Owner()
+	case responseitem.FieldTeamID:
+		return m.TeamID()
+	case responseitem.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ResponseItemMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case responseitem.FieldItemHash:
+		return m.OldItemHash(ctx)
+	case responseitem.FieldOwner:
+		return m.OldOwner(ctx)
+	case responseitem.FieldTeamID:
+		return m.OldTeamID(ctx)
+	case responseitem.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ResponseItem field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResponseItemMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case responseitem.FieldItemHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetItemHash(v)
+		return nil
+	case responseitem.FieldOwner:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwner(v)
+		return nil
+	case responseitem.FieldTeamID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTeamID(v)
+		return nil
+	case responseitem.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ResponseItem field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ResponseItemMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ResponseItemMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ResponseItemMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown ResponseItem numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ResponseItemMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ResponseItemMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ResponseItemMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ResponseItem nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ResponseItemMutation) ResetField(name string) error {
+	switch name {
+	case responseitem.FieldItemHash:
+		m.ResetItemHash()
+		return nil
+	case responseitem.FieldOwner:
+		m.ResetOwner()
+		return nil
+	case responseitem.FieldTeamID:
+		m.ResetTeamID()
+		return nil
+	case responseitem.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ResponseItem field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ResponseItemMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ResponseItemMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ResponseItemMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ResponseItemMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ResponseItemMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ResponseItemMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ResponseItemMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ResponseItem unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ResponseItemMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ResponseItem edge %s", name)
 }
 
 // VirtualKeyMutation represents an operation that mutates the VirtualKey nodes in the graph.

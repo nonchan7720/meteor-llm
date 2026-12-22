@@ -8,6 +8,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/responseitem"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/schema"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
@@ -130,6 +131,42 @@ func init() {
 	costspend.DefaultUpdatedAt = costspendDescUpdatedAt.Default.(func() time.Time)
 	// costspend.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	costspend.UpdateDefaultUpdatedAt = costspendDescUpdatedAt.UpdateDefault.(func() time.Time)
+	responseitemFields := schema.ResponseItem{}.Fields()
+	_ = responseitemFields
+	// responseitemDescItemHash is the schema descriptor for item_hash field.
+	responseitemDescItemHash := responseitemFields[0].Descriptor()
+	// responseitem.ItemHashValidator is a validator for the "item_hash" field. It is called by the builders before save.
+	responseitem.ItemHashValidator = func() func(string) error {
+		validators := responseitemDescItemHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(item_hash string) error {
+			for _, fn := range fns {
+				if err := fn(item_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// responseitemDescOwner is the schema descriptor for owner field.
+	responseitemDescOwner := responseitemFields[1].Descriptor()
+	// responseitem.DefaultOwner holds the default value on creation for the owner field.
+	responseitem.DefaultOwner = responseitemDescOwner.Default.(string)
+	// responseitem.OwnerValidator is a validator for the "owner" field. It is called by the builders before save.
+	responseitem.OwnerValidator = responseitemDescOwner.Validators[0].(func(string) error)
+	// responseitemDescTeamID is the schema descriptor for team_id field.
+	responseitemDescTeamID := responseitemFields[2].Descriptor()
+	// responseitem.DefaultTeamID holds the default value on creation for the team_id field.
+	responseitem.DefaultTeamID = responseitemDescTeamID.Default.(string)
+	// responseitem.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
+	responseitem.TeamIDValidator = responseitemDescTeamID.Validators[0].(func(string) error)
+	// responseitemDescCreatedAt is the schema descriptor for created_at field.
+	responseitemDescCreatedAt := responseitemFields[3].Descriptor()
+	// responseitem.DefaultCreatedAt holds the default value on creation for the created_at field.
+	responseitem.DefaultCreatedAt = responseitemDescCreatedAt.Default.(func() time.Time)
 	virtualkeyFields := schema.VirtualKey{}.Fields()
 	_ = virtualkeyFields
 	// virtualkeyDescKeyName is the schema descriptor for key_name field.
