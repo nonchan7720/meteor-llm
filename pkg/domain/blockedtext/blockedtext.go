@@ -151,7 +151,8 @@ type Row struct {
 const maxField = 255
 
 // stored is c as the database holds it, in every database alike: the time in UTC to the microsecond and
-// the fields cut to the length of their columns. What the encryption is bound to must read back the same.
+// the fields cut to the length of their columns. What the encryption is bound to must read back the same. The
+// fields are copies: one that is a part of a larger text would keep all of that in memory.
 func (c Call) stored() Call {
 	c.At = c.At.UTC().Truncate(time.Microsecond)
 	for _, field := range []*string{&c.ID, &c.KeyHash, &c.KeyAlias, &c.UserID, &c.TeamID, &c.GuardrailName, &c.Mode, &c.CallType, &c.Model} {
@@ -160,6 +161,7 @@ func (c Call) stored() Call {
 		if utf8.RuneCountInString(*field) > maxField {
 			*field = string([]rune(*field)[:maxField])
 		}
+		*field = strings.Clone(*field)
 	}
 	return c
 }

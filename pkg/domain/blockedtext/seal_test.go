@@ -1,14 +1,18 @@
 package blockedtext
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
+	"unsafe"
+	"weak"
 )
 
 var errSealed = errors.New("the blocked text cannot be decrypted")
@@ -137,6 +141,31 @@ func TestStored(t *testing.T) {
 	if !got.At.Equal(time.Date(2026, 1, 2, 2, 4, 5, 6000, time.UTC)) || got.At.Location() != time.UTC {
 		t.Errorf("at %v", got.At)
 	}
+}
+
+// body is a text of n bytes, and whether it is still in memory.
+func body(n int) (string, func() bool) {
+	b := bytes.Repeat([]byte("a"), n)
+	p := weak.Make(&b[0])
+	return unsafe.String(&b[0], n), func() bool {
+		runtime.GC()
+		return p.Value() != nil
+	}
+}
+
+// The fields of a stored call do not keep the text they are parts of.
+func TestStoredHoldsNoOtherText(t *testing.T) {
+	t.Parallel()
+	text, held := body(1 << 20)
+	c := call()
+	c.Model, c.KeyAlias = text[:3], text[:300]
+	c = c.stored()
+	text = ""
+	if held() {
+		t.Error("the text is kept by its parts")
+	}
+	runtime.KeepAlive(&c)
+	_ = text
 }
 
 func TestBounded(t *testing.T) {

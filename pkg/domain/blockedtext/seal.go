@@ -3,24 +3,27 @@ package blockedtext
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
+
+	"github.com/nonchan7720/meteor-llm/pkg/shared/slowkey"
 )
 
 // The format of a sealed text, which docs/guardrails.md describes for whoever decrypts one:
 //
 //	v1.<key id>.<base64url, unpadded, of nonce (12 bytes) || ciphertext || tag (16 bytes)>
 //
-// AES-256-GCM, whose key is HKDF-SHA256(secret, no salt, keyInfo) and whose associated data is boundTo.
-// The key id is HKDF-SHA256(secret, no salt, keyIDInfo): it tells the keys apart and says nothing of them.
+// AES-256-GCM, whose key is HKDF-SHA256(root, no salt, keyInfo) and whose associated data is boundTo, with
+// root = scrypt(secret, salt purpose, N=32768, r=8, p=3, 32 bytes). The key id is HKDF-SHA256(root, no salt,
+// keyIDInfo): it tells the keys apart. Both let who reads the table check a guess of the secret, which may be a
+// master key a person chose: scrypt makes each guess slow.
 const (
 	version   = "v1"
+	purpose   = "meteor-llm/blocked-texts/v1"
 	keyInfo   = "meteor-llm/blocked-texts/v1/aes-256-gcm"
 	keyIDInfo = "meteor-llm/blocked-texts/v1/key-id"
 	keyIDSize = 8
@@ -32,16 +35,20 @@ type Sealer struct {
 	keyID string
 }
 
-// NewSealer returns a Sealer whose key is derived from secret.
+// NewSealer returns a Sealer whose key is derived from secret, which takes some tenths of a second.
 func NewSealer(secret string) (*Sealer, error) {
 	if secret == "" {
 		return nil, errors.New("blocked texts are encrypted with a key that is not empty")
 	}
-	key, err := hkdf.Key(sha256.New, []byte(secret), nil, keyInfo, 32)
+	root, err := slowkey.New(secret, purpose)
 	if err != nil {
 		return nil, err
 	}
-	id, err := hkdf.Key(sha256.New, []byte(secret), nil, keyIDInfo, keyIDSize)
+	key, err := root.Derive(nil, keyInfo, 32)
+	if err != nil {
+		return nil, err
+	}
+	id, err := root.Derive(nil, keyIDInfo, keyIDSize)
 	if err != nil {
 		return nil, err
 	}
