@@ -149,15 +149,26 @@ func encodeHost(host string) (string, error) {
 	case isASCII(host):
 		return httpxQuote(strings.ToLower(host), hostSafe), nil
 	}
-	// idna.encode(host.lower()): IDNA 2008, its labels as they are (no UTS 46 mapping)
-	encoded, err := idnaProfile.ToASCII(strings.ToLower(host))
-	if err != nil {
+	// idna.encode(host.lower()): IDNA 2008, its labels as they are (no UTS 46 mapping), split at any
+	// of the full stops it knows, a trailing one kept
+	name := idnaDots.Replace(strings.ToLower(host))
+	trailing := strings.HasSuffix(name, ".")
+	encoded, err := idnaProfile.ToASCII(strings.TrimSuffix(name, "."))
+	if err != nil || name == "." {
 		return "", fmt.Errorf("%w: invalid IDNA hostname %q", errInvalidURL, host)
+	}
+	if trailing {
+		encoded += "."
 	}
 	return encoded, nil
 }
 
-var idnaProfile = idna.New(idna.ValidateLabels(true), idna.VerifyDNSLength(true), idna.BidiRule(), idna.CheckJoiners(true), idna.CheckHyphens(true))
+var idnaDots = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+
+// idnaProfile checks a label as the idna package's check_label does, as far as x/net/idna can: it
+// has no IDNA 2008 code point classes, and lets through a code point UTS 46 keeps but IDNA 2008
+// disallows (a symbol such as U+2603), which idna refuses.
+var idnaProfile = idna.New(idna.ValidateLabels(true), idna.VerifyDNSLength(true), idna.BidiRule(), idna.CheckJoiners(true), idna.CheckHyphens(true), idna.StrictDomainName(true))
 
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -477,3 +488,4 @@ func getQuery(url string) *string {
 	q := strings.Join(parts, "&")
 	return &q
 }
+
