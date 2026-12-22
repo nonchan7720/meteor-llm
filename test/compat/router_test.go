@@ -129,6 +129,45 @@ func TestRouter(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name: "cooldown/no-deployments-chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","temperature":0.5,"messages":[{"role":"system","content":"Be brief"},{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-chat-stream",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","temperature":0.5,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
+			// the same on Anthropic's own API
+			name: "cooldown/trip-claude",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "30"}),
+				errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "30"})},
+			logs: 1,
+		},
+		{
+			// a system prompt is not among the logged messages of a call no deployment got
+			name: "cooldown/no-deployments-claude/messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"system":"Be brief","messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/messages-stream",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"system":"Be brief","messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/responses",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool-claude","input":"hi","instructions":"Be brief","max_output_tokens":50}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/responses-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool-claude","input":"hi","max_output_tokens":50,"stream":true}`},
+			logs: 1,
+		},
+		{
 			// least-busy, named by the request, picks the first deployment while none is busy
 			name:    "pick/least-busy",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-busy","input":"hi","routing_strategy":"least-busy"}`},

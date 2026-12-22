@@ -247,13 +247,14 @@ func TestCooldown(t *testing.T) {
 		t.Fatalf("%v %v, want both tried, then the failure (both cooling down)", s.got, err)
 	}
 	s = &script{}
+	c.at = c.at.Add(10 * time.Second)
 	_, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
 	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
 	if !ok || nd.StatusCode != 429 || nd.Type != "all_deployments_in_cooldown" || nd.RetryAfter != 30 || len(s.got) != 0 {
-		t.Fatalf("%v %#v, want a 429 all_deployments_in_cooldown, retry after 30s", s.got, err)
+		t.Fatalf("%v %#v, want a 429 all_deployments_in_cooldown, retry after the cooldown time of 30s", s.got, err)
 	}
 	// it is over after the cooldown
-	c.at = c.at.Add(31 * time.Second)
+	c.at = c.at.Add(21 * time.Second)
 	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt); err != nil {
 		t.Fatalf("after the cooldown: %v", err)
 	}
