@@ -213,6 +213,7 @@ func (pr pair) runCases(t *testing.T, cases []compatCase) {
 				g, _ = json.Marshal(got["log"])
 				t.Logf("litellm log %s\nmeteor  log %s", w, g)
 			}
+			checkBlocked(t, want, got)
 			diffs := allowed(diffJSON("$", want, got), c.allow)
 			if os.Getenv("COMPAT_LOG_DIFF") != "" {
 				w, _ := json.Marshal(want["log"])
