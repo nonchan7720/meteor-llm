@@ -167,9 +167,11 @@ func withUsageCost(resp map[string]any, cost any) map[string]any {
 // answers a call it priced before it answered (one not streamed).
 func (c *call) costHeaders(h http.Header) {
 	priced, ok := c.cost()
-	if !ok {
+	if !ok && !c.cache.hit {
 		return
 	}
+	// a cached answer costs nothing, whether its model has prices or not: LiteLLM's headers say so
+	// of an unpriced one too
 	setHeaders(h, priced.Headers())
 }
 

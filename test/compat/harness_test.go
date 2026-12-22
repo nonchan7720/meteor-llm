@@ -1525,12 +1525,13 @@ var callLookupsTemplate = template.Must(template.New("calls").Parse(`model_list:
     model_info: {base_model: ollama/c-both-mi}
   - model_name: c-lm
     litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: lemonade/c-lm}
-  # a group's deployments are looked up in their order
+  # a group's deployments are looked up in their order (two of the same group and litellm_params
+  # would be one deployment id to LiteLLM, which this proxy does not hash)
   - model_name: c-two
-    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai-a}
     model_info: {base_model: ollama/c-two-a}
   - model_name: c-two
-    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai-b}
     model_info: {base_model: lemonade/c-two-b}
   # their servers fail: asked again a minute later
   - model_name: c-down
