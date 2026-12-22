@@ -1297,8 +1297,9 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	if in.Err != nil {
 		p.Stream = false
 	}
-	if c.preRefused && c.in.CallType == hook.CallTypeCompletion {
-		// LiteLLM's Chat Completions logs name none of a request refused so early
+	if c.in.CallType == hook.CallTypeCompletion && (c.preRefused || c.cache.hit && len(c.s.guardrailsFor(c.req, guardrail.PreCall)) > 0) {
+		// LiteLLM's Chat Completions logs name none of a request refused so early, nor of one a
+		// pre_call guardrail passed and the cache answered
 		p.Metadata.AppliedGuardrails = []string{}
 	}
 	return p

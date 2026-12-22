@@ -91,6 +91,9 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
+		if refused, err := c.moderateHit(ctx, w); refused {
+			return true, err
+		}
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
@@ -108,7 +111,21 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		}
 	}
 	c.cache.hit, c.cache.store = true, false
+	if refused, err := c.moderateHit(ctx, w); refused {
+		return true, err
+	}
 	return true, c.serveCached(ctx, w, body, raw)
+}
+
+// moderateHit runs the during_call guardrails and moderation hooks on a call the cache answers: the
+// call that stored the answer may have had none, or others. refused is whether one refused it.
+func (c *call) moderateHit(ctx context.Context, w Sink) (refused bool, err error) {
+	for _, m := range c.moderations() {
+		if err := m(ctx); err != nil {
+			return true, c.blockOr(ctx, w, err)
+		}
+	}
+	return false, nil
 }
 
 func decodeBody(raw []byte) (map[string]any, bool) {
