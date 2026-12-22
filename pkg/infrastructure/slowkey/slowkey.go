@@ -22,8 +22,10 @@ const (
 // derived beside it, can try guesses of the secret no faster than scrypt runs.
 type Root struct{ root []byte }
 
-// made are the roots by the digest of their purpose and secret: one takes long to make.
+// made are the roots made so far, by what they are of: one takes long to make.
 var made sync.Map
+
+type origin struct{ secret, purpose string }
 
 // New is scrypt(secret, salt purpose). It takes long the first time, so it is for the start of a program. The
 // purpose, a constant, keeps the keys of one use from being those of another.
@@ -31,8 +33,8 @@ func New(secret, purpose string) (Root, error) {
 	if secret == "" {
 		return Root{}, errors.New("no secret to derive a key from")
 	}
-	id := sha256.Sum256([]byte(purpose + "\x00" + secret))
-	if root, ok := made.Load(id); ok {
+	of := origin{secret, purpose}
+	if root, ok := made.Load(of); ok {
 		return root.(Root), nil //nolint:errcheck,forcetypeassert // what is stored below
 	}
 	b, err := scrypt.Key([]byte(secret), []byte(purpose), costN, costR, costP, size)
@@ -40,7 +42,7 @@ func New(secret, purpose string) (Root, error) {
 		return Root{}, err
 	}
 	root := Root{root: b}
-	made.Store(id, root)
+	made.Store(of, root)
 	return root, nil
 }
 
