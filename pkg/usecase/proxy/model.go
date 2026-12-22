@@ -7,6 +7,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -126,6 +127,26 @@ func (m *streamModel) servedBy(res router.Result) {
 	m.fellBack, m.model = true, m.group
 }
 
+// translatedModel is the model the events of a translated stream of the attempt res name: on a Chat
+// Completions stream, the model its chunks name (see chunkModel); on a Responses API stream, the
+// model asked for. A stream the proxy does not restamp (a request for the raw model name,
+// fastest_response) names the model LiteLLM's translation names, which is the one it called the
+// provider with (see calledModel), but on Azure's Chat Completions, the one its chunks name; a
+// Messages API stream names the model asked for, which the proxy restamps its message_start to.
+func (m *streamModel) translatedModel(c *call, res router.Result) string {
+	model := c.req.Model
+	switch c.in.CallType {
+	case hook.CallTypeCompletion:
+		model = m.chunkModel(res)
+	case hook.CallTypeResponses:
+		model = m.named()
+	}
+	if model != "" || c.deployment.Provider == llm.ProviderAzure {
+		return model
+	}
+	return calledModel(c.deployment, c.in.CallType)
+}
+
 // named is the model the stream names, "" for the provider's.
 func (m *streamModel) named() string {
 	if m.exempt && !m.fellBack {
@@ -166,4 +187,17 @@ func (m *streamModel) chunkModel(res router.Result) string {
 // provider's.
 func (c *call) replayedModel() string {
 	return c.newStreamModel(router.Result{}).named()
+}
+
+// calledModel is the model LiteLLM calls d's provider with for a call of ct, without the provider:
+// the one its stream wrapper names (CustomStreamWrapper.model), the Converse model id, Azure's
+// deployment name.
+func calledModel(d llm.Deployment, ct hook.CallType) string {
+	switch {
+	case d.API(ct) == llm.ProviderBedrockConverse:
+		return converseModel(d.UpstreamModel)
+	case d.Provider == llm.ProviderAzure:
+		return llm.AzureDeploymentName(d.UpstreamModel)
+	}
+	return d.UpstreamModel
 }

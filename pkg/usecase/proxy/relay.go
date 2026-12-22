@@ -177,11 +177,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		cs.model = c.newStreamModel(at.Result)
 	}
 	cs.model.opened(at.Result)
-	chunkModel := ""
-	if c.in.CallType == hook.CallTypeCompletion {
-		chunkModel = cs.model.chunkModel(at.Result)
-	}
-	h.tr = c.streamTranslator(h.pass, cs.ending, chunkModel)
+	h.tr = c.streamTranslator(h.pass, cs.ending, cs.model.translatedModel(c, at.Result))
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
