@@ -18,7 +18,7 @@ func (r *Router) canRetry(w *walk, d llm.Deployment, lv level, res Result) bool 
 	if res.Retries > 0 {
 		return res.MaxRetries > res.Retries
 	}
-	if w.call.Unretried && lv.depth == 0 {
+	if lv.router != "" {
 		return false
 	}
 	group := lv.group
@@ -70,6 +70,6 @@ func untried(w *walk, lv level, chain []Target) bool {
 		return true
 	}
 	return slices.ContainsFunc(chain, func(t Target) bool {
-		return t.Group != lv.group && t.Group != w.call.Group
+		return t.Group != lv.group && t.Group != w.asked()
 	})
 }

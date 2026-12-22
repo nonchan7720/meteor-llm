@@ -266,33 +266,48 @@ func (d *discardSink) Flush()                      {}
 // router decides the model group of the call's tier, the tier's parameters are laid over the
 // request, and the headers tell the client how it was routed.
 func (c *call) autoRoute(ctx context.Context, w Sink) error {
-	if c.sys != nil || c.internal || c.classifies != nil {
+	if !c.routable() {
 		return nil
 	}
-	ar := c.s.autoRouters[c.req.Model]
+	group, err := c.routeTo(ctx, w.Header(), c.req.Model)
+	if group == "" || err != nil {
+		return err
+	}
+	c.routedGroup = group
+	c.rawModelName = c.s.autoRouters[c.req.Model].Config.ReturnRawModelName
+	if dep, ok := c.s.deployments.Find(group); ok {
+		c.deployment = dep
+	}
+	if c.holder != nil && c.holder.ModelName == group {
+		// the routed group holds the previous response: the call stays on its deployment, as
+		// LiteLLM's router pins it within the group it routes to
+		c.deployment, c.pinned = *c.holder, c.holder.ID
+	}
+	return nil
+}
+
+// routable reports whether auto routers route the call: not a System One call, nor one the proxy
+// makes itself.
+func (c *call) routable() bool { return c.sys == nil && !c.internal && c.classifies == nil }
+
+// routeTo has the auto router named name route the call, and returns the model group it chose; ""
+// when no auto router has the name.
+func (c *call) routeTo(ctx context.Context, h http.Header, name string) (string, error) {
+	ar := c.s.autoRouters[name]
 	if ar == nil {
-		return nil
+		return "", nil
 	}
 	req := complexityrouter.Request{Surface: surfaceOf(c.in.CallType), Body: c.req.Body,
 		UserAgent: c.in.Header.Get("User-Agent"), RequestClass: c.in.Header.Get("X-Claude-Code-Request-Class")}
 	d := ar.Route(context.WithValue(ctx, parentKey{}, c), req)
 	if d == nil {
-		return badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", c.req.Model))
+		return "", badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", name))
 	}
-	c.routedGroup = d.Group
-	c.rawModelName = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
-	c.limits = outputLimits(c.req.Body)
+	if c.limits == nil {
+		c.limits = outputLimits(c.req.Body)
+	}
 	pinTierParams(c.in.CallType, c.req.Body, d.Params)
-	if dep, ok := c.s.deployments.Find(d.Group); ok {
-		c.deployment = dep
-	}
-	if c.holder != nil && c.holder.ModelName == d.Group {
-		// the routed group holds the previous response: the call stays on its deployment, as
-		// LiteLLM's router pins it within the group it routes to
-		c.deployment, c.pinned = *c.holder, c.holder.ID
-	}
-	h := w.Header()
 	if d.Tier != "" {
 		h.Set("x-litellm-complexity-router-tier", d.Tier)
 	}
@@ -306,22 +321,13 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	if d.ClassifierCost != nil {
 		h.Set("x-litellm-classifier-cost", pytext.FloatRepr(*d.ClassifierCost))
 	}
-	return nil
+	return d.Group, nil
 }
 
 // routerHeaders are the headers that tell how an auto router routed the call; a fallback's answer
 // keeps only the classifier's cost, as LiteLLM's does.
 var routerHeaders = []string{"x-litellm-complexity-router-tier", "x-litellm-complexity-router-cause",
 	"x-litellm-complexity-router-score", "x-litellm-complexity-router-reasoning-effort"}
-
-// groupOf is the model group an attempt on a deployment of group is logged in: an auto router's,
-// for an attempt of the group it routed to, as LiteLLM logs it; group for any other.
-func (c *call) groupOf(group string) string {
-	if c.routedGroup != "" && group == c.routedGroup {
-		return c.req.Model
-	}
-	return group
-}
 
 // surfaceOf is the API a call of the type is in, for the router.
 func surfaceOf(ct hook.CallType) complexityrouter.Surface {
@@ -374,8 +380,8 @@ func (c *call) replayModel() string {
 	return c.req.Model
 }
 
-// asRouter is a stream event of an auto router's call, sent by an attempt on a deployment of group,
-// as the client gets it: naming the router in place of the routed model as LiteLLM restamps it
+// asRouter is a stream event of an auto router's call, sent by an attempt that group serves (see
+// router.Result), as the client gets it: naming the router in place of the routed model as LiteLLM restamps it
 // (_restamp_streaming_chunk_model), on a Chat Completions chunk's model, the response of a Responses
 // event, and a Messages message_start's message; an attempt of a fallback (another group) names its
 // group, as LiteLLM names a fallback's stream (x-litellm-model-group). False when the event names no
@@ -383,10 +389,6 @@ func (c *call) replayModel() string {
 func (c *call) asRouter(group string, data []byte) ([]byte, bool) {
 	if c.routedGroup == "" || c.rawModelName || !bytes.Contains(data, []byte(`"model"`)) {
 		return nil, false
-	}
-	target := c.req.Model
-	if group != c.routedGroup {
-		target = group
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -404,10 +406,10 @@ func (c *call) asRouter(group string, data []byte) ([]byte, bool) {
 		}
 		named, _ = ev["message"].(map[string]any)
 	}
-	if model, ok := named["model"]; !ok || model == nil || model == target {
+	if model, ok := named["model"]; !ok || model == nil || model == group {
 		return nil, false
 	}
-	named["model"] = target
+	named["model"] = group
 	out, err := json.Marshal(ev)
 	return out, err == nil
 }

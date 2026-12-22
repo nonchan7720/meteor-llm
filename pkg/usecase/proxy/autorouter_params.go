@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/http"
 	"strconv"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
@@ -26,23 +28,38 @@ func outputLimits(body map[string]any) map[string]any {
 	return limits
 }
 
-// restoreLimits gives the request the client's own output limits back before a fallback of a call an
-// auto router routed: none when the client sent none (_restore_client_output_ceiling). Everything
-// else the tier pinned or removed stays as it is, for LiteLLM's attempts share one request: a
-// fallback gets the tier's temperature and reasoning effort, not the client's.
+// reroute prepares the call for a model group its fallbacks reach, as LiteLLM's pre-routing hook
+// does before the router picks a deployment (of an order tier too): the request gets the client's
+// own output limits back (see restoreLimits), and what the last routing told of the call is
+// forgotten. When the group is an auto router, that one routes the call in its turn, over the
+// parameters the first one's tier left: reroute returns the group it chose.
 //
-// LiteLLM does so in the hook that runs before the router picks a deployment (an order tier's or a
-// retry's included). It does not run when the router goes on from a stream that failed once it was
-// opened (recover_stream), before or after its output: those fallbacks keep the tier's limit.
+// The hook does not run when LiteLLM's router goes on from a stream that failed once it was opened
+// (recover_stream), before or after its output: those fallbacks keep the tier's limit and are told
+// as the first routing's, and an auto router among them has no deployment to serve them.
+func (c *call) reroute(ctx context.Context, h http.Header, group string) (string, error) {
+	if c.recovering {
+		return "", nil
+	}
+	c.req.Body = maps.Clone(c.req.Body)
+	c.restoreLimits()
+	c.req.RoutingDecision = nil
+	for _, k := range routerHeaders {
+		h.Del(k)
+	}
+	return c.routeTo(ctx, h, group)
+}
+
+// restoreLimits puts the client's own output limits back in place of a tier's: none when it sent
+// none (_restore_client_output_ceiling). Everything else the tier pinned or removed stays as it is,
+// for LiteLLM's attempts share one request: a fallback gets the tier's temperature and reasoning
+// effort, not the client's.
 func (c *call) restoreLimits() {
-	if c.limits == nil || c.recovering {
+	if c.limits == nil {
 		return
 	}
-	// a row logged for an earlier attempt may still be read
-	body := maps.Clone(c.req.Body)
-	dropLimits(body)
-	maps.Copy(body, c.limits)
-	c.req.Body = body
+	dropLimits(c.req.Body)
+	maps.Copy(c.req.Body, c.limits)
 }
 
 func dropLimits(body map[string]any) {
@@ -99,7 +116,9 @@ func pinTierParams(ct hook.CallType, body, params map[string]any) {
 		delete(body, "thinking")
 		for _, k := range []string{"output_config", "reasoning"} {
 			if m, ok := body[k].(map[string]any); ok {
+				m = maps.Clone(m)
 				delete(m, "effort")
+				body[k] = m
 				if len(m) == 0 {
 					delete(body, k)
 				}

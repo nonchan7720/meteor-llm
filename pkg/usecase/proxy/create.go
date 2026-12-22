@@ -80,10 +80,6 @@ type call struct {
 	continued    map[string]any
 	// servedGroup is the group of the fallback that served the call (or continued its stream last).
 	servedGroup string
-	// fallbackStarted is set once a fallback's stream starts the client's, which it can before the
-	// router returns it (while a retry or a further fallback could still take over) and so before
-	// servedGroup is set
-	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
@@ -133,9 +129,11 @@ type call struct {
 	rawModelName bool
 	// limits are the output limits the client sent with a call an auto router routed (nil for any
 	// other call), which its fallbacks get back; recovering is set once a stream of the call failed
-	// that LiteLLM's router goes on from without giving them back (see restoreLimits)
+	// that LiteLLM's router goes on from without giving them back (see reroute)
 	limits     map[string]any
 	recovering bool
+	// group is the model group the last attempt is logged in (see router.Result)
+	group string
 	// hopParams are the parameters the fallback of the last attempt sets over the request's
 	hopParams map[string]any
 }
@@ -206,6 +204,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err != nil {
 		return err
 	}
+	if c.routable() {
+		call.Route = func(ctx context.Context, group string) (string, error) { return c.reroute(ctx, w.Header(), group) }
+	}
 	cs := c.newClientStream(w)
 	c.stream = cs
 	res, err := c.router().Run(ctx, call, c.attemptStream)
@@ -266,11 +267,8 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
-	if at.Result.Fallbacks > 0 {
-		c.restoreLimits()
-	}
 	defer func() { c.recovering = c.recovering || c.recovers(err) }()
-	c.hopParams = params
+	c.group, c.hopParams = at.Result.Group, params
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -385,8 +383,10 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
-	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != ""}
+	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream}
+	if c.routedGroup != "" {
+		call.Router = c.req.Model
+	}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
@@ -1054,12 +1054,6 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
 func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
-	if c.routedGroup != "" && (c.servedGroup != "" || c.fallbackStarted) {
-		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
-		for _, k := range routerHeaders {
-			w.Header().Del(k)
-		}
-	}
 	maps.Copy(w.Header(), clientHeaders(upstream))
 	c.hookHeaders(ctx, w, resp)
 	w.WriteHeader(status)
@@ -1157,8 +1151,6 @@ func (c *call) log(ctx context.Context, err error) {
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
-		// the fallback's call is not the one the auto router routed, as LiteLLM logs it
-		p.Metadata.RoutingDecision = nil
 	}
 	c.priced(p, in.Counted, err)
 	c.cacheHitLog(p)
@@ -1240,7 +1232,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
 	p := c.payload(in)
-	p.ModelGroup = c.groupOf(c.deployment.ModelName)
+	p.ModelGroup = c.group
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
@@ -1284,7 +1276,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
-	p.ModelGroup = c.groupOf(h.deployment.ModelName)
+	p.ModelGroup = h.result.Group
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
