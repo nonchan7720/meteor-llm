@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/scrypt"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
@@ -35,7 +37,11 @@ func decrypt(t *testing.T, db *sql.DB, secret, id, sealed string) ([]byte, error
 		sealed = f[11]
 	}
 	parts := strings.Split(sealed, ".")
-	key, err := hkdf.Key(sha256.New, []byte(secret), nil, "meteor-llm/blocked-texts/v1/aes-256-gcm", 32)
+	root, err := scrypt.Key([]byte(secret), []byte("meteor-llm/blocked-texts/v1"), 32768, 8, 3, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := hkdf.Key(sha256.New, root, nil, "meteor-llm/blocked-texts/v1/aes-256-gcm", 32)
 	if err != nil {
 		t.Fatal(err)
 	}
