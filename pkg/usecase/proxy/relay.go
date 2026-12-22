@@ -166,7 +166,6 @@ type hop struct {
 // open starts the stream of resp, the attempt at.
 func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
 	c := cs.c
-	c.encodedID = ""
 	h := &hop{
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
@@ -608,14 +607,20 @@ func (cs *clientStream) routed(h *hop) {
 	}
 }
 
+// answer makes the response of h's stream, as far as it came, the call's.
+func (cs *clientStream) answer(h *hop) {
+	c := cs.c
+	c.response, c.encodedID = h.assembler.Response(), h.ids.encoded
+	c.deployment, c.endpoint = h.deployment, h.resp.URL
+}
+
 // end ends the client's stream after h, its last stream, with the failure err, and logs the call
 // (see logStream) unless the post_call guardrails block what the client got, whose verdict end
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
 	c.recordItems(ctx)
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	cs.answer(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
 		h.held = nil
@@ -724,8 +729,7 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	cs.detached, h.held = true, nil
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	cs.answer(h)
 	c.log(ctx, h.gone)
 	return nil
 }
@@ -785,7 +789,7 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 	// the router logs the cut as it falls back, whatever the fallbacks do
 	in, p := c.streamFailure(h, cut)
 	c.logFailure(ctx, in, p, failedStream)
-	c.chargeCut(in.Counted)
+	c.chargeCut(h, in.Counted)
 	partial := h.partial
 	if h.bridged() {
 		n := int64(c.countTokens(text))
@@ -816,7 +820,7 @@ func (c *call) countTokens(text string) int {
 // finish ends the client's stream after h, its last stream, ended.
 func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	c := cs.c
-	c.response = h.assembler.Response()
+	cs.answer(h)
 	if h.cut != nil {
 		// a failure that is neither retried nor continued
 		return cs.end(ctx, h, h.cut)
