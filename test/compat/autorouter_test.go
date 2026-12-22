@@ -193,10 +193,11 @@ func TestComplexityRouter(t *testing.T) {
 		},
 		{
 			// a fallback's answer keeps the provider's model name; its Messages stream names the router,
-			// as every Messages stream names the model asked for
+			// as every Messages stream names the model asked for (max_tokens is the tier's own: these compare
+			// the names)
 			name: "messages/fallback",
 			req: clientRequest{Path: "/v1/messages",
-				Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"]}`},
+				Body: `{"model":"smart","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"]}`},
 			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
 				jsonReply(anthropicText)},
 			logs: 3,
@@ -204,7 +205,7 @@ func TestComplexityRouter(t *testing.T) {
 		{
 			name: "messages/fallback/stream",
 			req: clientRequest{Path: "/v1/messages",
-				Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+				Body: `{"model":"smart","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
 			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
 				streamReply(anthropicStream)},
 			logs: 3,
@@ -212,7 +213,7 @@ func TestComplexityRouter(t *testing.T) {
 		{
 			name: "raw/messages/fallback/stream",
 			req: clientRequest{Path: "/v1/messages",
-				Body: `{"model":"smart-raw","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+				Body: `{"model":"smart-raw","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
 			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
 				streamReply(anthropicStream)},
 			logs: 3,
