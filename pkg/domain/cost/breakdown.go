@@ -9,7 +9,7 @@ import (
 
 // Breakdown is a priced call's cost_breakdown, as LiteLLM's logging payload carries it (its
 // CostBreakdown, as set_cost_breakdown fills it): the cache, cache write and reasoning lines appear
-// when they cost something, the service tier and data residency are null when the call names none,
+// when they cost something (at 0 on a cache hit whose price had them), the service tier and data residency are null when the call names none,
 // and vertex_location is always null.
 type Breakdown struct {
 	TotalCost         float64  `json:"total_cost"`
@@ -64,9 +64,9 @@ func (p Priced) Breakdown() *Breakdown {
 		InputCost:         p.Input,
 		OutputCost:        p.Output,
 		ToolUsageCost:     p.ToolUsage,
-		CacheReadCost:     positive(p.CacheRead),
-		CacheCreationCost: positive(p.CacheCreation),
-		ReasoningCost:     positive(p.Reasoning),
+		CacheReadCost:     line(p.CacheRead, p.zeroed.cacheRead),
+		CacheCreationCost: line(p.CacheCreation, p.zeroed.cacheCreation),
+		ReasoningCost:     line(p.Reasoning, p.zeroed.reasoning),
 		OriginalCost:      p.Original,
 		DiscountPercent:   p.Adjusted.DiscountPercent,
 		DiscountAmount:    p.Adjusted.DiscountAmount,
@@ -81,6 +81,15 @@ func nonEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// line is a breakdown's line of the amount: none when it costs nothing, unless it is zeroed (a
+// cache hit's line of a price that had it).
+func line(f float64, zeroed bool) *float64 {
+	if zeroed && f == 0 {
+		return &f
+	}
+	return positive(f)
 }
 
 func positive(f float64) *float64 {

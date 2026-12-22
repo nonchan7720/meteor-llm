@@ -205,6 +205,13 @@ func (c *call) replayedModel() string {
 	return m.named()
 }
 
+// replayedBridgeModel is the model the events of a translated stream replayed from the cache name:
+// LiteLLM replays the stored chat response through the translation, so it is the one the provider's
+// stream names (see translatedModel).
+func (c *call) replayedBridgeModel() string {
+	return c.newStreamModel(router.Result{}).translatedModel(c, router.Result{})
+}
+
 // calledModel is the model LiteLLM calls d's provider with for a call of ct, without the provider:
 // the one its stream wrapper names (CustomStreamWrapper.model), the Converse model id, Azure's
 // deployment name.

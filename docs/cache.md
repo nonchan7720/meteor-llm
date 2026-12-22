@@ -68,9 +68,10 @@ pre-call のガードレールやフックがボディを書き換えたとき�
 ## ヒットしたとき
 
 - ボディは保存したときの応答と同じです。
+  - Responses API では、LiteLLM と同じく応答を型に通して返すので、出力の項目に欠けていたフィールドが `null` で入ります（メッセージの `phase`、`output_text` の `logprobs`、関数・カスタムツールの呼び出しの `namespace`、Web 検索の `queries` と `sources`）。
 - ヘッダ:
   - `x-litellm-cache-key` が付きます。
-  - `x-litellm-response-cost` と内訳はすべて `0.0` です（[請求](#ヒットの請求)を設定したときを除く）。
+  - `x-litellm-response-cost` と内訳はすべて `0.0` です（[請求](#ヒットの請求)を設定したときを除く）。プロバイダが答えていたらキャッシュの読み書きや推論の行があった呼び出しでは、その行も `0.0` で入ります（LiteLLM と同じ）。
   - プロバイダのヘッダ（`llm_provider-*`）は付きません。
 - post-call のガードレールとフックは、ヒットにも LiteLLM と同じく実行します。
 - ログ:
@@ -101,10 +102,12 @@ general_settings:
 
 - 保存するのは、最後まで正常に流れたストリームだけです。
   - Chat Completions と Responses API は、ストリームを組み立てた応答を保存します。
+  - Responses API を Anthropic や Bedrock（Converse）のデプロイメントへ変換して送ったストリームは、LiteLLM と同じく、変換の途中の Chat Completions の応答を保存します。
   - Messages API は、プロバイダが送ったイベントをそのまま保存します。
 - ヒットしたときは、LiteLLM と同じ形のストリームで返します。
   - Chat Completions は単語ごとのチャンクで返し、`stream_options.include_usage` があれば usage のチャンクも付けます。プロキシはどのストリームにも usage を求めるので、`include_usage` の有無は同じエントリになります。
   - Responses API は、`response.created` から `response.completed` までのイベントを組み立て直し、テキストを 5 文字ずつの delta で返します。
+  - Chat Completions の応答を保存した Responses API のエントリは、LiteLLM と同じく、単語ごとの Chat Completions のチャンクにしてから Responses API のブリッジに通して返します。このときは `x-litellm-response-cost` ヘッダは付かず、ログの内訳には割引と上乗せの項目も入ります。
   - Messages API は保存したイベントを返します。`message_start` のモデル名だけクライアントが指定したものに替え、出力が出るまでの ping を先に送ります。
 - ヘッダは `x-litellm-response-cost: 0.0` とストリームの内訳（すべて `0.0`）、`x-litellm-cache-key` です。
 - イベントの中の `usage.cost` には、LiteLLM と同じくプロバイダが答えていたらかかった額が入ります。
