@@ -153,8 +153,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	p := &StandardLoggingPayload{
 		ID:                 req.CallID,
-		TraceID:            req.CallID,
-		LiteLLMCallID:      req.CallID,
+		TraceID:            cmp.Or(req.TraceID, req.CallID),
+		LiteLLMCallID:      OptionalString(req.CallID),
 		CallType:           string(req.CallType),
 		Stream:             OptionalBool(req.Stream),
 		Status:             StatusSuccess,
@@ -183,8 +183,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			RequesterIPAddress:     OptionalString(requesterIP),
 			UserAgent:              OptionalString(userAgent),
 			RequesterMetadata:      requesterMetadata,
-			RequesterCustomHeaders: map[string]string{},
+			RequesterCustomHeaders: customHeaders(req.Headers),
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
+			RoutingDecision:        req.RoutingDecision,
 		},
 		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
 	}
@@ -591,6 +592,27 @@ var credentialHeaders = []string{
 	"x-litellm-api-key", "cookie", "proxy-authorization", "x-amz-security-token",
 }
 
+// credentialWords are the words of a header's name that make it a credential's, though LiteLLM
+// logs it as it came (X-Auth-Token, X-Access-Token): meteor-llm keeps tokens out of its logs.
+// A count (x-max-tokens) is not one.
+var credentialWords = []string{"token", "secret", "password", "passwd", "credential", "credentials", "auth", "apikey"}
+
+// isCredentialHeader reports whether the value of the header (lowercased name) is masked in the
+// logged copy.
+func isCredentialHeader(name string) bool {
+	name = strings.TrimPrefix(name, "x-pass-")
+	if slices.Contains(credentialHeaders, name) {
+		return true
+	}
+	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
+	for i, w := range words {
+		if slices.Contains(credentialWords, w) || w == "key" && i > 0 && words[i-1] == "api" {
+			return true
+		}
+	}
+	return false
+}
+
 // redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then
 // redact_credential_headers): lowercased, one value each (the last), without the headers
 // keptHeader leaves out, and with credentials masked.
@@ -607,6 +629,19 @@ func redactedHeaders(h http.Header, host string) map[string]any {
 	return out
 }
 
+// customHeaders are the client's x- headers as LiteLLM's enterprise logging records them
+// (requester_custom_headers): from the headers it logs, so lowercased, one value each and with
+// credentials masked.
+func customHeaders(h http.Header) map[string]string {
+	out := map[string]string{}
+	for name, v := range redactedHeaders(h, "") {
+		if s, ok := v.(string); ok && strings.HasPrefix(name, "x-") {
+			out[name] = s
+		}
+	}
+	return out
+}
+
 // redactedHeader is h without the headers keptHeader leaves out, and with the value of every
 // credential header masked: the request headers a callback may see.
 func redactedHeader(h http.Header) http.Header {
@@ -615,7 +650,7 @@ func redactedHeader(h http.Header) http.Header {
 		lower := strings.ToLower(name)
 		switch {
 		case len(values) == 0 || !keptHeader(lower):
-		case slices.Contains(credentialHeaders, strings.TrimPrefix(lower, "x-pass-")):
+		case isCredentialHeader(lower):
 			out[name] = []string{redactedValue}
 		default:
 			out[name] = slices.Clone(values)

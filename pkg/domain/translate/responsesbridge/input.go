@@ -52,8 +52,15 @@ func checkMessageRoles(input any) error {
 	return nil
 }
 
-// inputToMessages builds the Chat Completions messages of a Responses request.
+// inputToMessages builds the Chat Completions messages of a Responses request, to send to a model.
 func inputToMessages(body map[string]any, plan *toolPlan) ([]map[string]any, error) {
+	return convertInput(body, plan, false)
+}
+
+// convertInput builds the Chat Completions messages of a Responses request. inspect is LiteLLM's
+// conversion for callers that only read the messages (replay_reasoning off): a reasoning item stays
+// readable text, and tool outputs stay tool messages.
+func convertInput(body map[string]any, plan *toolPlan, inspect bool) ([]map[string]any, error) {
 	var messages []map[string]any
 	if instructions := body["instructions"]; jsonvalue.Truthy(instructions) {
 		messages = append(messages, map[string]any{"role": "system", "content": jsonvalue.Clone(instructions)})
@@ -67,15 +74,18 @@ func inputToMessages(body map[string]any, plan *toolPlan) ([]map[string]any, err
 	case []any:
 		items = in
 	}
-	converted, err := convertInputItems(items, plan)
+	converted, err := convertInputItems(items, plan, inspect)
 	if err != nil {
 		return nil, err
+	}
+	if inspect {
+		return append(messages, converted...), nil
 	}
 	messages = append(messages, mergeReasoningOnlyMessages(converted)...)
 	return unpairedToolOutputsAsUserTurns(messages), nil
 }
 
-func convertInputItems(items []any, plan *toolPlan) ([]map[string]any, error) {
+func convertInputItems(items []any, plan *toolPlan, inspect bool) ([]map[string]any, error) {
 	var messages []map[string]any
 	seenCallIDs := map[string]bool{}
 	for _, it := range items {
@@ -84,7 +94,7 @@ func convertInputItems(items []any, plan *toolPlan) ([]map[string]any, error) {
 			continue
 		}
 		itemType, _ := jsonvalue.Text(item["type"])
-		converted, err := convertInputItem(item, plan)
+		converted, err := convertInputItem(item, plan, inspect)
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +188,7 @@ func contentBlocksCarrying(content, cacheControl any) []any {
 	return blocks
 }
 
-func convertInputItem(item map[string]any, plan *toolPlan) ([]map[string]any, error) {
+func convertInputItem(item map[string]any, plan *toolPlan, inspect bool) ([]map[string]any, error) {
 	itemType, _ := jsonvalue.Text(item["type"])
 	switch {
 	case itemType == "web_search_call":
@@ -201,10 +211,15 @@ func convertInputItem(item map[string]any, plan *toolPlan) ([]map[string]any, er
 		return []map[string]any{msg}, nil
 	case toolCallItemTypes[itemType]:
 		return []map[string]any{functionCallMessage(item, plan)}, nil
+	case inspect && (itemType == "compaction" || itemType == "tool_search_call" || itemType == "tool_search_output"):
+		// meteor-llm reads neither when it only inspects the request
+		return nil, nil
 	case itemType == "compaction":
 		return nil, excluded("A compaction input item", "input")
 	case itemType == "tool_search_call" || itemType == "tool_search_output":
 		return nil, excluded("A tool_search input item", "input")
+	case itemType == "reasoning" && inspect:
+		return inspectedReasoning(item), nil
 	case itemType == "reasoning":
 		if msg, ok := reasoningItemMessage(item); ok {
 			return []map[string]any{msg}, nil
@@ -226,6 +241,28 @@ func convertInputItem(item map[string]any, plan *toolPlan) ([]map[string]any, er
 		}
 	}
 	return []map[string]any{msg}, nil
+}
+
+// inspectedReasoning is a reasoning item as a reader sees it: its content when that has text, else
+// its summary's text, else its content, as a message of the item's role (user by default).
+func inspectedReasoning(item map[string]any) []map[string]any {
+	var text any
+	switch {
+	case reasoningTextFromContent(item) != "":
+		text = item["content"]
+	case reasoningTextFromSummary(item) != "":
+		text = reasoningTextFromSummary(item)
+	default:
+		text = item["content"]
+	}
+	if text == nil {
+		return nil
+	}
+	role := "user"
+	if jsonvalue.Truthy(item["role"]) {
+		role = pytext.Str(item["role"])
+	}
+	return []map[string]any{{"role": role, "content": responsesContentToChat(text)}}
 }
 
 func pyStrOrEmpty(v any) string {
