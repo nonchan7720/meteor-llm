@@ -63,6 +63,8 @@ type call struct {
 	endpoint string
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
+	// preRefused is set when a pre_call guardrail or hook refused the call.
+	preRefused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
@@ -189,6 +191,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		if err := c.preCall(ctx); err != nil {
+			c.preRefused = true
 			return c.blockOr(ctx, w, err)
 		}
 		if err := c.autoRoute(ctx, w); err != nil {
@@ -1074,6 +1077,9 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	c.response = resp
 	// LiteLLM names the guardrails only on a block that replaces a stream
 	c.replaced = !c.blockedStream
+	if c.replaced {
+		unrouted(w.Header())
+	}
 	if c.req.Stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
@@ -1090,6 +1096,12 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	w.Flush()
 	c.logSuccess(ctx)
 	return nil
+}
+
+// unrouted drops the headers that say how the router served an answer a guardrail refused.
+func unrouted(h http.Header) {
+	h.Del("x-litellm-attempted-retries")
+	h.Del("x-litellm-attempted-fallbacks")
 }
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
@@ -1152,8 +1164,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		c.streamCostHeaders(w.Header())
 	case c.whole:
 		// a post_call guardrail refused the answer, after it was priced
-		w.Header().Del("x-litellm-attempted-retries")
-		w.Header().Del("x-litellm-attempted-fallbacks")
+		unrouted(w.Header())
 		setHeaders(w.Header(), cost.FailedHeaders())
 		if c.in.CallType != hook.CallTypeAnthropicMessages {
 			c.costHeaders(w.Header())
@@ -1285,6 +1296,10 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if in.Err != nil {
 		p.Stream = false
+	}
+	if c.preRefused && c.in.CallType == hook.CallTypeCompletion {
+		// LiteLLM's Chat Completions logs name none of a request refused so early
+		p.Metadata.AppliedGuardrails = []string{}
 	}
 	return p
 }

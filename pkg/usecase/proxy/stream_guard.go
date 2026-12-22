@@ -26,13 +26,14 @@ func (e *StreamError) Unwrap() error { return e.Err }
 // replayed from the cache). Nothing of the stream was sent.
 func (cs *clientStream) refuse(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
-		c.blockedStream = true
-		return c.blockOr(ctx, cs.w, err)
-	}
 	cs.guarded = nil
 	if h != nil {
 		cs.routedHeaders(h)
+	}
+	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
+		c.blockedStream = true
+		c.streamCostHeaders(cs.w.Header())
+		return c.blockOr(ctx, cs.w, err)
 	}
 	if c.in.CallType != hook.CallTypeResponses {
 		return &StreamError{Err: err}
