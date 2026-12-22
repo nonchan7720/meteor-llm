@@ -551,7 +551,7 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	}
 	_ = h.resp.Body.Close()
 	h.cs.cut = true
-	return &cutError{hop: h, err: err}
+	return router.BeforeOutput(&cutError{hop: h, err: err})
 }
 
 // send sends one event to the client.
@@ -854,7 +854,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
-		c.storeStream(ctx, h.frames)
+		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
 		c.log(ctx, nil)
 		return nil
 	}

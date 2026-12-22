@@ -30,6 +30,8 @@ type Failure struct {
 	// routerCooldown is a deployment the router refused for its own limit: it cools down for the
 	// router's cooldown_time, whatever wait the failure asks for.
 	routerCooldown bool
+	// beforeOutput is a stream that failed before it sent any output (see BeforeOutput).
+	beforeOutput bool
 }
 
 // classParents are LiteLLM's exception hierarchy (litellm/exceptions.py over the openai SDK's): the
@@ -115,12 +117,32 @@ func Unsent(err error) error {
 	return unsentError{err}
 }
 
+// beforeOutputError wraps the failure of a stream before its output.
+type beforeOutputError struct{ error }
+
+func (e beforeOutputError) Unwrap() error { return e.error }
+
+// BeforeOutput marks err as the failure of a stream before it sent any output, which LiteLLM's
+// router core retries with the budget of a stream: a request num_retries that is no count of
+// retries counts as none was given.
+func BeforeOutput(err error) error {
+	if err == nil {
+		return nil
+	}
+	return beforeOutputError{err}
+}
+
 // IsFinal is whether err ends the call as it is (see Final): a verdict on the call, not a failure
 // of the attempt.
 func IsFinal(err error) bool { return FailureOf(err).final }
 
 // FailureOf reads a failed attempt's error.
 func FailureOf(err error) Failure {
+	if be, ok := errors.AsType[beforeOutputError](err); ok {
+		f := FailureOf(be.error)
+		f.beforeOutput = true
+		return f
+	}
 	if ue, ok := errors.AsType[unsentError](err); ok {
 		f := FailureOf(ue.error)
 		f.unsent = true

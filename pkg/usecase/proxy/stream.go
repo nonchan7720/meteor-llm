@@ -88,6 +88,18 @@ func (t *streamTranslation) fail(status int, message string) {
 	}
 }
 
+// chatCompletion is the chat response the translation assembled, if it is a bridge to Chat
+// Completions that keeps it (nil otherwise).
+func (t *streamTranslation) chatCompletion() map[string]any {
+	if cc, ok := t.stream.(chatCompleter); ok {
+		return cc.ChatCompletion()
+	}
+	return nil
+}
+
+// chatCompleter is a translation that keeps the chat response it assembled.
+type chatCompleter interface{ ChatCompletion() map[string]any }
+
 // answeredModeler is a translation that keeps the model the provider's stream named.
 type answeredModeler interface{ AnsweredModel() string }
 
