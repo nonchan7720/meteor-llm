@@ -12,6 +12,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
@@ -21,20 +22,23 @@ import (
 type memStore struct {
 	mu   sync.Mutex
 	m    map[string][]byte
-	ttls map[string]time.Duration
+	ttls map[string]responsecache.TTL
+	// redisOnly is each write's RedisOnly, in order
+	redisOnly []bool
 }
 
-func (s *memStore) Get(_ context.Context, key string) ([]byte, bool, error) {
+func (s *memStore) Get(_ context.Context, key string, _ responsecache.TTL) ([]byte, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.m[key]
 	return v, ok, nil
 }
 
-func (s *memStore) Set(_ context.Context, key string, value []byte, ttl time.Duration) error {
+func (s *memStore) Set(_ context.Context, w responsecache.Write) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[key], s.ttls[key] = value, ttl
+	s.m[w.Key], s.ttls[w.Key] = w.Value, w.TTL
+	s.redisOnly = append(s.redisOnly, w.RedisOnly)
 	return nil
 }
 
@@ -69,7 +73,7 @@ func newCacheEnv(t *testing.T, share float64) *cacheEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+	store := &memStore{m: map[string][]byte{}, ttls: map[string]responsecache.TTL{}}
 	settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes,
 		MaxMessages: responsecache.DefaultMaxMessages, TTL: 30 * time.Second}
 	svc := proxy.New(deployments, gw, nil, cbs, proxy.WithRouter(r), proxy.WithResponseCache(settings, store, share))
@@ -129,7 +133,7 @@ func TestResponseCacheHit(t *testing.T) {
 		t.Errorf("miss x-litellm-response-cost = %q, want its price", got)
 	}
 	for ttl := range e.store.ttls {
-		if e.store.ttls[ttl] != 30*time.Second {
+		if e.store.ttls[ttl] != responsecache.Seconds(30*time.Second) {
 			t.Errorf("stored for %v, want the settings' 30s", e.store.ttls[ttl])
 		}
 	}
@@ -212,6 +216,42 @@ func TestResponseCacheControls(t *testing.T) {
 	e.store.mu.Unlock()
 	if n != 1 {
 		t.Errorf("stored %d entries, want 1", n)
+	}
+}
+
+// Which writes the process's layer over Redis has, as LiteLLM's Messages API gives them: a stream's
+// only when the call looked the entry up, a response's never; a Messages stream translated from
+// another API's, and the other APIs', always.
+func TestResponseCacheRedisOnly(t *testing.T) {
+	t.Parallel()
+	answer := reply(200, "application/json", `{"id":"msg_2","type":"message","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	stream := reply(200, "text/event-stream", anthropicStream)
+	bridged := reply(200, "text/event-stream", responsesBackup)
+	const messages = `"max_tokens":8,"messages":[{"role":"user","content":"hi"}]`
+	for _, c := range []struct {
+		name, body string
+		ct         hook.CallType
+		reply      func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+		want       bool
+	}{
+		{"stream", `{"model":"claude","stream":true,` + messages + `}`, hook.CallTypeAnthropicMessages, stream, false},
+		{"stream no-cache", `{"model":"claude","stream":true,"cache":{"no-cache":true},` + messages + `}`, hook.CallTypeAnthropicMessages, stream, true},
+		{"response", `{"model":"claude",` + messages + `}`, hook.CallTypeAnthropicMessages, answer, true},
+		{"bridged stream no-cache", `{"model":"gpt","stream":true,"cache":{"no-cache":true},` + messages + `}`, hook.CallTypeAnthropicMessages, bridged, false},
+		{"responses no-cache", `{"model":"gpt","input":"x","cache":{"no-cache":true}}`, hook.CallTypeResponses, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newCacheEnv(t, 0)
+			if c.reply != nil {
+				e.gw.reply = c.reply
+			}
+			e.callAs(t, c.ct, "/v1/messages", "k", c.body, nil)
+			e.store.wait(t, 1)
+			if got := e.store.redisOnly; len(got) != 1 || got[0] != c.want {
+				t.Errorf("writes to Redis alone: %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

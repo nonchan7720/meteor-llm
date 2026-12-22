@@ -836,7 +836,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
-		c.storeStream(ctx, h.frames)
+		c.storeStream(ctx, h.frames, h.bridged())
 		c.log(ctx, nil)
 		return nil
 	}

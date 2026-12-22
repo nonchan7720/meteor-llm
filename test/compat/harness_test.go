@@ -113,8 +113,8 @@ type proxy struct {
 	urlEnv string
 	// redis is the host:port of the Redis the router shares its state through; empty for none.
 	redis string
-	// cache turns on the response cache (local, default_off: a request asks for it with
-	// cache.use-cache).
+	// cache turns on the response cache (in the Redis of the proxy, or local without one; default_off: a
+	// request asks for it with cache.use-cache).
 	cache bool
 }
 
@@ -222,6 +222,7 @@ func run(m *testing.M) (int, error) {
 		redisAddr = addr
 	}
 	litellmRedis.redis, meteorRedis.redis = redisAddr, redisAddr
+	litellmRedis.cache, meteorRedis.cache = true, true
 
 	bin, err := buildMeteor(dir)
 	if err != nil {
@@ -693,8 +694,14 @@ litellm_settings:
 {{- if .Cache}}
   cache: true
   cache_params:
-    type: local
     mode: default_off
+{{- if .Redis}}
+    type: redis
+    host: {{.Redis.Host}}
+    port: {{.Redis.Port}}
+{{- else}}
+    type: local
+{{- end}}
 {{- end}}
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
