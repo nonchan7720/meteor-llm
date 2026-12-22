@@ -353,7 +353,7 @@ func (l *OpenTelemetry) attributes(p *callback.StandardLoggingPayload, req *hook
 	}
 	resp, _ := p.Response.(map[string]any)
 	set(&a, "gen_ai.response.id", cmp.Or(str(resp["id"]), p.ID))
-	set(&a, "litellm.call_id", p.LiteLLMCallID)
+	set(&a, "litellm.call_id", string(p.LiteLLMCallID))
 	set(&a, "gen_ai.response.model", cmp.Or(str(resp["model"]), p.ModelGroup))
 	if p.TotalTokens > 0 || p.PromptTokens > 0 || p.CompletionTokens > 0 {
 		set(&a, "gen_ai.usage.total_tokens", p.TotalTokens)

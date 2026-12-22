@@ -66,6 +66,8 @@ type Proxy struct {
 	background *recentSet
 	// cache is the response cache, nil for none
 	cache *responseCache
+	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
+	autoRouters map[string]*autoRouter
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -94,6 +96,7 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
 	}
+	s.buildAutoRouters()
 	return s
 }
 

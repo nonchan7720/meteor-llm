@@ -2,7 +2,8 @@
 # Generates THIRD_PARTY_NOTICES.md, which the release archives and the image ship with the binaries:
 # the license of LiteLLM, which meteor-llm ports and takes its model cost data from
 # (third_party/litellm/LICENSE, copied verbatim from LiteLLM's repository), and of LocalJev, whose engine it
-# ports (third_party/localjev/LICENSE, likewise), then the Go modules
+# ports (third_party/localjev/LICENSE, likewise), and of redis-py, whose reading of a connection's arguments it
+# ports (third_party/redis-py/LICENSE, from its release), then the Go modules
 # linked into the meteor-llm binaries of every release target (.goreleaser.yaml): each module's
 # license and, where it has one, its NOTICE (Apache-2.0 section 4(d)). The list is the same on
 # every machine. Run from the repo root.
@@ -68,6 +69,15 @@ license_file() {
   echo
   echo '```'
   cat third_party/localjev/LICENSE
+  echo '```'
+  echo
+  echo "### redis-py (https://github.com/redis/redis-py)"
+  echo
+  echo "meteor-llm ports redis-py's reading of the arguments and the URL of a connection to Go"
+  echo "(pkg/infrastructure/config/redisargs.go, pkg/infrastructure/redisstore/connect.go). redis-py's license:"
+  echo
+  echo '```'
+  cat third_party/redis-py/LICENSE
   echo '```'
   echo
   echo "## Go modules"

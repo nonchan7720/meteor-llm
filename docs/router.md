@@ -40,7 +40,7 @@ router_settings:
 
 ## リトライ
 
-回数は最初の失敗で決まります。`retry_policy`（`model_group_retry_policy` にグループの分があればそちら。`RateLimitErrorRetries` など例外クラスごと、404 は `NotFoundErrorRetries`、どれにも当たらなければ `DefaultRetries`）が失敗に当てはまればその回数、なければリクエスト・デプロイメント・`router_settings` の `num_retries`（既定 2）です。リクエストの `num_retries: 0` はポリシーより優先します。リトライするのは 408・409・429・5xx・接続エラー、ほかのデプロイメントがある場合の 401・403 で、コンテキスト長超過や 404 などはリトライしません（ポリシーで回数を決めた場合はこの判定をしません）。リトライ先はグループから選び直し、リトライで解消しないステータスで失敗したデプロイメントだけを外します。待ち時間は LiteLLM と同じく、ほかに使えるデプロイメントがあればすぐ、なければプロバイダの `retry-after`（60 秒以内）か指数バックオフ（0.5 秒から最大 8 秒、`retry_after` 以上）で、最後のリトライが失敗した後にも 1 回待ちます（リトライ 0 回なら待ちません）。
+回数は最初の失敗で決まります。`retry_policy`（`model_group_retry_policy` にグループの分があればそちら。`RateLimitErrorRetries` など例外クラスごと、404 は `NotFoundErrorRetries`、どれにも当たらなければ `DefaultRetries`）が失敗に当てはまればその回数、なければリクエスト・デプロイメント・`router_settings` の `num_retries`（既定 2）です。リクエストの `num_retries: 0` はポリシーより優先します。リクエストの `num_retries` は LiteLLM と同じく型を問わず受け付け、失敗してリトライするときに初めて読みます。`true`・`false` は 1 と 0、負の数は 0 回、`0.0` は 0 回です。それ以外の値（文字列・リスト・オブジェクト・`1.5` や `1.0` のような 0 より大きい小数）は、LiteLLM のリトライ処理と同じエラー（`'>' not supported between instances of 'str' and 'int'` など）の 500 で、その段をリトライせずに終えます。この場合もポリシーが当てはまればその回数でリトライし、`fallbacks` には送ります。すぐに応答できた呼び出しはそのまま成功します。リトライするのは 408・409・429・5xx・接続エラー、ほかのデプロイメントがある場合の 401・403 で、コンテキスト長超過や 404 などはリトライしません（ポリシーで回数を決めた場合はこの判定をしません）。リトライ先はグループから選び直し、リトライで解消しないステータスで失敗したデプロイメントだけを外します。待ち時間は LiteLLM と同じく、ほかに使えるデプロイメントがあればすぐ、なければプロバイダの `retry-after`（60 秒以内）か指数バックオフ（0.5 秒から最大 8 秒、`retry_after` 以上）で、最後のリトライが失敗した後にも 1 回待ちます（リトライ 0 回なら待ちません）。
 
 ## フォールバック
 
@@ -74,12 +74,13 @@ router_settings:
 | `retry_on_timeout` | タイムアウトのときと、`health_check_interval` の `PING` が失敗したとき、1 回だけすぐにやり直す |
 | `protocol` | RESP のバージョン（`2` か `3`。既定 2） |
 | `client_name`・`lib_name`・`lib_version` | `CLIENT LIST` に出る名前 |
-| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書は確かめるが、ホスト名は `ssl_check_hostname: true` のときだけ確かめる（redis-py 5.3.1 の既定） |
+| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書と、それが接続先のホスト名のものかを確かめる。`ssl_check_hostname: false` ならホスト名を確かめず、`ssl_cert_reqs: none` なら証明書もホスト名も確かめない |
 
 - どの引数も、設定に書いていなければ `REDIS_` と大文字の名前の環境変数（`REDIS_PASSWORD`、`REDIS_MAX_CONNECTIONS` など）が埋めます。`REDIS_SOCKET_TIMEOUT` だけは、`socket_timeout: null` と書いたときに限ります。
 - `redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。`cache_kwargs` の `ssl_*` や知らない引数は使いません。URL のクエリ（`?ssl_cert_reqs=none&max_connections=3` など）に書いた引数は使い、`cache_kwargs` より優先します。
 - LiteLLM が起動できない設定（知らない引数、負の `max_connections` など）は、起動時のエラーです。
 - LiteLLM が起動はしても Redis の呼び出しがすべて失敗する設定（`protocol: 4`、`unix_socket_path`、`single_connection_client`、`ssl_ca_path` など）は、警告して、同じように呼び出しをすべて失敗させます（状態はプロセスごとになります）。
+- TLS のホスト名は、LiteLLM の Docker イメージ（redis-py 5.3.1）では `ssl_check_hostname: true` と書いたときだけ確かめますが、meteor-llm は既定で確かめます（今の redis-py と同じ）。確かめないと、信頼された認証局の証明書を持つ別のサーバーでも通ってしまうためです。証明書のホスト名が接続先と違う Redis には `ssl_check_hostname: false` と書いてください。
 - 次は対応していません。警告して使いません: クラウドの ID での認証（`gcp_service_account`・`azure_redis_ad_token`・`aws_iam_auth`）、`ssl_ciphers`、UTF-8 以外の `encoding`。
 
 ### 環境変数だけの場合

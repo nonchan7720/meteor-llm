@@ -550,9 +550,15 @@ func (p *redisArgReader) tls() {
 			p.fail("ssl_cert_reqs", "is not none, optional or required")
 		}
 	}
-	t.Hostname = redisBool(p.values["ssl_check_hostname"])
-	if t.Hostname && t.NoVerify {
-		p.fail("ssl_check_hostname", "is set with ssl_cert_reqs: none")
+	// the host's name is checked unless the config says not to: redis-py 5.3.1 does not check it by
+	// default, later ones do (see TLSOptions). Python's ssl refuses the check without a verified
+	// certificate, but only one the config asks for is an error: none alone turns both off.
+	if v := p.values["ssl_check_hostname"]; v != nil && v != "" {
+		check := redisBool(v)
+		if check && t.NoVerify {
+			p.fail("ssl_check_hostname", "is set with ssl_cert_reqs: none")
+		}
+		t.AnyHost = !check && !t.NoVerify
 	}
 	switch v := p.values["ssl_min_version"]; v {
 	case nil, -2: // TLSVersion.MINIMUM_SUPPORTED

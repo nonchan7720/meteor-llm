@@ -32,30 +32,38 @@ type Credential struct {
 type Authenticator struct {
 	hashes [][sha256.Size]byte
 	keys   apikey.Repository
+	anyone bool
 	// Now is the clock keys expire by.
 	Now func() time.Time
 }
 
 // New returns an Authenticator that accepts the given master keys and the keys stored in keys (nil
-// for none). With no master key every caller is accepted, as in LiteLLM without a master key.
-func New(masterKeys []string, keys apikey.Repository) *Authenticator {
+// for none). With neither, it accepts nobody.
+func New(masterKeys []string, keys apikey.Repository, opts ...Option) *Authenticator {
 	a := &Authenticator{keys: keys, Now: time.Now}
 	for _, k := range masterKeys {
 		a.hashes = append(a.hashes, sha256.Sum256([]byte(k)))
 	}
+	for _, o := range opts {
+		o(a)
+	}
 	return a
 }
 
-// Enabled reports whether callers need a key.
-func (a *Authenticator) Enabled() bool {
-	return len(a.hashes) > 0
+// Option changes how an Authenticator checks callers.
+type Option func(*Authenticator)
+
+// AllowAnyone accepts every caller while there is no master key, as LiteLLM does when it is
+// permitted to start without one.
+func AllowAnyone() Option {
+	return func(a *Authenticator) { a.anyone = len(a.hashes) == 0 }
 }
 
 // Authenticate returns who holds the key, or a 401 *hook.ProxyError that is LiteLLM's if the key is
 // missing or not valid.
 func (a *Authenticator) Authenticate(ctx context.Context, c Credential) (hook.UserAPIKeyAuth, error) {
 	key := c.Key
-	if !a.Enabled() {
+	if a.anyone {
 		if key == "" {
 			return hook.UserAPIKeyAuth{}, nil
 		}
