@@ -26,15 +26,40 @@ func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, i
 		}
 		return "mask", err
 	})
+	refused(req, g, event, inputType, inputs, err)
 	return out, err
+}
+
+// refused records on req that g refused inputs, when err says so.
+func refused(req *hook.Request, g Guardrail, event EventHook, inputType InputType, inputs Inputs, err error) {
+	if IsBlock(err) {
+		Refuse(req, g, event, inputType, inputs, err)
+	}
+}
+
+// Refuse records on req that inputs were refused with err for the sake of g. A logging_only guardrail
+// refuses nothing.
+func Refuse(req *hook.Request, g Guardrail, event EventHook, inputType InputType, inputs Inputs, err error) {
+	if req == nil || event == LoggingOnly {
+		return
+	}
+	texts := slices.Clone(inputs.Texts)
+	for _, a := range inputs.Attachments {
+		if a.Text != "" && !slices.Contains(texts, a.Text) {
+			texts = append(texts, a.Text)
+		}
+	}
+	req.Refuse(hook.Block{GuardrailName: g.Base().Name, Mode: string(event), Answer: inputType == InputResponse, Texts: texts, Err: err})
 }
 
 // ScanImages runs s.ScanImages and records the run on req as Apply does. An image the guardrail
 // could not check is recorded as not run.
 func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.Request, inputType InputType, event EventHook) error {
-	return record(ctx, s, req, inputType, event, func(ctx context.Context) (string, error) {
+	err := record(ctx, s, req, inputType, event, func(ctx context.Context) (string, error) {
 		return "allow", s.ScanImages(ctx, images, req, inputType)
 	})
+	refused(req, s, event, inputType, Inputs{}, err)
+	return err
 }
 
 // record runs check, which returns its verdict when it passes, and records the run on req: an entry

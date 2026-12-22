@@ -89,6 +89,29 @@ type Request struct {
 	AppliedGuardrails []string
 	// GuardrailInformation records each guardrail run, for the logging payload.
 	GuardrailInformation []GuardrailInformation
+	// Block is the refusal of the request, or of its answer, by a guardrail; nil when none refused it.
+	// Nothing the client or the model wrote in a refused call is logged (see callback.Manager).
+	Block *Block
+}
+
+// Block is a guardrail's refusal of a request or of its answer.
+type Block struct {
+	GuardrailName string
+	// Mode is when the guardrail ran: pre_call, during_call or post_call.
+	Mode string
+	// Answer is whether it refused the answer, not the request.
+	Answer bool
+	// Texts are the texts it refused, as it was given them.
+	Texts []string
+	// Err is the refusal as the call fails with it, which says why; nil when the call does not fail.
+	Err error
+}
+
+// Refuse records the block b. The first one is kept: it is what stopped the call.
+func (r *Request) Refuse(b Block) {
+	if r.Block == nil {
+		r.Block = &b
+	}
 }
 
 // AddAppliedGuardrail records that the named guardrail ran.

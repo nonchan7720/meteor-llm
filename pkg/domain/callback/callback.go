@@ -19,10 +19,12 @@ import (
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
 // end_time; kwargs["standard_logging_object"] is the payload).
 type LogEvent struct {
-	Payload   *StandardLoggingPayload
-	Request   *hook.Request
-	Response  any
-	Err       error
+	Payload  *StandardLoggingPayload
+	Request  *hook.Request
+	Response any
+	Err      error
+	// Reply is whether Response is what a guardrail answered in place of the model.
+	Reply     bool
 	StartTime time.Time
 	EndTime   time.Time
 }
@@ -193,13 +195,17 @@ func (m *Manager) Close(ctx context.Context) error {
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
-// callback sees the key or another credential the caller sent.
+// callback sees the key or another credential the caller sent; and, when a guardrail refused the call,
+// nothing of what was written in it (see withoutBlocked).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
 	if ev.Request != nil {
 		req := *ev.Request
 		req.Headers = redactedHeader(ev.Request.Headers)
 		out.Request = &req
+		if req.Block != nil {
+			return withoutBlocked(&out)
+		}
 	}
 	return &out
 }

@@ -1,0 +1,396 @@
+package callback
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+)
+
+// Blocked is what the logs of a call a guardrail refused say in place of what the client and the model
+// wrote.
+const Blocked = "[blocked by guardrail]"
+
+// withoutBlocked is ev, the log of a call that a guardrail refused (see hook.Request.Block), as the
+// callbacks get it: without anything the client or the model wrote. It decides alone what such a log
+// holds, so it keeps what is known to be safe rather than drop what is known not to be:
+//
+//   - the messages and the answer are Blocked, whichever of them was refused: an answer repeats the
+//     request it is of. The answer keeps its id, its model, why it ended and its usage; a guardrail's
+//     reply in its place (ev.Reply) is kept.
+//   - the parameters keep their numbers and flags; those that may be text are Blocked.
+//   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked.
+//     So is a tag, a header, an end user, a session or a trace that repeats a text of the call.
+//   - which guardrail refused the call and why is kept. The error of an attempt before it is not, but
+//     for its class and code, as a provider's may quote the request.
+//   - the key of the response cache, a hash of the request, is left out.
+func withoutBlocked(ev *LogEvent) *LogEvent {
+	out := *ev
+	req := *ev.Request
+	block := *req.Block
+	w := newWriting(&req)
+	refusal := ev.Err != nil && block.Err != nil && errors.Is(ev.Err, block.Err)
+	block.Texts, block.Err = nil, nil
+	req.Block = &block
+	req.Body = blockedBody(ev.Request.Body)
+	req.Metadata = map[string]any{}
+	req.Headers = w.header(req.Headers)
+	req.TraceID = w.withheld(req.TraceID)
+	req.Auth.EndUserID = w.withheld(req.Auth.EndUserID)
+	req.GuardrailInformation = w.guardrails(req.GuardrailInformation)
+	req.RoutingDecision = routing(req.RoutingDecision)
+	out.Request = &req
+	if ev.Err != nil {
+		out.Err = w.err(ev.Err, refusal)
+	}
+	if !ev.Reply {
+		out.Response = blockedAnswer(req.CallType, ev.Response)
+	}
+	if ev.Payload == nil {
+		return &out
+	}
+	p := *ev.Payload
+	if p.Messages != nil {
+		p.Messages = blockedMessages()
+	}
+	if !ev.Reply {
+		p.Response = blockedAnswer(req.CallType, p.Response)
+	}
+	p.ModelParameters = blockedParameters(p.ModelParameters)
+	p.GuardrailInfo = w.guardrails(p.GuardrailInfo)
+	p.CacheKey, p.HiddenParams.CacheKey = nil, nil
+	p.TraceID, p.SessionID = w.withheld(p.TraceID), w.withheld(p.SessionID)
+	p.EndUser = OptionalString(w.withheld(string(p.EndUser)))
+	p.UserAgent = OptionalString(w.withheld(string(p.UserAgent)))
+	p.RequestTags = slices.Clone(p.RequestTags)
+	for i, tag := range p.RequestTags {
+		p.RequestTags[i] = w.withheld(tag)
+	}
+	m := &p.Metadata
+	m.KeyEndUserID, m.UserAgent = p.EndUser, p.UserAgent
+	m.RoutingDecision = routing(m.RoutingDecision)
+	m.RequesterMetadata = w.requesterMetadata(req.CallType, m.RequesterMetadata)
+	m.RequesterCustomHeaders = maps.Clone(m.RequesterCustomHeaders)
+	for name, v := range m.RequesterCustomHeaders {
+		m.RequesterCustomHeaders[name] = w.headerValue(name, v)
+	}
+	if ev.Err != nil && p.ErrorStr != nil && p.ErrorInformation != nil {
+		info := *p.ErrorInformation
+		p.ErrorStr = new(Blocked)
+		info.ErrorMessage = Blocked
+		if refusal {
+			_, _, info.ErrorMessage = errorCode(out.Err)
+			p.ErrorStr = new(out.Err.Error())
+		}
+		p.ErrorInformation = &info
+	}
+	out.Payload = &p
+	return &out
+}
+
+func blockedMessages() []any {
+	return []any{map[string]any{"role": "user", "content": Blocked}}
+}
+
+// blockedBody is the body of a refused request for the callbacks that read it.
+func blockedBody(body map[string]any) map[string]any {
+	if body == nil {
+		return nil
+	}
+	out := blockedParameters(body)
+	for _, k := range []string{"messages", "input"} {
+		if body[k] != nil {
+			out[k] = blockedMessages()
+		}
+	}
+	if body["system"] != nil {
+		out["system"] = Blocked
+	}
+	return out
+}
+
+// settingParameters are the parameters whose numbers and flags say nothing of what the client wrote.
+var settingParameters = nameSet(`
+	background drop_params frequency_penalty logprobs max_completion_tokens max_output_tokens max_tokens
+	max_tool_calls n parallel_tool_calls presence_penalty seed store stream temperature top_k top_logprobs top_p`)
+
+// textParameters are the parameters that may hold what the client wrote, whose names a log may say. Any
+// other is the client's own word, and left out.
+var textParameters = nameSet(`
+	audio container context_management conversation function_call functions include instructions logit_bias
+	mcp_servers modalities output_config output_format prediction previous_response_id prompt prompt_cache_key
+	reasoning reasoning_effort response_format safety_identifier service_tier stop stop_sequences stream_options
+	text thinking tool_choice tools truncation user verbosity web_search_options`)
+
+func nameSet(names string) map[string]bool {
+	out := map[string]bool{}
+	for name := range strings.FieldsSeq(names) {
+		out[name] = true
+	}
+	return out
+}
+
+func blockedParameters(params map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range params {
+		switch {
+		case settingParameters[k] && isSetting(v):
+			out[k] = v
+		case settingParameters[k] || textParameters[k]:
+			out[k] = Blocked
+		}
+	}
+	if opts, ok := params["stream_options"].(map[string]any); ok && opts["include_usage"] == true {
+		// the proxy sets it on every Chat Completions stream
+		out["stream_options"] = map[string]any{"include_usage": true}
+	}
+	return out
+}
+
+// isSetting is whether v is a number or a flag.
+func isSetting(v any) bool {
+	switch v.(type) {
+	case nil, bool, json.Number, float64, int, int64:
+		return true
+	}
+	return false
+}
+
+// answerFields are the fields of an answer that say how it went, not what.
+var answerFields = []string{
+	"id", "object", "type", "role", "model", "created", "created_at", "completed_at", "status", "stop_reason",
+	"service_tier", "system_fingerprint", "usage",
+}
+
+// blockedAnswer is the answer v as a log holds it: how it went, and Blocked as its text in the shape of its
+// API. Nothing is made of an answer that is none.
+func blockedAnswer(callType hook.CallType, v any) any {
+	resp, ok := v.(map[string]any)
+	if !ok {
+		if v == nil {
+			return nil
+		}
+		return Blocked
+	}
+	if len(resp) == 0 {
+		return v
+	}
+	out := map[string]any{}
+	for _, k := range answerFields {
+		if field, ok := resp[k]; ok {
+			out[k] = field
+		}
+	}
+	switch callType {
+	case hook.CallTypeResponses:
+		out["output"] = []any{map[string]any{"type": "message", "role": "assistant",
+			"content": []any{map[string]any{"type": "output_text", "text": Blocked, "annotations": []any{}}}}}
+	case hook.CallTypeCompletion:
+		var reason any
+		if choices, _ := resp["choices"].([]any); len(choices) > 0 {
+			choice, _ := choices[0].(map[string]any)
+			reason = choice["finish_reason"]
+		}
+		out["choices"] = []any{map[string]any{"index": 0, "finish_reason": reason,
+			"message": map[string]any{"role": "assistant", "content": Blocked, "function_call": nil, "tool_calls": nil}}}
+	default:
+		out["content"] = []any{map[string]any{"type": "text", "text": Blocked}}
+	}
+	return out
+}
+
+// routingFields are the fields of an auto router's decision that say nothing of the request.
+var routingFields = []string{
+	"router_model_name", "router_type", "routed_model", "cause", "conversation_continuing", "tier", "tier_label", "score",
+	"classifier_model", "classifier_cost", "classifier_confidence", "escalated",
+}
+
+func routing(decision map[string]any) map[string]any {
+	if decision == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for _, k := range routingFields {
+		if v, ok := decision[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// writing are the texts of a refused call, to find them again where a log says something else.
+type writing []string
+
+// minRepeated is how long a text is before what holds it is taken for its copy, in characters: a shorter one
+// is found in unrelated words.
+const minRepeated = 8
+
+func newWriting(req *hook.Request) writing {
+	slots, _ := apiformat.RequestSlots(req.CallType, req.Body)
+	var w writing
+	for _, text := range slices.Concat(req.Block.Texts, apiformat.Texts(slots)) {
+		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w, text) {
+			w = append(w, text)
+		}
+	}
+	// the longest first, so that none is taken out in parts
+	slices.SortStableFunc(w, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	return w
+}
+
+// withheld is s, or Blocked when it is one of the texts, holds one, or is a part of one.
+func (w writing) withheld(s string) string {
+	trimmed := strings.TrimSpace(s)
+	for _, text := range w {
+		if trimmed == text || long(text) && strings.Contains(s, text) || long(trimmed) && strings.Contains(text, trimmed) {
+			return Blocked
+		}
+	}
+	return s
+}
+
+// without is s with Blocked in place of the texts it holds.
+func (w writing) without(s string) string {
+	for _, text := range w {
+		if long(text) {
+			s = strings.ReplaceAll(s, text, Blocked)
+		}
+	}
+	return s
+}
+
+func long(s string) bool { return utf8.RuneCountInString(s) >= minRepeated }
+
+// plainHeaders are the headers that clients and proxies send by themselves, and those that say how the proxy
+// is to handle the call. Any other may hold what the client likes.
+var plainHeaders = nameSet(`
+	accept accept-encoding accept-language anthropic-beta anthropic-dangerous-direct-browser-access anthropic-version
+	connection content-encoding content-length content-type forwarded host openai-organization openai-project
+	sec-fetch-mode traceparent transfer-encoding user-agent via x-amzn-trace-id x-api-key x-app
+	x-claude-code-session-id x-forwarded-for x-forwarded-host x-forwarded-port x-forwarded-proto
+	x-litellm-api-key x-litellm-call-id x-litellm-num-retries x-litellm-session-id x-litellm-stream-timeout
+	x-litellm-tags x-litellm-timeout x-litellm-trace-id x-real-ip x-request-id`)
+
+// headerValue is the value v of a header as a log holds it.
+func (w writing) headerValue(name, v string) string {
+	if name = strings.ToLower(name); v != redactedValue && !plainHeaders[name] && !strings.HasPrefix(name, "x-stainless-") {
+		return Blocked
+	}
+	return w.withheld(v)
+}
+
+func (w writing) header(h http.Header) http.Header {
+	out := http.Header{}
+	for name, values := range h {
+		for _, v := range values {
+			out[name] = append(out[name], w.headerValue(name, v))
+		}
+	}
+	return out
+}
+
+// requesterMetadata is what the proxy wrote of the requester metadata: the request's headers and the
+// route. The rest is the client's.
+func (w writing) requesterMetadata(callType hook.CallType, metadata map[string]any) map[string]any {
+	if metadata == nil {
+		return nil
+	}
+	out := map[string]any{}
+	headers, _ := metadata["headers"].(map[string]any)
+	if used, ok := metadata["used_client_oauth_token"].(bool); ok && headers != nil {
+		// both are the proxy's own when it writes them (see chatRequesterMetadata)
+		logged := map[string]any{}
+		for name, v := range headers {
+			if s, ok := v.(string); ok {
+				logged[name] = w.headerValue(name, s)
+			}
+		}
+		out["headers"], out["used_client_oauth_token"] = logged, used
+		if callType == hook.CallTypePassThrough {
+			out["route"] = metadata["route"]
+		}
+	}
+	return out
+}
+
+// guardrails are the runs infos without the texts that a guardrail answered with: a run that let the call go
+// on may have answered with it, masked.
+func (w writing) guardrails(infos []hook.GuardrailInformation) []hook.GuardrailInformation {
+	out := slices.Clone(infos)
+	for i := range out {
+		out[i].GuardrailResponse = w.finding(out[i].GuardrailResponse, out[i].GuardrailStatus == hook.GuardrailIntervened)
+	}
+	return out
+}
+
+// finding is v, what a guardrail answered, without the texts; its own words for a refusal are kept.
+func (w writing) finding(v any, refusal bool) any {
+	switch n := v.(type) {
+	case nil, bool, float64, int, int64, json.Number:
+		return v
+	case string:
+		return w.without(n)
+	case map[string]any:
+		out := make(map[string]any, len(n))
+		for k, child := range n {
+			if s, ok := child.(string); ok && k == "text" && !refusal && s != "" {
+				out[k] = Blocked
+				continue
+			}
+			out[k] = w.finding(child, refusal)
+		}
+		return out
+	case []any:
+		out := make([]any, len(n))
+		for i, child := range n {
+			out[i] = w.finding(child, refusal)
+		}
+		return out
+	}
+	// another type: as JSON shows it
+	b, err := json.Marshal(v)
+	if err != nil {
+		return Blocked
+	}
+	var plain any
+	if json.Unmarshal(b, &plain) != nil {
+		return Blocked
+	}
+	return w.finding(plain, refusal)
+}
+
+// err is err without the texts: the words of a refusal but for the texts in them, and none of any other error.
+func (w writing) err(err error, refusal bool) error {
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		out := *he
+		out.Detail = Blocked
+		if refusal {
+			out.Detail = w.finding(he.Detail, true)
+		}
+		return &out
+	}
+	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
+		out := hook.ServiceError{Service: se.Service, StatusCode: se.StatusCode, Class: se.Class, Code: se.ProviderCode(), Type: se.Type,
+			Unreached: se.Unreached, Message: Blocked}
+		if refusal {
+			out.Message = w.without(se.Message)
+		}
+		return &out
+	}
+	if re, ok := errors.AsType[*hook.GuardrailRaisedError](err); ok && refusal {
+		out := *re
+		out.Message = w.without(re.Message)
+		return &out
+	}
+	if refusal {
+		return errors.New(w.without(err.Error()))
+	}
+	return errors.New(Blocked)
+}

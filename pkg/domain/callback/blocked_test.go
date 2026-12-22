@@ -1,0 +1,131 @@
+package callback_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+)
+
+// sink keeps the events it is given.
+type sink struct{ events []*callback.LogEvent }
+
+func (s *sink) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
+	s.events = append(s.events, ev)
+	return nil
+}
+
+func (s *sink) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	s.events = append(s.events, ev)
+	return nil
+}
+
+// refusedEvent is the log of a call whose request says text and that a guardrail refused with verdict; it failed
+// with err.
+func refusedEvent(text string, verdict, err error) *callback.LogEvent {
+	req := &hook.Request{CallType: hook.CallTypeCompletion, Model: "gpt", CallID: "call-1",
+		Body: map[string]any{"model": "gpt", "messages": []any{map[string]any{"role": "user", "content": text}},
+			"max_tokens": json.Number("7"), "temperature": text, "own": text, "stream_options": map[string]any{"include_usage": true, "x": text}},
+		Headers:         http.Header{"X-Own": {text}, "User-Agent": {"curl/8"}, "Traceparent": {"00-1-2-01"}, "Authorization": {"Bearer k"}},
+		RoutingDecision: map[string]any{"tier": "SIMPLE", "matched_keyword": text},
+		GuardrailInformation: []hook.GuardrailInformation{
+			{GuardrailName: "mask", GuardrailStatus: hook.GuardrailSuccess, GuardrailResponse: map[string]any{"action": "GUARDRAIL_INTERVENED",
+				"outputs": []any{map[string]any{"text": "rest of the text"}}}},
+			{GuardrailName: "block", GuardrailStatus: hook.GuardrailIntervened, GuardrailResponse: map[string]any{"outputs": []any{map[string]any{"text": "Sorry: " + text}}}},
+		},
+		Block: &hook.Block{GuardrailName: "block", Mode: "during_call", Texts: []string{text}, Err: verdict},
+	}
+	resp := map[string]any{"id": "c1", "choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": text}}}, "own": text}
+	ev := &callback.LogEvent{Request: req, Response: resp, Err: err}
+	ev.Payload = callback.NewPayload(callback.PayloadInput{Request: req, Response: resp, Err: err})
+	ev.Payload.CacheKey, ev.Payload.HiddenParams.CacheKey = new("k"), new("k")
+	ev.Payload.Metadata.RoutingDecision = req.RoutingDecision
+	return ev
+}
+
+// sent is the event as a callback gets it.
+func sent(t *testing.T, ev *callback.LogEvent) *callback.LogEvent {
+	t.Helper()
+	got := &sink{}
+	m := callback.NewManager(slog.New(slog.DiscardHandler))
+	m.Add(got, callback.EventBoth)
+	m.LogFailure(t.Context(), ev)
+	if err := m.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.events) != 1 {
+		t.Fatalf("%d events", len(got.events))
+	}
+	return got.events[0]
+}
+
+func TestBlockedCall(t *testing.T) {
+	t.Parallel()
+	const text = "the secret plan"
+	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "no: the secret plan"}}
+	provider := &hook.ServiceError{Service: "openai", StatusCode: 500, Message: "bad: the secret plan", Class: "InternalServerError",
+		Body: []byte(text), Fields: map[string]any{"message": text}}
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"refusal", fmt.Errorf("call: %w", verdict), "no: " + callback.Blocked},
+		{"earlier attempt", provider, callback.Blocked},
+		{"another error", errors.New(text), callback.Blocked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ev := refusedEvent(text, verdict, c.err)
+			got := sent(t, ev)
+			b, err := json.Marshal([]any{got.Payload, got.Request, got.Response})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if all := fmt.Sprintf("%s %#v %v", b, got.Err, got.Err); strings.Contains(all, text) || strings.Contains(all, "rest of the text") {
+				t.Errorf("logged %s", all)
+			}
+			p := got.Payload
+			if !strings.Contains(p.ErrorInformation.ErrorMessage, c.want) || !strings.Contains(*p.ErrorStr, c.want) {
+				t.Errorf("error %q %q", *p.ErrorStr, p.ErrorInformation.ErrorMessage)
+			}
+			params, _ := json.Marshal(p.ModelParameters)
+			if want := `{"max_tokens":7,"stream_options":{"include_usage":true},"temperature":"[blocked by guardrail]"}`; string(params) != want {
+				t.Errorf("parameters %s", params)
+			}
+			if p.CacheKey != nil || p.HiddenParams.CacheKey != nil {
+				t.Error("the cache key is logged")
+			}
+			if h := got.Request.Headers; h.Get("Traceparent") != "00-1-2-01" || h.Get("User-Agent") != "curl/8" || h.Get("X-Own") != callback.Blocked {
+				t.Errorf("headers %v", h)
+			}
+			if p.Metadata.RoutingDecision["tier"] != "SIMPLE" || p.GuardrailInfo[1].GuardrailName != "block" {
+				t.Errorf("decision %v, guardrails %v", p.Metadata.RoutingDecision, p.GuardrailInfo)
+			}
+			// the call goes on with what it has
+			if before, _ := json.Marshal([]any{ev.Request.Body, ev.Response, ev.Request.GuardrailInformation}); strings.Contains(string(before), callback.Blocked) {
+				t.Errorf("the call itself was changed: %s", before)
+			}
+		})
+	}
+}
+
+// A text too short to tell from other words is not looked for in the refusal.
+func TestBlockedShortText(t *testing.T) {
+	t.Parallel()
+	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "hidden: no"}
+	got := sent(t, refusedEvent("hi", verdict, verdict))
+	if *got.Payload.ErrorStr != verdict.Error() {
+		t.Errorf("error %q", *got.Payload.ErrorStr)
+	}
+	if b, _ := json.Marshal(got.Payload.Messages); strings.Contains(string(b), "hi") {
+		t.Errorf("messages %s", b)
+	}
+}

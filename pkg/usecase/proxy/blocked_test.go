@@ -1,0 +1,262 @@
+package proxy_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// marker is what the client or the model wrote in a refused call; no log may hold it.
+const marker = "MARKER-7f3a"
+
+// markedBodies are requests of each API with the marker wherever the client writes.
+var markedBodies = map[hook.CallType]string{
+	hook.CallTypeResponses: `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"MARKER-7f3a"}]},
+		{"type":"function_call","call_id":"c","name":"f","arguments":"{\"q\":\"MARKER-7f3a\"}"},{"type":"function_call_output","call_id":"c","output":"tool MARKER-7f3a"}],
+		"instructions":"system MARKER-7f3a","tools":[{"type":"function","name":"f","description":"MARKER-7f3a","parameters":{}}],
+		"metadata":{"k":"MARKER-7f3a"},"litellm_metadata":{"tags":["MARKER-7f3a"],"note":"MARKER-7f3a"},"user":"MARKER-7f3a","temperature":0.5}`,
+	hook.CallTypeCompletion: `{"model":"gpt","messages":[{"role":"system","content":"system MARKER-7f3a"},{"role":"user","content":"MARKER-7f3a"}],
+		"tools":[{"type":"function","function":{"name":"f","description":"MARKER-7f3a","parameters":{}}}],"stop":["MARKER-7f3a"],
+		"metadata":{"k":"MARKER-7f3a","tags":["MARKER-7f3a"]},"user":"MARKER-7f3a","temperature":0.5}`,
+	hook.CallTypeAnthropicMessages: `{"model":"claude","max_tokens":5,"system":[{"type":"text","text":"system MARKER-7f3a"}],
+		"messages":[{"role":"user","content":[{"type":"text","text":"MARKER-7f3a"},{"type":"document","title":"MARKER-7f3a","source":{"type":"text","media_type":"text/plain","data":"doc MARKER-7f3a"}}]}],
+		"stop_sequences":["MARKER-7f3a"],"metadata":{"user_id":"MARKER-7f3a"},"litellm_metadata":{"tags":["MARKER-7f3a"]},"temperature":0.5}`,
+}
+
+// markedAnswers are answers of each API with the marker: a whole one and a stream.
+var markedAnswers = map[hook.CallType][2]string{
+	hook.CallTypeResponses: {
+		`{"id":"resp_1","object":"response","status":"completed","model":"gpt-4o","instructions":"MARKER-7f3a","output":[{"type":"message","id":"m","role":"assistant","content":[{"type":"output_text","text":"out MARKER-7f3a"}]},{"type":"function_call","id":"f","call_id":"c","name":"f","arguments":"{\"q\":\"MARKER-7f3a\"}"}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`,
+		sseBody(`{"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","model":"gpt-4o","output":[{"type":"message","id":"m","role":"assistant","content":[{"type":"output_text","text":"out MARKER-7f3a"}]}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`),
+	},
+	hook.CallTypeCompletion: {
+		`{"id":"c1","object":"chat.completion","model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"out MARKER-7f3a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`,
+		`data: {"id":"c1","model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"out MARKER-7f3a"},"finish_reason":"stop"}]}` + "\n\n" +
+			`data: {"id":"c1","model":"gpt-4o","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}` + "\n\ndata: [DONE]\n\n",
+	},
+	hook.CallTypeAnthropicMessages: {
+		`{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[{"type":"text","text":"out MARKER-7f3a"}],"stop_reason":"stop_sequence","stop_sequence":"MARKER-7f3a","usage":{"input_tokens":3,"output_tokens":2}}`,
+		strings.ReplaceAll(anthropicStream, "secret", "out MARKER-7f3a"),
+	},
+}
+
+func markedCall(ct hook.CallType, stream bool) (body string, answer func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)) {
+	body, answers := markedBodies[ct], markedAnswers[ct]
+	if !stream {
+		return body, reply(http.StatusOK, "application/json", answers[0])
+	}
+	return strings.TrimSuffix(body, "}") + `,"stream":true}`, reply(http.StatusOK, "text/event-stream", answers[1])
+}
+
+// refuser refuses, in mode, the texts that hold the marker, and quotes them in the refusal.
+func refuser(mode guardrail.EventHook, soft bool) *guard {
+	return &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{mode}},
+		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+			for _, text := range in.Texts {
+				if strings.Contains(text, marker) && soft {
+					return in, &hook.ModifyResponseError{Message: "not allowed", GuardrailName: "g", OriginalResponse: map[string]any{"text": text}}
+				} else if strings.Contains(text, marker) {
+					return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed", "outputs": []any{text}}}
+				}
+			}
+			return in, nil
+		}}
+}
+
+// everything is all that a callback can read of the events, as text.
+func everything(t *testing.T, events ...*callback.LogEvent) string {
+	t.Helper()
+	var out strings.Builder
+	for _, ev := range events {
+		b, err := json.Marshal([]any{ev.Payload, ev.Request, ev.Response})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&out, "%s %v %#v %+v\n", b, ev.Err, ev.Err, ev.Request.Block)
+	}
+	return out.String()
+}
+
+// logTo sends the program's log to a buffer until the test ends: such a test must not be parallel.
+func logTo(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return &out
+}
+
+// Nothing the client or the model wrote in a call that a guardrail refused is in a log: neither in what the
+// callbacks get nor in the program's own. The refusal is.
+func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads the default logger
+	program := logTo(t)
+	settings := 0
+	for ct := range markedBodies {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+			for _, soft := range []bool{false, true} {
+				for _, stream := range []bool{false, true} {
+					for _, retried := range []bool{false, true} {
+						if retried && mode == guardrail.PreCall {
+							continue // nothing is sent
+						}
+						t.Run(fmt.Sprintf("%s/%s/soft=%v/stream=%v/retried=%v", ct, mode, soft, stream, retried), func(t *testing.T) {
+							e := newEnv(t, refuser(mode, soft))
+							body, answer := markedCall(ct, stream)
+							e.gw.reply = answer
+							if retried {
+								first := true
+								e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+									if first {
+										first = false
+										return &llm.UpstreamResponse{StatusCode: 500, Header: http.Header{"Content-Type": {"application/json"}},
+											Body: io.NopCloser(strings.NewReader(`{"error":{"message":"cannot read in MARKER-7f3a"}}`))}, nil
+									}
+									return answer(ctx, req)
+								}
+							}
+							w := httptest.NewRecorder()
+							err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"},
+								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent " + marker}, "X-Note": {"part of it: 7f3a"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker}}}, w)
+							if soft != (err == nil) && !stream {
+								t.Fatalf("err %v: %s", err, w.Body)
+							}
+							e.flush(t)
+							events := append(e.rec.successes, e.rec.failures...)
+							if len(events) == 0 {
+								t.Fatal("nothing logged")
+							}
+							logged := everything(t, events...)
+							if i := strings.Index(logged, marker); i >= 0 {
+								t.Errorf("logged: …%s…", logged[max(0, i-200):min(len(logged), i+100)])
+							}
+							if strings.Contains(logged, "part of it") {
+								t.Errorf("the client's own header is logged: %s", logged)
+							}
+							// of a call retried on some APIs only the attempt that failed is logged
+							if !retried && (!strings.Contains(logged, "not allowed") || !strings.Contains(logged, "guardrail_intervened")) {
+								t.Errorf("the log lacks the refusal: %s", logged)
+							}
+							for _, ev := range events {
+								if ev.Payload.ModelParameters["temperature"] != nil {
+									settings++
+								}
+								if got, _ := json.Marshal(ev.Payload.Messages); string(got) != `[{"content":"`+callback.Blocked+`","role":"user"}]` {
+									t.Errorf("messages %s", got)
+								}
+							}
+						})
+					}
+				}
+			}
+		}
+	}
+	if settings == 0 {
+		t.Error("no log says the temperature")
+	}
+	if strings.Contains(program.String(), marker) {
+		t.Errorf("the program logged %s", program)
+	}
+}
+
+// A cached answer that a guardrail refuses, or whose question it does, is not logged either; nor is its key.
+func TestBlockedCacheHitIsNotLogged(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, mode, stream), func(t *testing.T) {
+					t.Parallel()
+					g := refuser(mode, false)
+					g.base.DefaultOn = false
+					e := newCacheEnv(t, 0, g)
+					body, answer := markedCall(ct, stream)
+					e.gw.reply = answer
+					e.callAs(t, ct, "/route", "key", body, nil)
+					e.store.wait(t, 1)
+					_ = e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Header: http.Header{}, Auth: hook.UserAPIKeyAuth{APIKeyHash: "key"},
+						Body: []byte(strings.TrimSuffix(body, "}") + `,"guardrails":["g"]}`)}, httptest.NewRecorder())
+					if n := e.upstreamCalls(); n != 1 {
+						t.Fatalf("%d upstream calls", n)
+					}
+					e.flush(t)
+					if len(e.rec.failures) != 1 {
+						t.Fatalf("%d failures logged", len(e.rec.failures))
+					}
+					if p := e.rec.failures[0].Payload; p.CacheKey != nil || p.HiddenParams.CacheKey != nil {
+						t.Errorf("cache key %v %v", p.CacheKey, p.HiddenParams.CacheKey)
+					}
+					if logged := everything(t, e.rec.failures...); strings.Contains(logged, marker) {
+						t.Errorf("logged %s", logged)
+					}
+				})
+			}
+		}
+	}
+}
+
+// The call an auto router makes to classify the request waits for the guardrails of the request.
+func TestBlockedTextIsNotLoggedByTheClassifier(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			up := &scripted{replies: []scriptedReply{{200, jevComplex}, {200, strings.ReplaceAll(chatAnswer, `"ok"`, `"MARKER-7f3a"`)}}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			ds := append([]llm.Deployment{
+				smartRouter(t, map[string]any{"deployment_name": "jev"}),
+				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+			}, tierGroups()...)
+			e := systemOneEnvGuarded(t, srv, router.DefaultSettings(), []guardrail.Guardrail{refuser(mode, false)}, nil, ds...)
+			if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design MARKER-7f3a"}]}`); err == nil {
+				t.Fatal("not refused")
+			}
+			e.flush(t)
+			if len(e.rec.successes) != 1 || len(e.rec.failures) != 1 {
+				t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+			}
+			if logged := everything(t, append(e.rec.successes, e.rec.failures...)...); strings.Contains(logged, marker) {
+				t.Errorf("logged %s", logged)
+			}
+		})
+	}
+}
+
+// A call that no guardrail refused is logged as it was written, its failed attempts too.
+func TestAllowedTextIsLogged(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		t.Run(string(ct), func(t *testing.T) {
+			t.Parallel()
+			allow := func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) { return in, nil }
+			e := newEnv(t, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall}}, apply: allow})
+			body, answer := markedCall(ct, false)
+			e.gw.reply = answer
+			if _, err := e.create(t, ct, body); err != nil {
+				t.Fatal(err)
+			}
+			e.flush(t)
+			p := e.rec.successes[0].Payload
+			for name, v := range map[string]any{"messages": p.Messages, "response": p.Response, "parameters": p.ModelParameters} {
+				if b, _ := json.Marshal(v); !strings.Contains(string(b), marker) || strings.Contains(string(b), callback.Blocked) {
+					t.Errorf("%s logged as %s", name, b)
+				}
+			}
+		})
+	}
+}

@@ -120,6 +120,8 @@ type call struct {
 	// replaced is set once a guardrail's reply is the answer, with none of the headers of one;
 	// blockedStream once it replaces the provider's stream
 	replaced, blockedStream bool
+	// replied is set once response is a guardrail's reply
+	replied bool
 	// refusedAnswer is the answer the block replaced, nil when the request was refused
 	refusedAnswer map[string]any
 	// unchecked is set when a post_call guardrail could not check, or refused, a stream
@@ -138,6 +140,10 @@ type call struct {
 	classifies *call
 	classifier *autoRouter
 	question   *complexityrouter.Question
+	// holding: the logs of the call, and of its auto router's classifier call, wait in held until the call
+	// ends (see release)
+	holding bool
+	held    []heldLog
 	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
 	// answers with the routed model's own name, not the router's
 	routedGroup  string
@@ -164,6 +170,8 @@ func (s *Proxy) newCall(in CallInput) *call {
 // An error returned is for the caller to write; nothing was written to w then except headers.
 func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
 	c := s.newCall(in)
+	c.holding = true
+	defer c.release()
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
 	err := c.run(ctx, w)
 	if err != nil {
@@ -1091,6 +1099,7 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	_ = c.failureHooks(ctx, err)
 	resp := apiformat.BlockResponse(c.in.CallType, block)
 	c.response = resp
+	c.replied = true
 	// LiteLLM names the guardrails only on a block that replaces a stream
 	c.replaced = !c.blockedStream
 	if c.replaced {
@@ -1460,16 +1469,16 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	if c.classifies != nil {
 		c.classifierLog(p)
 	}
-	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
+	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, Reply: c.replied, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
-		c.s.callbacks.LogFailure(ctx, ev)
+		c.hold(ev, func() { c.s.callbacks.LogFailure(ctx, ev) })
 		return
 	}
 	if scan := c.scanLogged(ev); scan != nil {
-		c.s.callbacks.LogSuccessAfter(ctx, ev, scan)
+		c.hold(ev, func() { c.s.callbacks.LogSuccessAfter(ctx, ev, scan) })
 		return
 	}
-	c.s.callbacks.LogSuccess(ctx, ev)
+	c.hold(ev, func() { c.s.callbacks.LogSuccess(ctx, ev) })
 }
 
 // apiBase is where the call was sent, for the log: none when it was refused.

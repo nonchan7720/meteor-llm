@@ -2,11 +2,14 @@ package applyguardrail_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,6 +94,52 @@ func TestSpend(t *testing.T) {
 	if len(logs.costs) != 2 || logs.costs[0] != 0 || logs.costs[1] == 0 {
 		t.Errorf("failures logged with the costs %v", logs.costs)
 	}
+}
+
+// A text the guardrail refuses is not logged, nor is what the client sent beside it; the refusal is.
+func TestBlockedTextIsNotLogged(t *testing.T) {
+	t.Parallel()
+	const marker = "MARKER-7f3a"
+	logs := &kept{}
+	callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+	callbacks.Add(logs, callback.EventBoth)
+	s := applyguardrail.New([]guardrail.Guardrail{&refuser{guardrail.Base{Name: "b"}}}, callbacks, nil)
+	_, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "b", Text: marker, Messages: []map[string]any{{"role": "user", "content": marker}},
+		Metadata: map[string]any{"note": marker}, Headers: http.Header{"X-Note": {marker}}})
+	if err == nil || !strings.Contains(err.Error(), marker) {
+		t.Fatalf("the caller got %v", err)
+	}
+	_ = callbacks.Close(t.Context())
+	if len(logs.events) != 1 {
+		t.Fatalf("%d events", len(logs.events))
+	}
+	ev := logs.events[0]
+	b, err := json.Marshal([]any{ev.Payload, ev.Request, ev.Response})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := fmt.Sprintf("%s %#v", b, ev.Err); strings.Contains(all, marker) || !strings.Contains(all, "not allowed: "+callback.Blocked) {
+		t.Errorf("logged %s", all)
+	}
+}
+
+// refuser refuses every text, and quotes it.
+type refuser struct{ base guardrail.Base }
+
+func (r *refuser) Base() *guardrail.Base { return &r.base }
+
+func (r *refuser) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed: " + in.Texts[0]}}
+}
+
+// kept are the failures logged.
+type kept struct{ events []*callback.LogEvent }
+
+func (k *kept) LogSuccessEvent(context.Context, *callback.LogEvent) error { return nil }
+
+func (k *kept) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	k.events = append(k.events, ev)
+	return nil
 }
 
 // events are the logged costs of the failures.

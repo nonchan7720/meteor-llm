@@ -18,6 +18,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
@@ -74,6 +75,12 @@ func systemOneEnv(t *testing.T, srv *httptest.Server, settings router.Settings, 
 // systemOneEnvWith is systemOneEnv with other options of the proxy.
 func systemOneEnvWith(t *testing.T, srv *httptest.Server, settings router.Settings, opts []proxy.Option, ds ...llm.Deployment) *env {
 	t.Helper()
+	return systemOneEnvGuarded(t, srv, settings, nil, opts, ds...)
+}
+
+// systemOneEnvGuarded is systemOneEnvWith with guardrails.
+func systemOneEnvGuarded(t *testing.T, srv *httptest.Server, settings router.Settings, gs []guardrail.Guardrail, opts []proxy.Option, ds ...llm.Deployment) *env {
+	t.Helper()
 	for i := range ds {
 		ds[i].APIBase = srv.URL + ds[i].APIBase
 	}
@@ -86,7 +93,7 @@ func systemOneEnvWith(t *testing.T, srv *httptest.Server, settings router.Settin
 		t.Fatal(err)
 	}
 	gw := upstream.New(srv.Client())
-	svc := proxy.New(deps, gw, nil, cbs, append([]proxy.Option{proxy.WithRouter(r), proxy.WithCostMap(cost.Default())}, opts...)...)
+	svc := proxy.New(deps, gw, gs, cbs, append([]proxy.Option{proxy.WithRouter(r), proxy.WithCostMap(cost.Default())}, opts...)...)
 	return &env{svc: svc, rec: rec, cbs: cbs}
 }
 

@@ -56,6 +56,25 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 `messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
 
+### ブロックした呼び出しのログ
+
+ガードレールがブロックした呼び出しのログには、クライアントとモデルが書いた文章を載せません。これは LiteLLM との意図した違いです（LiteLLM はブロックした文章をそのままログに残します）。対象は `pre_call` / `during_call` / `post_call` のブロックすべてで、`disable_exception_on_block` の応答、ストリーム、レスポンスキャッシュからの応答、`/guardrails/apply_guardrail` を含みます。どのコールバック（generic_api・datadog・otel・s3 など）にも同じ内容を渡します。
+
+| 項目 | ログの内容 |
+|---|---|
+| `messages`（システムプロンプト・文書・ツールの結果を含む） | `[{"role": "user", "content": "[blocked by guardrail]"}]` |
+| `response` | 応答の文章は `[blocked by guardrail]`。`id`・`model`・終わり方・`usage` は残します。ガードレールがモデルの代わりに返した応答は、そのまま残します |
+| `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）は `[blocked by guardrail]`、知らない名前のものは載せません |
+| `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
+| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]` |
+| タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]` |
+| `cache_key` | `null`（リクエストのハッシュのため） |
+| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面に呼び出しの文章が含まれるときは、その部分を `[blocked by guardrail]` にします |
+
+- 応答だけがブロックされたときも、入力を載せません。応答は入力の文章を繰り返すことが多いためです。
+- ブロックより前に失敗した試行（リトライ・フォールバックの前）と、オートルーターの分類の呼び出しのログも同じ扱いです。`during_call` か `post_call` のガードレールが付く呼び出しでは、これらのログを呼び出しが終わるまで待ってから送ります。
+- 伏せ字にした（マスクした）だけの呼び出しは対象外で、伏せ字にした後の文章を載せます。`logging_only` のガードレールは呼び出しを止めないので、その検出もブロックには数えません。
+
 ## Bedrock Guardrails
 
 Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。

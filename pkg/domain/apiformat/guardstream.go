@@ -148,6 +148,8 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	masks := g.Base().MaskResponseContent
 	if masks && !s.wholeMessage() {
 		req.AddAppliedGuardrail(g.Base().Name)
+		guardrail.Refuse(req, g, guardrail.PostCall, guardrail.InputResponse,
+			guardrail.Inputs{Texts: Texts(anthropicResponseSlots(s.Response))}, nil)
 		s.Events = []sse.Event{guardrailErrorEvent(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")}
 		return nil
 	}
