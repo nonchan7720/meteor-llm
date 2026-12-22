@@ -1,0 +1,183 @@
+// Package responseid ties the id of a stored response to the caller it was made for, as LiteLLM's
+// ResponsesIDSecurity hook does (proxy/hooks/responses_id_security.py): the id a client gets is
+// encrypted with the proxy's signing key together with its owner, and a caller that addresses a
+// response (get, delete, cancel, list its input items, continue it, compare with it) has to be that
+// owner. Nothing is stored: a LiteLLM with the same signing key reads the ids, and the other way round.
+//
+// It differs from LiteLLM where that would let a caller past the check. LiteLLM reads an id it cannot
+// decrypt as if it were the decrypted text, so a client that writes the text itself
+// ("resp_litellm_proxy:...;user_id:<its own>") names any response as its own; here only what decrypts
+// names an owner. And an empty LITELLM_SALT_KEY, which LiteLLM encrypts with, is no signing key here
+// (see config.ResponseIDs).
+//
+// Not ported: fips_mode, which derives another key, and the fields a client may send LiteLLM an
+// addressed id in (_litellm_addressed_response_id), which LiteLLM checks in place of the request's.
+package responseid
+
+import (
+	"maps"
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+const (
+	idPrefix = "resp_"
+	// managedPrefix starts what the id of a response the proxy made decrypts to
+	// (SpecialEnums.LITELM_MANAGED_FILE_ID_PREFIX).
+	managedPrefix = "litellm_proxy"
+)
+
+// Settings are how the ids are protected.
+type Settings struct {
+	// SigningKeys encrypt the ids: new ones are encrypted with the first, and those encrypted with any
+	// of them are read. Without one no id is encrypted, and those the callers send are taken as they are.
+	SigningKeys []string
+	// AESGCM encrypts new ids with AES-256-GCM (general_settings.encryption_algorithm) instead of
+	// XSalsa20-Poly1305. Ids of either are read.
+	AESGCM bool
+	// Disabled hands out ids that are not encrypted and lets every caller address every response
+	// (general_settings.disable_responses_id_security).
+	Disabled bool
+	// AllowUnmanaged lets every caller address a response by an id the proxy did not encrypt
+	// (general_settings.allow_unmanaged_response_ids).
+	AllowUnmanaged bool
+}
+
+// Security checks the ids callers send and makes those they get.
+type Security struct {
+	sealer         sealer
+	disabled       bool
+	allowUnmanaged bool
+}
+
+// New returns the Security of the settings.
+func New(s Settings) *Security {
+	return &Security{sealer: newSealer(s.SigningKeys, s.AESGCM), disabled: s.Disabled, allowUnmanaged: s.AllowUnmanaged}
+}
+
+// Owner is whom a response made for the caller belongs to (resolve_resource_owner_id): its user, or
+// the key itself for one with neither a user nor a team; "" for a team's key without a user, whose
+// responses are the team's.
+func Owner(auth hook.UserAPIKeyAuth) string {
+	switch {
+	case auth.UserID != "":
+		return auth.UserID
+	case auth.TeamID != "" || auth.APIKeyHash == "":
+		return ""
+	}
+	return "key:" + auth.APIKeyHash
+}
+
+// Addressed is the id of a response a caller may address.
+type Addressed struct {
+	// ID is the id the router made (llm.EncodeResponseID), or the provider's.
+	ID string
+	// Held is the encrypted id the caller sent for it, "" for one that was not encrypted.
+	Held string
+}
+
+// Authorize returns the response the caller addresses by id, or a 403 when the response is another's
+// or no one is known to own it (authorize_response_id).
+func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, error) {
+	if s == nil {
+		return Addressed{ID: id}, nil
+	}
+	admin := auth.UserRole == hook.RoleProxyAdmin
+	r, ok := s.open(id)
+	if !ok {
+		if admin || s.disabled || s.allowUnmanaged || !s.sealer.ready() {
+			return Addressed{ID: id}, nil
+		}
+		return Addressed{}, unmanaged()
+	}
+	if !admin && !s.disabled {
+		switch {
+		case r.user == "" && r.team == "":
+			return Addressed{}, unowned()
+		case r.user != "" && r.user != Owner(auth):
+			return Addressed{}, notOwned("user")
+		case r.team != "" && r.team != auth.TeamID:
+			return Addressed{}, notOwned("team")
+		}
+	}
+	return Addressed{ID: r.id, Held: id}, nil
+}
+
+// AuthorizeComparison authorizes the response a Responses request compares its prompt cache use with
+// (prompt_cache_options.comparison_response_id, which extra_body overrides), and names it in body as the
+// router did.
+func (s *Security) AuthorizeComparison(body map[string]any, auth hook.UserAPIKeyAuth) error {
+	const field = "prompt_cache_options"
+	extra, _ := body["extra_body"].(map[string]any)
+	in := body
+	if _, overrides := extra[field]; overrides {
+		in = maps.Clone(extra)
+	}
+	options, _ := in[field].(map[string]any)
+	id, ok := options["comparison_response_id"].(string)
+	if !ok {
+		return nil
+	}
+	addressed, err := s.Authorize(id, auth)
+	if err != nil {
+		return err
+	}
+	options = maps.Clone(options)
+	options["comparison_response_id"] = addressed.ID
+	in[field] = options
+	if _, overrides := extra[field]; overrides {
+		body["extra_body"] = in
+	}
+	return nil
+}
+
+// Protects is whether the ids the callers get are encrypted.
+func (s *Security) Protects() bool { return s != nil && !s.disabled && s.sealer.ready() }
+
+// Advertise is the id the caller gets for the response the router made id for, encrypted afresh, but the
+// one it holds when that is the response it addressed; logged is the fresh one, which LiteLLM logs either
+// way. Both are id itself when the ids are not protected.
+func (s *Security) Advertise(id string, addressed Addressed, auth hook.UserAPIKeyAuth) (sent, logged string) {
+	if !s.Protects() {
+		return id, id
+	}
+	logged = s.seal(id, auth)
+	if addressed.Held != "" && llm.OriginalResponseID(id) == llm.OriginalResponseID(addressed.ID) {
+		return addressed.Held, logged
+	}
+	return logged, logged
+}
+
+func (s *Security) seal(id string, auth hook.UserAPIKeyAuth) string {
+	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+";user_id:"+Owner(auth)+";team_id:"+auth.TeamID)
+}
+
+// record is what an encrypted id says: the id the router made, and whom the response was made for.
+type record struct{ id, user, team string }
+
+// open reads an encrypted id (_decrypt_response_id): what stands between its first "resp_" and the next.
+// ok is false for any other id.
+func (s *Security) open(id string) (r record, ok bool) {
+	_, rest, found := strings.Cut(id, idPrefix)
+	if !found {
+		return record{}, false
+	}
+	sealed, _, _ := strings.Cut(rest, idPrefix)
+	text, ok := s.sealer.open(sealed)
+	if !ok || !strings.HasPrefix(text, managedPrefix) {
+		return record{}, false
+	}
+	// each field is what follows the last of its name (split("user_id:")[-1])
+	parts := append(strings.Split(text, ";"), "", "")
+	return record{id: afterLast(parts[0], "response_id:"), user: afterLast(parts[1], "user_id:"), team: afterLast(parts[2], "team_id:")}, true
+}
+
+// afterLast is what follows the last sep in s, s without one.
+func afterLast(s, sep string) string {
+	if _, after, ok := strings.CutLast(s, sep); ok {
+		return after
+	}
+	return s
+}

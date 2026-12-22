@@ -136,8 +136,8 @@ func openAIType(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
 		return "auth_error"
-	case http.StatusNotFound:
-		return "not_found_error"
+	case http.StatusForbidden:
+		return "permission_error"
 	case http.StatusTooManyRequests:
 		return "rate_limit_error"
 	}
