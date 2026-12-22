@@ -559,6 +559,9 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	c := cs.c
 	raw := ev.Raw
+	if data, ok := c.asRouter(h.deployment.ModelName, []byte(ev.Data)); ok {
+		raw, ev.Data = sse.Encode(ev.Name, data), string(data)
+	}
 	if c.in.CallType == hook.CallTypeResponses {
 		if data := c.stampCost(cs.stitch.Event([]byte(ev.Data))); string(data) != ev.Data {
 			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
@@ -586,6 +589,9 @@ func (cs *clientStream) start(h *hop) {
 		return
 	}
 	cs.started = true
+	if h.result.Fallbacks > 0 {
+		cs.c.fallbackStarted = true
+	}
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}

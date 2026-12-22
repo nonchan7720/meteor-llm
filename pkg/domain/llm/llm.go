@@ -46,6 +46,9 @@ const (
 	// OpenAI deployment's Chat Completions call is sent in, through LiteLLM's OpenAI chat
 	// transformation.
 	ProviderOpenAIChat Provider = "openai_chat"
+	// ProviderAutoRouter is LiteLLM's auto router: a deployment of auto_router/complexity_router
+	// routes each call to the model group of its tier (see ComplexityRouter), and is never sent one.
+	ProviderAutoRouter Provider = "auto_router"
 )
 
 // OpenAIChatPath is the path of a call in OpenAI's Chat Completions API.
@@ -123,6 +126,20 @@ type Deployment struct {
 	// LocalJev are the settings of a LocalJev deployment, whose UpstreamModel is the model group it
 	// asks.
 	LocalJev LocalJev
+	// MaxInputTokens and MaxOutputTokens are model_info's max_input_tokens and max_output_tokens,
+	// nil when unset (or not a whole number).
+	MaxInputTokens, MaxOutputTokens *int
+	// ComplexityRouter sets up the router of an auto_router/complexity_router deployment; nil for any
+	// other deployment.
+	ComplexityRouter *ComplexityRouter
+}
+
+// ComplexityRouter is an auto_router/complexity_router deployment's router, as the config sets it
+// up (validated when it is loaded): its complexity_router_config, numbers as json.Number and the
+// classifier's TypeSafe key and base resolved, and its complexity_router_default_model.
+type ComplexityRouter struct {
+	Config       map[string]any
+	DefaultModel string
 }
 
 // LocalJev are how a LocalJev deployment asks its model group (LocalJev's settings): nil for
@@ -355,6 +372,10 @@ func (d Deployment) chatAPI() Provider {
 // Completions APIs (to create a message, a response or a chat completion) when API names one; a
 // System One call is a TypeSafe deployment's, which takes no other.
 func (d Deployment) Serves(ct hook.CallType) bool {
+	if d.Provider == ProviderAutoRouter {
+		// the router routes the call to another model group
+		return false
+	}
 	if d.Provider == ProviderBedrock || d.Provider == ProviderTypeSafe || d.Provider == ProviderLocalJev || ct == hook.CallTypeSystemOne {
 		return d.API(ct) != ""
 	}
