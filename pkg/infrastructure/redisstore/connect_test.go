@@ -258,7 +258,8 @@ func TestFail(t *testing.T) {
 }
 
 // The ssl_* arguments decide what certificate a Redis over TLS may have. LiteLLM gives the same
-// answers for a certificate of localhost from a private CA.
+// answers for a certificate of localhost from a private CA, but for the host's name, which the redis-py
+// 5.3.1 of its Docker image does not check by default.
 func TestTLSOptions(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -306,10 +307,10 @@ func TestTLSOptions(t *testing.T) {
 	}{
 		{"default", "localhost", nil, false},
 		{"ca", "localhost", &redisstore.TLSOptions{CAFile: path("ca.crt")}, true},
-		{"ca of another host", "127.0.0.1", &redisstore.TLSOptions{CAFile: path("ca.crt")}, true},
-		{"hostname", "localhost", &redisstore.TLSOptions{CAFile: path("ca.crt"), Hostname: true}, true},
-		{"hostname of another host", "127.0.0.1", &redisstore.TLSOptions{CAFile: path("ca.crt"), Hostname: true}, false},
-		{"hostname, unknown ca", "localhost", &redisstore.TLSOptions{Hostname: true}, false},
+		{"another host", "127.0.0.1", &redisstore.TLSOptions{CAFile: path("ca.crt")}, false},
+		{"any host", "127.0.0.1", &redisstore.TLSOptions{CAFile: path("ca.crt"), AnyHost: true}, true},
+		{"any host, unknown ca", "127.0.0.1", &redisstore.TLSOptions{AnyHost: true}, false},
+		{"any host, no verify", "127.0.0.1", &redisstore.TLSOptions{AnyHost: true, NoVerify: true}, true},
 		{"no verify", "127.0.0.1", &redisstore.TLSOptions{NoVerify: true}, true},
 		{"ca data", "localhost", &redisstore.TLSOptions{CAData: string(caPEM)}, true},
 		{"bad ca data", "localhost", &redisstore.TLSOptions{CAData: "x"}, false},
