@@ -74,12 +74,13 @@ router_settings:
 | `retry_on_timeout` | タイムアウトのときと、`health_check_interval` の `PING` が失敗したとき、1 回だけすぐにやり直す |
 | `protocol` | RESP のバージョン（`2` か `3`。既定 2） |
 | `client_name`・`lib_name`・`lib_version` | `CLIENT LIST` に出る名前 |
-| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書は確かめるが、ホスト名は `ssl_check_hostname: true` のときだけ確かめる（redis-py 5.3.1 の既定） |
+| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書と、それが接続先のホスト名のものかを確かめる。`ssl_check_hostname: false` ならホスト名を確かめず、`ssl_cert_reqs: none` なら証明書もホスト名も確かめない |
 
 - どの引数も、設定に書いていなければ `REDIS_` と大文字の名前の環境変数（`REDIS_PASSWORD`、`REDIS_MAX_CONNECTIONS` など）が埋めます。`REDIS_SOCKET_TIMEOUT` だけは、`socket_timeout: null` と書いたときに限ります。
 - `redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。`cache_kwargs` の `ssl_*` や知らない引数は使いません。URL のクエリ（`?ssl_cert_reqs=none&max_connections=3` など）に書いた引数は使い、`cache_kwargs` より優先します。
 - LiteLLM が起動できない設定（知らない引数、負の `max_connections` など）は、起動時のエラーです。
 - LiteLLM が起動はしても Redis の呼び出しがすべて失敗する設定（`protocol: 4`、`unix_socket_path`、`single_connection_client`、`ssl_ca_path` など）は、警告して、同じように呼び出しをすべて失敗させます（状態はプロセスごとになります）。
+- TLS のホスト名は、LiteLLM の Docker イメージ（redis-py 5.3.1）では `ssl_check_hostname: true` と書いたときだけ確かめますが、meteor-llm は既定で確かめます（今の redis-py と同じ）。確かめないと、信頼された認証局の証明書を持つ別のサーバーでも通ってしまうためです。証明書のホスト名が接続先と違う Redis には `ssl_check_hostname: false` と書いてください。
 - 次は対応していません。警告して使いません: クラウドの ID での認証（`gcp_service_account`・`azure_redis_ad_token`・`aws_iam_auth`）、`ssl_ciphers`、UTF-8 以外の `encoding`。
 
 ### 環境変数だけの場合

@@ -16,13 +16,16 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// TLSOptions are redis-py's ssl_* arguments. The files are read for each connection, so one that is
+// TLSOptions are redis-py's ssl_* arguments. The zero value verifies the certificate and that it is of
+// the host, as the current redis-py does; the 5.3.1 of LiteLLM's Docker image checks the host only when
+// ssl_check_hostname asks for it, which meteor-llm does not follow: any server with a certificate of a
+// trusted CA would pass for the Redis. The files are read for each connection, so one that is
 // missing or wrong fails the calls, not the start, and a renewed certificate is used.
 type TLSOptions struct {
-	// NoVerify takes any certificate (ssl_cert_reqs: none). Hostname checks that it is of the host too,
-	// which redis-py does not by default (ssl_check_hostname).
+	// NoVerify takes any certificate (ssl_cert_reqs: none); AnyHost one of a trusted CA for any host
+	// (ssl_check_hostname: false).
 	NoVerify bool
-	Hostname bool
+	AnyHost  bool
 	// CAFile and CAData (PEM) are trusted on top of the system's certificates.
 	CAFile string
 	CAData string
@@ -35,11 +38,15 @@ type TLSOptions struct {
 
 // config is the configuration of a connection to host.
 func (o *TLSOptions) config(host string) (*tls.Config, error) {
-	c := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if o == nil {
 		o = &TLSOptions{}
 	}
-	c.MinVersion = max(c.MinVersion, o.MinVersion) // OpenSSL's default security level has none older either
+	c := &tls.Config{
+		ServerName: host,
+		MinVersion: max(tls.VersionTLS12, o.MinVersion), // OpenSSL's default security level has none older either
+		// only as the config asks: for AnyHost, VerifyConnection below verifies the chain instead
+		InsecureSkipVerify: o.NoVerify || o.AnyHost, //nolint:gosec // see above
+	}
 	if o.CertFile != "" && o.KeyFile != "" {
 		pair, err := tls.LoadX509KeyPair(o.CertFile, o.KeyFile)
 		if err != nil {
@@ -54,12 +61,8 @@ func (o *TLSOptions) config(host string) (*tls.Config, error) {
 		}
 		c.RootCAs = roots
 	}
-	switch {
-	case o.NoVerify:
-		c.InsecureSkipVerify = true //nolint:gosec // the config asks for it (ssl_cert_reqs: none)
-	case !o.Hostname:
+	if o.AnyHost && !o.NoVerify {
 		roots := c.RootCAs
-		c.InsecureSkipVerify = true //nolint:gosec // the chain is verified below, without the host's name
 		c.VerifyConnection = func(s tls.ConnectionState) error {
 			between := x509.NewCertPool()
 			for _, cert := range s.PeerCertificates[1:] {
