@@ -245,11 +245,12 @@ func newWriting(req *hook.Request) writing {
 	return w
 }
 
-// withheld is s, or Blocked when it is one of the texts, holds one, or is a part of one.
+// withheld is s, or Blocked when it is one of the texts or holds one. A name that a text mentions is no copy
+// of it.
 func (w writing) withheld(s string) string {
 	trimmed := strings.TrimSpace(s)
 	for _, text := range w {
-		if trimmed == text || long(text) && strings.Contains(s, text) || long(trimmed) && strings.Contains(text, trimmed) {
+		if trimmed == text || long(text) && strings.Contains(s, text) {
 			return Blocked
 		}
 	}
