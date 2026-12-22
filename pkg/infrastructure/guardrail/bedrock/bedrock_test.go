@@ -377,3 +377,22 @@ func TestUnsupportedChecks(t *testing.T) {
 		}
 	}
 }
+
+// A service that gives no answer is told by its cause alone, without the URL called.
+func TestUnreached(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer srv.Close()
+	_, err := newGuardrail(t, srv.URL, nil).ApplyGuardrail(t.Context(), guardrail.Inputs{Texts: []string{"hi"}}, &hook.Request{}, guardrail.InputRequest)
+	if se, ok := errors.AsType[*hook.ServiceError](err); !ok || !se.Unreached || se.Error() != "Server disconnected" {
+		t.Errorf("err %v", err)
+	}
+}

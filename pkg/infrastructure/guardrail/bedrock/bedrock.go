@@ -18,9 +18,12 @@ package bedrock
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -266,7 +269,7 @@ func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, con
 			return out, nil
 		}
 		if raw.status == 0 {
-			unreached := serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+err.Error())
+			unreached := serviceError(http.StatusInternalServerError, cause(err))
 			unreached.Unreached = true
 			return nil, unreached
 		}
@@ -280,6 +283,18 @@ func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, con
 		case <-time.After(throttleBackoff << attempt):
 		}
 	}
+}
+
+// cause is why a call got no answer, without what the SDK was doing and the URL it called. A connection
+// closed without an answer is told in LiteLLM's words.
+func cause(err error) string {
+	if sent, ok := errors.AsType[*url.Error](err); ok {
+		err = sent.Err
+	}
+	if errors.Is(err, io.EOF) {
+		return "Server disconnected"
+	}
+	return err.Error()
 }
 
 func (g *Guardrail) blockError(out answer, req *hook.Request) error {

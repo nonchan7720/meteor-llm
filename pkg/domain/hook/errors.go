@@ -163,6 +163,9 @@ type ServiceError struct {
 }
 
 func (e *ServiceError) Error() string {
+	if e.Unreached {
+		return e.Message
+	}
 	if e.Class == ClassHTTPException {
 		return fmt.Sprintf("%d: %s", e.StatusCode, e.Message)
 	}
