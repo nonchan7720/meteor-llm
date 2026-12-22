@@ -9,7 +9,9 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -64,6 +66,10 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	}
 	c.addressed = addressed
 	original := llm.OriginalResponseID(addressed.ID)
+	if !pathSegment(original) {
+		setHeaders(w.Header(), cost.StreamHeaders())
+		return badRequest(fmt.Sprintf("%q is not the id of a response", original))
+	}
 	dep, err := c.s.responseDeployment(addressed.ID)
 	if err != nil {
 		setHeaders(w.Header(), cost.StreamHeaders())
@@ -119,6 +125,12 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	}
 	c.logSuccess(ctx)
 	return nil
+}
+
+// pathSegment is whether id can only be one segment of a URL's path, wherever on the way to the provider's API the
+// path is unescaped or its dots resolved. More would reach another API of the provider's with the deployment's key.
+func pathSegment(id string) bool {
+	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, `/\?#%`) && !strings.ContainsFunc(id, unicode.IsControl)
 }
 
 // opStream relays the events of a response read as a stream (GET /v1/responses/{id}?stream=true), each
