@@ -72,6 +72,10 @@ type responsesStream struct {
 	customToolNames      map[string]bool
 	returnedToolNames    map[string]returnedTool
 	collected            []*chatChunk
+	// upstreamModel is the model the request was sent to; completion the chat response the
+	// stream assembled, once it completed (ChatCompletion)
+	upstreamModel string
+	completion    map[string]any
 }
 
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
@@ -93,6 +97,7 @@ func NewResponsesStream(body map[string]any, requestModel, upstreamModel string)
 		queuedWebSearchCalls: map[string]bool{},
 		customToolNames:      customToolNamesOf(toolObjects(req["tools"])),
 		returnedToolNames:    returnedToolNames(req),
+		upstreamModel:        upstreamModel,
 	}
 	s.parser = newChunkParser(s.responseContext(upstreamModel))
 	s.responseID = "chatcmpl-" + newUUID()
@@ -279,6 +284,11 @@ func (s *responsesStream) process(c *chatChunk, emit translate.Emit) {
 // response.completed or response.incomplete.
 func (s *responsesStream) complete(emit translate.Emit) {
 	result := s.chatResult()
+	served := s.servedModel
+	if served == "" {
+		served = s.upstreamModel
+	}
+	s.completion = result.modelResponse(served, s.createdAt)
 	for {
 		if len(s.pendingResponse) > 0 {
 			s.send(emit, s.popResponseEvent())
@@ -392,8 +402,8 @@ func opensReasoning(c *chatChunk) bool {
 
 // carriesServerCalls is anthropic_server_call_fields being non-empty.
 func carriesServerCalls(c *chatChunk) bool {
-	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
-	searches, _ := c.fields["web_search_calls"].([]map[string]any)
+	serverCalls := objectList(c.fields["server_tool_calls"])
+	searches := objectList(c.fields["web_search_calls"])
 	return len(serverCalls) > 0 || len(searches) > 0
 }
 
@@ -468,7 +478,7 @@ func (s *responsesStream) queueReasoningDone() {
 // reserveWebSearchIndexes is _reserve_web_search_indexes: a search gets its output index when it
 // first appears; one that arrives finished is queued to stream.
 func (s *responsesStream) reserveWebSearchIndexes(fields map[string]any) {
-	calls, _ := fields["web_search_calls"].([]map[string]any)
+	calls := objectList(fields["web_search_calls"])
 	for _, item := range calls {
 		callID := strings.TrimPrefix(jsonvalue.TextOr(item["id"], ""), "ws_")
 		if callID == "" {
@@ -497,7 +507,7 @@ func (s *responsesStream) queueArrivedWebSearchCalls(c *chatChunk) {
 	for _, id := range s.toolCallIDByIndex {
 		claimed[id] = true
 	}
-	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
+	serverCalls := objectList(c.fields["server_tool_calls"])
 	for _, call := range serverCalls {
 		claimed[jsonvalue.TextOr(call["id"], "")] = true
 	}
@@ -881,8 +891,8 @@ func (s *responsesStream) chatResult() *chatResult {
 			"function": map[string]any{"name": strings.Join(call.names, ""), "arguments": arguments},
 		})
 	}
-	result.serverToolCalls, _ = fields["server_tool_calls"].([]map[string]any)
-	result.webSearchCalls, _ = fields["web_search_calls"].([]map[string]any)
+	result.serverToolCalls = objectList(fields["server_tool_calls"])
+	result.webSearchCalls = objectList(fields["web_search_calls"])
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
 	return result
 }

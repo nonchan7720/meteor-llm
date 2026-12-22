@@ -5,11 +5,13 @@ import (
 	"context"
 	"maps"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
@@ -19,6 +21,11 @@ type Call struct {
 	Group string
 	// NumRetries, when set, replaces the router's retries (the request's num_retries).
 	NumRetries *int
+	// RetryCountError is the error LiteLLM's retry loop raises reading a request num_retries that is
+	// no count of retries (a string, a list, a positive fraction, ...); empty for none. A level's
+	// first failure that would be retried ends with it, unless a retry policy sets the count; the
+	// call's fallbacks still serve it.
+	RetryCountError string
 	// MaxFallbacks, when set, replaces the router's bound on how deep the fallbacks go.
 	MaxFallbacks *int
 	// Fallbacks, ContextWindowFallbacks and ContentPolicyFallbacks, when set, replace the router's
@@ -396,6 +403,11 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		if !policy && !r.shouldRetry(w, f, len(healthy), size) {
 			return res, err
 		}
+		if !policy && w.call.RetryCountError != "" {
+			// LiteLLM's `if num_retries > 0:` (or `range(num_retries)`) raises in the failure's place
+			return res, &hook.ProxyError{StatusCode: http.StatusInternalServerError,
+				Type: "internal_server_error", Message: w.call.RetryCountError}
+		}
 		if budget == 0 {
 			return res, err
 		}
@@ -517,6 +529,8 @@ func (r *Router) budget(call Call, d llm.Deployment, f Failure, lv level) (int, 
 		}
 	}
 	switch {
+	case call.RetryCountError != "":
+		return 0, false
 	case call.NumRetries != nil:
 		return max(*call.NumRetries, 0), false
 	case d.Routing.NumRetries != nil:
