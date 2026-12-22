@@ -17,6 +17,7 @@
 
 LiteLLM と同じく、接続先や認証情報の出どころを変えるパラメータ（`api_base`・`base_url`・`aws_bedrock_runtime_endpoint`・`user_config`・`langfuse_host` など）をリクエストのボディに書いた呼び出しは、キーを確かめる前に 401（`Authentication Error, Rejected Request: ...`）で断ります。`fallbacks` の中に書いたもの、`os.environ/` などのシークレットの参照も同じです。`api_key`・`extra_headers`・`timeout` などは書けます。
 
-- `litellm_params.configurable_clientside_auth_params`: そのデプロイメントでクライアントが書けるパラメータの一覧です。`[api_base]` か、値を正規表現で絞る `[{api_base: "https://.*[.]example[.]com"}]` と書きます。呼び出しが届きうるすべてのグループ（設定とリクエストのフォールバック先を含む）のデプロイメントが許している必要があります。
-- `general_settings.allow_client_side_credentials: true`: すべてのデプロイメントで許します。クライアントが指定した接続先にプロキシのキーを送ることになるので、信頼できるクライアントだけが使う環境に限ってください。
+- `litellm_params.configurable_clientside_auth_params`: そのデプロイメントでクライアントが書けるパラメータの一覧です。`[api_base]` か、値を正規表現で絞る `[{api_base: "https://.*[.]example[.]com"}]` と書きます。呼び出しが届きうるすべてのグループ（設定とリクエストのフォールバック先を含む）のデプロイメントが許している必要があります。正規表現が値のホストまで決めるときだけ（`https://api[.]example[.]com` は `https://api.example.com.evil.test` にも一致しますが、ホストを決めたことにはなりません）、デプロイメントのキーもその接続先に使います。
+- `general_settings.allow_client_side_credentials: true`: すべてのデプロイメントで許します。プロキシが任意の接続先に送信することになるので、信頼できるクライアントだけが使う環境に限ってください。
+- クライアントが選んだほかの接続先には、クライアント自身の認証情報だけを送り、デプロイメントのキーとヘッダは送りません（自身の認証情報がなければ 401）。LiteLLM はデプロイメントのキーも送りますが、キーを漏らさないために意図的に変えています。
 - `general_settings.allowed_client_side_s3_buckets`・`allowed_client_side_s3_endpoint_urls`: クライアントが指定できる S3 のバケットとエンドポイントです。
