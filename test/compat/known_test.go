@@ -173,8 +173,9 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "a thread to continue on a provider that keeps none is refused with LiteLLM's NotFoundError; its " +
-			"proxy logs the HTTPException it raises the 404 again as (with no provider)",
+		reason: "a thread to continue is refused by LiteLLM's proxy before any provider when no answer of the key's " +
+			"has the message it continues (MessageThreadOwnership, an HTTPException with no provider); meteor-llm keeps " +
+			"no owners of threads, and refuses it with the NotFoundError LiteLLM gives an owned one",
 		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
 		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
 	},
