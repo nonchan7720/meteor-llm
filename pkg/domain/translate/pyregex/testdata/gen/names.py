@@ -19,9 +19,27 @@ import unicodedata
 
 assert unicodedata.unidata_version == "15.1.0"
 
+
+
+def name_of(cp):
+    """The name lookup() finds the character by; None when it finds it by none."""
+    name = unicodedata.name(chr(cp), None)
+    if name is not None:
+        return name
+    # name() does not know the names of the Tangut ideographs, lookup() does
+    name = f"TANGUT IDEOGRAPH-{cp:04X}"
+    try:
+        found = unicodedata.lookup(name)
+    except KeyError:
+        assert unicodedata.category(chr(cp)).startswith("C"), hex(cp)
+        return None
+    assert found == chr(cp)
+    return name
+
+
 ranges, names = [], []
 for cp in range(0x110000):
-    name = unicodedata.name(chr(cp), None)
+    name = name_of(cp)
     if name is None or name.startswith("HANGUL SYLLABLE "):
         continue
     assert unicodedata.lookup(name) == chr(cp)

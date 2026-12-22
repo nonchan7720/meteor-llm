@@ -21,6 +21,9 @@ func TestLookupName(t *testing.T) {
 		"cjk unified ideograph-2ebf0":      0x2EBF0,
 		"CJK COMPATIBILITY IDEOGRAPH-F900": 0xF900,
 		"NUSHU CHARACTER-1B2FB":            0x1B2FB,
+		"TANGUT IDEOGRAPH-17000":           0x17000,
+		"tangut ideograph-187f7":           0x187F7,
+		"TANGUT IDEOGRAPH-18D08":           0x18D08,
 		"TANGUT COMPONENT-001":             0x18800,
 		"HANGUL SYLLABLE GA":               0xAC00,
 		"HANGUL SYLLABLE A":                0xC544,
@@ -34,6 +37,8 @@ func TestLookupName(t *testing.T) {
 		"CJK UNIFIED IDEOGRAPH-04E00":      -1,
 		"CJK UNIFIED IDEOGRAPH-A000":       -1,
 		"CJK UNIFIED IDEOGRAPH-FA0E":       -1,
+		"TANGUT IDEOGRAPH-187F8":           -1,
+		"TANGUT IDEOGRAPH-017000":          -1,
 		"HANGUL SYLLABLE ":                 -1,
 		"HANGUL SYLLABLE GAX":              -1,
 		"GARAY DIGIT ZERO":                 -1, // Unicode 16
