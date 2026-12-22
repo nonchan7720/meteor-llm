@@ -124,6 +124,9 @@ type chatCompleter interface{ ChatCompletion() map[string]any }
 // answeredModeler is a translation that keeps the model the provider's stream named.
 type answeredModeler interface{ AnsweredModel() string }
 
+// loggedModeler is a translation whose log may name another model than its last event.
+type loggedModeler interface{ LoggedModel() string }
+
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }
 
