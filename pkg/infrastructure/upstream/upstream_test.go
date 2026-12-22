@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -206,10 +207,11 @@ func TestDefaultBases(t *testing.T) {
 }
 
 // trickle answers with chunks of a stream, each after pause; with drop set, it then closes the
-// connection without the stream's last chunk.
+// connection without the stream's last chunk. In a synctest bubble it takes the bubble's time, so
+// that a timeout does not depend on the machine's speed.
 func trickle(t *testing.T, chunks []string, pause time.Duration, drop bool) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -237,38 +239,42 @@ func trickle(t *testing.T, chunks []string, pause time.Duration, drop bool) *htt
 // the body, not the whole call.
 func TestTimeoutPerRead(t *testing.T) {
 	t.Parallel()
-	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n", "data: 3\n\n", "data: 4\n\n"}, 40*time.Millisecond, false)
-	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
-		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL, Timeout: 100 * time.Millisecond},
-		Method:     "POST", Path: "/responses", Stream: true,
+	synctest.Test(t, func(t *testing.T) {
+		srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n", "data: 3\n\n", "data: 4\n\n"}, 40*time.Millisecond, false)
+		resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+			Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL, Timeout: 100 * time.Millisecond},
+			Method:     "POST", Path: "/responses", Stream: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil || strings.Count(string(b), "data:") != 4 {
+			t.Errorf("read %q, %v", b, err)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil || strings.Count(string(b), "data:") != 4 {
-		t.Errorf("read %q, %v", b, err)
-	}
 }
 
 // TestStreamTimeout: a stream's reads are bounded by stream_timeout when it is set.
 func TestStreamTimeout(t *testing.T) {
 	t.Parallel()
-	srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n"}, 80*time.Millisecond, false)
-	resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
-		Deployment: llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: srv.URL, Timeout: time.Second, StreamTimeout: 30 * time.Millisecond},
-		Method:     "POST", Path: "/v1/messages", Stream: true,
+	synctest.Test(t, func(t *testing.T) {
+		srv := trickle(t, []string{"data: 1\n\n", "data: 2\n\n"}, 80*time.Millisecond, false)
+		resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+			Deployment: llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: srv.URL, Timeout: time.Second, StreamTimeout: 30 * time.Millisecond},
+			Method:     "POST", Path: "/v1/messages", Stream: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		_, err = io.ReadAll(resp.Body)
+		var re *llm.ReadError
+		if !errors.As(err, &re) || re.Kind != llm.ReadTimeout || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want a read timeout", err)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, err = io.ReadAll(resp.Body)
-	var re *llm.ReadError
-	if !errors.As(err, &re) || re.Kind != llm.ReadTimeout || !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("err = %v, want a read timeout", err)
-	}
 }
 
 // TestReadFailure: a body cut short fails with an llm.ReadError saying so.

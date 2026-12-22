@@ -63,9 +63,8 @@ func OpenAIBody(err error) (int, map[string]any) {
 		if se.Param != "" {
 			e["param"] = se.Param
 		}
-		if se.Type != "" {
-			e["type"] = se.Type
-		}
+		// the type the exception LiteLLM raises carries, else the one its status stands for
+		e["type"] = cmp.Or(exceptionType(se.Class), se.Type, providerType(status))
 	}
 	if pe, ok := errors.AsType[*hook.ProxyError](err); ok {
 		if pe.Type != "" {
@@ -83,7 +82,7 @@ func OpenAIBody(err error) (int, map[string]any) {
 
 // WriteOpenAI writes err as an OpenAI error response.
 func WriteOpenAI(w http.ResponseWriter, err error) {
-	if writeProviderError(w, err) {
+	if writeProviderError(w, err, openAIProviderBody) {
 		return
 	}
 	logInternal(err)
@@ -102,7 +101,7 @@ func AnthropicBody(err error) (int, map[string]any) {
 
 // WriteAnthropic writes err as an Anthropic error response.
 func WriteAnthropic(w http.ResponseWriter, err error) {
-	if writeProviderError(w, err) {
+	if writeProviderError(w, err, nil) {
 		return
 	}
 	logInternal(err)
@@ -110,16 +109,77 @@ func WriteAnthropic(w http.ResponseWriter, err error) {
 	WriteJSON(w, status, body)
 }
 
-// writeProviderError writes the provider's own error response, if err carries one.
-func writeProviderError(w http.ResponseWriter, err error) bool {
+// writeProviderError writes the provider's own error response, if err carries one, as body (if
+// set) makes it the client's.
+func writeProviderError(w http.ResponseWriter, err error, body func(*hook.ServiceError) []byte) bool {
 	e, ok := errors.AsType[*hook.ServiceError](err)
 	if !ok || e.Body == nil {
 		return false
 	}
+	raw := e.Body
+	if body != nil {
+		raw = body(e)
+	}
 	w.Header().Set("Content-Type", cmp.Or(e.Header.Get("Content-Type"), "application/json"))
 	w.WriteHeader(orDefault(e.StatusCode, http.StatusInternalServerError))
-	_, _ = w.Write(e.Body)
+	_, _ = w.Write(raw)
 	return true
+}
+
+// openAIProviderBody is the provider's OpenAI error response as LiteLLM's proxy answers it: typed
+// as the exception it raises for the failure, when that exception carries its own type (see
+// exceptionType); as the provider sent it otherwise.
+func openAIProviderBody(e *hook.ServiceError) []byte {
+	t := exceptionType(e.Class)
+	if t == "" {
+		return e.Body
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(e.Body, &body) != nil {
+		return e.Body
+	}
+	var detail map[string]json.RawMessage
+	if json.Unmarshal(body["error"], &detail) != nil || detail == nil {
+		return e.Body
+	}
+	detail["type"], _ = json.Marshal(t)
+	body["error"], _ = json.Marshal(detail)
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return e.Body
+	}
+	return raw
+}
+
+// providerType is the type of a provider's failure whose exception carries none, as LiteLLM's proxy
+// types it by its status (openai_error_type_for_status).
+func providerType(status int) string {
+	switch status {
+	case http.StatusUnauthorized:
+		return "authentication_error"
+	case http.StatusForbidden:
+		return "permission_error"
+	case http.StatusTooManyRequests:
+		return "rate_limit_error"
+	}
+	if status < http.StatusInternalServerError {
+		return "invalid_request_error"
+	}
+	return "internal_server_error"
+}
+
+// exceptionType is the type LiteLLM's exception for a provider's failure of class carries, which its
+// proxy answers in place of the provider's or the status's (openai_error_type): a RateLimitError's
+// throttling_error, an InternalServerError's internal_server_error. Empty for a class whose
+// exception carries none of its own.
+func exceptionType(class string) string {
+	switch class {
+	case "RateLimitError":
+		return "throttling_error"
+	case "InternalServerError":
+		return "internal_server_error"
+	}
+	return ""
 }
 
 // WriteJSON writes v as JSON with the given status.
