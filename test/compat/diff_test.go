@@ -85,6 +85,11 @@ func normalizeIn(v any, inError bool) any {
 			fixed := (k == "id" || k == "created") && x["object"] == "model"
 			if (volatile[k] || text) && item != nil && !fixed {
 				out[k] = volatileValue(item)
+				if id, ok := item.(string); ok && k == "id" && x["object"] == "response" && strings.HasPrefix(id, "resp_") {
+					// a Responses API response's id is the proxy's encoding of the provider's: whether it
+					// is one is compared
+					out[k] = "<string resp_>"
+				}
 				continue
 			}
 			out[k] = normalizeIn(item, k == "error")

@@ -145,8 +145,7 @@ func TestDatabaseURL(t *testing.T) {
 	if err != nil || cfg.DatabaseURL() != "postgresql://db/keys" {
 		t.Errorf("from DATABASE_URL: %v %v", cfg, err)
 	}
-	// without a master key every caller is let in, so virtual keys would check nothing
-	t.Setenv("LITELLM_MASTER_KEY", "")
+	// without a master key the virtual keys could not be managed
 	if _, err := config.Load(write(t, "model_list: []\n")); err == nil || !strings.Contains(err.Error(), "master_key") {
 		t.Errorf("database without a master key: %v", err)
 	}
@@ -666,12 +665,13 @@ func TestEmptyMasterKeyIsAnError(t *testing.T) {
 			t.Errorf("%q: err = %v", src, err)
 		}
 	}
-	t.Setenv("LITELLM_MASTER_KEY", " ")
-	if _, err := config.Parse([]byte("model_list: []\n")); err == nil || !strings.Contains(err.Error(), "LITELLM_MASTER_KEY") {
-		t.Errorf("blank LITELLM_MASTER_KEY: err = %v", err)
+	for _, blank := range []string{"", " "} {
+		t.Setenv("LITELLM_MASTER_KEY", blank)
+		if _, err := config.Parse([]byte("model_list: []\n")); err == nil || !strings.Contains(err.Error(), "LITELLM_MASTER_KEY") {
+			t.Errorf("LITELLM_MASTER_KEY %q: err = %v", blank, err)
+		}
 	}
 	// null is no master key, as leaving it out
-	t.Setenv("LITELLM_MASTER_KEY", "")
 	_ = os.Unsetenv("LITELLM_MASTER_KEY")
 	if cfg, err := config.Parse([]byte("general_settings:\n  master_key: null\n")); err != nil || len(cfg.MasterKeys()) != 0 {
 		t.Errorf("null: %v %v", cfg, err)
