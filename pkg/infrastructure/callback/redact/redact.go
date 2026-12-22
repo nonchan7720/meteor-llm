@@ -23,6 +23,7 @@ const (
 	minSecret = 4
 
 	maxAnswer = 1 << 10 // of an answer that the log shows
+	maxRead   = 1 << 16 // of an answer
 )
 
 // Endpoint is where a callback sends to, as the log may show it.
@@ -36,7 +37,10 @@ type Endpoint struct {
 // the values of its headers).
 func New(endpoint string, credentials ...string) Endpoint {
 	u, err := url.Parse(endpoint)
-	if err != nil {
+	// url.Parse takes https:/user:password@host for a URL with no user info. An "@" is part of a path
+	// behind a host of HTTP only.
+	http := err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https")
+	if err != nil || !http && strings.Contains(endpoint, "@") && !userinfo.MatchString(endpoint) {
 		return Endpoint{url: "(" + invalid + ")", invalid: true}
 	}
 	e := Endpoint{url: maskURL(endpoint)}
@@ -71,6 +75,9 @@ func New(endpoint string, credentials ...string) Endpoint {
 		}
 	}
 	add(u.Fragment, u.EscapedFragment())
+	for _, m := range pathParam.FindAllStringSubmatch(endpoint, -1) {
+		add(m[2], unescaped(m[2]))
+	}
 	e.secrets = slices.DeleteFunc(e.secrets, func(s string) bool { return len(s) < minSecret })
 	// the longest first: one may hold another
 	slices.SortFunc(e.secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
@@ -85,7 +92,7 @@ func unescaped(s string) string {
 }
 
 // URL is the endpoint without its user info, the values of its query and its fragment. Its path is
-// shown: one that is a token cannot be told from another.
+// shown, but for its parameters: one that is a token cannot be told from another.
 func (e Endpoint) URL() string {
 	return e.url
 }
@@ -117,8 +124,23 @@ func (e Endpoint) Error(err error) error {
 // Answer is the start of an answer of the endpoint, which may quote the request.
 func (e Endpoint) Answer(body io.Reader) string {
 	// masked before it is cut, so no credential is cut to a part that is not recognized
-	b, _ := io.ReadAll(io.LimitReader(body, 4*maxAnswer))
+	b, _ := io.ReadAll(io.LimitReader(body, maxRead))
 	s := e.Text(string(b))
+	if len(b) == maxRead {
+		// the end read may be the start of a credential, or of a URL with one
+		start := 0
+		for _, secret := range e.secrets {
+			for n := min(len(secret), len(s)); n > start; n-- {
+				if strings.HasSuffix(s, secret[:n]) {
+					start = n
+				}
+			}
+		}
+		s = s[:len(s)-start]
+		if i := strings.LastIndexAny(s, " \t\r\n\"") + 1; strings.Contains(s[i:], "://") {
+			s = s[:i]
+		}
+	}
 	return s[:min(len(s), maxAnswer)]
 }
 
@@ -128,6 +150,9 @@ var (
 	userinfo = regexp.MustCompile(`^((?i:passthrough|dns|unix|unix-abstract|vsock|xds|ipv4|ipv6):(?://(?:[^/?#@]*/)?)?/*|` +
 		`(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//)?([^/?#]*)@`)
 
+	// pathParam is a parameter in the path of a URL (/v1;token=...).
+	pathParam = regexp.MustCompile(`;([^=;/?#]*=)([^;/?#]*)`)
+
 	quotedURL = regexp.MustCompile(`"[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^"\\]|\\.)*"`)
 	plainURL  = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^\s"<>\\]|\\.)+`)
 )
@@ -135,6 +160,7 @@ var (
 func maskURL(u string) string {
 	u, fragment, _ := strings.Cut(userinfo.ReplaceAllString(u, "${1}"+mark+"@"), "#")
 	u, query, _ := strings.Cut(u, "?")
+	u = pathParam.ReplaceAllString(u, ";${1}"+mark)
 	if query != "" {
 		items := strings.Split(query, "&")
 		for i, item := range items {

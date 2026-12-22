@@ -20,6 +20,13 @@ func TestURL(t *testing.T) {
 		"https://logs.example/in?a=1&b=x=y&c&":  "https://logs.example/in?a=REDACTED&b=REDACTED&REDACTED&",
 		"https://logs.example/in?a=1;token=k#f": "https://logs.example/in?a=REDACTED#REDACTED",
 		"u:p@collector:4317":                    "REDACTED@collector:4317",
+		"https://logs.example/v1;a=k;b/c;d=e?f": "https://logs.example/v1;a=REDACTED;b/c;d=REDACTED?REDACTED",
+		"https:/u:p@logs.example/v1":            "(the endpoint is not a valid URL)",
+		"https:///u:p@logs.example/v1":          "(the endpoint is not a valid URL)",
+		"///u:p@collector:4317":                 "(the endpoint is not a valid URL)",
+		"/u:p@collector:4317":                   "(the endpoint is not a valid URL)",
+		"custom:///u:p@collector:4317":          "(the endpoint is not a valid URL)",
+		"custom://authority/u:p@collector:4317": "(the endpoint is not a valid URL)",
 		"https://u:p/w@logs.example":            "(the endpoint is not a valid URL)",
 		"https://u:p%zz@logs.example":           "(the endpoint is not a valid URL)",
 	} {
@@ -70,6 +77,16 @@ func TestAnswer(t *testing.T) {
 	body := strings.Repeat("x", 1020) + "a-long-secret" + strings.Repeat("y", 1<<20)
 	if got := redact.New("https://h?k=a-long-secret").Answer(strings.NewReader(body)); got != strings.Repeat("x", 1020)+"REDA" {
 		t.Errorf("%d: %s", len(got), got[1000:])
+	}
+	// what is read ends within a credential, and masking the ones before it makes the text short
+	long := strings.Repeat("0123456789abcdef", 250)
+	got := redact.New("https://h?k=" + long).Answer(strings.NewReader(strings.Repeat(long, 20)))
+	if strings.Contains(got, "0123") || !strings.HasPrefix(got, "REDACTED") {
+		t.Error(got)
+	}
+	got = redact.New("https://h").Answer(strings.NewReader(strings.Repeat(" ", 1<<16-20) + "https://u:pass-word-and-more@h"))
+	if strings.Contains(got, "u:pass") {
+		t.Error(got)
 	}
 }
 
