@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"regexp"
 	"slices"
@@ -299,5 +300,21 @@ func TestExtraBodyRoutesNothing(t *testing.T) {
 		if _, body := e.gw.last(t); !reflect.DeepEqual(body, tc.want) {
 			t.Errorf("%s: sent %v, want %v", name, body, tc.want)
 		}
+	}
+}
+
+// The log of a body refused before its caller is known names no end user.
+func TestRefusedBodyNamesNoEndUser(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	in := proxy.CallInput{CallType: hook.CallTypeResponses, Body: []byte(`{"model":"gpt","input":"x","user":"u-1","api_base":"https://x"}`)}
+	refusal := e.svc.CheckBody(in)
+	if refusal == nil {
+		t.Fatal("taken")
+	}
+	_ = e.svc.Refuse(t.Context(), in, httptest.NewRecorder(), refusal)
+	e.flush(t)
+	if p := e.rec.failures[0].Payload; p.EndUser != "" || p.Metadata.KeyEndUserID != "" {
+		t.Errorf("logged the end user %q, %q", p.EndUser, p.Metadata.KeyEndUserID)
 	}
 }

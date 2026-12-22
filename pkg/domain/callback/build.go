@@ -152,6 +152,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
 	// metadata.user_id, then safety_identifier
 	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
+	if refusedBody {
+		endUser = ""
+	}
 	if (req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne) && !refusedBody {
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
 	}
