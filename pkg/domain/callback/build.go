@@ -234,7 +234,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 	}
 	if req.Stream || in.Err != nil {
-		// LiteLLM leaves it unset only on a successful call that was not streamed
+		// LiteLLM leaves it unset on a successful call that was not streamed (see also call.payload)
 		p.CacheHit = new(false)
 	}
 	p.StatusFields = StatusFields{LLMAPIStatus: StatusSuccess, GuardrailStatus: AggregateGuardrailStatus(req.GuardrailInformation)}

@@ -261,10 +261,6 @@ var known = []knownDiff{
 		tests: []string{"TestAzure/messages/"},
 	},
 	{
-		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
-		paths:  []string{"$.log[*].cache_hit"},
-	},
-	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",
 		paths:  []string{"$.log[*].error_information.traceback"},
 	},

@@ -1181,8 +1181,17 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if in.Err != nil {
 		p.Stream = false
+	} else if c.served && c.reachedResponses() {
+		// LiteLLM's iterator of a Responses stream logs it with the cache_hit it was made with, none
+		// (ResponsesAPIStreamingIterator); its other streams say they were no hit
+		p.CacheHit = nil
 	}
 	return p
+}
+
+// reachedResponses is whether the call is served by its deployment's Responses API, translated or not.
+func (c *call) reachedResponses() bool {
+	return c.sys == nil && c.upstreamPath() == upstreamPath(hook.CallTypeResponses)
 }
 
 // loggedParam is whether a request field is among the optional_params LiteLLM logs of the call on
