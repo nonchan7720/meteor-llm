@@ -81,7 +81,9 @@ func normalizeIn(v any, inError bool) any {
 		out := make(map[string]any, len(x))
 		for k, item := range x {
 			text := errorTexts[k] || inError && k == "message"
-			if (volatile[k] || text) && item != nil {
+			// how long a guardrail ran: elsewhere a duration is a setting, which is compared
+			_, took := x["guardrail_name"]
+			if (volatile[k] || text || took && k == "duration") && item != nil {
 				out[k] = volatileValue(item)
 				if id, ok := item.(string); ok && k == "id" && x["object"] == "response" && strings.HasPrefix(id, "resp_") {
 					// a Responses API response's id is the proxy's encoding of the provider's: whether it

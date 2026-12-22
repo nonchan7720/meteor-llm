@@ -116,6 +116,8 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
+	// guardrails adds the Bedrock guardrails of TestGuardrails (a request names the ones it wants).
+	guardrails bool
 }
 
 var (
@@ -207,6 +209,8 @@ func run(m *testing.M) (int, error) {
 	meteorDB.databaseURL = "sqlite://" + filepath.Join(dir, "keys.db")
 	// the keys' pair caches responses, which are each key's own
 	litellmDB.cache, meteorDB.cache = true, true
+	// and has the guardrails, whose cases check cached responses too
+	litellmDB.guardrails, meteorDB.guardrails = true, true
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
 	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
@@ -813,6 +817,24 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       id: router-shared-fails
       allowed_fails: 1
       cooldown_time: 30
+{{- if .Guardrails}}
+guardrails:
+{{- end}}
+{{- range .Guardrails}}
+  - guardrail_name: {{.Name}}
+    litellm_params:
+      guardrail: bedrock
+      mode: {{.Mode}}
+      guardrailIdentifier: gr-compat
+      guardrailVersion: "1"
+      aws_bedrock_runtime_endpoint: {{$.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+{{- range .Params}}
+      {{.}}
+{{- end}}
+{{- end}}
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}
@@ -839,6 +861,9 @@ func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
 	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	if p.guardrails {
+		data["Guardrails"] = guardrails
+	}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -1070,6 +1095,10 @@ type upstream struct {
 	mu      sync.Mutex
 	replies []reply
 	got     []received
+	// guard are the replies scripted for Bedrock's ApplyGuardrail, before those verdict gives;
+	// guarded are the requests it got.
+	guard   []reply
+	guarded []received
 }
 
 func newUpstream() *upstream {
@@ -1083,6 +1112,20 @@ func (u *upstream) script(replies ...reply) {
 	defer u.mu.Unlock()
 	u.replies = replies
 	u.got = nil
+	u.guard, u.guarded = nil, nil
+}
+
+// scriptGuard scripts the next answers of ApplyGuardrail.
+func (u *upstream) scriptGuard(replies ...reply) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.guard = replies
+}
+
+func (u *upstream) guardRequests() []received {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.guarded)
 }
 
 func (u *upstream) requests() []received {
@@ -1104,6 +1147,10 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		u.script(replies...)
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/guardrail/") {
+		u.applyGuardrail(w, r, body)
 		return
 	}
 	u.mu.Lock()

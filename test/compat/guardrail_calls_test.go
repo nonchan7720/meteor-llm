@@ -1,0 +1,201 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"encoding/base64"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// onePixel is a PNG as a data URL.
+const onePixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+// novaAnswer is a Converse answer of a Nova deployment, with what it thought, if anything.
+func novaAnswer(thought, text string) reply {
+	content := []any{obj{"text": text}}
+	if thought != "" {
+		content = append([]any{obj{"reasoningContent": obj{"reasoningText": obj{"text": thought, "signature": "c2ln"}}}}, content...)
+	}
+	return jsonReply(js(obj{"output": obj{"message": obj{"role": "assistant", "content": content}}, "stopReason": "end_turn",
+		"usage": obj{"inputTokens": 5, "outputTokens": 7, "totalTokens": 12}, "metrics": obj{"latencyMs": 1}}))
+}
+
+// TestGuardrailCalls compares the guardrails on the other ways a call goes:
+// answered by the cache, refused by the guardrail service, checked by more than one
+// guardrail, or a call of the guardrail alone.
+func TestGuardrailCalls(t *testing.T) {
+	inLane(t, &keysLane)
+	hello := obj{"role": "user", "content": "hi"}
+	var cases []compatCase
+	add := func(name string, req clientRequest, logs int, replies ...reply) {
+		cases = append(cases, compatCase{name: name, req: req, logs: logs, replies: replies})
+	}
+
+	// what a Messages answer holds besides its text
+	search := func(query, title string) []obj {
+		return []obj{
+			{"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": obj{"query": query}},
+			{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": []any{obj{"type": "web_search_result",
+				"url": "https://example.com/a", "title": title, "encrypted_content": "eA==", "page_age": nil}}},
+			textBlock("fine"),
+		}
+	}
+	mcp := func(text string) []obj {
+		return []obj{{"type": "mcp_tool_use", "id": "mcptoolu_1", "name": "look", "server_name": "s", "input": obj{}},
+			{"type": "mcp_tool_result", "tool_use_id": "mcptoolu_1", "is_error": false, "content": []any{textBlock(text)}}, textBlock("fine")}
+	}
+	for name, blocks := range map[string][]obj{
+		"web-search-query": search("find BLOCKME", "a title"), "web-search-title": search("find", "BLOCKME title"),
+		"web-search-mask": search("find", "MASKME title"), "mcp-result": mcp("got BLOCKME"), "mcp-result-mask": mcp("got MASKME"),
+	} {
+		add("messages/post/"+name, guardedMessages("guard-post", "hi"), 1, jsonReply(js(messagesAnswer(blocks...))))
+	}
+
+	// what a request holds besides its text
+	toolResult := []any{obj{"role": "user", "content": "q"},
+		obj{"role": "assistant", "content": []any{obj{"type": "tool_use", "id": "toolu_1", "name": "f", "input": obj{}}}},
+		obj{"role": "user", "content": []any{obj{"type": "tool_result", "tool_use_id": "toolu_1", "content": "got BLOCKME"}}}}
+	add("messages/pre/tool-result", guardedCall("/v1/messages", "guard-pre", obj{"model": "claude-native", "max_tokens": 50, "messages": toolResult}), 1)
+	output := func(text string) []any {
+		return []any{obj{"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+			obj{"type": "function_call_output", "call_id": "c1", "output": text}}
+	}
+	add("responses/pre/tool-output", guardedResponses("guard-pre", output("got BLOCKME")), 1)
+	add("chat/pre/tool-message", guardedChat("guard-pre", hello,
+		obj{"role": "assistant", "content": nil, "tool_calls": []any{obj{"id": "c1", "type": "function", "function": obj{"name": "f", "arguments": "{}"}}}},
+		obj{"role": "tool", "tool_call_id": "c1", "content": "got BLOCKME"}), 1)
+	image := func(url string) obj {
+		return obj{"role": "user", "content": []any{textBlock("look"), obj{"type": "image_url", "image_url": obj{"url": url}}}}
+	}
+	add("chat/pre/image", guardedChat("guard-pre", image(onePixel)), 1, chatAnswer(obj{"content": "fine"}))
+	add("chat/pre/image-url", guardedChat("guard-pre", image("https://example.com/cat.png")), 1)
+	// an empty text is checked with the others, but Bedrock's masked one is none: the rest cannot be put back
+	empty := textBlock("")
+	for name, text := range map[string]string{"clean": "hi", "block": "a BLOCKME", "mask": "a MASKME"} {
+		content, n := []any{empty, textBlock(text)}, 1
+		if name == "mask" {
+			n = 0
+		}
+		var fine [3][]reply
+		if name == "clean" {
+			fine = [3][]reply{{jsonReply(js(responsesAnswer(messageItem("fine"))))}, {chatAnswer(obj{"content": "fine"})}, {jsonReply(js(messagesAnswer(textBlock("fine"))))}}
+		}
+		add("responses/pre/empty-"+name, guardedResponses("guard-pre", []any{obj{"role": "user", "content": []any{
+			obj{"type": "input_text", "text": ""}, obj{"type": "input_text", "text": text}}}}), n, fine[0]...)
+		add("chat/pre/empty-"+name, guardedChat("guard-pre", obj{"role": "system", "content": ""}, obj{"role": "user", "content": content}), n, fine[1]...)
+		add("messages/pre/empty-"+name, guardedMessages("guard-pre", []any{obj{"type": "tool_result", "tool_use_id": "toolu_1", "content": ""}, textBlock(text)}), n, fine[2]...)
+	}
+	add("messages/pre/document-pdf", guardedMessages("guard-pre", []any{obj{"type": "document", "source": obj{
+		"type": "base64", "media_type": "application/pdf", "data": base64.StdEncoding.EncodeToString([]byte("%PDF-1.4"))}}, textBlock("q")}), 1)
+
+	// a call the cache answers, whose first call named no guardrail
+	for _, c := range []struct{ guard, question, answer string }{
+		{"guard-during", "cached BLOCKME", "fine"}, {"guard-post", "cached question", "bad BLOCKME"}, {"guard-mask", "cached masked question", "a MASKME"},
+	} {
+		at := "cached/" + strings.TrimPrefix(c.guard, "guard-")
+		for _, stream := range []bool{false, true} {
+			question := c.question
+			if stream {
+				question, at = question+" stream", at+"-stream"
+			}
+			pair := func(name string, req clientRequest, answer reply) {
+				req.Body = strings.TrimSuffix(req.Body, "}") + `,"cache":{"use-cache":true}}`
+				if stream {
+					req = streamed(req)
+				}
+				unguarded := req
+				unguarded.Body = strings.Replace(req.Body, `"guardrails":["`+c.guard+`"],`, "", 1)
+				add(name+"/store", unguarded, 1, answer)
+				hit := compatCase{name: name + "/hit", req: req, logs: 1,
+					// the key of an entry is the virtual key's own (LiteLLM's is the request's alone)
+					allow: []string{"$.header.x-litellm-cache-key", "$.log[0].cache_key", "$.log[0].hidden_params.cache_key"}}
+				if c.guard == "guard-during" {
+					// the cache answers before the guardrail does
+					hit.guard = []reply{{Delay: 300 * time.Millisecond}}
+				}
+				cases = append(cases, hit)
+			}
+			if stream {
+				pair(at+"/responses", guardedResponses(c.guard, question), responsesEvents(messageItem(c.answer)))
+				pair(at+"/chat", guardedChat(c.guard, obj{"role": "user", "content": question}), chatEvents(obj{"content": c.answer}))
+				pair(at+"/messages", guardedMessages(c.guard, question), messagesEvents(textBlock(c.answer)))
+				// at a price LiteLLM knows, which it logs for one that is refused
+				pair(at+"/chat-priced", guardedCall("/v1/chat/completions", c.guard, obj{"model": "gpt-mini-chat", "messages": []any{obj{"role": "user", "content": question}}}),
+					chatEvents(obj{"content": c.answer}))
+				continue
+			}
+			pair(at+"/responses", guardedResponses(c.guard, question), jsonReply(js(responsesAnswer(messageItem(c.answer)))))
+			pair(at+"/chat", guardedChat(c.guard, obj{"role": "user", "content": question}), chatAnswer(obj{"content": c.answer}))
+			pair(at+"/messages", guardedMessages(c.guard, question), jsonReply(js(messagesAnswer(textBlock(c.answer)))))
+		}
+	}
+
+	// a guardrail service that does not answer with a verdict
+	denied := reply{Status: http.StatusForbidden, Body: `{"message":"denied"}`}
+	for _, service := range []struct {
+		name, guard string
+		answer      reply
+	}{
+		{"denied", "guard-pre", denied}, {"denied", "guard-post", denied},
+		{"down", "guard-pre", reply{Status: hangUp}}, {"down", "guard-during", reply{Status: hangUp, Delay: 300 * time.Millisecond}},
+		{"down", "guard-post", reply{Status: hangUp}},
+	} {
+		g := service.guard
+		at := strings.TrimPrefix(g, "guard-") + "/" + service.name
+		for _, c := range []compatCase{
+			{name: "responses/" + at, req: guardedResponses(g, "hi"), replies: []reply{jsonReply(js(responsesAnswer(messageItem("fine"))))}},
+			{name: "chat/" + at, req: guardedChat(g, hello), replies: []reply{chatAnswer(obj{"content": "fine"})}},
+			{name: "messages/" + at, req: guardedMessages(g, "hi"), replies: []reply{jsonReply(js(messagesAnswer(textBlock("fine"))))}},
+			{name: "responses/" + at + "-stream", req: streamed(guardedResponses(g, "hi")), replies: []reply{responsesEvents(messageItem("fine"))}},
+			{name: "chat/" + at + "-stream", req: streamed(guardedChat(g, hello)), replies: []reply{chatEvents(obj{"content": "fine"})}},
+			{name: "messages/" + at + "-stream", req: streamed(guardedMessages(g, "hi")), replies: []reply{messagesEvents(textBlock("fine"))}},
+		} {
+			c.guard, c.logs = []reply{service.answer}, 1
+			if service.name == "down" && g != "guard-post" {
+				// LiteLLM logs none of a request it could not have checked
+				c.logs = 0
+			}
+			if g == "guard-pre" {
+				c.replies = nil
+			}
+			cases = append(cases, c)
+		}
+	}
+
+	// a block answered as the model's reply. LiteLLM logs none of a request blocked so; the proxy does, as a
+	// success (a decision of its own), so the logs are waited for, not compared
+	for name, req := range map[string]clientRequest{
+		"responses": guardedResponses("guard-soft-pre", "a BLOCKME"), "chat": guardedChat("guard-soft-pre", obj{"role": "user", "content": "a BLOCKME"}),
+		"messages": guardedMessages("guard-soft-pre", "a BLOCKME"),
+	} {
+		cases = append(cases, compatCase{name: name + "/soft-pre/block", req: req, drain: map[string]int{"meteor-llm": 1}})
+	}
+
+	// more than one guardrail, one of them unknown
+	named := func(names ...any) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: js(obj{"model": "gpt-native", "input": "hi", "guardrails": names})}
+	}
+	add("responses/named/two", named("guard-post", "guard-pre"), 1, jsonReply(js(responsesAnswer(messageItem("fine")))))
+	add("responses/named/unknown", named("guard-pre", "nope"), 1, jsonReply(js(responsesAnswer(messageItem("fine")))))
+
+	// System One calls are not scanned
+	add("systemone/pre", clientRequest{Path: "/v1/systemone", Body: js(obj{"model": "jev", "state": "BLOCKME", "guardrails": []any{"guard-pre"},
+		"questions": obj{"q": obj{"type": "noul", "instructions": "BLOCKME?"}}})}, 1,
+		jsonReply(`{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.25}},"usage":{"input_tokens":42,"output_tokens":1}}`))
+
+	// the guardrail alone: a call it refuses before it checks anything
+	apply := func(name string, body obj) {
+		add("apply/"+name, clientRequest{Path: "/guardrails/apply_guardrail", Body: js(body)}, 0)
+	}
+	apply("bad-entity", obj{"guardrail_name": "guard-pre", "text": "hi", "entities": []any{"US_SSN", "nope"}, "language": 1})
+	apply("unknown", obj{"guardrail_name": "nope", "text": "hi"})
+	apply("no-name", obj{"text": "hi"})
+	apply("no-text", obj{"guardrail_name": "guard-pre"})
+	apply("bad-format", obj{"guardrail_name": "guard-pre", "text": "hi", "response_format": "xml"})
+	apply("two-images", obj{"guardrail_name": "guard-pre", "images": []any{onePixel, onePixel}})
+
+	pair{litellmDB, meteorDB}.runCases(t, cases)
+}
