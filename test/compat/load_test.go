@@ -3,9 +3,12 @@
 package compat_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -112,6 +115,55 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 		slices.Sort(models[:n])
 	}
 	return out, models
+}
+
+// TestLateLogs checks that a case gets the payloads of its own calls and none of those the calls before
+// it (such as TestRouterLoad's, whose logs are not compared) log once it began.
+func TestLateLogs(t *testing.T) {
+	t.Parallel()
+	p := newProxy("late", "")
+	defer p.close()
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		w.Header().Set("x-litellm-call-id", fmt.Sprintf("call-%d", n))
+	}))
+	defer srv.Close()
+	p.url = srv.URL
+	call := func() float64 {
+		started := float64(time.Now().UnixNano()) / 1e9
+		if _, err := p.do(t.Context(), clientRequest{Path: "/v1/responses", Body: `{}`}); err != nil {
+			t.Fatal(err)
+		}
+		return started
+	}
+	logged := func(id any, started float64) {
+		b, _ := json.Marshal([]map[string]any{{"litellm_call_id": id, "startTime": started}})
+		resp, err := http.Post(p.logs.srv.URL, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	p.logs.reset()
+	before := call()
+	p.logs.reset()
+	logged("call-1", before)
+	logged("unnamed-1", before) // a call whose client left before its answer
+	now := call()
+	// the id counts, whatever the start of the call says
+	logged("call-1", now)
+	logged("call-2", before)
+	logged("call-2", now)
+	logged("unnamed-2", now) // the call's own to an auto router's classifier
+	logged(nil, now)
+	var got []any
+	for _, l := range p.logs.wait(4, time.Second) {
+		got = append(got, l["litellm_call_id"])
+	}
+	if want := []any{"call-2", "call-2", "unnamed-2", nil}; !slices.Equal(got, want) {
+		t.Errorf("the case got the payloads of %v, want %v", got, want)
+	}
 }
 
 // TestRouterLoad compares how the router spreads calls: least-busy and the deployments'
