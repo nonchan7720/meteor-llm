@@ -145,6 +145,7 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 // chatChunkOf reads the first choice's delta of a chat chunk (a ModelResponseStream dumped).
 func chatChunkOf(chunk map[string]any) *chatChunk {
 	c := &chatChunk{}
+	c.chunkFields, _ = jsonvalue.Object(chunk["provider_specific_fields"])
 	choices, _ := jsonvalue.Array(chunk["choices"])
 	if len(choices) == 0 {
 		return c
