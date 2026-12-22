@@ -398,6 +398,24 @@ func infinite(v any) (float64, bool) {
 	return 0, false
 }
 
+// tooLong reports whether v has an integer orjson does not write: one below int64 or above uint64.
+func tooLong(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		if !isInt(x) {
+			return false
+		}
+		_, signed := strconv.ParseInt(string(x), 10, 64)
+		_, unsigned := strconv.ParseUint(string(x), 10, 64)
+		return signed != nil && unsigned != nil
+	case []any:
+		return slices.ContainsFunc(x, tooLong)
+	case object:
+		return slices.ContainsFunc(x, func(m member) bool { return tooLong(m.val) })
+	}
+	return false
+}
+
 // style is how a value is written.
 type style struct {
 	// itemSep and keySep separate the items of a container and a key from its value

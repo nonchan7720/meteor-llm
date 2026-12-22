@@ -927,6 +927,11 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
 		return err
 	}
+	if c.sys != nil && c.sys.unwritable {
+		c.unhandled(w)
+		c.logSuccess(ctx)
+		return nil
+	}
 	c.costHeaders(w.Header())
 	upstream := resp.Header
 	if c.sys != nil {

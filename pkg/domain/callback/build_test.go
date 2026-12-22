@@ -378,6 +378,18 @@ func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 	}
 }
 
+// TestNewPayloadSystemOneUsage: a System One call's usage is logged with the provider's own members.
+func TestNewPayloadSystemOneUsage(t *testing.T) {
+	t.Parallel()
+	req := &hook.Request{CallType: hook.CallTypeSystemOne, CallID: "c", Model: "jev", Body: map[string]any{}}
+	resp := map[string]any{"usage": map[string]any{"input_tokens": 42, "output_tokens": 1, "total_tokens": 9, "cost": 0.5, "foo": nil}}
+	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req, Response: resp, Provider: "typesafe"}))
+	want := `{"completion_tokens":1,"completion_tokens_details":null,"cost":0.5,"foo":null,"prompt_tokens":42,"prompt_tokens_details":null,"total_tokens":43}`
+	if g := lookup(got, "metadata.usage_object"); g != want {
+		t.Errorf("%s, want %s", g, want)
+	}
+}
+
 // TestNewPayloadBedrockStreamError: the BedrockError an exception of Bedrock's stream raises is
 // logged unmapped: of its status, with no provider.
 func TestNewPayloadBedrockStreamError(t *testing.T) {

@@ -306,11 +306,15 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 	}
 	input, output := intOf(usage["input_tokens"]), intOf(usage["output_tokens"])
 	if ct == hook.CallTypeSystemOne {
-		// _decisions_usage: the tokens alone
-		return map[string]any{
+		// the tokens, and the provider's own members
+		u := maps.Clone(usage)
+		delete(u, "input_tokens")
+		delete(u, "output_tokens")
+		maps.Copy(u, map[string]any{
 			"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output,
 			"prompt_tokens_details": nil, "completion_tokens_details": nil,
-		}
+		})
+		return u
 	}
 	if ct == hook.CallTypeResponses {
 		in, _ := usage["input_tokens_details"].(map[string]any)

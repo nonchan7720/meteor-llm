@@ -11,7 +11,7 @@
 //	call, err := req.Prepare()            // what the deployment does not take
 //	data, err := call.UpstreamBody()       // fails as httpx does, unsent
 //	// POST data with RequestHeaders(call.Headers(), key)
-//	resp, err := call.ParseResponse(reply) // the client's body, resp.Body
+//	resp, err := call.ParseResponse(reply) // the client's body, resp.Body, or a 500 (resp.Unwritable)
 //
 // LiteLLM logs one message for the call once it is routed, {"role": "user", "content":
 // body.LogContent()}, and the tokens of resp.Usage.Tokens(); the requests CheckBeforeRouting
@@ -64,6 +64,7 @@
 //   - Input limits, long-context headers, prompt caching, the API base and key, the upstream call
 //     and the mapping of its failures, pricing and the health check: the caller's.
 //   - The message for a body that is no JSON (the proxy's "Invalid JSON payload"): the caller's.
-//   - A response with an integer beyond 64 bits (orjson fails to write it): ParseResponse refuses
-//     usage tokens beyond int64 and writes other members as they are.
+//   - Token counts beyond int64: ParseResponse refuses a response whose usage has them, which
+//     LiteLLM logs, prices and (up to uint64) answers; cached tokens beyond it are priced as the
+//     largest int64 (none above uint64, as LiteLLM's).
 package decisions

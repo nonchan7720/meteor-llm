@@ -162,6 +162,33 @@ func TestSystemOneInfinityNotSent(t *testing.T) {
 	}
 }
 
+// An answer with an integer beyond 64 bits is one LiteLLM's proxy cannot write: the client gets its
+// bare 500, and the call is logged as the success it was.
+func TestSystemOneUnwritable(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, `{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1000,"output_tokens":3},"id":18446744073709551616}`}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	w, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Body.String(); w.Code != 500 || got != `{"error":{"message":"Internal server error","type":"internal_server_error"}}` {
+		t.Errorf("%d %s", w.Code, got)
+	}
+	for k := range w.Header() {
+		if strings.HasPrefix(strings.ToLower(k), "x-litellm-") {
+			t.Errorf("header %s", k)
+		}
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 || e.rec.successes[0].Payload.PromptTokens != 1000 || e.rec.successes[0].Payload.ResponseCost == 0 {
+		t.Errorf("successes %+v", e.rec.successes)
+	}
+}
+
 // openAIChat is OpenAI's chat completion answering with content.
 func openAIChat(content string, prompt, completion int) string {
 	c, _ := json.Marshal(content)

@@ -194,6 +194,34 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+// orjson writes no integer beyond 64 bits (signed or not), wherever the client's body has it; one that
+// LiteLLM leaves out does not matter.
+func TestUnwritable(t *testing.T) {
+	call, err := prepare(t, `{"state":"s","questions":{"n":{"type":"noul","instructions":"q"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for reply, want := range map[string]bool{
+		`{"answers":{},"x":18446744073709551615}`:                             false,
+		`{"answers":{},"x":-9223372036854775808}`:                             false,
+		`{"answers":{},"x":1e30}`:                                             false,
+		`{"answers":{},"x":18446744073709551616}`:                             true,
+		`{"answers":{},"x":[{"y":-9223372036854775809}]}`:                     true,
+		`{"answers":{"n":{"type":"noul","noul":18446744073709551616}}}`:       false,
+		`{"answers":{"n":{"type":"noul","noul":1,"y":18446744073709551616}}}`: true,
+		`{"answers":{"o":{"type":"noul","noul":1,"y":18446744073709551616}}}`: false,
+		`{"answers":{},"usage":{"cached_tokens":18446744073709551616}}`:       false,
+		`{"answers":{},"usage":{"input_tokens":1,"y":18446744073709551616}}`:  true,
+	} {
+		resp, err := call.ParseResponse([]byte(reply))
+		if err != nil {
+			t.Errorf("%s: %v", reply, err)
+		} else if resp.Unwritable != want {
+			t.Errorf("%s: unwritable %v", reply, resp.Unwritable)
+		}
+	}
+}
+
 // A usage pydantic refuses, or whose total is beyond an int64, is an unexpected response.
 func TestUsageRefused(t *testing.T) {
 	call, err := prepare(t, `{"state":"s","questions":{"n":{"type":"noul","instructions":"q"}}}`, decisions.Options{Deployment: localJev})
