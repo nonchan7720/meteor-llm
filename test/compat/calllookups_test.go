@@ -107,8 +107,9 @@ func TestCallModelInfoLookups(t *testing.T) {
 		{name: "priced-cached", req: chat("p-both", `,"cache":{"use-cache":true}`), replies: []reply{mini}},
 		{name: "priced-cached-hit", req: chat("p-both", `,"cache":{"use-cache":true}`)},
 		{name: "priced-params-base-responses", req: responses("p-lp"), replies: []reply{miniResponses}},
-		// what startup asked is not in the cache /v1/models reads
-		{name: "listed", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}, replies: []reply{show("c-custom")}, asks: 1},
+		// what startup asked is not in the cache /v1/models reads; a base model no call asked for is
+		// asked now
+		{name: "listed", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}, replies: []reply{show("c-custom"), show("s-lp")}, asks: 2},
 		// FAILED_MODEL_INFO_LOOKUP_RETRY_SECONDS after the failures, a cached answer and a call
 		// priced on their base models ask again
 		{name: "retried-hit", wait: 61 * time.Second, req: cached, replies: []reply{down("c-down")}, asks: 1},
@@ -136,7 +137,7 @@ func TestCallModelInfoLookups(t *testing.T) {
 				}
 			}
 			if asked != s.asks {
-				t.Errorf("litellm sent %d lookups, the step expects %d", asked, s.asks)
+				t.Errorf("litellm sent %d lookups, the step expects %d: %v", asked, s.asks, want["upstream"])
 			}
 			compareLookups(t, want, got)
 		})
