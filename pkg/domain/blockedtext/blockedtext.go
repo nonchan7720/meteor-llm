@@ -166,8 +166,7 @@ func (c Call) stored() Call {
 	return c
 }
 
-// Store takes the refused calls to store (see Writer). It never waits, and nothing of the texts it is given
-// may change afterwards.
+// Store takes the refused calls to store (see Writer). It never waits, and keeps nothing it is given.
 type Store interface {
 	Add(c Call, texts Texts)
 }

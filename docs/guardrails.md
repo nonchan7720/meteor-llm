@@ -99,7 +99,7 @@ DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログ�
 
 #### 鍵
 
-鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空なら、master key（複数あるときは先頭のもの）から作ります。
+鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空なら、master key（複数あるときは先頭のもの）から作ります。どちらも、推測されにくい長い乱数にしてください（例: `openssl rand -hex 32`）。
 
 **鍵を変えると、それまでの行は新しい鍵では読めません。** 古い行を読む必要があるなら、古い `LITELLM_SALT_KEY`（または master key）を保管してください。`sealed_text` の 2 番目の部分（鍵 ID）で、どの鍵の行かを見分けられます。master key を入れ替える運用なら、`LITELLM_SALT_KEY` を設定しておくと影響を受けません。
 
@@ -108,13 +108,15 @@ DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログ�
 `sealed_text` は `v1.<鍵 ID>.<本体>` です。
 
 - 方式は AES-256-GCM です。本体は nonce（12 バイトの乱数）、暗号文、認証タグ（16 バイト）をこの順につなぎ、パディングなしの base64url にしたものです。
-- 鍵は HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。鍵 ID は info を `meteor-llm/blocked-texts/v1/key-id` にした 8 バイトの hex です。
+- まず、鍵の元（`LITELLM_SALT_KEY` か master key）から scrypt（salt は `meteor-llm/blocked-texts/v1`、N=32768、r=8、p=3）で 32 バイトの値を作ります。DB を読める人が、鍵 ID や認証タグを使って鍵の元を総当たりで推測するのを遅くするためです。起動時に 1 回だけ計算します（メモリ 32 MiB、0.数秒）。
+- 鍵は、その値から HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。鍵 ID は info を `meteor-llm/blocked-texts/v1/key-id` にした 8 バイトの hex です。
 - 追加認証データ（AAD）は、`v1`、鍵 ID、`id`、`call_id`、`created_at`（1970 年からのマイクロ秒）、`key_hash`、`key_alias`、`user_id`、`team_id`、`guardrail_name`、`guardrail_mode`、`direction`、`call_type`、`model` を、それぞれ `<UTF-8 のバイト数>:<値>,` の形でつないだものです。そのため、列を 1 つでも書き換えたり、別の行の `sealed_text` と入れ替えたりすると復号に失敗します。
 
 DB と鍵があれば、次の Python で復号できます（`cryptography` が必要です）。
 
 ```python
 import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -125,7 +127,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 def decrypt(secret: str, row: dict) -> str:
     """row は blocked_texts の 1 行（列名: 値）。created_at はタイムゾーン付きの datetime。"""
     version, key_id, body = row["sealed_text"].split(".")
-    key = HKDF(SHA256(), 32, None, b"meteor-llm/blocked-texts/v1/aes-256-gcm").derive(secret.encode())
+    root = hashlib.scrypt(secret.encode(), salt=b"meteor-llm/blocked-texts/v1", n=32768, r=8, p=3, maxmem=64 << 20, dklen=32)
+    key = HKDF(SHA256(), 32, None, b"meteor-llm/blocked-texts/v1/aes-256-gcm").derive(root)
     at = (row["created_at"] - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
     columns = ["key_hash", "key_alias", "user_id", "team_id", "guardrail_name", "guardrail_mode", "direction", "call_type", "model"]
     values = [version, key_id, row["id"], row["call_id"], str(at)] + [row[c] for c in columns]
