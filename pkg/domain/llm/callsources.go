@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -60,9 +61,7 @@ func (d Deployment) ForCall(ct hook.CallType, sources ...CallSource) (Deployment
 				}
 			}
 		}
-		for k, v := range own {
-			params[k] = v
-		}
+		maps.Copy(params, own)
 	}
 	if !untrusted {
 		return d, params, nil
