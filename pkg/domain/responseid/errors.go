@@ -33,10 +33,10 @@ func unmanagedItem() error {
 }
 
 // unownedItem refuses an item given to callers with no identity.
-func unownedItem() error { return forbidden("An item the input references has no associated owner") }
+func unownedItem() error { return forbidden("An item of the input has no associated owner") }
 
 // notOwnedItem refuses an item given to another user or team (whose).
 func notOwnedItem(whose string) error {
-	return forbidden("An item the input references is not associated with the " + whose + ", who this key belongs to. To disable this security " +
+	return forbidden("An item of the input is not associated with the " + whose + ", who this key belongs to. To disable this security " +
 		"feature, set general_settings::disable_responses_id_security to True in the config.yaml file.")
 }

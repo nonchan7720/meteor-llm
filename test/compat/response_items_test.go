@@ -65,6 +65,9 @@ func TestItemsOfOthers(t *testing.T) {
 			{other, `{"id":"` + id + `"}`, http.StatusForbidden},
 			{other, `{"type":"item_reference","id":"msg_nobodys"}`, http.StatusForbidden},
 			{other, `{"type":"image_generation_call","id":"ig_nobodys"}`, http.StatusForbidden},
+			// its content does not say what the provider makes of the id
+			{other, `{"type":"message","id":"` + id + `","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Mine","annotations":[]}]}`, http.StatusForbidden},
+			{other, `{"type":"message","id":"msg_nobodys","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Mine","annotations":[]}]}`, http.StatusOK},
 		} {
 			want, sent := tt.status, 0
 			if p == litellmDB {

@@ -49,44 +49,44 @@ func (s *Security) RecordItems(ctx context.Context, ids []string, auth hook.User
 	return s.items.AddItems(ctx, items)
 }
 
-// AuthorizeItems returns a 403 when the caller may not reference one of the items with the ids: when it was
-// given to others alone, or no one is known to have been given it. Any other error is the store's.
-func (s *Security) AuthorizeItems(ctx context.Context, ids []string, auth hook.UserAPIKeyAuth) error {
-	if len(ids) == 0 || !s.Protects() || auth.UserRole == hook.RoleProxyAdmin {
+// AuthorizeItems returns a 403 when the caller may not send one of the items: when its id was given to others
+// alone, or when it is a reference and no one is known to have been given its id. Any other error is the store's.
+func (s *Security) AuthorizeItems(ctx context.Context, items []InputItem, auth hook.UserAPIKeyAuth) error {
+	if len(items) == 0 || !s.Protects() || auth.UserRole == hook.RoleProxyAdmin {
 		return nil
 	}
 	if s.items == nil {
-		if s.allowUnmanaged {
-			return nil
+		if !s.allowUnmanaged && slices.ContainsFunc(items, func(i InputItem) bool { return i.Reference }) {
+			return unmanagedItem()
 		}
-		return unmanagedItem()
+		return nil
 	}
 	// an item given out before the signing key changed is stored by the hash of the key there was
 	idOf := map[string]string{}
 	var hashes []string
-	for _, id := range ids {
+	for _, i := range items {
 		for _, key := range s.sealer.itemKeys {
-			h := hashItem(key, id)
+			h := hashItem(key, i.ID)
 			if _, repeated := idOf[h]; !repeated {
-				idOf[h], hashes = id, append(hashes, h)
+				idOf[h], hashes = i.ID, append(hashes, h)
 			}
 		}
 	}
-	items, err := s.items.Items(ctx, hashes, time.Now().UTC().Add(-ItemRetention))
+	records, err := s.items.Items(ctx, hashes, time.Now().UTC().Add(-ItemRetention))
 	if err != nil {
 		return err
 	}
 	owner := itemOwner(auth)
 	verdicts := map[string]error{}
-	for _, it := range items {
-		id := idOf[it.Hash]
+	for _, r := range records {
+		id := idOf[r.Hash]
 		if verdict, seen := verdicts[id]; !seen || verdict != nil {
-			verdicts[id] = it.refusal(owner, auth.TeamID)
+			verdicts[id] = r.refusal(owner, auth.TeamID)
 		}
 	}
-	for _, id := range ids {
-		verdict, recorded := verdicts[id]
-		if !recorded && !s.allowUnmanaged {
+	for _, i := range items {
+		verdict, recorded := verdicts[i.ID]
+		if !recorded && i.Reference && !s.allowUnmanaged {
 			return unmanagedItem()
 		}
 		if verdict != nil {
@@ -123,19 +123,30 @@ func hashItem(key [32]byte, id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ItemReferences are the ids of the items the input of a Responses request takes from what the provider
-// stored: the item references, whose type may be left out, and the items that name themselves by an id and
-// leave their content out, as OpenAI lets an image_generation_call.
-func ItemReferences(input any) []string {
+// InputItem is an item of a request's input that names one by an id.
+type InputItem struct {
+	ID string
+	// Reference is whether the item stands for the one the provider stored with the id: an item reference,
+	// whose type may be left out, or an item that leaves its content out, as OpenAI lets an
+	// image_generation_call.
+	Reference bool
+}
+
+// InputItems are the items of the input of a Responses request that name one by an id. An answer to an approval
+// request names the request.
+func InputItems(input any) []InputItem {
 	items, _ := input.([]any)
-	var ids []string
+	var out []InputItem
 	for _, v := range items {
 		item, _ := v.(map[string]any)
-		if id, _ := item["id"].(string); id != "" && references(item) {
-			ids = append(ids, id)
+		if id, _ := item["id"].(string); id != "" {
+			out = append(out, InputItem{ID: id, Reference: references(item)})
+		}
+		if id, _ := item["approval_request_id"].(string); id != "" {
+			out = append(out, InputItem{ID: id})
 		}
 	}
-	return ids
+	return out
 }
 
 // references is whether an item with an id stands for the one stored with that id.
@@ -188,7 +199,7 @@ type OutputItems struct {
 }
 
 // Add notes an item. One the provider does not keep needs no record, unless sending it back as it is counts as
-// a reference (see ItemReferences).
+// a reference (see InputItem).
 func (o *OutputItems) Add(v any) {
 	item, _ := v.(map[string]any)
 	id, _ := item["id"].(string)

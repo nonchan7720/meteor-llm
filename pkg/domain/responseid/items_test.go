@@ -37,10 +37,18 @@ func (m *memItems) Items(_ context.Context, hashes []string, since time.Time) ([
 
 const (
 	noRecord    = "Forbidden. The input references an item this proxy has no record of"
-	noItemOwner = "Forbidden. An item the input references has no associated owner"
-	itemOfUser  = "Forbidden. An item the input references is not associated with the user"
-	itemOfTeam  = "Forbidden. An item the input references is not associated with the team"
+	noItemOwner = "Forbidden. An item of the input has no associated owner"
+	itemOfUser  = "Forbidden. An item of the input is not associated with the user"
+	itemOfTeam  = "Forbidden. An item of the input is not associated with the team"
 )
+
+func refs(ids ...string) []responseid.InputItem {
+	items := make([]responseid.InputItem, len(ids))
+	for i, id := range ids {
+		items[i] = responseid.InputItem{ID: id, Reference: true}
+	}
+	return items
+}
 
 func TestAuthorizeItems(t *testing.T) {
 	t.Parallel()
@@ -76,17 +84,17 @@ func TestAuthorizeItems(t *testing.T) {
 					t.Errorf("stored %+v", i)
 				}
 			}
-			refused(t, s.AuthorizeItems(t.Context(), ids, tt.asker), tt.want)
+			refused(t, s.AuthorizeItems(t.Context(), refs(ids...), tt.asker), tt.want)
 			// one item too many
 			want := tt.want
 			if want == "" && tt.asker.UserRole != hook.RoleProxyAdmin {
 				want = noRecord
 			}
-			refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1", "msg_2"}, tt.asker), want)
+			refused(t, s.AuthorizeItems(t.Context(), refs("msg_1", "msg_2"), tt.asker), want)
 			// what is recorded for another is not without a record
 			lenient := security(responseid.Settings{Items: store, AllowUnmanaged: true})
-			refused(t, lenient.AuthorizeItems(t.Context(), []string{"msg_2", "msg_1"}, tt.asker), tt.want)
-			refused(t, security(responseid.Settings{Items: store, Disabled: true}).AuthorizeItems(t.Context(), ids, tt.asker), "")
+			refused(t, lenient.AuthorizeItems(t.Context(), refs("msg_2", "msg_1"), tt.asker), tt.want)
+			refused(t, security(responseid.Settings{Items: store, Disabled: true}).AuthorizeItems(t.Context(), refs(ids...), tt.asker), "")
 		})
 	}
 }
@@ -101,9 +109,9 @@ func TestItemOfSeveral(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
-		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, bob), "")
-		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, user("u1", "")), itemOfUser)
+		refused(t, s.AuthorizeItems(t.Context(), refs("msg_1"), alice), "")
+		refused(t, s.AuthorizeItems(t.Context(), refs("msg_1"), bob), "")
+		refused(t, s.AuthorizeItems(t.Context(), refs("msg_1"), user("u1", "")), itemOfUser)
 	}
 }
 
@@ -114,11 +122,11 @@ func TestItemsAcrossKeysAndTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	rotated := security(responseid.Settings{Items: store, SigningKeys: []string{"new", masterKey}})
-	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
-	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, bob), itemOfUser)
-	refused(t, security(responseid.Settings{Items: store, SigningKeys: []string{"new"}}).AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
+	refused(t, rotated.AuthorizeItems(t.Context(), refs("msg_1"), alice), "")
+	refused(t, rotated.AuthorizeItems(t.Context(), refs("msg_1"), bob), itemOfUser)
+	refused(t, security(responseid.Settings{Items: store, SigningKeys: []string{"new"}}).AuthorizeItems(t.Context(), refs("msg_1"), alice), noRecord)
 	store.items[0].At = time.Now().Add(-responseid.ItemRetention - time.Minute)
-	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
+	refused(t, rotated.AuthorizeItems(t.Context(), refs("msg_1"), alice), noRecord)
 }
 
 func TestItemsWithoutStore(t *testing.T) {
@@ -127,13 +135,13 @@ func TestItemsWithoutStore(t *testing.T) {
 	if s.RecordsItems() || s.RecordItems(t.Context(), []string{"msg_1"}, alice) != nil {
 		t.Error("recorded nowhere")
 	}
-	refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
-	refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, admin), "")
-	refused(t, security(responseid.Settings{AllowUnmanaged: true}).AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
+	refused(t, s.AuthorizeItems(t.Context(), refs("msg_1"), alice), noRecord)
+	refused(t, s.AuthorizeItems(t.Context(), refs("msg_1"), admin), "")
+	refused(t, security(responseid.Settings{AllowUnmanaged: true}).AuthorizeItems(t.Context(), refs("msg_1"), alice), "")
 
 	down := &memItems{err: errors.New("down")}
 	s = security(responseid.Settings{Items: down, AllowUnmanaged: true})
-	if err := s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice); !errors.Is(err, down.err) {
+	if err := s.AuthorizeItems(t.Context(), refs("msg_1"), alice); !errors.Is(err, down.err) {
 		t.Errorf("err = %v, with a store that is down", err)
 	}
 	if err := s.AuthorizeItems(t.Context(), nil, alice); err != nil || down.reads != 1 {
@@ -141,7 +149,7 @@ func TestItemsWithoutStore(t *testing.T) {
 	}
 }
 
-func TestItemReferences(t *testing.T) {
+func TestInputItems(t *testing.T) {
 	t.Parallel()
 	for item, want := range map[string]bool{
 		`{"type":"item_reference","id":"x"}`:                             true,
@@ -177,14 +185,43 @@ func TestItemReferences(t *testing.T) {
 		if err := json.Unmarshal([]byte(item), &v); err != nil {
 			t.Fatal(item, err)
 		}
-		if got := responseid.ItemReferences([]any{v, map[string]any{"id": ""}}); (len(got) == 1 && got[0] == "x") != want || len(got) > 1 {
-			t.Errorf("%s: %q, want a reference: %v", item, got, want)
+		got := responseid.InputItems([]any{v, map[string]any{"id": ""}})
+		if len(got) > 1 || len(got) == 1 && got[0].ID != "x" || (len(got) == 1 && got[0].Reference) != want {
+			t.Errorf("%s: %+v, want a reference: %v", item, got, want)
 		}
 	}
-	for _, input := range []any{nil, "msg_1", map[string]any{"id": "x"}} {
-		if got := responseid.ItemReferences(input); got != nil {
-			t.Errorf("%v: %q", input, got)
+	for _, input := range []any{nil, "msg_1", map[string]any{"id": "x"}, []any{map[string]any{"role": "user", "content": "hi"}, "x", map[string]any{"id": 1}}} {
+		if got := responseid.InputItems(input); got != nil {
+			t.Errorf("%v: %+v", input, got)
 		}
+	}
+	approval := map[string]any{"type": "mcp_approval_response", "approval_request_id": "mcpr_1", "approve": true}
+	if got := responseid.InputItems([]any{approval}); !slices.Equal(got, []responseid.InputItem{{ID: "mcpr_1"}}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// An item sent with its content needs no record, but one it has counts.
+func TestItemsWithContent(t *testing.T) {
+	t.Parallel()
+	whole := []responseid.InputItem{{ID: "msg_1"}}
+	mixed := []responseid.InputItem{{ID: "msg_1"}, {ID: "msg_1", Reference: true}}
+	for _, allow := range []bool{false, true} {
+		store := &memItems{}
+		s := security(responseid.Settings{Items: store, AllowUnmanaged: allow})
+		refused(t, s.AuthorizeItems(t.Context(), whole, bob), "")
+		refused(t, s.AuthorizeItems(t.Context(), mixed, bob), map[bool]string{false: noRecord}[allow])
+		if err := s.RecordItems(t.Context(), []string{"msg_1"}, alice); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, s.AuthorizeItems(t.Context(), whole, bob), itemOfUser)
+		refused(t, s.AuthorizeItems(t.Context(), mixed, alice), "")
+		refused(t, s.AuthorizeItems(t.Context(), whole, admin), "")
+	}
+	refused(t, security(responseid.Settings{}).AuthorizeItems(t.Context(), whole, bob), "")
+	down := &memItems{err: errors.New("down")}
+	if err := security(responseid.Settings{Items: down}).AuthorizeItems(t.Context(), whole, bob); !errors.Is(err, down.err) {
+		t.Errorf("err = %v, with a store that is down", err)
 	}
 }
 

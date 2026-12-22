@@ -104,6 +104,9 @@ func TestReferencesToItems(t *testing.T) {
 		`{"model":"gpt","input":[{"id":"msg_1","type":null}],"stream":true}`,
 		`{"model":"gpt","input":[{"id":"rs_1","type":"reasoning","summary":[{"type":"summary_text","text":"x"}]}]}`,
 		`{"model":"gpt","input":[{"id":"ig_1","type":"image_generation_call"}]}`,
+		`{"model":"gpt","input":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"mine"}]}]}`,
+		`{"model":"gpt","input":[{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"mine"}]}`,
+		`{"model":"gpt","input":[{"type":"mcp_approval_response","approval_request_id":"msg_1","approve":true}]}`,
 		`{"model":"gpt","input":"x","extra_body":{"input":[{"type":"item_reference","id":"msg_1"}]}}`,
 		`{"model":"gpt","input":"x","fallbacks":[{"model":"gpt","input":[{"type":"item_reference","id":"msg_1"}]}]}`,
 		`{"model":"gpt","input":"x","fallbacks":[{"gpt":[{"model":"gpt","extra_body":{"input":[{"id":"msg_1"}]}}]}]}`,
@@ -117,18 +120,19 @@ func TestReferencesToItems(t *testing.T) {
 	if n := e.sent(); n != before {
 		t.Errorf("%d refused calls were sent", n-before)
 	}
-	_, reads := store.counts()
-	for _, body := range []string{
-		`{"model":"gpt","input":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"a"}]},` +
-			`{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"e"},{"id":"fc_1","type":"function_call","call_id":"c","name":"n","arguments":"{}"}]}`,
-		itemsRequest,
+	for body, want := range map[string]int{
+		`{"model":"gpt","input":[{"id":"msg_x","type":"message","role":"assistant","content":[{"type":"output_text","text":"a"}]},` +
+			`{"id":"rs_x","type":"reasoning","summary":[],"encrypted_content":"e"},{"id":"fc_x","type":"function_call","call_id":"c","name":"n","arguments":"{}"}]}`: 1,
+		`{"model":"gpt","input":[{"role":"user","content":"hi"},{"type":"function_call_output","call_id":"c","output":""}]}`: 0,
+		itemsRequest: 0,
 	} {
+		_, reads := store.counts()
 		if _, err := e.as(bobKey, body); err != nil {
 			t.Errorf("%s: %v", body, err)
 		}
-	}
-	if _, r := store.counts(); r != reads {
-		t.Error("items with their content were looked up")
+		if _, r := store.counts(); r-reads != want {
+			t.Errorf("%s: %d lookups, want %d", body, r-reads, want)
+		}
 	}
 	if _, err := e.as(adminKey, referencing("msg_none")); err != nil {
 		t.Errorf("the admin: %v", err)
@@ -294,9 +298,11 @@ func TestItemStoreDown(t *testing.T) {
 		t.Errorf("%v %s", err, w.Body)
 	}
 	before := e.sent()
-	_, err := e.as(aliceKey, referencing("msg_1"))
-	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusServiceUnavailable || e.sent() != before {
-		t.Errorf("err = %v", err)
+	for _, body := range []string{referencing("msg_1"), `{"model":"gpt","input":[{"id":"msg_1","role":"assistant","content":"a"}]}`} {
+		_, err := e.as(aliceKey, body)
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusServiceUnavailable || e.sent() != before {
+			t.Errorf("%s: err = %v", body, err)
+		}
 	}
 	store.err = nil
 	if _, err := e.as(aliceKey, referencing("msg_1")); !isForbidden(err) {

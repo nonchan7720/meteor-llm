@@ -136,7 +136,7 @@ type call struct {
 	// answers with the routed model's own name, not the router's
 	routedGroup string
 	// items are the items the client gets, until they are recorded; itemsRefusal is why the call may not
-	// reference the items it does, on a deployment that stores any
+	// send the items of its input, to a deployment that stores any
 	items        responseid.OutputItems
 	itemsRefusal error
 	rawModelName bool

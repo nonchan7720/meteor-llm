@@ -12,27 +12,28 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 )
 
-// itemsTimeout bounds the time an answer waits for its items to be recorded, and a call for those it
-// references to be looked up.
+// itemsTimeout bounds the time an answer waits for its items to be recorded, and a call for those of its input
+// to be looked up.
 const itemsTimeout = 2 * time.Second
 
-// inputItems are the items a Responses request with the fields references, extra_body's input included.
-func inputItems(fields map[string]any) []string {
+// inputItems are the items a Responses request with the fields names by ids, those of extra_body's input
+// included.
+func inputItems(fields map[string]any) []responseid.InputItem {
 	extra, _ := fields["extra_body"].(map[string]any)
-	return append(responseid.ItemReferences(fields["input"]), responseid.ItemReferences(extra["input"])...)
+	return append(responseid.InputItems(fields["input"]), responseid.InputItems(extra["input"])...)
 }
 
-// authorizeItems is whether the caller may reference the items with the ids.
-func (c *call) authorizeItems(ctx context.Context, ids []string) error {
+// authorizeItems is whether the caller may send the items.
+func (c *call) authorizeItems(ctx context.Context, items []responseid.InputItem) error {
 	ctx, cancel := context.WithTimeout(ctx, itemsTimeout)
 	defer cancel()
-	err := c.s.responseIDs.AuthorizeItems(ctx, ids, c.req.Auth)
+	err := c.s.responseIDs.AuthorizeItems(ctx, items, c.req.Auth)
 	if _, refused := errors.AsType[*hook.HTTPError](err); err == nil || refused {
 		return err
 	}
-	slog.ErrorContext(ctx, "looking up the owners of the items a call references", "err", err)
+	slog.ErrorContext(ctx, "looking up the owners of the items of an input", "err", err)
 	return &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "HTTPException", Refused: hook.RefusedByHook,
-		Detail: "The proxy could not check who owns the items the input references. Try again later."}
+		Detail: "The proxy could not check who owns the items of the input. Try again later."}
 }
 
 // givesItems is whether the items of the call's answer are ones its provider may have stored.
