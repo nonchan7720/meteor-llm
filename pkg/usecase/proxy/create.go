@@ -1082,12 +1082,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		c.hookHeaders(ctx, w, nil)
 		return out
 	}
-	if c.routedGroup != "" {
-		// a failure is not the tier's answer: LiteLLM tells none of the routing, only the
-		// classifier's cost
-		for _, k := range routerHeaders {
-			w.Header().Del(k)
-		}
+	// a failure is not the tier's answer: LiteLLM tells none of the routing, a fallback's either, only
+	// the classifier's cost
+	for _, k := range routerHeaders {
+		w.Header().Del(k)
 	}
 	if c.unreadable {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,

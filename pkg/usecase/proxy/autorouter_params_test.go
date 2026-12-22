@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,5 +215,79 @@ func TestFallbackToAnAutoRouter(t *testing.T) {
 	p := e.rec.successes[0].Payload
 	if d, _ := json.Marshal(p.Metadata.RoutingDecision); p.ModelGroup != "next" || !strings.Contains(string(d), `"next"`) {
 		t.Errorf("logged in %s with decision %s", p.ModelGroup, d)
+	}
+}
+
+// The classifier's call of a fallback that is an auto router is told by the deployment of the group
+// asked for, whose metadata LiteLLM's carries, and its cost is not in the headers, which tell the
+// first routing's.
+func TestClassifierOfAFallback(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		classifier   map[string]any
+		answer       scriptedReply
+		model, named string
+	}{
+		"deployment": {map[string]any{"deployment_name": "jev"}, scriptedReply{200, jevComplex}, "openai/gpt-small", "typesafe/jev-latest"},
+		"failed":     {map[string]any{"deployment_name": "jev"}, scriptedReply{500, `{"error":{"message":"down"}}`}, "openai/gpt-small", "openai/gpt-small"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			up := &scripted{replies: []scriptedReply{{500, `{"error":{"message":"down"}}`}, tt.answer, {200, chatAnswer}}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			settings := router.DefaultSettings()
+			settings.NumRetries = 0
+			list, err := router.ParseFallbacks([]any{map[string]any{"small": []any{"smart"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings.Fallbacks = list
+			e := systemOneEnv(t, srv, settings, append([]llm.Deployment{smartRouter(t, tt.classifier),
+				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+			}, tierGroups()...)...)
+			w, err := e.create(t, hook.CallTypeCompletion, `{"model":"small","messages":[{"role":"user","content":"design a retry system"}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := w.Header().Get("x-litellm-classifier-cost"); v != "" {
+				t.Errorf("the classifier's cost %q", v)
+			}
+			if v := w.Header().Get("x-litellm-complexity-router-tier"); v == "" {
+				t.Error("no tier")
+			}
+			e.flush(t)
+			for _, ev := range slices.Concat(e.rec.failures, e.rec.successes) {
+				if p := ev.Payload; p.CallType == "adecisions" {
+					if p.Model != tt.model || p.ModelGroup != "small" || p.ModelID != "small-dep" || string(p.HiddenParams.LiteLLMModelName) != tt.named {
+						t.Errorf("logged %s (%s) in %s, named %s", p.Model, p.ModelID, p.ModelGroup, p.HiddenParams.LiteLLMModelName)
+					}
+					return
+				}
+			}
+			t.Error("the classifier's call is not logged")
+		})
+	}
+}
+
+// A fallback's routing that failed too is not told in the failure's headers.
+func TestFailedFallbackRouterTellsNothing(t *testing.T) {
+	t.Parallel()
+	up := &byModel{answers: map[string]modelAnswer{
+		"gpt-small": {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+		"gpt-med":   {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+	}}
+	e := pinnedEnv(t, up, []any{map[string]any{"small": []any{"next"}}})
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"small","messages":[{"role":"user","content":"hi"}],"max_tokens":20}`)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if got, _ := up.requests(); len(got) != 2 {
+		t.Errorf("upstream got %v", got)
+	}
+	for k := range w.Header() {
+		if strings.Contains(strings.ToLower(k), "complexity-router") {
+			t.Errorf("the failure tells %s", k)
+		}
 	}
 }
