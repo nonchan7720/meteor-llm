@@ -66,6 +66,11 @@ func TestLiteLLMParams(t *testing.T) {
 		// fields of other APIs, and those the Responses API has that LiteLLM does not name
 		responses("responses/other-fields", "gpt-native", `"conversation":"conv_1","max_tokens":100,"stop":["x"],"n":1`, jsonReply(openAIText)),
 		responses("responses/extra-body", "gpt-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(openAIText)),
+		// a chat reasoning_effort is the reasoning of a request without one
+		responses("responses/reasoning-effort", "gpt-native", `"reasoning_effort":"low"`, jsonReply(openAIText)),
+		responses("responses/reasoning-effort-stream", "gpt-native", `"stream":true,"reasoning":null,"reasoning_effort":"low"`, streamReply(openAIStream)),
+		responses("responses/reasoning-effort-object", "gpt-azure", `"reasoning_effort":{"effort":"low","summary":"auto"}`, jsonReply(openAIText)),
+		responses("responses/reasoning-and-effort", "gpt-native", `"reasoning":{"effort":"high"},"reasoning_effort":"low"`, jsonReply(openAIText)),
 		responses("responses/metadata", "gpt-native", clientMetadata, jsonReply(openAIText)),
 		responses("responses/metadata-stream", "gpt-native", `"stream":true,`+clientMetadata, streamReply(openAIStream)),
 		responses("responses/metadata-raw-model", "gpt-native",
