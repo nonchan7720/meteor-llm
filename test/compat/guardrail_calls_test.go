@@ -219,7 +219,7 @@ func TestGuardrailCalls(t *testing.T) {
 // it checks every call of a proxy.
 func TestGuardrailLogs(t *testing.T) {
 	t.Parallel()
-	guards := []guardrail{{Name: "guard-log", Mode: "logging_only"}}
+	guards := []guardrail{{Name: "guard-log", Mode: "logging_only"}, {Name: "guard-list", Mode: "[post_call]"}}
 	dir := t.TempDir()
 	bin, err := buildMeteor(dir)
 	if err != nil {
@@ -251,5 +251,17 @@ func TestGuardrailLogs(t *testing.T) {
 		add("chat/stream-"+name, streamed(guardedChat("guard-log", said)), chatEvents(obj{"content": text}))
 		add("messages/stream-"+name, streamed(guardedMessages("guard-log", text)), messagesEvents(textBlock(text)))
 	}
+	// a call of a guardrail alone is checked too, as the JSON that is logged of it; one with a list of one mode
+	// is not told as that mode is
+	for name, body := range map[string]obj{
+		"clean":  {"guardrail_name": "guard-log", "text": "hello"},
+		"list":   {"guardrail_name": "guard-list", "text": "hello"},
+		"output": {"guardrail_name": "guard-list", "text": "hello", "input_type": "response"},
+		"empty":  {"guardrail_name": "guard-log", "text": ""},
+		"block":  {"guardrail_name": "guard-list", "text": "a BLOCKME"},
+	} {
+		cases = append(cases, compatCase{name: "apply/" + name, logs: 1, req: clientRequest{Path: "/guardrails/apply_guardrail", Body: js(body)}})
+	}
+	add("chat/list-block", guardedChat("guard-list", obj{"role": "user", "content": "hello"}), chatAnswer(obj{"content": "a BLOCKME"}))
 	logs.runCases(t, cases)
 }

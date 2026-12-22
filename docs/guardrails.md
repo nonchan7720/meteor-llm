@@ -74,7 +74,12 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）と、自動推論のチェックが引用した文章（`naturalLanguage` など）を `[REDACTED]` にしてから載せます。
 
-`/guardrails/apply_guardrail` の呼び出しは、検査した文章と画像を 1 件のユーザーのメッセージとして `messages` に載せます（リクエストに `messages` があればそれを載せます）。伏せ字にしたときは、リクエストの `messages` に元の文章が残っていることがあるため、伏せ字にした後の文章だけを載せます。ブロックした文章は載せません。
+`/guardrails/apply_guardrail` の呼び出しは、検査した文章と画像を 1 件のユーザーのメッセージとして `messages` に載せます（リクエストに `messages` があればそれを載せます）。伏せ字にしたときは、リクエストの `messages` に元の文章が残っていることがあるため、伏せ字にした後の文章だけを載せます。ブロックした文章は載せず、`[blocked by guardrail]` に置き換えます。
+
+成功した `/guardrails/apply_guardrail` の呼び出しは、`logging_only` のガードレールも検査します。LiteLLM と同じく、ログに載せるリクエストと応答をそれぞれ JSON の文字列にして渡します。違いは次のとおりです。
+
+- ガードレールが伏せ字にした文章やブロックした文章は、ログでも伏せ字や `[blocked by guardrail]` にします。クライアントへの応答は変えません。
+- JSON の中の日本語などを `\uXXXX` に変えずに渡すので、名前なども検査できます。
 
 `messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
 
