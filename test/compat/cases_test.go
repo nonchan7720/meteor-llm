@@ -32,6 +32,9 @@ type compatCase struct {
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
 	allow []string
+	// raced are the values a field (by its JSON path) has when a race in LiteLLM decides it: whichever
+	// of them LiteLLM took this run, meteor-llm has to have one of them. Any other value of either fails.
+	raced map[string][]string
 	// placeholders replace values that differ by proxy (keys it made, ...) in what is compared.
 	placeholders map[string]string
 }
@@ -194,7 +197,7 @@ func (pr pair) runCases(t *testing.T, cases []compatCase) {
 				g, _ = json.Marshal(got["log"])
 				t.Logf("litellm log %s\nmeteor  log %s", w, g)
 			}
-			diffs := allowed(diffJSON("$", want, got), c.allow)
+			diffs := settled(allowed(diffJSON("$", want, got), c.allow), c.raced)
 			if os.Getenv("COMPAT_LOG_DIFF") != "" {
 				w, _ := json.Marshal(want["log"])
 				g, _ := json.Marshal(got["log"])

@@ -106,7 +106,8 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup","router-cut-claude"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)),
 				streamReply(cutStream(openAIStreamBackup, 5, openAIStreamError)), streamReply(anthropicStreamBackup)},
-			logs: 2,
+			logs:  2,
+			raced: continuedModel("router-cut", "router-backup"),
 		},
 		{
 			name: "responses/before-output-retried",
@@ -122,6 +123,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-backup"),
 		},
 		{
 			name: "responses/after-text-rate-limited",
@@ -129,6 +131,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 6, openAIStreamRateLimited)), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-backup"),
 		},
 		{
 			// the output the text took is taken off the limit the continuation gets
@@ -137,6 +140,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"max_output_tokens":100,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-backup"),
 		},
 		{
 			name: "responses/after-text-instructions",
@@ -144,6 +148,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut","input":"Say hello","instructions":"Be brief","stream":true,"num_retries":0,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 6, openAIStreamError)), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-backup"),
 		},
 		{
 			// a Claude fallback continues its own prefilled answer
@@ -152,6 +157,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-cut-prefill"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)), streamReply(anthropicStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-cut-prefill"),
 		},
 		{
 			name: "responses/after-text-no-fallback",
@@ -198,6 +204,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut-claude",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(anthropicStream, 4, "compat:drop")), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut-claude", "router-backup"),
 		},
 		{
 			name: "messages/before-content",
@@ -272,4 +279,13 @@ func TestRouterMidStream(t *testing.T) {
 			logs:    1,
 		},
 	})
+}
+
+// continuedModel is the model LiteLLM logs for a Responses stream asked of the group asked and continued
+// by the group fallback after its text: one or the other, as its event loop has it. The proxy sets
+// the model the log names (client_facing_stream_model) to the model it stamps each event with. It
+// knows of the fallback only from an event's hidden params, which of a Responses stream's events only
+// response.completed has, and the task logging the call is started before that event reaches it.
+func continuedModel(asked, fallback string) map[string][]string {
+	return map[string][]string{"$.log[1].response.model": {asked, fallback}}
 }

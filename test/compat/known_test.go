@@ -21,9 +21,6 @@ type knownDiff struct {
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
-	// unstable is set when LiteLLM's own result varies from run to run, and matches meteor-llm's in
-	// some: a run no case differed in does not make the entry stale.
-	unstable bool
 }
 
 // proxyTests are the tests of the LLM routes.
@@ -237,14 +234,6 @@ var known = []knownDiff{
 		paths: []string{"$.log[*].model_id", "$.log[*].hidden_params.model_id", "$.log[*].hidden_params.api_base"},
 	},
 	{
-		reason: "a Responses stream a fallback continued after its text on an Anthropic deployment: LiteLLM's log " +
-			"names the model asked for in some runs and the model group of the fallback in others; meteor-llm's " +
-			"names the group, as LiteLLM's does for a fallback on an OpenAI deployment",
-		paths:    []string{"$.log[1].response.model"},
-		tests:    []string{"TestRouterMidStream/responses/after-text-twice", "TestRouterMidStream/responses/after-text-to-claude"},
-		unstable: true,
-	},
-	{
 		reason: "the response is logged as the client got it; LiteLLM logs it in its own types (a chat " +
 			"completion for the Messages API), though with the model meteor-llm's log names",
 		paths:  []string{"$.log[*].response.*"},
@@ -386,9 +375,6 @@ func staleKnown() []string {
 	defer knownMu.Unlock()
 	var out []string
 	for _, k := range known {
-		if k.unstable {
-			continue
-		}
 		for _, p := range k.paths {
 			if knownUsed[p] == 0 {
 				out = append(out, p+" ("+k.reason+")")

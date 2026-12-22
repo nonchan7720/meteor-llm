@@ -238,3 +238,19 @@ func allowed(diffs []string, patterns []string) []string {
 	}
 	return out
 }
+
+// settled drops the differences between two of the values a race in LiteLLM can end with (see
+// compatCase.raced).
+func settled(diffs []string, raced map[string][]string) []string {
+	return slices.DeleteFunc(diffs, func(d string) bool {
+		at, _, _ := strings.Cut(d, ": ")
+		for _, litellm := range raced[at] {
+			for _, meteor := range raced[at] {
+				if d == fmt.Sprintf("%s: litellm=%s meteor=%s", at, short(litellm), short(meteor)) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
