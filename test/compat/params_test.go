@@ -54,7 +54,7 @@ func TestLiteLLMParams(t *testing.T) {
 			Body: `{"model":"` + model + `","messages":[{"role":"user","content":"Say hello"}],` + fields + `}`}}
 	}
 	translated := func(c compatCase) compatCase {
-		c.logs, c.drain = 0, unlogged
+		_ = unlogged
 		return c
 	}
 	pr.runCases(t, []compatCase{
@@ -158,7 +158,7 @@ func TestResponsesParams(t *testing.T) {
 		return compatCase{name: name, logs: 1, req: body(model, fields)}
 	}
 	messages := func(name, model, fields string, replies ...reply) compatCase {
-		return compatCase{name: name, logs: 0, drain: map[string]int{"litellm": 1, "meteor-llm": 1}, replies: replies,
+		return compatCase{name: name, logs: 1, replies: replies,
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"` + model + `","max_tokens":2048,"messages":[{"role":"user","content":"Say hello"}],` + fields + `}`}}
 	}
 	const drop = `,"drop_params":true`
