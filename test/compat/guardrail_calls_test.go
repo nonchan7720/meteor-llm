@@ -13,16 +13,6 @@ import (
 // onePixel is a PNG as a data URL.
 const onePixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
-// novaAnswer is a Converse answer of a Nova deployment, with what it thought, if anything.
-func novaAnswer(thought, text string) reply {
-	content := []any{obj{"text": text}}
-	if thought != "" {
-		content = append([]any{obj{"reasoningContent": obj{"reasoningText": obj{"text": thought, "signature": "c2ln"}}}}, content...)
-	}
-	return jsonReply(js(obj{"output": obj{"message": obj{"role": "assistant", "content": content}}, "stopReason": "end_turn",
-		"usage": obj{"inputTokens": 5, "outputTokens": 7, "totalTokens": 12}, "metrics": obj{"latencyMs": 1}}))
-}
-
 // TestGuardrailCalls compares the guardrails on the other ways a call goes:
 // answered by the cache, refused by the guardrail service, checked by more than one
 // guardrail, or a call of the guardrail alone.
