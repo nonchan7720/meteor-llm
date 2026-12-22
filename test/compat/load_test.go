@@ -151,14 +151,17 @@ func TestLateLogs(t *testing.T) {
 	logged("call-1", before)
 	logged("unnamed-1", before) // a call whose client left before its answer
 	now := call()
+	// the id counts, whatever the start of the call says
+	logged("call-1", now)
+	logged("call-2", before)
 	logged("call-2", now)
 	logged("unnamed-2", now) // the call's own to an auto router's classifier
 	logged(nil, now)
 	var got []any
-	for _, l := range p.logs.wait(3, time.Second) {
+	for _, l := range p.logs.wait(4, time.Second) {
 		got = append(got, l["litellm_call_id"])
 	}
-	if want := []any{"call-2", "unnamed-2", nil}; !slices.Equal(got, want) {
+	if want := []any{"call-2", "call-2", "unnamed-2", nil}; !slices.Equal(got, want) {
 		t.Errorf("the case got the payloads of %v, want %v", got, want)
 	}
 }
