@@ -2,9 +2,45 @@
 
 ## 実行のタイミングとブロック
 
-`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。ブロックされたリクエストは 400、`post_call` でマスクされた応答は書き換えて返します。ストリーミングでは `post_call` ガードレールがある場合に応答を保留して検査します（ブロックのみ、マスクはしません）。途中で切れたストリーム（最後のイベントが来ないもの、上流のエラーで終わったもの）も、届いた分を検査します。フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを最後まで読んでコストを集計し（[コスト集計と上限](cost.md#クライアントが途中で切断したとき)）、そのデプロイメントの失敗には数えません。
+`guardrails` の各エントリは LiteLLM と同じ書き方です。`mode` は必須で、`pre_call` / `during_call` / `post_call` / `logging_only`（リストで複数可）。`default_on: true` なら常に、そうでなければリクエストボディの `guardrails` に名前があるときだけ実行します（ボディに無ければ `metadata.guardrails` と `litellm_metadata.guardrails` を合わせて見ます）。`logging_only` だけは、`default_on` もリクエストの指定もなくても、成功したすべての呼び出しで実行します（LiteLLM と同じ）。
+
+- **`pre_call`**: プロバイダに送る前に検査し、マスクはリクエストに書き戻します。ブロックは 400 です。
+- **`during_call`**: プロバイダの呼び出しと並行して検査します。ブロックするだけで、マスクはしません。
+- **`post_call`**: 応答を検査し、マスクした応答は書き換えて返します。
+- **`logging_only`**: 成功した呼び出しの内容を、ログを出す前に検査して結果をログに載せます。呼び出しは止めず、内容も変えません。`logging_only_scope`（`input` / `output`、既定は両方）で検査する側を絞れます。リクエストの検査がブロックや失敗で終わると応答は検査しませんが、`logging_only_continue_on_input_failure: true` なら続けて検査します。
+
+検査するのは、LiteLLM と同じく次のテキストです。
+
+- **リクエスト**: メッセージ、システムプロンプト、`instructions`、ツールの結果、テキストの `document`（`title` と `context` も）、圧縮の要約（`compaction`）。
+- **応答**: 本文、`refusal`、Responses API の reasoning の `summary` と `content`、`encrypted_content` や `provider_specific_fields` に入っている thinking、Messages API の Web 検索の検索語・題名・URL と MCP ツールの結果。
+- ツールの呼び出し（名前と引数）と、Messages API の `thinking` ブロックは検査しません。
+
+### ストリーミング
+
+`post_call` のガードレールがあるときは、応答を最後まで受け取って検査してから返します。
+
+- **Responses API**: マスクは `response.completed` の応答に書き戻します。途中の delta はマスク前のままなので、delta もマスクするには `mask_response_content: true` を設定してください（LiteLLM と同じ）。
+- **Messages API**: 本文と Web 検索の検索語・題名・URL を検査し、マスクも書き戻します。MCP ツールの結果は検査しません。`mask_response_content: true` を設定すると、検査するのは本文だけになります（どちらも LiteLLM と同じ）。
+- **Chat Completions**: マスクした応答を 1 つのチャンクにまとめて返します。
+- **ブロック**: Responses API は 200 のストリームで `response.failed` を 1 つ返します。Chat Completions と Messages API は 400 の `text/event-stream` です。`mask_response_content` を設定した Messages API は、200 のストリームの `error` イベントで返します。
+- 途中で失敗したストリームや最後のイベントが来ないストリームは、届いた内容を返さずに失敗だけを返します。
+
+フォールバック先が続きを書いたストリームは、クライアントに届くテキスト全体（切れる前の分を含む）を検査します。クライアントが切断したときは上流のストリームを最後まで読んでコストを集計し（[コスト集計と上限](cost.md#クライアントが途中で切断したとき)）、そのデプロイメントの失敗には数えません。
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
+
+### 応答キャッシュのヒット
+
+ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。キャッシュに保存するのはマスクする前の応答で、ヒットのたびに検査します。
+
+### ヘッダとコスト
+
+- `x-litellm-applied-guardrails` に、実行したガードレールと、リクエストが名前で指定したガードレールを返します。
+- Bedrock が検査に使ったユニット（`usage`）から検査のコストを計算し、呼び出しのコスト（`response_cost`、`x-litellm-response-cost`、内訳の `guardrail_cost`）に足して、仮想キーなどの予算にも集計します。ブロックした呼び出しも、検査の分は集計します。`/guardrails/apply_guardrail` の検査はログに載せるだけで、予算には集計しません。
+
+### System One
+
+System One の呼び出しは、LiteLLM と同じく検査しません（[System One](systemone.md#ガードレールとフック)）。`x-litellm-applied-guardrails` には名前が載るので注意してください。
 
 ## ログ
 
