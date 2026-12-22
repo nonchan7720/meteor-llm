@@ -1,0 +1,1031 @@
+[
+ {
+  "name": "ok",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "jev_alias_config",
+  "config": {
+   "classifier_type": "jev",
+   "jev_classifier_config": {
+    "api_key": "k"
+   },
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "both_aliases",
+  "config": {
+   "classifier_type": "jev",
+   "jev_classifier_config": {
+    "api_key": "k"
+   },
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, Use only opensource_classifier_config; do not also supply jev_classifier_config"
+ },
+ {
+  "name": "missing_oss_config",
+  "config": {
+   "classifier_type": "jev",
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, opensource_classifier_config is required when classifier_type is 'oss_classifier'"
+ },
+ {
+  "name": "oss_config_without_type",
+  "config": {
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, opensource_classifier_config requires classifier_type 'oss_classifier'; otherwise it has no effect"
+ },
+ {
+  "name": "api_base_without_key",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_base": "https://x"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, opensource_classifier_config.api_base requires opensource_classifier_config.api_key: TYPESAFE_API_KEY is only sent to TYPESAFE_API_BASE or https://api.typesafe.ai"
+ },
+ {
+  "name": "blank_key",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "  "
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, opensource_classifier_config.api_key must be non-empty; omit it to use the provider environment key"
+ },
+ {
+  "name": "blank_instructions",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k",
+    "instructions": " "
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, opensource_classifier_config.instructions must be non-empty; omit it to use the default"
+ },
+ {
+  "name": "deployment_and_key",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "deployment_name": "jev",
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, deployment_name uses the deployment connection; omit api_key and api_base"
+ },
+ {
+  "name": "unknown_oss_field",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k",
+    "foo": 1
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Extra inputs are not permitted"
+ },
+ {
+  "name": "timeout_zero",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k",
+    "timeout_ms": 0
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Input should be greater than or equal to 1"
+ },
+ {
+  "name": "cooldown_zero",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k",
+    "circuit_breaker_cooldown_seconds": 0
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Input should be greater than 0"
+ },
+ {
+  "name": "provider_typesafe",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k",
+    "provider": "typesafe"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "provider_laya",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "provider": "laya",
+    "api_base": "https://laya.example"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, laya model must be one of english, multilingual, typed-decisions"
+ },
+ {
+  "name": "env_key",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {},
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "unknown_top_level",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "foo": 1
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "tiers_object_list",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": [
+     "small",
+     {
+      "model_name": "med",
+      "litellm_params": {
+       "temperature": 0
+      }
+     }
+    ],
+    "MEDIUM": {
+     "model_name": "med"
+    },
+    "COMPLEX": "big",
+    "REASONING": []
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": [
+    "small",
+    "med"
+   ],
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": []
+  },
+  "tier_model_configs": {
+   "SIMPLE": [
+    {
+     "model_name": "small",
+     "litellm_params": {}
+    },
+    {
+     "model_name": "med",
+     "litellm_params": {
+      "temperature": 0
+     }
+    }
+   ]
+  },
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "tiers_duplicate",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": [
+     "small",
+     "small"
+    ],
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier SIMPLE contains duplicate model_name values; each pool entry needs distinct parameters"
+ },
+ {
+  "name": "tiers_unknown_tier",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "HUGE": "big"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "HUGE": "big"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "small"
+ },
+ {
+  "name": "tiers_lowercase_key",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "simple": "small",
+    "MEDIUM": "med"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "simple": "small",
+   "MEDIUM": "med"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "non_reasoning_without_flag",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep",
+    "NON_REASONING": "nr"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tiers names NON_REASONING but enable_non_reasoning_tier is False, so no request can route there; set enable_non_reasoning_tier: true or drop the tier"
+ },
+ {
+  "name": "non_reasoning_flag_without_tier",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "enable_non_reasoning_tier": true
+  },
+  "default_model": null,
+  "error": "Value error, enable_non_reasoning_tier requires tiers to map NON_REASONING to at least one model: the tier exists to send operational traffic somewhere cheaper, and an unconfigured tier would fall through to the default model"
+ },
+ {
+  "name": "labels_duplicate",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "tier_labels": {
+    "SIMPLE": "A",
+    "MEDIUM": "a"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_labels values must be unique across tiers; shared labels for: SIMPLE and MEDIUM"
+ },
+ {
+  "name": "labels_other_canonical",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "tier_labels": {
+    "SIMPLE": "medium"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_labels values must not reuse another tier's canonical name, which would make logs and the classifier rubric ambiguous: SIMPLE -> medium"
+ },
+ {
+  "name": "labels_blank",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "tier_labels": {
+    "SIMPLE": " "
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_labels values must be non-empty; blank labels for tiers: SIMPLE"
+ },
+ {
+  "name": "labels_own_canonical",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "tier_labels": {
+    "SIMPLE": "simple"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "fallback_tier_without_definitions",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "fallback_tier": "SIMPLE"
+  },
+  "default_model": null,
+  "error": "Value error, fallback_tier requires tier_definitions"
+ },
+ {
+  "name": "definitions_without_fallback",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "tiers": {
+    "a": "small",
+    "b": "big"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, fallback_tier is required with tier_definitions: it is where requests route when the LLM classifier fails. Custom classifiers can instead use classifier_fallback='default_model'"
+ },
+ {
+  "name": "definitions_one",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    }
+   ],
+   "fallback_tier": "a",
+   "tiers": {
+    "a": "small"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_definitions must define between 2 and 8 tiers, got 1"
+ },
+ {
+  "name": "definitions_no_description",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "fallback_tier": "b",
+   "tiers": {
+    "a": "small",
+    "b": "big"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_definitions entry 'a' must have a description: only the built-in tiers (NON_REASONING, SIMPLE, MEDIUM, COMPLEX, REASONING) carry one the rubric can inherit"
+ },
+ {
+  "name": "definitions_tiers_mismatch",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "fallback_tier": "b",
+   "tiers": {
+    "a": "small"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tiers must map every defined tier to a model; missing: b"
+ },
+ {
+  "name": "definitions_with_labels",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "fallback_tier": "b",
+   "tiers": {
+    "a": "small",
+    "b": "big"
+   },
+   "tier_labels": {
+    "SIMPLE": "Q"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier_labels cannot be combined with tier_definitions: labels rename the built-in tiers, which a custom tier set replaces; name the tiers directly in tier_definitions"
+ },
+ {
+  "name": "definitions_with_default_model_fallback",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "fallback_tier": "b",
+   "tiers": {
+    "a": "small",
+    "b": "big"
+   },
+   "classifier_fallback": "default_model"
+  },
+  "default_model": null,
+  "error": "Value error, classifier_fallback 'default_model' cannot be combined with tier_definitions: fallback_tier is where a custom-tier router routes when the classifier fails"
+ },
+ {
+  "name": "default_model_fallback_needs_model",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "COMPLEX": "big"
+   },
+   "classifier_fallback": "default_model"
+  },
+  "default_model": null,
+  "error": "classifier_fallback='default_model' requires a default model: set complexity_router_default_model on the deployment or default_model in complexity_router_config"
+ },
+ {
+  "name": "default_model_resolved",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "COMPLEX": "big"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "COMPLEX": "big"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "small"
+ },
+ {
+  "name": "default_model_from_medium_list",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "MEDIUM": [
+     "med",
+     "big"
+    ],
+    "SIMPLE": "small"
+   }
+  },
+  "default_model": null,
+  "tiers": {
+   "MEDIUM": [
+    "med",
+    "big"
+   ],
+   "SIMPLE": "small"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "classification_prompt_rejected",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classification_prompt": "x"
+  },
+  "default_model": null,
+  "error": "Value error, classification_prompt requires an LLM classifier, got classifier_type='oss_classifier'"
+ },
+ {
+  "name": "classifier_plugin_rejected",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classifier_plugin": {
+    "name": "x"
+   }
+  },
+  "default_model": null,
+  "error": "Input should be an instance of ClassifierPlugin"
+ },
+ {
+  "name": "window_negative",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classifier_context_window_size": -1
+  },
+  "default_model": null,
+  "error": "Input should be greater than or equal to 0"
+ },
+ {
+  "name": "budget_zero",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classifier_context_budget_chars": 0
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "per_turn_zero",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classifier_context_per_turn_chars": 0
+  },
+  "default_model": null,
+  "error": "Input should be greater than 0"
+ },
+ {
+  "name": "max_tokens_bad",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "max_tokens_from_tier_model": "yes"
+  },
+  "default_model": null,
+  "tiers": {
+   "SIMPLE": "small",
+   "MEDIUM": "med",
+   "COMPLEX": "big",
+   "REASONING": "deep"
+  },
+  "tier_model_configs": {},
+  "resolved_default_model": "med"
+ },
+ {
+  "name": "classifier_fallback_bad",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   },
+   "classifier_fallback": "none"
+  },
+  "default_model": null,
+  "error": "Input should be 'heuristic' or 'default_model'"
+ },
+ {
+  "name": "classifier_type_bad",
+  "config": {
+   "classifier_type": "magic",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": "big",
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Input should be 'heuristic', 'heuristic_v2', 'llm', 'capability', 'llm_v2', 'custom', 'heuristic_first', 'hybrid' or 'oss_classifier'"
+ },
+ {
+  "name": "misplaced_setting",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tiers": {
+    "SIMPLE": "small",
+    "MEDIUM": "med",
+    "COMPLEX": {
+     "model_name": "big",
+     "litellm_params": {
+      "tier_labels": {}
+     }
+    },
+    "REASONING": "deep"
+   }
+  },
+  "default_model": null,
+  "error": "Value error, tier entries carry complexity_router_config settings in their litellm_params, where the router never reads them and the outbound request forwards them to the provider as unknown body fields: COMPLEX.tier_labels. Set these on complexity_router_config itself"
+ },
+ {
+  "name": "escalation_with_definitions",
+  "config": {
+   "classifier_type": "jev",
+   "opensource_classifier_config": {
+    "api_key": "k"
+   },
+   "context_compaction": false,
+   "tier_definitions": [
+    {
+     "name": "a",
+     "description": "x"
+    },
+    {
+     "name": "b",
+     "description": "y"
+    }
+   ],
+   "fallback_tier": "b",
+   "tiers": {
+    "a": "small",
+    "b": "big"
+   },
+   "escalation_keywords": [
+    "UP"
+   ]
+  },
+  "default_model": null,
+  "error": "Value error, escalation_keywords cannot be combined with tier_definitions: these features rely on the built-in tier severity order, which a custom tier set does not define"
+ }
+]
