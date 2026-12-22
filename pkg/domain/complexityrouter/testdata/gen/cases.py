@@ -185,6 +185,7 @@ case("escalate_custom_keywords", cfg(escalation_keywords=["PLEASE UPGRADE", "upg
 case("escalate_blank_keywords", cfg(escalation_keywords=["", " \t"]), chat(user("fix the bug")))
 case("escalate_padded_keyword", cfg(escalation_keywords=["", "  UP\n"]), chat(user("fix the bug")), chat(user("fix it,UP")))
 case("escalate_disabled", cfg(escalation_keywords=[]), chat(user("x LITELLM ESCALATE")))
+case("escalate_null_keywords", cfg(escalation_keywords=None), chat(user("x LITELLM ESCALATE")))
 case("escalate_newest_only", cfg(), chat(user("LITELLM ESCALATE"), {"role": "user", "content": "<system-reminder>r</system-reminder>"}))
 case("housekeeping_title", cfg(), chat(user("You are coming up with a succinct title for a coding session. ...")))
 case("housekeeping_header", cfg(), {**chat(user("design a system")),
