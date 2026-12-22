@@ -26,12 +26,47 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // asProgram makes the test binary run the command line of its arguments instead of the tests.
 const asProgram = "METEOR_LLM_TEST_AS_PROGRAM"
 
+// endings are what the test binary ends with instead, by the value of asProgram.
+var endings = map[string]func(){
+	"goroutine": func() {
+		setProgramLog()
+		safego.Go(func() { panic(fmt.Errorf("cannot end %s", written)) })
+		select {}
+	},
+	"index": func() {
+		setProgramLog()
+		defer safego.Guard()
+		fmt.Println(strings.Split(written, "-")[len(os.Args)+2])
+	},
+	// in the goroutine of the command itself
+	"command": func() {
+		Execute(panickingContext{context.Background()})
+	},
+}
+
+func setProgramLog() {
+	o := &options{logLevel: "info"}
+	if _, err := o.logger(&cobra.Command{}); err != nil {
+		panic(err)
+	}
+	o.sealer.SetSecret("the salt")
+}
+
+type panickingContext struct{ context.Context }
+
+func (panickingContext) Done() <-chan struct{} { panic(written) }
+
 func TestMain(m *testing.M) {
+	if end := endings[os.Getenv(asProgram)]; end != nil {
+		end()
+		os.Exit(0)
+	}
 	if os.Getenv(asProgram) != "" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 		code := Execute(ctx)
@@ -306,6 +341,48 @@ func TestPanicsAreEncrypted(t *testing.T) { //nolint:paralleltest // sets the pr
 	for _, want := range []string{"cannot log " + written, "http: panic serving", `"library":"go"`} {
 		if !strings.Contains(readable, want) {
 			t.Errorf("%q is not in the log: %s", want, readable)
+		}
+	}
+}
+
+// A panic that ends the program is as unreadable as the rest, and is found: where it was, and, of one of the
+// runtime's, what.
+func TestLastPanicIsEncrypted(t *testing.T) {
+	t.Setenv("LITELLM_SALT_KEY", "the salt")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("general_settings: {master_key: sk-master}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for how, want := range map[string][]string{
+		"goroutine": {`"panic_type":"*errors.errorString"`, "enc:v1:", "sealedlog_test.go:"},
+		"index":     {`"panic_type":"runtime.boundsError (runtime error: index out of range [`, "enc:v1:", "sealedlog_test.go:"},
+		"command":   {"enc:v1:", "cli.Execute"},
+	} {
+		var stdout, stderr bytes.Buffer
+		program := exec.CommandContext(t.Context(), self, "proxy", "--config", config, "--host", "127.0.0.1", "--port", "0")
+		program.Env = append(os.Environ(), asProgram+"="+how)
+		program.Stdout, program.Stderr = &stdout, &stderr
+		_ = program.Run()
+		out := stdout.String() + stderr.String()
+		if program.ProcessState.ExitCode() != 2 || strings.Contains(out, written) || strings.Count(out, "a goroutine panicked") != 1 {
+			t.Errorf("%s: exit code %d: %s", how, program.ProcessState.ExitCode(), out)
+		}
+		for line := range strings.Lines(out) {
+			if !json.Valid([]byte(line)) {
+				t.Errorf("%s: written beside the log: %s", how, line)
+			}
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: no %q in %s", how, w, out)
+			}
+		}
+		if how == "goroutine" && !strings.Contains(decrypted(t, out), "cannot end "+written) {
+			t.Errorf("not in the log for who has the key: %s", out)
 		}
 	}
 }

@@ -9,4 +9,4 @@
 | infrastructure | `pkg/infrastructure/{config,factory,upstream,awsconfig,keystore,spendqueue,slowkey,logseal,librarylog,guardrail/bedrock,callback/*}` | 設定の読み込み、プロバイダへの HTTP、仮想キーとコストの DB（ent。生成コードは `keystore/ent`、`go generate ./pkg/infrastructure/keystore/...`）、集計のキュー（Redis / SQS / SNS / Kafka）、暗号の鍵の導出（`slowkey`）と標準出力の暗号化（`logseal`、`librarylog`）、Bedrock、各コールバック |
 | presentation | `pkg/presentation/{handler,apierror}` | net/http のハンドラとエラー形式 |
 | composition | `pkg/presentation/cli`、`cmd/meteor-llm` | cobra のコマンドと依存の組み立て |
-| shared | `pkg/shared/{sse,ids,registry}` | どのレイヤからも使う小さな部品 |
+| shared | `pkg/shared/{sse,ids,registry,safego}` | どのレイヤからも使う小さな部品。goroutine は `go` 文ではなく `safego.Go`（`WaitGroup` や `AfterFunc` に渡す関数は `safego.Guarded`）で始めます。panic の値を Go のランタイムが標準エラーにそのまま書くのを防ぐためで、テストが確かめます |

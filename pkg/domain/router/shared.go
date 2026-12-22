@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Store is a store the proxy's instances share (Redis), as the router's state uses it. Its errors
@@ -159,7 +161,7 @@ func (s *SharedState) EndInFlight(group, id string) {
 	s.ending = true
 	s.mu.Unlock()
 	if start {
-		go s.countOut()
+		safego.Go(s.countOut)
 	}
 }
 

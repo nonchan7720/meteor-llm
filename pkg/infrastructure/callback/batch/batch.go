@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // DefaultMaxQueue caps the queue when sends keep failing and events are requeued (LiteLLM's
@@ -55,7 +57,7 @@ func New[T any](send SendFunc[T], opts Options) *Batcher[T] {
 	}
 	b := &Batcher[T]{send: send, opts: opts, stop: make(chan struct{}), done: make(chan struct{})}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
-	go b.run()
+	safego.Go(b.run)
 	return b
 }
 
@@ -122,7 +124,7 @@ func (b *Batcher[T]) Flush(ctx context.Context) {
 // Close stops the periodic flush and sends what is queued. Events added later are sent at once.
 // When ctx ends first, a periodic flush still sending is cancelled with it.
 func (b *Batcher[T]) Close(ctx context.Context) error {
-	stop := context.AfterFunc(ctx, b.cancel)
+	stop := context.AfterFunc(ctx, safego.Guarded(b.cancel))
 	defer stop()
 	b.closeOnce.Do(func() {
 		close(b.stop)

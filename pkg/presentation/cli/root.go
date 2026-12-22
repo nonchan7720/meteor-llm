@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/librarylog"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
 
@@ -131,7 +132,7 @@ func runCleanup(ctx context.Context, cleanup func(context.Context) error) error 
 func serveListener(ctx context.Context, logger *slog.Logger, ln net.Listener, h http.Handler, cleanup func(context.Context) error) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+	safego.Go(func() { errc <- srv.Serve(ln) })
 	logger.Info("listening", "addr", ln.Addr().String())
 
 	var serveErr error
@@ -156,6 +157,9 @@ func serveListener(ctx context.Context, logger *slog.Logger, ln net.Listener, h 
 
 // Execute runs the command line and returns the exit code.
 func Execute(ctx context.Context) int {
+	// what is logged before a command has set up its log, a panic say, is no more readable
+	slog.SetDefault(slog.New(logseal.NewHandler(slog.NewJSONHandler(os.Stderr, nil), &logseal.Sealer{})))
+	defer safego.Guard()
 	if err := NewRootCommand().ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "meteor-llm:", err)
 		return 1

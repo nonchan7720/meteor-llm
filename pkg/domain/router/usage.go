@@ -14,6 +14,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Usage-based routing's defaults (LiteLLM's): how long a minute's counts are kept from their first
@@ -87,7 +88,7 @@ type queuedCount struct {
 }
 
 func newUsage() *usage {
-	return &usage{counters: map[usageKey]*usageCounter{}, queued: map[string]queuedCount{}, background: func(f func()) { go f() }}
+	return &usage{counters: map[usageKey]*usageCounter{}, queued: map[string]queuedCount{}, background: safego.Go}
 }
 
 // sharedUsageKey is the counter's key in the shared state: the minute in UTC.

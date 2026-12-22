@@ -19,6 +19,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -420,11 +421,11 @@ func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
 	}
 	key, ttl, store := c.cache.key, c.cache.ttl, c.s.cache.store
 	ctx = context.WithoutCancel(ctx)
-	go func() {
+	safego.Go(func() {
 		if err := store.Set(ctx, key, value, ttl); err != nil {
 			slog.WarnContext(ctx, "writing the response cache", "err", err)
 		}
-	}()
+	})
 }
 
 // hasOutput reports whether a response says anything, which LiteLLM requires of one it stores or

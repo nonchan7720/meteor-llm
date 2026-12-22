@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,8 +47,9 @@ var lines = map[string]line{
 	"writing the spend queue's batches to the database":       of("type"),
 	"a library reports":                                       of("library"),
 
-	"callback panicked": of("callback"),
-	"callback failed":   of("callback"),
+	"a goroutine panicked: the process ends": of("stack"),
+	"callback panicked":                      of("callback"),
+	"callback failed":                        of("callback"),
 
 	"the text of a blocked call is not stored":                          ownOf("call_id guardrail"),
 	"deleted the blocked texts past their retention period":             of("deleted"),
@@ -267,7 +269,10 @@ var fixed = []error{context.Canceled, context.DeadlineExceeded, io.EOF, io.ErrUn
 
 func kindOf(err error) string {
 	kind := fmt.Sprintf("%T", err)
-	if _, errno := err.(syscall.Errno); errno || slices.Contains(fixed, err) {
+	_, errno := err.(syscall.Errno)
+	// the runtime's own say an index, a length or a type
+	_, ofRuntime := err.(runtime.Error)
+	if errno || ofRuntime && strings.HasPrefix(strings.TrimPrefix(kind, "*"), "runtime.") || slices.Contains(fixed, err) {
 		return kind + " (" + err.Error() + ")"
 	}
 	return kind

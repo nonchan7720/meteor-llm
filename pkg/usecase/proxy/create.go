@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
@@ -755,10 +756,10 @@ func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm
 	// read to its end after the checks are done.
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan upstreamResult, 1)
-	go func() {
+	safego.Go(func() {
 		resp, err := answer(ctx)
 		done <- upstreamResult{resp, err}
-	}()
+	})
 	for _, m := range moderations {
 		if err := m(ctx); err != nil {
 			var r upstreamResult

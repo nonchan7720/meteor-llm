@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
@@ -114,16 +115,16 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 // Go runs f, which logs nothing itself, without blocking the caller. Close waits for it.
 func (m *Manager) Go(ctx context.Context, f func(context.Context)) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() { m.run("log event", func() error { f(ctx); return nil }) })
+	m.wg.Go(safego.Guarded(func() { m.run("log event", func() error { f(ctx); return nil }) }))
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() {
+	m.wg.Go(safego.Guarded(func() {
 		m.run("log event", func() error { complete(ctx); return nil })
 		m.dispatch(ctx, ev, EventSuccess)
-	})
+	}))
 }
 
 // LogFailure sends ev to every failure logger, without blocking the caller.
@@ -156,7 +157,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
-		m.wg.Go(func() { m.run(name, send) })
+		m.wg.Go(safego.Guarded(func() { m.run(name, send) }))
 	}
 }
 
@@ -177,10 +178,10 @@ func (m *Manager) run(name string, send func() error) {
 func (m *Manager) Close(ctx context.Context) error {
 	var errs []error
 	done := make(chan struct{})
-	go func() {
+	safego.Go(func() {
 		m.wg.Wait()
 		close(done)
-	}()
+	})
 	select {
 	case <-done:
 	case <-ctx.Done():

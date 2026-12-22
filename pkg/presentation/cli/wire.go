@@ -21,6 +21,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/applyguardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/costadmin"
@@ -147,10 +148,10 @@ func (a *app) close(ctx context.Context) error {
 func expire(repo blockedtext.Expirer, r blockedtext.Retention, logger *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() {
+	safego.Go(func() {
 		defer close(done)
 		blockedtext.Expire(ctx, repo, r, logger)
-	}()
+	})
 	return func() {
 		cancel()
 		<-done
@@ -164,7 +165,7 @@ func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.L
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	var failure atomic.Pointer[error]
-	go func() {
+	safego.Go(func() {
 		defer close(done)
 		err := spend.Consume(ctx, q, repo, p, logger)
 		if err == nil && ctx.Err() == nil {
@@ -174,7 +175,7 @@ func consume(q spend.Queue, repo spend.Repository, p cost.Pricer, logger *slog.L
 			failure.Store(&err)
 			logger.Error("the spend queue's consumption stopped: spends are not written to the database", "error", err)
 		}
-	}()
+	})
 	failed = func() error {
 		if err := failure.Load(); err != nil {
 			return fmt.Errorf("the spend queue's consumption stopped: %w", *err)
