@@ -16,10 +16,7 @@ import (
 // master key, as the general_settings of the same name does (both LiteLLM's).
 const EnvPermitUnsafeMasterKey = "LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY"
 
-const (
-	generalSettingsKey  = "general_settings"
-	permitUnsafeSetting = "dangerously_permit_weak_or_unset_master_key"
-)
+const permitUnsafeSetting = "dangerously_permit_weak_or_unset_master_key"
 
 // knownMasterKeyHashes are the SHA-256 digests of the master keys anyone knows: the one LiteLLM's
 // documentation shows (LiteLLM's PUBLICLY_KNOWN_MASTER_KEY_SHA256_DIGESTS).
@@ -63,17 +60,32 @@ func permitsUnsafeMasterKey(root *yaml.Node) bool {
 	if envTrue(EnvPermitUnsafeMasterKey) {
 		return true
 	}
-	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
+	var cfg struct {
+		GeneralSettings map[string]yaml.Node `yaml:"general_settings"`
+	}
+	if root.Decode(&cfg) != nil {
+		// Parse refuses the config
 		return false
 	}
-	n := settingNode(settingNode(root.Content[0], generalSettingsKey), permitUnsafeSetting)
-	if n == nil || n.Kind != yaml.ScalarNode {
-		return false
+	n := cfg.GeneralSettings[permitUnsafeSetting]
+	if n.Kind == yaml.AliasNode {
+		n = *n.Alias
 	}
 	if name, ok := strings.CutPrefix(n.Value, envPrefix); ok {
 		return envTrue(name)
 	}
-	// written plain: PyYAML reads YAML 1.1's words as booleans too
+	return yamlTrue(&n)
+}
+
+// yamlTrue reports whether PyYAML reads the scalar as true: YAML 1.1's words are booleans too, when
+// they are written plain or tagged as one.
+func yamlTrue(n *yaml.Node) bool {
+	if n.Kind != yaml.ScalarNode {
+		return false
+	}
+	if n.Style&yaml.TaggedStyle != 0 {
+		return n.ShortTag() == "!!bool" && slices.Contains([]string{"true", "yes", "on"}, strings.ToLower(n.Value))
+	}
 	return n.Style == 0 && slices.Contains([]string{"true", "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON"}, n.Value)
 }
 
@@ -81,18 +93,4 @@ func permitsUnsafeMasterKey(root *yaml.Node) bool {
 // takes for it.
 func envTrue(name string) bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(name)), "true")
-}
-
-// settingNode is the value of key in the mapping n, or nil. The last of a repeated key would win,
-// but the decoder refuses one.
-func settingNode(n *yaml.Node, key string) *yaml.Node {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == key {
-			return n.Content[i+1]
-		}
-	}
-	return nil
 }

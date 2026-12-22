@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +37,8 @@ func TestMasterKeyBoot(t *testing.T) {
 		"permitted-by-env":        {env: []string{"LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=TRUE"}, starts: true},
 		"permitted-documented":    {settings: "  master_key: sk-1234\n" + permit + "true\n", starts: true},
 		"permitted-by-env-ref":    {settings: permit + "os.environ/COMPAT_PERMIT\n", env: []string{"COMPAT_PERMIT=true"}, starts: true},
+		"permitted-tagged":        {settings: permit + "!!bool \"true\"\n", starts: true},
+		"permitted-merged":        {settings: "  <<: {dangerously_permit_weak_or_unset_master_key: true}\n", starts: true},
 		"a-quoted-true-is-no-yes": {settings: permit + "\"true\"\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -56,7 +59,10 @@ func TestMasterKeyBoot(t *testing.T) {
 				func(ctx context.Context, port int) *exec.Cmd { return litellmBoot(ctx, cfg, tc.env, port) },
 				func(ctx context.Context, port int) *exec.Cmd {
 					cmd := exec.CommandContext(ctx, bin, "proxy", "-c", cfg, "--host", "127.0.0.1", "--port", fmt.Sprint(port))
-					cmd.Env = append(os.Environ(), tc.env...)
+					// LiteLLM's container does not get the master key settings of the test's environment either
+					cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool {
+						return strings.HasPrefix(v, "LITELLM_MASTER_KEY=") || strings.HasPrefix(v, "LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY=")
+					}), tc.env...)
 					return cmd
 				},
 			} {

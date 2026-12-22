@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +16,8 @@ func TestCheckMasterKey(t *testing.T) {
 		permit = "  dangerously_permit_weak_or_unset_master_key: "
 		unset  = "no master key is set"
 		known  = "publicly known"
+		// what the settings refer to
+		anchors = "litellm_settings:\n  metadata: &permitted\n    dangerously_permit_weak_or_unset_master_key: &yes true\n    other: &quoted \"true\"\n"
 	)
 	for name, tc := range map[string]struct {
 		settings string
@@ -37,15 +41,23 @@ func TestCheckMasterKey(t *testing.T) {
 		"permitted by an env ref":     {settings: permit + "os.environ/TEST_PERMIT\n", env: map[string]string{"TEST_PERMIT": "true"}, warning: "no master key", anyone: true},
 		"permitted as YAML 1.1's yes": {settings: permit + "yes\n", warning: "no master key", anyone: true},
 		"a quoted true":               {settings: permit + "\"true\"\n", refused: unset},
+		"a tagged true":               {settings: permit + "!!bool true\n", warning: "no master key", anyone: true},
+		"a quoted, tagged true":       {settings: permit + "!!bool \"true\"\n", warning: "no master key", anyone: true},
+		"a true tagged a string":      {settings: permit + "!!str true\n", refused: unset},
+		"an alias of a true":          {settings: "  <<: *permitted\n" + permit + "*yes\n", warning: "no master key", anyone: true},
+		"an alias of a quoted true":   {settings: permit + "*quoted\n", refused: unset},
+		"merged":                      {settings: "  <<: *permitted\n", warning: "no master key", anyone: true},
+		"merged, then set to false":   {settings: "  <<: *permitted\n" + permit + "false\n", refused: unset},
 		"false":                       {settings: permit + "false\n", refused: unset},
 		"the env as 1":                {env: map[string]string{config.EnvPermitUnsafeMasterKey: "1"}, refused: unset},
 		"an env ref to 1":             {settings: permit + "os.environ/TEST_PERMIT\n", env: map[string]string{"TEST_PERMIT": "1"}, refused: unset},
 	} {
 		t.Run(name, func(t *testing.T) {
+			unsetenv(t, config.EnvMasterKey, config.EnvPermitUnsafeMasterKey)
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
-			cfg, err := config.Parse([]byte("general_settings:\n  cost_keys_header: x\n" + tc.settings))
+			cfg, err := config.Parse([]byte(anchors + "general_settings:\n  cost_keys_header: x\n" + tc.settings))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,9 +74,21 @@ func TestCheckMasterKey(t *testing.T) {
 			if cfg.AllowsAnyone() != tc.anyone {
 				t.Errorf("AllowsAnyone = %v", cfg.AllowsAnyone())
 			}
-			if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
+			if keys := cfg.UnsupportedKeys(); slices.ContainsFunc(keys, func(k string) bool { return strings.HasSuffix(k, "master_key") }) {
 				t.Errorf("unsupported: %v", keys)
 			}
 		})
+	}
+}
+
+// unsetenv removes the variables from the environment for the test: one set to "" is not an unset one.
+func unsetenv(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		// Setenv puts back what was set before the test
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

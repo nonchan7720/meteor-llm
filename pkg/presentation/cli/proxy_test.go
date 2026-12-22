@@ -98,6 +98,13 @@ callback_settings:
 // TestStartWithoutAMasterKey: the server does not start without a master key; permitted to, it says
 // so in its log and lets every caller in, though not as the admin.
 func TestStartWithoutAMasterKey(t *testing.T) {
+	for _, name := range []string{config.EnvMasterKey, config.EnvPermitUnsafeMasterKey} {
+		// Setenv puts back what was set before the test; one set to "" is not an unset one
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(p, []byte("model_list: []\n"), 0o600); err != nil {
 		t.Fatal(err)
