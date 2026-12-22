@@ -560,6 +560,20 @@ func TestNewPayloadSent(t *testing.T) {
 	}
 }
 
+// A translated call is logged with the parameters of the translation and the messages of the request as it is
+// when it is logged, without its system prompt.
+func TestNewPayloadTranslated(t *testing.T) {
+	t.Parallel()
+	hi := []any{map[string]any{"role": "user", "content": "hi"}}
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeAnthropicMessages, Body: map[string]any{"messages": hi, "system": "s", "max_tokens": 5, "top_k": 3}},
+		Sent:    map[string]any{"max_output_tokens": 16}, Translated: true,
+	})
+	if want := map[string]any{"max_output_tokens": 16}; !reflect.DeepEqual(p.Messages, any(hi)) || !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("logged %v %v", p.Messages, p.ModelParameters)
+	}
+}
+
 // The credentials of an MCP server never reach the log (LiteLLM's _without_entry_credentials).
 func TestNewPayloadRedactsEntryCredentials(t *testing.T) {
 	t.Parallel()
@@ -609,8 +623,8 @@ func TestNewPayloadRedactsNestedCredentials(t *testing.T) {
 	if messages := []any{map[string]any{"type": "tool_search_output", "tools": want}, "x"}; !reflect.DeepEqual(p.Messages, any(messages)) {
 		t.Errorf("messages %v, want %v", p.Messages, messages)
 	}
-	if !reflect.DeepEqual(p.Response["tools"], any(want)) {
-		t.Errorf("response tools %v, want %v", p.Response["tools"], want)
+	if response := map[string]any{"tools": want}; !reflect.DeepEqual(p.Response, any(response)) {
+		t.Errorf("response %v, want %v", p.Response, response)
 	}
 	if !reflect.DeepEqual(sent, tools("secret-1", "https://u:secret-1@mcp.example/?token=secret-1")) {
 		t.Error("the request was changed")

@@ -750,16 +750,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 }
 
 // logsParams makes params, the request's parameters as LiteLLM maps them for the provider, what the call is
-// logged with, beside what the client sent of its prompt: LiteLLM logs the messages (or input) it was
-// called with. The system prompt of a translated Messages call is in neither.
+// logged with, beside the messages (or input) LiteLLM was called with: the client's, not the translated ones.
+// The system prompt of a translated Messages call is in neither.
 func (c *call) logsParams(params map[string]any) {
 	c.mapped = maps.Clone(params)
 	delete(c.mapped, "input")
-	prompt := "messages"
-	if c.in.CallType == hook.CallTypeResponses {
-		prompt = "input"
-	}
-	c.mapped[prompt] = c.req.Body[prompt]
 	c.sent = &llm.Sent{Request: c.mapped}
 }
 

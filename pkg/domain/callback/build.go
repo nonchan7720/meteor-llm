@@ -20,8 +20,9 @@ import (
 // PayloadInput is what a StandardLoggingPayload is built from.
 type PayloadInput struct {
 	Request *hook.Request
-	// Sent, if set, is the request as the provider's gateway translated it: LiteLLM logs its messages,
-	// system prompt and parameters in place of Request's.
+	// Sent, if set, is the request as it was translated or mapped for the provider: LiteLLM logs its
+	// messages, system prompt and parameters in place of Request's. Without messages and input, it is
+	// logged with Request's, which LiteLLM was called with, and no system prompt.
 	Sent map[string]any
 	// Translated says the provider was sent the call in another API than the client's: LiteLLM logs the
 	// parameters of the call it made, without the defaults of the client's API.
@@ -205,6 +206,11 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if in.Sent != nil {
 		logged = in.Sent
 	}
+	prompt := logged
+	if in.Sent != nil && in.Sent["messages"] == nil && in.Sent["input"] == nil {
+		prompt = maps.Clone(req.Body)
+		delete(prompt, "system")
+	}
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
 		userAgent, requesterIP = "", ""
@@ -247,7 +253,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(logged),
+		Messages:           messages(prompt),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
