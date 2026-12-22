@@ -98,7 +98,7 @@ Responses API の `input` には、保存されたレスポンスの発言・推
 
 中身を付けて送り返す発言・推論・ツール呼び出しは、記録がない ID でも使えます。他人に返した記録しかない ID は、項目から消して送るので、プロバイダは保存した中身を探せません。ユーザーやチームが変わったキー、作り直したキー（`user_id` なし）でも、中身の付いた履歴をそのまま送り返して会話を続けられます。`encrypted_content` などの中身はそのまま送ります。
 
-MCP の承認（`mcp_approval_response`）は、同じ `input` に承認の依頼（`mcp_approval_request`）があれば送ります。依頼の ID が他人の記録にあるときは、両方の ID を meteor-llm が作った同じ ID に替えます。依頼がなく、その ID が他人の記録にあるときは 403 です。
+MCP の承認（`mcp_approval_response`）は、同じ `input` に承認の依頼（`mcp_approval_request`）があれば送ります。依頼の ID が他人の記録にあるときは、両方の ID を meteor-llm が作った同じ ID に替えます。依頼がなければ、依頼を ID だけで指定することになるので、他人の記録にある ID も、記録がない ID も 403 です。
 
 - 仮想キーの DB（`database_url`）の表 `response_items` に、返した項目の記録を残します。残すのは、署名の鍵から作った鍵による ID のハッシュ（HMAC-SHA256）、持ち主（`user_id` かキーのハッシュ、と `team_id`）、時刻だけです。ID も本文も残しません。
 - `POST /v1/messages` を OpenAI・Azure のデプロイメントに送るときも、変換した `input` を同じように確かめます（MCP の呼び出し `mcp_tool_use` の ID が項目の ID になります）。応答の `mcp_tool_use` の ID も記録します。

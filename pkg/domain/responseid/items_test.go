@@ -207,7 +207,7 @@ func TestInputItems(t *testing.T) {
 		}
 	}
 	approval := map[string]any{"type": "mcp_approval_response", "approval_request_id": "mcpr_1", "approve": true}
-	if got := responseid.InputItems([]any{approval}); !slices.Equal(got, []responseid.InputItem{{ID: "mcpr_1", Answers: true}}) {
+	if got := responseid.InputItems([]any{approval}); !slices.Equal(got, []responseid.InputItem{{ID: "mcpr_1", Reference: true}}) {
 		t.Errorf("%+v", got)
 	}
 }
@@ -217,12 +217,12 @@ func TestItemsWithContent(t *testing.T) {
 	t.Parallel()
 	whole := []responseid.InputItem{{ID: "msg_1"}}
 	mixed := []responseid.InputItem{{ID: "msg_1"}, {ID: "msg_1", Reference: true}}
-	answer := []responseid.InputItem{{ID: "msg_1", Answers: true}}
+	answer := responseid.InputItems([]any{map[string]any{"type": "mcp_approval_response", "approval_request_id": "msg_1", "approve": true}})
 	for _, allow := range []bool{false, true} {
 		store := &memItems{}
 		s := security(responseid.Settings{Items: store, AllowUnmanaged: allow})
 		refused(t, authorizeItems(t, s, whole, bob), "")
-		refused(t, authorizeItems(t, s, answer, bob), "")
+		refused(t, authorizeItems(t, s, answer, bob), map[bool]string{false: noRecord}[allow])
 		refused(t, authorizeItems(t, s, mixed, bob), map[bool]string{false: noRecord}[allow])
 		if err := s.RecordItems(t.Context(), []string{"msg_1"}, alice); err != nil {
 			t.Fatal(err)
@@ -237,6 +237,8 @@ func TestItemsWithContent(t *testing.T) {
 		refused(t, authorizeItems(t, s, whole, admin), "")
 	}
 	refused(t, authorizeItems(t, security(responseid.Settings{}), whole, bob), "")
+	refused(t, authorizeItems(t, security(responseid.Settings{}), answer, bob), noRecord)
+	refused(t, authorizeItems(t, security(responseid.Settings{AllowUnmanaged: true}), answer, bob), "")
 	down := &memItems{err: errors.New("down")}
 	if err := authorizeItems(t, security(responseid.Settings{Items: down}), whole, bob); !errors.Is(err, down.err) {
 		t.Errorf("err = %v, with a store that is down", err)
@@ -273,7 +275,7 @@ func TestWithoutIDs(t *testing.T) {
 	}
 	// an approval request and its answer still name each other
 	approval := parse(`[{"type":"mcp_approval_request","id":"mcpr_1","name":"n","arguments":"{}"},{"type":"mcp_approval_response","approval_request_id":"mcpr_1","approve":true}]`)
-	if items := responseid.InputItems(approval); len(items) != 2 || items[0].Reference || items[1].Answers {
+	if items := responseid.InputItems(approval); len(items) != 2 || items[0].Reference || items[1].Reference {
 		t.Errorf("%+v", items)
 	}
 	got, _ := s.WithoutIDs(approval, others).([]any)

@@ -92,7 +92,7 @@ func (s *Security) AuthorizeItems(ctx context.Context, items []InputItem, auth h
 		case !recorded && i.Reference && !s.allowUnmanaged:
 			return nil, unmanagedItem()
 		case verdict == nil:
-		case i.Reference || i.Answers:
+		case i.Reference:
 			return nil, verdict
 		default:
 			if others == nil {
@@ -170,11 +170,8 @@ type InputItem struct {
 	ID string
 	// Reference is whether the item stands for the one the provider stored with the id: an item reference,
 	// whose type may be left out, or an item that leaves its content out, as OpenAI lets an
-	// image_generation_call.
+	// image_generation_call. So does the answer to an approval request the input does not have.
 	Reference bool
-	// Answers is whether the item answers the approval request with the id, which the input does not have: the
-	// provider takes it from what it stored.
-	Answers bool
 }
 
 // An approval request, its answer, and the field that names the request in the answer and in the call it allowed.
@@ -202,7 +199,7 @@ func InputItems(input any) []InputItem {
 			out = append(out, InputItem{ID: id, Reference: references(item)})
 		}
 		if id, _ := item[approvalID].(string); id != "" {
-			out = append(out, InputItem{ID: id, Answers: item["type"] == approvalResponse && !requests[id]})
+			out = append(out, InputItem{ID: id, Reference: item["type"] == approvalResponse && !requests[id]})
 		}
 	}
 	return out

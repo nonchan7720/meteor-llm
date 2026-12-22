@@ -106,6 +106,7 @@ func TestReferencesToItems(t *testing.T) {
 		`{"model":"gpt","input":[{"id":"rs_1","type":"reasoning","summary":[{"type":"summary_text","text":"x"}]}]}`,
 		`{"model":"gpt","input":[{"id":"ig_1","type":"image_generation_call"}]}`,
 		`{"model":"gpt","input":[{"type":"mcp_approval_response","approval_request_id":"msg_1","approve":true}]}`,
+		`{"model":"gpt","input":[{"type":"mcp_approval_response","approval_request_id":"mcpr_none","approve":true}]}`,
 		`{"model":"gpt","input":"x","extra_body":{"input":[{"type":"item_reference","id":"msg_1"}]}}`,
 		`{"model":"gpt","input":"x","fallbacks":[{"model":"gpt","input":[{"type":"item_reference","id":"msg_1"}]}]}`,
 		`{"model":"gpt","input":"x","fallbacks":[{"gpt":[{"model":"gpt","extra_body":{"input":[{"id":"msg_1"}]}}]}]}`,
