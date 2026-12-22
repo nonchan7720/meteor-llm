@@ -23,28 +23,41 @@ type sealer struct {
 	// keys are the SHA-256 digests of the signing keys
 	keys   [][sha256.Size]byte
 	aesGCM bool
+	// random fills a nonce
+	random func([]byte)
 }
 
+// newSealer returns the sealer of the signing keys. An empty one is dropped: anyone can encrypt with it.
 func newSealer(signingKeys []string, aesGCM bool) sealer {
-	s := sealer{aesGCM: aesGCM}
+	s := sealer{aesGCM: aesGCM, random: func(b []byte) { _, _ = rand.Read(b) }}
 	for _, k := range signingKeys {
-		s.keys = append(s.keys, sha256.Sum256([]byte(k)))
+		if k != "" {
+			s.keys = append(s.keys, sha256.Sum256([]byte(k)))
+		}
 	}
 	return s
 }
 
 func (s sealer) ready() bool { return len(s.keys) > 0 }
 
-// seal encrypts text with the first key.
+// seal encrypts text with the first key, to what has no idPrefix in it: LiteLLM would read up to there.
 func (s sealer) seal(text string) string {
+	for {
+		if sealed := s.sealOnce(text); !strings.Contains(sealed, idPrefix) {
+			return sealed
+		}
+	}
+}
+
+func (s sealer) sealOnce(text string) string {
 	if s.aesGCM {
 		aead := gcm(s.keys[0])
 		nonce := make([]byte, aead.NonceSize())
-		_, _ = rand.Read(nonce)
+		s.random(nonce)
 		return gcmPrefix + base64.URLEncoding.EncodeToString(aead.Seal(nonce, nonce, []byte(text), nil))
 	}
 	var nonce [nonceSize]byte
-	_, _ = rand.Read(nonce[:])
+	s.random(nonce[:])
 	return base64.URLEncoding.EncodeToString(secretbox.Seal(nonce[:], []byte(text), &nonce, &s.keys[0]))
 }
 

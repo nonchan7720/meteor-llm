@@ -8,7 +8,8 @@
 // decrypt as if it were the decrypted text, so a client that writes the text itself
 // ("resp_litellm_proxy:...;user_id:<its own>") names any response as its own; here only what decrypts
 // names an owner. And an empty LITELLM_SALT_KEY, which LiteLLM encrypts with, is no signing key here
-// (see config.ResponseIDs).
+// (see newSealer). And a user or team id with a ";" or a field's name in it is written escaped (see escape):
+// LiteLLM reads "red;west" as "red", who gets at the responses in its place.
 //
 // Not ported: fips_mode, which derives another key, and the fields a client may send LiteLLM an
 // addressed id in (_litellm_addressed_response_id), which LiteLLM checks in place of the request's.
@@ -16,6 +17,7 @@ package responseid
 
 import (
 	"maps"
+	"net/url"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -27,12 +29,15 @@ const (
 	// managedPrefix starts what the id of a response the proxy made decrypts to
 	// (SpecialEnums.LITELM_MANAGED_FILE_ID_PREFIX).
 	managedPrefix = "litellm_proxy"
+	// escapedPrefix starts a user or team id written escaped (see escape).
+	escapedPrefix = "escaped:"
 )
 
 // Settings are how the ids are protected.
 type Settings struct {
 	// SigningKeys encrypt the ids: new ones are encrypted with the first, and those encrypted with any
-	// of them are read. Without one no id is encrypted, and those the callers send are taken as they are.
+	// of them are read. An empty one is none. Without one no id is encrypted, and those the callers send are
+	// taken as they are.
 	SigningKeys []string
 	// AESGCM encrypts new ids with AES-256-GCM (general_settings.encryption_algorithm) instead of
 	// XSalsa20-Poly1305. Ids of either are read.
@@ -138,7 +143,8 @@ func (s *Security) Protects() bool { return s != nil && !s.disabled && s.sealer.
 
 // Advertise is the id the caller gets for the response the router made id for, encrypted afresh, but the
 // one it holds when that is the response it addressed; logged is the fresh one, which LiteLLM logs either
-// way. Both are id itself when the ids are not protected.
+// way. Both are id itself when the ids are not protected. Two responses are the same when the provider's ids
+// are, whichever deployments answered them (_names_the_same_response).
 func (s *Security) Advertise(id string, addressed Addressed, auth hook.UserAPIKeyAuth) (sent, logged string) {
 	if !s.Protects() {
 		return id, id
@@ -151,33 +157,59 @@ func (s *Security) Advertise(id string, addressed Addressed, auth hook.UserAPIKe
 }
 
 func (s *Security) seal(id string, auth hook.UserAPIKeyAuth) string {
-	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+";user_id:"+Owner(auth)+";team_id:"+auth.TeamID)
+	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+";user_id:"+escape(Owner(auth))+";team_id:"+escape(auth.TeamID))
+}
+
+// escape is a user or team id as an encrypted id says it: as it is, which LiteLLM reads, unless it would
+// be read as something else, by LiteLLM (which splits at every ";" and takes what follows the last name of
+// the field) or by unescape.
+func escape(id string) string {
+	if !strings.ContainsRune(id, ';') && !strings.Contains(id, "user_id:") && !strings.Contains(id, "team_id:") && !strings.HasPrefix(id, escapedPrefix) {
+		return id
+	}
+	return escapedPrefix + url.QueryEscape(id)
+}
+
+// unescape is the user or team id that escape wrote.
+func unescape(s string) string {
+	if escaped, ok := strings.CutPrefix(s, escapedPrefix); ok {
+		if id, err := url.QueryUnescape(escaped); err == nil {
+			return id
+		}
+	}
+	return s
 }
 
 // record is what an encrypted id says: the id the router made, and whom the response was made for.
 type record struct{ id, user, team string }
 
-// open reads an encrypted id (_decrypt_response_id): what stands between its first "resp_" and the next.
+// open reads an encrypted id (_decrypt_response_id): what stands between its first "resp_" and the next, or
+// the end, as LiteLLM encrypts ids to text that has a "resp_" in it, though it cannot read those.
 // ok is false for any other id.
 func (s *Security) open(id string) (r record, ok bool) {
 	_, rest, found := strings.Cut(id, idPrefix)
 	if !found {
 		return record{}, false
 	}
-	sealed, _, _ := strings.Cut(rest, idPrefix)
+	sealed, _, more := strings.Cut(rest, idPrefix)
 	text, ok := s.sealer.open(sealed)
+	if !ok && more {
+		text, ok = s.sealer.open(rest)
+	}
 	if !ok || !strings.HasPrefix(text, managedPrefix) {
 		return record{}, false
 	}
-	// each field is what follows the last of its name (split("user_id:")[-1])
-	parts := append(strings.Split(text, ";"), "", "")
-	return record{id: afterLast(parts[0], "response_id:"), user: afterLast(parts[1], "user_id:"), team: afterLast(parts[2], "team_id:")}, true
-}
-
-// afterLast is what follows the last sep in s, s without one.
-func afterLast(s, sep string) string {
-	if _, after, ok := strings.CutLast(s, sep); ok {
-		return after
+	parts := strings.Split(text, ";")
+	r.id = parts[0]
+	if _, after, found := strings.CutLast(r.id, "response_id:"); found {
+		r.id = after
 	}
-	return s
+	if len(parts) > 3 {
+		// a LiteLLM wrote a user or team id with a ";" in it: where it ends is not known, nor whose it is
+		return r, true
+	}
+	parts = append(parts, "", "")
+	r.user = unescape(strings.TrimPrefix(parts[1], "user_id:"))
+	r.team = unescape(strings.TrimPrefix(parts[2], "team_id:"))
+	return r, true
 }
