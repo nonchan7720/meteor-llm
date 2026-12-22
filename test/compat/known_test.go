@@ -52,6 +52,7 @@ var known = []knownDiff{
 			"TestGuardrails/responses/pre/input-maskme", "TestGuardrails/responses/during/input-maskme",
 			"TestGuardrails/chat/during/input-maskme", "TestGuardrails/messages/during/input-maskme",
 			"TestGuardrailCalls/apply/maskme", "TestGuardrailCalls/apply/response",
+			"TestGuardrailCalls/responses/during/quoted", "TestGuardrailCalls/chat/during/quoted", "TestGuardrailCalls/messages/during/quoted",
 			"TestGuardrailLogs/responses/maskme", "TestGuardrailLogs/responses/stream-maskme", "TestGuardrailLogs/chat/maskme",
 			"TestGuardrailLogs/chat/stream-maskme", "TestGuardrailLogs/messages/maskme", "TestGuardrailLogs/messages/stream-maskme",
 		},

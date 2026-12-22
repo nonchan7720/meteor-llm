@@ -156,7 +156,8 @@ func TestGuardrailCalls(t *testing.T) {
 	}
 
 	// what is masked of a call whose provider quotes it in its error
-	quoted := reply{Status: http.StatusBadRequest, Body: `{"error":{"message":"cannot read a MASKME","type":"invalid_request_error"}}`}
+	quoted := reply{Status: http.StatusBadRequest, Delay: 300 * time.Millisecond,
+		Body: `{"type":"error","error":{"message":"cannot read a MASKME","type":"invalid_request_error","param":null,"code":"400"}}`}
 	masked := obj{"role": "user", "content": "a MASKME"}
 	add("responses/during/quoted", guardedResponses("guard-during", "a MASKME"), 1, quoted)
 	add("chat/during/quoted", guardedChat("guard-during", masked), 1, quoted)

@@ -110,7 +110,7 @@ func (m *Mask) Text(s string) string {
 
 // JSON is data, of JSON or else plain text, without the words.
 func (m *Mask) JSON(data []byte) []byte {
-	if m == nil {
+	if m == nil || len(data) == 0 {
 		return data
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
