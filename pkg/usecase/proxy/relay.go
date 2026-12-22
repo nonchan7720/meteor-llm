@@ -145,8 +145,9 @@ type hop struct {
 	partial *midstream.Usage
 	// attempt is the number of the attempt that opened the stream
 	attempt int
-	// gone is set once the client went away
-	gone error
+	// gone is set once the client went away; watched once the stream's slot waits for that
+	gone    error
+	watched bool
 	// started is the usage the provider's stream began with (a Messages stream's message_start), and
 	// delivered the output tokens its last message_delta reported
 	started   map[string]any
@@ -338,6 +339,7 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
 		}
+		h.watch(ctx)
 		if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))
 		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
@@ -353,7 +355,17 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 			return
 		}
 	}
-	_ = ctx
+}
+
+// watch gives back the slot of a chat stream's deployment once the client goes away: LiteLLM closes
+// the stream then, while meteor-llm reads it to the end for what it costs. Like LiteLLM's, a stream
+// whose client left before its first chunk holds the slot until that comes.
+func (h *hop) watch(ctx context.Context) {
+	if h.watched || h.ct() != hook.CallTypeCompletion {
+		return
+	}
+	h.watched = true
+	context.AfterFunc(ctx, h.result.FreeSlot)
 }
 
 // startUsage is the usage of a Messages stream's message_start event, nil for another event.

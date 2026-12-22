@@ -587,6 +587,41 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       max_parallel_requests: 1
     model_info:
       id: router-parallel
+  - model_name: router-parallel-chat
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      max_parallel_requests: 1
+    model_info:
+      id: router-parallel-chat
+  - model_name: router-parallel-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      max_parallel_requests: 1
+    model_info:
+      id: router-parallel-claude
+  - model_name: router-parallel-nova
+    litellm_params:
+      model: bedrock/amazon.nova-lite-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      max_parallel_requests: 1
+    model_info:
+      id: router-parallel-nova
+  - model_name: router-parallel-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      max_parallel_requests: 1
+    model_info:
+      id: router-parallel-azure
   - model_name: router-parallel-rpm
     litellm_params:
       model: openai/gpt-upstream

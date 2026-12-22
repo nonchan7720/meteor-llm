@@ -36,7 +36,7 @@ router_settings:
 
 ## 同時実行数
 
-デプロイメントの `max_parallel_requests`、なければ `litellm_params` の `rpm`、なければ `tpm` / 1000 × 6（最低 1）、なければ `router_settings.default_max_parallel_requests` が、このプロセスで同時に処理できる呼び出しの数です（0 は上限なし）。埋まっていれば待たずに 429（`throttling_error`）で、リトライとフォールバックはほかの 429 と同じです。クールダウンはしません。ストリームでない応答は本文を受け取った時点で枠を返し（LiteLLM と同じ）、ストリームは終わるまで枠を使います（LiteLLM は Responses / Messages のストリームでは始まった時点で枠を返します）。
+デプロイメントの `max_parallel_requests`、なければ `litellm_params` の `rpm`、なければ `tpm` / 1000 × 6（最低 1）、なければ `router_settings.default_max_parallel_requests` が、このプロセスで同時に処理できる呼び出しの数です（0 は上限なし）。埋まっていれば待たずに 429（`throttling_error`）で、リトライとフォールバックはほかの 429 と同じです。クールダウンはしません。枠を返すのは LiteLLM と同じく、ストリームでない応答は本文を受け取った時点、Responses / Messages のストリームはプロバイダが応答を始めた時点（ストリームが流れている間は使いません）、Chat Completions のストリームは終わるかクライアントが切断した時点です。
 
 ## リトライ
 

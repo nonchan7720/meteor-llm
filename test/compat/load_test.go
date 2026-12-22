@@ -30,6 +30,8 @@ type loadCase struct {
 type timedRequest struct {
 	at  time.Duration
 	req clientRequest
+	// leaves, when set, is how long after it was sent the client goes away.
+	leaves time.Duration
 }
 
 // outcome is what is compared of each response of a load case: how the router served it.
@@ -67,7 +69,15 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 			time.Sleep(300 * time.Millisecond)
 		}
 		wg.Go(func() {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if r.leaves > 0 {
+				defer time.AfterFunc(r.leaves, cancel).Stop()
+			}
 			resp, err := p.do(ctx, r.req)
+			if r.leaves > 0 {
+				return
+			}
 			if err != nil {
 				t.Errorf("%s request %d: %v", p.name, i, err)
 				return
@@ -175,15 +185,6 @@ func TestRouterLoad(t *testing.T) {
 			replies: slices.Repeat([]reply{slow}, 2),
 		},
 		{
-			// a stream holds its slot until it ends
-			name: "max-parallel/stream",
-			reqs: []timedRequest{
-				{req: responses("router-parallel", `,"num_retries":0,"stream":true`)},
-				{at: 400 * ms, req: responses("router-parallel", `,"num_retries":0`)},
-			},
-			replies: []reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1)), slow},
-		},
-		{
 			// latency-based routing tries each deployment it has not measured (in any order), then
 			// keeps to the fastest
 			name:       "latency/keeps-to-the-fastest",
@@ -228,15 +229,8 @@ func TestRouterLoad(t *testing.T) {
 			sequential: true,
 			sameMinute: true,
 		},
-		{
-			name: "max-parallel/stream-messages",
-			reqs: []timedRequest{
-				{req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-parallel","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true}`}},
-				{at: 400 * ms, req: responses("router-parallel", `,"num_retries":0`)},
-			},
-			replies: []reply{streamReply(strings.Replace(openAIStream, "\n\n", "\n\ncompat:stall 1500ms\n\n", 1)), slow},
-		},
 	}
+	cases = append(cases, slotCases()...)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			type run struct {
@@ -266,4 +260,70 @@ func TestRouterLoad(t *testing.T) {
 func fromModel(model string, r reply, n int) []reply {
 	r.Model = model
 	return slices.Repeat([]reply{r}, n)
+}
+
+// slotCases are calls to a deployment with one max_parallel_requests slot, and what a second call
+// gets while the first is under way: a Responses or Messages stream gives its slot back once the
+// provider answered (whatever its stream does then), a chat stream when it ends or its client goes
+// away; a call not answered yet holds it, even with its client gone.
+func slotCases() []loadCase {
+	const ms = time.Millisecond
+	stalled := func(stream string) reply { return streamReply(brokenStream(stream, 1, "compat:stall 2500ms")) }
+	responses := func(group, extra string) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: `{"model":"` + group + `","input":"hi","num_retries":0` + extra + `}`}
+	}
+	messages := func(group, extra string) clientRequest {
+		return clientRequest{Path: "/v1/messages", Body: `{"model":"` + group + `","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0` + extra + `}`}
+	}
+	chat := func(group, extra string) clientRequest {
+		return clientRequest{Path: "/v1/chat/completions", Body: `{"model":"` + group + `","messages":[{"role":"user","content":"hi"}],"num_retries":0` + extra + `}`}
+	}
+	converseStalled := reply{Status: http.StatusOK, ContentType: converseStreamType, Body: brokenStream(converseStream, 1, "event: stall\ndata: {}")}
+	const stream = `,"stream":true`
+	var out []loadCase
+	for _, c := range []struct {
+		name          string
+		first, second clientRequest
+		stream, plain reply
+		// every also runs the other cases than a stream that stalls
+		every bool
+	}{
+		{"responses", responses("router-parallel", stream), responses("router-parallel", ""), stalled(openAIStream), jsonReply(openAIText), true},
+		{"responses-to-claude", responses("router-parallel-claude", stream), messages("router-parallel-claude", ""), stalled(anthropicStream), jsonReply(anthropicText), false},
+		{"responses-nova", responses("router-parallel-nova", stream), messages("router-parallel-nova", ""), converseStalled, jsonReply(converseText), false},
+		{"messages", messages("router-parallel-claude", stream), messages("router-parallel-claude", ""), stalled(anthropicStream), jsonReply(anthropicText), false},
+		{"messages-to-openai", messages("router-parallel", stream), responses("router-parallel", ""), stalled(openAIStream), jsonReply(openAIText), false},
+		{"messages-nova", messages("router-parallel-nova", stream), messages("router-parallel-nova", ""), converseStalled, jsonReply(converseText), false},
+		{"messages-azure", messages("router-parallel-azure", stream), messages("router-parallel-azure", ""), stalled(azureChatStream), jsonReply(azureChatText), false},
+		{"chat", chat("router-parallel-chat", stream), chat("router-parallel-chat", ""), stalled(openAIChatStream), jsonReply(openAIChatText), true},
+		{"chat-azure", chat("router-parallel-azure", stream), chat("router-parallel-azure", ""), stalled(azureChatStream), jsonReply(azureChatText), false},
+	} {
+		// the second call comes well after the first's stream opened (LiteLLM's first call to
+		// Bedrock takes a while to start)
+		out = append(out, loadCase{
+			name:    "max-parallel/stream/" + c.name,
+			reqs:    []timedRequest{{req: c.first}, {at: 1300 * ms, req: c.second}},
+			replies: []reply{c.stream, c.plain},
+		})
+		if !c.every {
+			continue
+		}
+		unanswered, slow := c.stream, c.plain
+		unanswered.Delay, slow.Delay = 1500*ms, 2000*ms
+		out = append(out, loadCase{
+			name:    "max-parallel/stream-unanswered/" + c.name,
+			reqs:    []timedRequest{{req: c.first}, {at: 700 * ms, req: c.second}},
+			replies: []reply{unanswered, c.plain},
+		}, loadCase{
+			name:    "max-parallel/client-left/" + c.name,
+			reqs:    []timedRequest{{req: c.first, leaves: 700 * ms}, {at: 1300 * ms, req: c.second}},
+			replies: []reply{c.stream, c.plain},
+		}, loadCase{
+			// the third call comes once the first was answered
+			name:    "max-parallel/client-left-unanswered/" + c.name,
+			reqs:    []timedRequest{{req: c.second, leaves: 700 * ms}, {at: 1300 * ms, req: c.second}, {at: 3000 * ms, req: c.second}},
+			replies: []reply{slow, c.plain, c.plain},
+		})
+	}
+	return out
 }

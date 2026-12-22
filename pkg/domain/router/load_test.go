@@ -132,6 +132,38 @@ func TestMaxParallelRequests(t *testing.T) {
 	}
 }
 
+// A call may give its slot back while it goes on, from its attempt or once served: another then gets
+// it, and the end of the first does not give it back again. Least-busy counts the first until its end.
+func TestFreeSlot(t *testing.T) {
+	t.Parallel()
+	r, _ := newRouter(t, []llm.Deployment{limited("g", "a", 1), limited("g", "b", 1)}, leastBusy())
+	first, err := r.Run(context.Background(), router.Call{Group: "g"}, func(ctx context.Context, _ llm.Deployment, _ map[string]any) error {
+		at, _ := router.AttemptingOf(ctx)
+		at.Result.FreeSlot()
+		return nil
+	})
+	if err != nil || first.Deployment.ID != "a" {
+		t.Fatalf("picked %q: %v", first.Deployment.ID, err)
+	}
+	if res := served(t, r, router.Call{Group: "g"}); res.Deployment.ID != "b" {
+		t.Errorf("picked %q, want b: a's call goes on", res.Deployment.ID)
+	}
+	third := served(t, r, router.Call{Group: "g"})
+	if third.Deployment.ID != "a" {
+		t.Fatalf("picked %q, want a: its slot is free", third.Deployment.ID)
+	}
+	first.FreeSlot()
+	first.Done(router.Outcome{})
+	if _, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, (&script{}).attempt); err == nil {
+		t.Error("a slot was given back twice")
+	}
+	third.FreeSlot()
+	third.Done(router.Outcome{})
+	if res := served(t, r, router.Call{Group: "g", NumRetries: new(0)}); res.Deployment.ID != "a" {
+		t.Errorf("picked %q, want a", res.Deployment.ID)
+	}
+}
+
 // A full deployment's 429 is retried as any rate limit: at once, picking again from the group.
 func TestMaxParallelRequestsRetry(t *testing.T) {
 	t.Parallel()

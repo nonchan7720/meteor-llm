@@ -250,6 +250,10 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 		c.plain = resp
 		return nil
 	}
+	if c.in.CallType != hook.CallTypeCompletion {
+		// only a chat stream holds its deployment's slot until it ends (see hop.watch)
+		at.Result.FreeSlot()
+	}
 	h := c.stream.open(resp, at)
 	if err := h.beforeOutput(ctx); err != nil {
 		return err
