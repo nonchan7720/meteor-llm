@@ -320,6 +320,9 @@ type chatRelay struct {
 // AnsweredModel is the model the provider's chunks named.
 func (s *chatRelay) AnsweredModel() string { return s.answered }
 
+// LoggedModel is the model the log of a stream that is not restamped names, "" for one that is.
+func (s *chatRelay) LoggedModel() string { return s.out.chunks.Answered() }
+
 func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 	chunk, ok, err := decodeChunk(data)
 	if err != nil {
