@@ -159,17 +159,224 @@ func (k *kept) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
 	return nil
 }
 
-// events are the logged costs of the failures.
-type events struct {
-	mu    sync.Mutex
-	costs []float64
+// masker is a guardrail that masks "secret", blocks "bad" and cannot check "down".
+type masker struct{ base guardrail.Base }
+
+func (m *masker) Base() *guardrail.Base { return &m.base }
+
+func (m *masker) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	switch in.Texts[0] {
+	case "bad":
+		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: hook.ClassHTTPException, Detail: "no"}
+	case "down":
+		return in, &hook.ServiceError{Service: "m", StatusCode: http.StatusForbidden, Message: "denied"}
+	}
+	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "secret", "***")}}, nil
 }
 
-func (e *events) LogSuccessEvent(context.Context, *callback.LogEvent) error { return nil }
+func (m *masker) ScanImages(_ context.Context, images []string, _ *hook.Request, _ guardrail.InputType) error {
+	if images[0] == "https://example.com/a.png" {
+		return &guardrail.ImageNotScannedError{Detail: "a URL"}
+	}
+	return nil
+}
+
+// The log shows what was checked, or the messages of the request, but never the original of a masked text
+// nor a blocked one.
+func TestLoggedMessages(t *testing.T) {
+	t.Parallel()
+	const image = "data:image/png;base64,eA=="
+	history := []map[string]any{{"role": "user", "content": "my secret"}}
+	for name, c := range map[string]struct {
+		in   applyguardrail.Input
+		want string
+	}{
+		"clean":          {applyguardrail.Input{Text: "hi"}, `[{"content":"hi","role":"user"}]`},
+		"empty":          {applyguardrail.Input{}, `[{"content":"","role":"user"}]`},
+		"masked":         {applyguardrail.Input{Text: "a secret"}, `[{"content":"a ***","role":"user"}]`},
+		"blocked":        {applyguardrail.Input{Text: "bad", Messages: history}, `[{"content":"[blocked by guardrail]","role":"user"}]`},
+		"unchecked":      {applyguardrail.Input{Text: "down"}, `[{"content":"down","role":"user"}]`},
+		"messages":       {applyguardrail.Input{Text: "hi", Messages: history}, `[{"content":"my secret","role":"user"}]`},
+		"masked of many": {applyguardrail.Input{Text: "my secret", Messages: history}, `[{"content":"my ***","role":"user"}]`},
+		// the masked text of a call that then fails, for want of findings
+		"masked, failed": {applyguardrail.Input{Text: "a secret", ResponseFormat: applyguardrail.FormatNative}, `[{"content":"a ***","role":"user"}]`},
+		"image":          {applyguardrail.Input{Images: []string{image}}, `[{"content":[{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}]`},
+		"image, masked": {applyguardrail.Input{Text: "a secret", Images: []string{image}},
+			`[{"content":[{"text":"a ***","type":"text"},{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}]`},
+		"image not checked": {applyguardrail.Input{Images: []string{"https://example.com/a.png"}},
+			`[{"content":[{"image_url":{"url":"https://example.com/a.png"},"type":"image_url"}],"role":"user"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logs := &events{}
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(logs, callback.EventBoth)
+			c.in.GuardrailName = "m"
+			s := applyguardrail.New([]guardrail.Guardrail{&masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			_, _ = s.Apply(t.Context(), c.in)
+			_ = callbacks.Close(t.Context())
+			if got, _ := json.Marshal(logs.messages); string(got) != "["+c.want+"]" {
+				t.Errorf("logged %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// logGuard is a logging_only guardrail that keeps what it is asked, masks "secret" and blocks "bad".
+type logGuard struct {
+	base  guardrail.Base
+	asked []string
+}
+
+func (l *logGuard) Base() *guardrail.Base { return &l.base }
+
+func (l *logGuard) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, t guardrail.InputType) (guardrail.Inputs, error) {
+	l.asked = append(l.asked, string(t)+" "+in.Texts[0])
+	if strings.Contains(in.Texts[0], "bad") {
+		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: hook.ClassHTTPException, Detail: "no"}
+	}
+	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "secret", "***")}}, nil
+}
+
+// The logging_only guardrails check the JSON of what is logged of a call, and what they mask or block is not in
+// the log; the client's answer stays as it is. They do not check a call that was refused.
+func TestLoggingOnly(t *testing.T) {
+	t.Parallel()
+	said := func(text string) []map[string]any { return []map[string]any{{"role": "user", "content": text}} }
+	for name, c := range map[string]struct {
+		in       applyguardrail.Input
+		base     guardrail.Base
+		asked    []string // of the request its messages, of the answer all
+		messages string
+		response string
+		entries  []string
+	}{
+		"clean": {applyguardrail.Input{Text: "山田"}, guardrail.Base{}, []string{`[{"role": "user", "content": "山田"}]`, `{"response": {"response_text": "山田"}}`},
+			`[{"content":"山田","role":"user"}]`, `{"response":{"response_text":"山田"}}`, []string{"m pre_call success", "l logging_only success", "l logging_only success"}},
+		"masked by both": {applyguardrail.Input{Text: "a secret"}, guardrail.Base{}, []string{`[{"role": "user", "content": "a ***"}]`, `{"response": {"response_text": "a ***"}}`},
+			`[{"content":"a ***","role":"user"}]`, `{"response":{"response_text":"a ***"}}`, []string{"m pre_call success", "l logging_only success", "l logging_only success"}},
+		"masked": {applyguardrail.Input{Text: "hi", Messages: said("my secret")}, guardrail.Base{}, []string{`[{"role": "user", "content": "my secret"}]`, `{"response": {"response_text": "hi"}}`},
+			`[{"content":"my ***","role":"user"}]`, `{"response":{"response_text":"hi"}}`, []string{"m pre_call success", "l logging_only success", "l logging_only success"}},
+		"blocked": {applyguardrail.Input{Text: "hi", Messages: said("so bad")}, guardrail.Base{}, []string{`[{"role": "user", "content": "so bad"}]`},
+			`[{"content":"[blocked by guardrail]","role":"user"}]`, `{"response":"[blocked by guardrail]"}`, []string{"m pre_call success", "l logging_only guardrail_intervened"}},
+		"blocked, continued": {applyguardrail.Input{Text: "hi", Messages: said("so bad")}, guardrail.Base{LoggingOnlyContinue: true},
+			[]string{`[{"role": "user", "content": "so bad"}]`, `{"response": {"response_text": "hi"}}`},
+			`[{"content":"[blocked by guardrail]","role":"user"}]`, `{"response":"[blocked by guardrail]"}`,
+			[]string{"m pre_call success", "l logging_only guardrail_intervened", "l logging_only success"}},
+		"input": {applyguardrail.Input{Text: "hi"}, guardrail.Base{LoggingOnlyScope: "input"}, []string{`[{"role": "user", "content": "hi"}]`},
+			`[{"content":"hi","role":"user"}]`, `{"response":{"response_text":"hi"}}`, []string{"m pre_call success", "l logging_only success"}},
+		"output": {applyguardrail.Input{Text: "hi"}, guardrail.Base{LoggingOnlyScope: "output"}, []string{`{"response": {"response_text": "hi"}}`},
+			`[{"content":"hi","role":"user"}]`, `{"response":{"response_text":"hi"}}`, []string{"m pre_call success", "l logging_only success"}},
+		"refused": {applyguardrail.Input{Text: "bad"}, guardrail.Base{}, nil,
+			`[{"content":"[blocked by guardrail]","role":"user"}]`, `{}`, []string{"m pre_call guardrail_intervened"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ev *callback.LogEvent
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(keep(func(e *callback.LogEvent) { ev = e }), callback.EventBoth)
+			c.base.Name, c.base.Mode = "l", guardrail.Mode{guardrail.LoggingOnly}
+			l := &logGuard{base: c.base}
+			c.in.GuardrailName = "m"
+			_, _ = applyguardrail.New([]guardrail.Guardrail{l, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil).Apply(t.Context(), c.in)
+			_ = callbacks.Close(t.Context())
+			for i, want := range c.asked {
+				if strings.HasPrefix(want, "[") {
+					c.asked[i] = `request {"model": null, "messages": ` + want + `, "input": ` + want + `, "tools": null, "litellm_call_id": "` + ev.Request.CallID + `"}`
+				} else {
+					c.asked[i] = "response " + want
+				}
+			}
+			if !slices.Equal(l.asked, c.asked) {
+				t.Errorf("asked %q, want %q", l.asked, c.asked)
+			}
+			messages, _ := json.Marshal(ev.Payload.Messages)
+			response, _ := json.Marshal(ev.Payload.Response)
+			if string(messages) != c.messages || string(response) != c.response {
+				t.Errorf("logged %s and %s, want %s and %s", messages, response, c.messages, c.response)
+			}
+			var entries []string
+			for _, e := range ev.Payload.GuardrailInfo {
+				entries = append(entries, e.GuardrailName+" "+e.GuardrailMode+" "+string(e.GuardrailStatus))
+			}
+			if !slices.Equal(entries, c.entries) {
+				t.Errorf("entries %q, want %q", entries, c.entries)
+			}
+			if (ev.Payload.HiddenParams.ResponseCost == nil) != (ev.Err == nil) {
+				t.Errorf("hidden cost %v of %v", ev.Payload.HiddenParams.ResponseCost, ev.Err)
+			}
+		})
+	}
+}
+
+// Only a mode written as the one event post_call has a text checked as an answer, unless the request says so; the
+// error of a guardrail names its mode as the config writes it.
+func TestModeOfOne(t *testing.T) {
+	t.Parallel()
+	response := "response"
+	for name, c := range map[string]struct {
+		list      bool
+		inputType *string
+		want      string
+	}{
+		"event": {false, nil, "response"}, "list": {true, nil, "request"}, "list, asked": {true, &response, "response"},
+	} {
+		l := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.PostCall}, ModeList: c.list}}
+		s := applyguardrail.New([]guardrail.Guardrail{l}, callback.NewManager(slog.New(slog.DiscardHandler)), nil)
+		if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "l", Text: "hi", InputType: c.inputType}); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{c.want + " hi"}; !slices.Equal(l.asked, want) {
+			t.Errorf("%s: asked %q, want %q", name, l.asked, want)
+		}
+	}
+	for list, want := range map[bool]string{false: `"post_call"`, true: `["post_call"]`} {
+		g := &blocker{guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PostCall}, ModeList: list}}
+		_, err := guardrail.Apply(t.Context(), g, guardrail.Inputs{Texts: []string{"hi"}}, nil, guardrail.InputResponse, guardrail.PostCall)
+		he, ok := errors.AsType[*hook.HTTPError](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		detail, _ := he.Detail.(map[string]any)
+		if got, _ := json.Marshal(detail["guardrail_mode"]); string(got) != want {
+			t.Errorf("mode %s, want %s", got, want)
+		}
+	}
+}
+
+// blocker blocks everything.
+type blocker struct{ base guardrail.Base }
+
+func (b *blocker) Base() *guardrail.Base { return &b.base }
+
+func (b *blocker) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "no"}}
+}
+
+// keep is a callback that gets every event.
+type keep func(*callback.LogEvent)
+
+func (k keep) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error { k(ev); return nil }
+func (k keep) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error { k(ev); return nil }
+
+// events are the logged messages, and the costs of the failures.
+type events struct {
+	mu       sync.Mutex
+	costs    []float64
+	messages []any
+}
+
+func (e *events) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.messages = append(e.messages, ev.Payload.Messages)
+	return nil
+}
 
 func (e *events) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.costs = append(e.costs, ev.Payload.ResponseCost)
+	e.messages = append(e.messages, ev.Payload.Messages)
 	return nil
 }

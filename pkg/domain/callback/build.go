@@ -193,7 +193,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
 			RoutingDecision:        req.RoutingDecision,
 		},
-		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
+		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), ResponseCost: new(float64), LiteLLMOverheadTimeMs: new(float64)},
 	}
 	if in.Provider != "" {
 		// a call no deployment was picked for has no model of LiteLLM's
@@ -239,10 +239,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	p.StatusFields = StatusFields{LLMAPIStatus: StatusSuccess, GuardrailStatus: AggregateGuardrailStatus(req.GuardrailInformation)}
 
 	if in.Response != nil {
-		p.Response = in.Response
-		if req.CallType == hook.CallTypeCompletion {
-			p.Response = chatLoggedResponse(in.Response)
-		}
+		p.Response = LoggedResponse(req.CallType, in.Response)
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
 			if req.CallType == hook.CallTypeAnthropicMessages {
@@ -451,8 +448,16 @@ func tags(m map[string]any) []string {
 	return out
 }
 
-// LoggedMessages is the conversation of the request as it is logged, without long base64.
+// LoggedMessages is the conversation of the request as the payload has it, without its base64 data.
 func LoggedMessages(req *hook.Request) any { return shortened(messages(req)) }
+
+// LoggedResponse is the answer resp of a call as the payload has it.
+func LoggedResponse(callType hook.CallType, resp map[string]any) any {
+	if callType == hook.CallTypeCompletion {
+		return chatLoggedResponse(resp)
+	}
+	return resp
+}
 
 // messages is the conversation of the request as LiteLLM logs it: Anthropic's messages after the
 // system prompt, or the Responses API's input (a string input is one user message).

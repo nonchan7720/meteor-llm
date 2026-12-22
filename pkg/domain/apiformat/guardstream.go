@@ -32,11 +32,14 @@ type Stream struct {
 //
 //   - Chat Completions: the answer is sent as one chunk, masked; what a chunk cannot say of it (a
 //     refusal, which is not checked) is left out.
-//   - Messages: the text blocks are checked as one text. A mask is applied only with
-//     mask_response_content, by sending the answer again as a stream; a block is then an error event
-//     of a stream that is otherwise a success.
-//   - Responses: the texts of the final event are masked; those of the events before it only with
-//     mask_response_content.
+//   - Messages: the text blocks are checked as one text, and a mask is applied by sending the answer again
+//     as a stream. With mask_response_content a block is an error event of a stream that is otherwise a success.
+//   - Responses: the texts of the final event are masked, and those of the events before it.
+//
+// What no guardrail reads of a masked answer is masked too (see unreadMask).
+//
+// LiteLLM masks a Messages stream, and the events of a Responses stream before its last, only with
+// mask_response_content: without it the client gets what the guardrail masked.
 func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
 	switch req.CallType {
 	case hook.CallTypeCompletion:
@@ -67,6 +70,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
 		return err
 	}
+	unreadOf(req, maskToolArguments).in(s.Response)
 	s.Events = chatAsChunk(s.Response)
 	return nil
 }
@@ -150,7 +154,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		req.AddAppliedGuardrail(g.Base().Name)
 		guardrail.Refuse(req, g, guardrail.PostCall, guardrail.InputResponse,
 			guardrail.Inputs{Texts: Texts(anthropicResponseSlots(s.Response))}, nil)
-		s.Events = []sse.Event{guardrailErrorEvent(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")}
+		s.Events = []sse.Event{unassembled(g)}
 		return nil
 	}
 	var texts []string
@@ -160,29 +164,44 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 			texts = append(texts, text)
 		}
 	}
-	var masked *string
-	var slots []Slot
-	if !masks {
-		// LiteLLM's own check of a stream it masks reads the text alone
-		slots = anthropicStreamSlots(s.Response)
+	var changed bool
+	slots := anthropicStreamSlots(s.Response)
+	for i, slot := range slots {
+		slots[i].Set = func(v string) { changed = true; slot.Set(v) }
 	}
-	if text := strings.Join(texts, ""); text != "" {
-		slots = append(slots, Slot{Text: text, Set: func(v string) { masked = &v }})
+	var text *string
+	if joined := strings.Join(texts, ""); joined != "" {
+		slots = append(slots, Slot{Text: joined, Set: func(v string) { changed, text = true, &v }})
 	}
 	err := guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, !masks && len(asList(s.Response["content"])) > 0)
-	if !masks {
-		return err
-	}
-	if block, ok := errors.AsType[*hook.HTTPError](err); ok {
+	if block, ok := errors.AsType[*hook.HTTPError](err); ok && masks {
 		message, _ := block.MessageAndFields()
 		s.Events = []sse.Event{guardrailErrorEvent(message)}
 		return nil
 	}
-	if err == nil && masked != nil {
-		s.Response = maskedMessage(s.Response, *masked)
-		s.Events = messageAsStream(s.Response)
+	if err != nil || !changed {
+		return err
 	}
-	return err
+	if text != nil {
+		s.Response = maskedMessage(s.Response, *text)
+	}
+	if i := s.lastOf("error"); i >= 0 {
+		// it failed after what was masked, which no other event may tell
+		s.Events = []sse.Event{s.Events[i]}
+		return nil
+	}
+	if !masks && s.lastOf("message_stop") < 0 {
+		s.Events = []sse.Event{unassembled(g)}
+		return nil
+	}
+	unreadOf(req, maskToolArguments).in(s.Response)
+	s.Events = messageAsStream(s.Response)
+	return nil
+}
+
+// unassembled refuses a Messages stream that failed before its answer was whole.
+func unassembled(g guardrail.Guardrail) sse.Event {
+	return guardrailErrorEvent(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")
 }
 
 // guardrailErrorEvent is how LiteLLM refuses a Messages stream whose headers are out
@@ -192,23 +211,19 @@ func guardrailErrorEvent(message string) sse.Event {
 }
 
 // wholeMessage is whether the events carry a message that did not fail.
-func (s *Stream) wholeMessage() bool {
-	started := false
-	for _, ev := range s.Events {
+func (s *Stream) wholeMessage() bool { return s.lastOf("message_start") >= 0 && s.lastOf("error") < 0 }
+
+// lastOf is the index of the last event of the type typ, -1 without any.
+func (s *Stream) lastOf(typ string) int {
+	for i, ev := range slices.Backward(s.Events) {
 		var data struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal([]byte(ev.Data), &data) != nil {
-			continue
-		}
-		switch data.Type {
-		case "message_start":
-			started = true
-		case "error":
-			return false
+		if json.Unmarshal([]byte(ev.Data), &data) == nil && data.Type == typ {
+			return i
 		}
 	}
-	return started
+	return -1
 }
 
 // maskedMessage is msg with text as its text, in the order LiteLLM rebuilds a message from the chat
@@ -331,10 +346,7 @@ func parseResponsesStream(events []sse.Event) *responsesStream {
 
 func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
 	rs := parseResponsesStream(s.Events)
-	var to deliver
-	if g.Base().MaskResponseContent {
-		to = rs.deliver
-	}
+	to := deliver(rs.deliver)
 	streamed := rs.streamed(rs.last, len(rs.events))
 	envelope := map[string]any{}
 	if rs.final >= 0 {
@@ -346,7 +358,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		answer = responsesResponseSlots(streamed, to)
 	}
 	if s.Earlier != "" {
-		answer = rs.withEarlier(answer, s.Earlier, to != nil)
+		answer = rs.withEarlier(answer, s.Earlier)
 	}
 	// what streamed without coming back in the final response
 	var outside []Slot
@@ -356,7 +368,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		}
 	}
 	for _, slot := range reasoningSlots(rs.streamed(0, rs.last), nil) {
-		outside = append(outside, Slot{Text: slot.Text, Set: func(string) { rs.dropped = to != nil }})
+		outside = append(outside, Slot{Text: slot.Text, Set: func(string) { rs.dropped = true }})
 	}
 
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
@@ -364,8 +376,9 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			return err
 		}
 	}
+	rs.maskUnread(unreadOf(req, maskToolArguments), streamed)
 	switch {
-	case rs.final < 0 && to != nil && streamed != nil:
+	case rs.final < 0 && streamed != nil:
 		s.Response = streamed
 	case rs.final >= 0 && rs.changed[rs.final]:
 		s.Response = plain(envelope)
@@ -401,7 +414,7 @@ func (rs *responsesStream) streamed(from, to int) map[string]any {
 // withEarlier puts the text of the streams a fallback continued ahead of the first text of slots, so
 // a text that runs over the seam is checked as one. When it is masked the client gets it in the
 // stream that answered, and nothing of the earlier ones.
-func (rs *responsesStream) withEarlier(slots []Slot, earlier string, masks bool) []Slot {
+func (rs *responsesStream) withEarlier(slots []Slot, earlier string) []Slot {
 	for i, slot := range slots {
 		if slot.at.kind != placeAnswer {
 			continue
@@ -409,11 +422,11 @@ func (rs *responsesStream) withEarlier(slots []Slot, earlier string, masks bool)
 		slots[i].Text = earlier + slot.Text
 		slots[i].Set = func(v string) {
 			slot.Set(v)
-			rs.dropped = masks
+			rs.dropped = true
 		}
 		return slots
 	}
-	return append([]Slot{{Text: earlier, Set: func(string) { rs.dropped = masks }}}, slots...)
+	return append([]Slot{{Text: earlier, Set: func(string) { rs.dropped = true }}}, slots...)
 }
 
 // finalChanges are slots of the final event, which changes when one is set.
