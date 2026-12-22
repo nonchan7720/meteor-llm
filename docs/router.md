@@ -53,6 +53,7 @@ router_settings:
 ## 応答ヘッダとデプロイメント ID
 
 - 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
+- すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
 - `model_info.id` のないデプロイメントの ID は、LiteLLM と同じハッシュ（`model_name` と `litellm_params` のすべてのキーと値を書いた順につないだ SHA-256）です。同じ設定の LiteLLM と同じ ID になり、パラメータを変えると変わります。パラメータまで同じデプロイメントは ID も同じで、クールダウンや回数の状態を共有します。
 
 ## Redis での状態の共有

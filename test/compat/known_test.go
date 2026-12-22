@@ -117,11 +117,10 @@ var known = []knownDiff{
 	},
 	{
 		reason: "response headers: the deployment id of a reply that names none, model group/name/api base, " +
-			"timeout, security headers, stream cache headers, and which provider headers are passed",
+			"timeout, stream cache headers, and which provider headers are passed",
 		paths: []string{
 			"$.header.x-litellm-model-id", "$.header.x-litellm-model-group", "$.header.x-litellm-model-name",
 			"$.header.x-litellm-model-api-base", "$.header.x-litellm-timeout",
-			"$.header.content-security-policy", "$.header.x-content-type-options", "$.header.x-frame-options",
 			"$.header.cache-control", "$.header.x-accel-buffering", "$.header.llm_provider-*",
 		},
 	},
