@@ -635,3 +635,6 @@ func pyJSONString(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// PythonInt is Python's int(s) of a str (pyParseInt), for what LiteLLM reads with it.
+func PythonInt(s string) (*big.Int, bool) { return pyParseInt(s) }
