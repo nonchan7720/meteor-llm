@@ -646,6 +646,11 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       id: router-pin-b
+  - model_name: router-previous
+    litellm_params:
+      model: openai/gpt-previous
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
   - model_name: router-weight
     litellm_params:
       model: openai/gpt-light

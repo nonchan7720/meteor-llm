@@ -166,6 +166,24 @@ func (e *ServiceError) ProviderCode() string {
 	return code
 }
 
+// ProviderParam is the request field the provider's error is about: Param, else the param of its error
+// body ({"error": {"param": ...}}); empty if it names none.
+func (e *ServiceError) ProviderParam() string {
+	if e.Param != "" || len(e.Body) == 0 {
+		return e.Param
+	}
+	var body struct {
+		Error struct {
+			Param any `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Body, &body) != nil {
+		return ""
+	}
+	param, _ := body.Error.Param.(string)
+	return param
+}
+
 // ProxyError is an error the proxy raises with its own error type and param (LiteLLM's
 // ProxyException); the client receives StatusCode.
 type ProxyError struct {

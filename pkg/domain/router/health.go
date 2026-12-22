@@ -17,9 +17,10 @@ func (r *Router) succeeded(ctx context.Context, d llm.Deployment) {
 }
 
 // failed counts a call the deployment failed, and cools it down when LiteLLM's rule says so. call
-// is the request's cooldown_time, if it set one.
+// is the request's cooldown_time, if it set one. A failure that is not the deployment's own does not
+// count (LiteLLM's is_failure_outside_selected_deployment).
 func (r *Router) failed(ctx context.Context, d llm.Deployment, f Failure, message string, call *time.Duration) {
-	if f.unsent || f.final {
+	if f.unsent || f.final || f.outside {
 		return
 	}
 	now := r.now()
