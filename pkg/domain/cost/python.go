@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -489,25 +490,12 @@ func pyStrip(s string) string { return strings.TrimFunc(s, pyIsSpace) }
 // any character str.isspace() is true of past ASCII), a sign and decimal digits (of any script),
 // which single underscores may separate, at most maxIntDigits of them.
 func pyParseInt(s string) (*big.Int, bool) {
-	// _PyUnicode_TransformDecimalAndSpaceToASCII: past ASCII, whitespace is a space and a decimal
-	// digit its ASCII digit; anything else ends the text, as an invalid character
-	var ascii []byte
-	for _, r := range s {
-		switch {
-		case r < 127:
-			ascii = append(ascii, byte(r))
-		case pyIsSpace(r):
-			ascii = append(ascii, ' ')
-		default:
-			d, ok := decimalValue(r)
-			if !ok {
-				return nil, false
-			}
-			ascii = append(ascii, byte('0'+d))
-		}
+	ascii, ok := pyDecimalToASCII(s)
+	if !ok {
+		return nil, false
 	}
 	// PyLong_FromString(ascii, base 10)
-	t := strings.TrimLeft(string(ascii), " \t\n\v\f\r")
+	t := strings.TrimLeft(ascii, " \t\n\v\f\r")
 	sign := ""
 	if t != "" && (t[0] == '+' || t[0] == '-') {
 		if t[0] == '-' {
@@ -638,3 +626,70 @@ func pyJSONString(s string) string {
 
 // PythonInt is Python's int(s) of a str (pyParseInt), for what LiteLLM reads with it.
 func PythonInt(s string) (*big.Int, bool) { return pyParseInt(s) }
+
+// pyDecimalToASCII is _PyUnicode_TransformDecimalAndSpaceToASCII: past ASCII, whitespace is a space
+// and a decimal digit its ASCII digit; anything else makes the text invalid.
+func pyDecimalToASCII(s string) (string, bool) {
+	ascii := make([]byte, 0, len(s))
+	for _, r := range s {
+		switch {
+		case r < 127:
+			ascii = append(ascii, byte(r))
+		case pyIsSpace(r):
+			ascii = append(ascii, ' ')
+		default:
+			d, ok := decimalValue(r)
+			if !ok {
+				return "", false
+			}
+			ascii = append(ascii, byte('0'+d))
+		}
+	}
+	return string(ascii), true
+}
+
+var pyFloatSyntax = regexp.MustCompile(`\A[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z`)
+
+// PythonFloat is Python's float(s) of a str: surrounding whitespace, a sign and a decimal number (of
+// any script's digits, which single underscores may separate) with an exponent, or inf, infinity or
+// nan in any case. A number past a float's range is an infinity.
+func PythonFloat(s string) (float64, bool) {
+	ascii, ok := pyDecimalToASCII(s)
+	if !ok {
+		return 0, false
+	}
+	t := strings.Trim(ascii, " \t\n\v\f\r")
+	if strings.Contains(t, "_") {
+		// _Py_string_to_number_with_underscores: an underscore only between two digits
+		for i := 0; i < len(t); i++ {
+			if t[i] == '_' && (i == 0 || i == len(t)-1 || !isASCIIDigit(rune(t[i-1])) || !isASCIIDigit(rune(t[i+1]))) {
+				return 0, false
+			}
+		}
+		t = strings.ReplaceAll(t, "_", "")
+	}
+	body := strings.TrimLeft(t, "+-")
+	if len(t)-len(body) > 1 {
+		return 0, false
+	}
+	switch strings.ToLower(body) {
+	case "nan":
+		return math.NaN(), true
+	case "inf", "infinity":
+		if strings.HasPrefix(t, "-") {
+			return math.Inf(-1), true
+		}
+		return math.Inf(1), true
+	}
+	if !pyFloatSyntax.MatchString(t) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(t, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0, false
+	}
+	return f, true
+}
+
+// PythonStrip is str.strip(): s without the whitespace around it.
+func PythonStrip(s string) string { return pyStrip(s) }

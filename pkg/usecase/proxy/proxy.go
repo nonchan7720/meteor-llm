@@ -69,6 +69,10 @@ type Proxy struct {
 	cache *responseCache
 	// catalog is the model cost map as /v1/models reads it, with the deployments registered
 	catalog func() *cost.Catalog
+	// modelInfoClient asks the providers' servers the catalog asks, as modelInfoServers say (nil
+	// for none)
+	modelInfoClient  cost.ServerClient
+	modelInfoServers *cost.ServerSettings
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -80,6 +84,13 @@ type Option func(*Proxy)
 // WithRouter serves the calls with r (the router of the same deployments) instead of a router with
 // LiteLLM's default settings.
 func WithRouter(r *router.Router) Option { return func(s *Proxy) { s.router = r } }
+
+// WithModelInfoServers lists the models of ollama and lemonade by what their servers say of them, as
+// LiteLLM's get_model_info asks them, through client as settings say. Without it no server is
+// reached: each lookup fails as one of a server that is down does.
+func WithModelInfoServers(client cost.ServerClient, settings cost.ServerSettings) Option {
+	return func(s *Proxy) { s.modelInfoClient, s.modelInfoServers = client, &settings }
+}
 
 // WithTokenCounter estimates the input tokens of a request, for the tpm limits of latency- and
 // usage-based routing, with c. Without it a request counts no input tokens.
@@ -93,7 +104,13 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 	for _, o := range opts {
 		o(s)
 	}
-	s.catalog = sync.OnceValue(func() *cost.Catalog { return cost.DefaultCatalog().Register(costDeployments(deployments.All())) })
+	s.catalog = sync.OnceValue(func() *cost.Catalog {
+		c := cost.DefaultCatalog().Register(costDeployments(deployments.All()))
+		if s.modelInfoServers != nil {
+			c = c.WithServers(s.modelInfoClient, *s.modelInfoServers)
+		}
+		return c
+	})
 	if s.router == nil {
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
