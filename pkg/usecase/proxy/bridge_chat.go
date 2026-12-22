@@ -121,9 +121,9 @@ func (a chatCompletions) bridge() *bridge {
 		// name is the user's own), and logs the api_base its client was given
 		answeredModel: func(resp map[string]any) string { m, _ := resp["model"].(string); return m },
 		logsAPIBase:   true,
-		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, error) {
+		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, map[string]any, error) {
 			req, _, _, err := call(body, ro)
-			return req, err
+			return req, nil, err
 		},
 		response: func(resp, req map[string]any, _, _ string) (map[string]any, error) {
 			_, jsonMode, _, err := call(req, answeredRequest)
@@ -151,12 +151,13 @@ func (a chatCompletions) bridge() *bridge {
 var chatConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
+	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
 		messages, optional, err := converseChatCall(body, upstream, opts)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return converse.Request(converseModel(upstream), messages, optional, opts)
+		req, err := converse.Request(converseModel(upstream), messages, optional, opts)
+		return req, nil, err
 	},
 	response: func(resp, req map[string]any, _, upstream string) (map[string]any, error) {
 		messages, optional, err := converseChatCall(req, upstream, answeredRequest)

@@ -23,35 +23,29 @@ import (
 var responsesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
-		messages, optional, err := converseCall(body, upstream, opts)
-		if err != nil {
-			return nil, err
-		}
-		return converse.Request(converseModel(upstream), messages, optional, opts)
+	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+		call, err := newConverseCall(body, upstream, opts)
+		return call.request(upstream, opts, err)
 	},
 	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		messages, optional, err := converseCall(req, upstream, answeredRequest)
+		call, err := newConverseCall(req, upstream, answeredRequest)
 		if err != nil {
 			return nil, err
 		}
-		chat, err := converse.Response(converseModel(upstream), resp, messages, optional)
+		chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
 		if err != nil {
 			return nil, err
 		}
 		return responsesbridge.FromChatResponse(chat, req, model), nil
 	},
 	chat: func(body map[string]any, upstream string) []any {
-		messages, _, _ := converseCall(body, upstream, answeredRequest)
-		return messages
+		call, _ := newConverseCall(body, upstream, answeredRequest)
+		return call.messages
 	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		_, optional, err := converseCall(req, upstream, answeredRequest)
-		if err != nil {
-			optional = map[string]any{}
-		}
+		call, _ := newConverseCall(req, upstream, answeredRequest)
 		return &converseResponsesStream{
-			chunks: converse.NewStream(converseModel(upstream), optional),
+			chunks: converse.NewStream(converseModel(upstream), call.optional),
 			out:    responsesbridge.NewChatStream(req, model),
 		}
 	},
@@ -63,19 +57,40 @@ func converseModel(upstream string) string {
 	return strings.TrimPrefix(upstream, "converse/")
 }
 
-// converseCall is the chat pivot of a Responses request and the Converse optional params of its
-// parameters.
-func converseCall(body map[string]any, upstream string, opts translate.RequestOptions) ([]any, map[string]any, error) {
-	model := converseModel(upstream)
-	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", model)
+// converseCall is the Chat Completions call LiteLLM makes of a request on its way to Converse: its messages
+// and parameters, and those parameters as Converse's optional params. It is the zero value if the request
+// cannot be translated.
+type converseCall struct {
+	messages       []any
+	chat, optional map[string]any
+}
+
+// request is the call as Converse takes it, with the parameters it is logged with; err is the error the call
+// was refused with.
+func (c converseCall) request(upstream string, opts translate.RequestOptions, err error) (body, chat map[string]any, _ error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	optional, err := converseOptional(model, chat, opts)
+	body, err = converse.Request(converseModel(upstream), c.messages, c.optional, opts)
+	return body, c.chat, err
+}
+
+// newConverseCall is the call of a Responses request.
+func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
+	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream))
 	if err != nil {
-		return nil, nil, err
+		return converseCall{}, err
 	}
-	return messages, optional, nil
+	return mappedConverseCall(messages, chat, upstream, opts)
+}
+
+func mappedConverseCall(messages []any, chat map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
+	asked := maps.Clone(chat) // the mapping takes out what it drops
+	optional, err := converseOptional(converseModel(upstream), chat, opts)
+	if err != nil {
+		return converseCall{}, err
+	}
+	return converseCall{messages: messages, chat: asked, optional: optional}, nil
 }
 
 // converseOptional is get_optional_params for a Chat Completions call on a Converse model: the

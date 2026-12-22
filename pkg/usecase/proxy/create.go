@@ -66,8 +66,8 @@ type call struct {
 	endpoint string
 	// sent is what the gateway made of the request last sent, where it translates it itself
 	sent *llm.Sent
-	// mapped is a call of its deployment's own API as LiteLLM logs it once its parameters are those the
-	// deployment takes: a Responses call, or a Messages call some were left out of; nil for any other
+	// mapped is a call as LiteLLM logs it once it mapped its parameters for the deployment (see logsParams);
+	// nil if it logs the client's, less what the gateway changes
 	mapped map[string]any
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
@@ -702,10 +702,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 					return nil, err
 				}
 				if len(dropped) > 0 {
-					c.mapped = maps.Clone(c.req.Body)
+					logged := maps.Clone(c.req.Body)
 					for _, k := range dropped {
-						delete(c.mapped, k)
+						delete(logged, k)
 					}
+					c.logsParams(logged)
 				}
 			}
 		}
@@ -716,7 +717,17 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	body["model"] = model
 	if c.bridge != nil {
-		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
+		translated, chat, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
+		if chat != nil {
+			// the bridges ask the chat call for a stream with its usage; the Responses API's says so too when
+			// the client asks for none
+			if c.req.Stream {
+				chat["stream"], chat["stream_options"] = true, map[string]any{"include_usage": true}
+			} else if c.in.CallType == hook.CallTypeResponses && c.req.Body["stream"] == false {
+				chat["stream"] = false
+			}
+			c.logsParams(chatparams.Logged(string(c.deployment.Provider), chat))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -736,11 +747,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			return nil, err
 		}
 		body = mapped
-		if native {
-			// LiteLLM logs the client's input, with the parameters as they are mapped
-			c.mapped = maps.Clone(body)
-			c.mapped["input"] = c.req.Body["input"]
+		if !native && c.deployment.Provider == llm.ProviderAzure {
+			// LiteLLM reaches it through a chat call, which asks for no encrypted reasoning
+			delete(body, "include")
 		}
+		c.logsParams(body)
 		if c.deployment.Provider == llm.ProviderAzure {
 			body = azureresponses.Request(body, c.dropsParams())
 		}
@@ -749,6 +760,15 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		maps.Copy(body, extra)
 	}
 	return json.Marshal(body)
+}
+
+// logsParams makes params, the request's parameters as LiteLLM maps them for the provider, what the call is
+// logged with, beside the messages (or input) LiteLLM was called with: the client's, not the translated ones.
+// The system prompt of a translated Messages call is in neither.
+func (c *call) logsParams(params map[string]any) {
+	c.mapped = maps.Clone(params)
+	delete(c.mapped, "input")
+	c.sent = &llm.Sent{Request: c.mapped}
 }
 
 type upstreamResult struct {
@@ -1258,7 +1278,7 @@ func (c *call) log(ctx context.Context, err error) {
 	for k := range p.ModelParameters {
 		if v, ok := c.continued[k]; ok && in.Sent == nil {
 			// a continuation lowers the output limits
-			p.ModelParameters[k] = callback.LoggedValue(k, v)
+			p.ModelParameters[k] = callback.LoggedValue(v)
 		}
 	}
 	c.emit(ctx, in, p)
@@ -1312,9 +1332,6 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	if loggedParam := c.loggedParam(); loggedParam != nil {
 		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
 	}
-	if c.in.CallType == hook.CallTypeAnthropicMessages && c.bridge != nil && hook.RefusalOf(in.Err) == hook.RefusedLate {
-		c.logTranslatedMessages(p)
-	}
 	if in.Err != nil {
 		p.Stream = false
 	} else if c.served && c.reachedResponses() {
@@ -1323,22 +1340,6 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 		p.CacheHit = nil
 	}
 	return p
-}
-
-// logTranslatedMessages makes the parameters p logs of a Messages call served by another API those of
-// the call LiteLLM makes of it: the Responses API's of the request it translated, or a Chat Completions
-// call's, which has a stream only when it streams, and is then asked for its usage. The fields such a
-// call names otherwise (stop, tools, ...) are logged as the client sent them (see known in test/compat).
-func (c *call) logTranslatedMessages(p *callback.StandardLoggingPayload) {
-	if c.deployment.API(c.in.CallType) == llm.ProviderOpenAI && c.translated != nil {
-		p.ModelParameters = callback.LoggedParameters(c.translated)
-		return
-	}
-	if !c.req.Stream {
-		delete(p.ModelParameters, "stream")
-		return
-	}
-	p.ModelParameters["stream_options"] = callback.ChatStreamOptions(nil)
 }
 
 // reachedResponses is whether the call is served by its deployment's Responses API, translated or not.
@@ -1456,6 +1457,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 	return callback.PayloadInput{
 		Request:             c.req,
 		Sent:                c.sentRequest(),
+		Translated:          c.bridge != nil && c.in.CallType != hook.CallTypeCompletion,
 		Err:                 err,
 		StartTime:           c.req.StartTime,
 		EndTime:             time.Now(),
@@ -1488,12 +1490,11 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	c.s.callbacks.LogSuccess(ctx, ev)
 }
 
-// sentRequest is the request to log in place of the client's, when the gateway translated it or its
-// parameters were mapped: LiteLLM logs
-// the messages and system prompt it sent a provider of the call's own API, and the parameters it did not
-// drop. A call translated into another API is logged as the client sent it.
+// sentRequest is the request to log in place of the client's, when the gateway or a bridge translated it
+// or its parameters were mapped: LiteLLM logs the messages and system prompt it sent a provider of the
+// call's own API, and the parameters it did not drop.
 func (c *call) sentRequest() map[string]any {
-	if c.sent == nil || c.bridge != nil {
+	if c.sent == nil {
 		return nil
 	}
 	return c.sent.Request
