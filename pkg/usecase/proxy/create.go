@@ -132,8 +132,10 @@ type call struct {
 	// that LiteLLM's router goes on from without giving them back (see reroute)
 	limits     map[string]any
 	recovering bool
-	// group is the model group the last attempt is logged in (see router.Result)
+	// group is the model group the last attempt is logged in (see router.Result); asked is the last
+	// deployment of the model group asked for that was tried, as opposed to its fallbacks'
 	group string
+	asked *llm.Deployment
 	// hopParams are the parameters the fallback of the last attempt sets over the request's
 	hopParams map[string]any
 }
@@ -269,6 +271,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	c.stream.try(at)
 	defer func() { c.recovering = c.recovering || c.recovers(err) }()
 	c.group, c.hopParams = at.Result.Group, params
+	if at.Result.Fallbacks == 0 {
+		c.asked = &d
+	}
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err

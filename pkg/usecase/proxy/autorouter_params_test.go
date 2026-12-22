@@ -2,12 +2,14 @@ package proxy_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
@@ -63,5 +65,154 @@ func TestFallbackParamsLoggedWithoutCredentials(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// pinnedEnv is a proxy whose auto router smart, without a classifier, routes to big with an output
+// limit of 4096, a temperature and a reasoning effort. big falls back as fallbacks say; next is a
+// router too, which routes to med with a top_p.
+func pinnedEnv(t *testing.T, up http.Handler, fallbacks []any) *env {
+	t.Helper()
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	routed := func(name, group string, params, settings map[string]any) llm.Deployment {
+		tier := []any{map[string]any{"model_name": group, "litellm_params": params}}
+		raw := map[string]any{"context_compaction": false,
+			"tiers": map[string]any{"SIMPLE": tier, "MEDIUM": tier, "COMPLEX": tier, "REASONING": tier}}
+		maps.Copy(raw, settings)
+		return llm.Deployment{ModelName: name, ID: name + "-dep", Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
+			ComplexityRouter: &llm.ComplexityRouter{Config: raw}}
+	}
+	ds := append([]llm.Deployment{
+		routed("smart", "big", map[string]any{"temperature": 0.3, "reasoning_effort": "low"}, nil),
+		routed("next", "med", map[string]any{"top_p": 0.5}, map[string]any{"max_tokens_from_tier_model": false}),
+	}, tierGroups()...)
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	list, err := router.ParseFallbacks(fallbacks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Fallbacks = list
+	return systemOneEnv(t, srv, settings, ds...)
+}
+
+// downThen fails the tier's group and answers for the others.
+func downThen(contentType, body string) *byModel {
+	return &byModel{answers: map[string]modelAnswer{
+		"gpt-big":   {status: http.StatusInternalServerError, body: `{"error":{"message":"down"}}`},
+		"gpt-small": {contentType: contentType, body: body},
+		"gpt-med":   {contentType: contentType, body: body},
+	}}
+}
+
+// sent is the body of the nth request, less its messages.
+func sent(up *byModel, n int) string {
+	up.mu.Lock()
+	defer up.mu.Unlock()
+	body := maps.Clone(up.bodies[n])
+	for _, k := range []string{"messages", "input"} {
+		delete(body, k)
+	}
+	b, _ := json.Marshal(body)
+	return string(b)
+}
+
+// A fallback of a routed call gets the client's own output limits back, as whole numbers, and none
+// when it set none; the rest of what the tier pinned or removed stays.
+func TestFallbackGetsTheClientsLimits(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, fields, tier, fallback string }{
+		{"one", `"max_tokens":20`,
+			`{"max_tokens":4096,"model":"gpt-big","reasoning_effort":"low","temperature":0.3}`,
+			`{"max_tokens":20,"model":"gpt-small","reasoning_effort":"low","temperature":0.3}`},
+		{"several", `"max_tokens":20,"max_completion_tokens":30.9,"temperature":0.9`,
+			`{"max_tokens":4096,"model":"gpt-big","reasoning_effort":"low","temperature":0.3}`,
+			`{"max_completion_tokens":30,"max_tokens":20,"model":"gpt-small","reasoning_effort":"low","temperature":0.3}`},
+		{"none", `"thinking":{"type":"enabled","budget_tokens":2000},"output_config":{"effort":"high"},"reasoning_effort":"high"`,
+			`{"max_tokens":4096,"model":"gpt-big","reasoning_effort":"low","temperature":0.3}`,
+			`{"model":"gpt-small","reasoning_effort":"low","temperature":0.3}`},
+		{"no-limit", `"max_tokens":null,"max_completion_tokens":"-1"`,
+			`{"max_tokens":4096,"model":"gpt-big","reasoning_effort":"low","temperature":0.3}`,
+			`{"model":"gpt-small","reasoning_effort":"low","temperature":0.3}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			up := downThen("", chatAnswer)
+			e := pinnedEnv(t, up, []any{map[string]any{"big": []any{"small"}}})
+			if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}],`+tt.fields+`}`); err != nil {
+				t.Fatal(err)
+			}
+			if got := sent(up, 0); got != tt.tier {
+				t.Errorf("the tier got %s", got)
+			}
+			if got := sent(up, 1); got != tt.fallback {
+				t.Errorf("the fallback got %s", got)
+			}
+			e.flush(t)
+			for i, p := range []map[string]any{e.rec.failures[0].Payload.ModelParameters, e.rec.successes[0].Payload.ModelParameters} {
+				b, _ := json.Marshal(p["max_tokens"])
+				if want := `"max_tokens":` + string(b); p["max_tokens"] != nil && !strings.Contains(sent(up, i), want) {
+					t.Errorf("attempt %d logged %s", i, want)
+				}
+			}
+		})
+	}
+}
+
+// A fallback after a stream that failed once it was opened keeps the tier's limit, as LiteLLM's: its
+// pre-routing hook does not run again. A Chat Completions stream that failed before its first event
+// is an attempt that failed.
+func TestFallbackOfAFailedStreamKeepsTheTiersLimit(t *testing.T) {
+	t.Parallel()
+	const failed = "data: {\"error\":{\"message\":\"boom\",\"type\":\"server_error\",\"code\":500}}\n\n"
+	const first = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-big\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n"
+	const whole = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-small\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	for name, tt := range map[string]struct{ stream, limit string }{
+		"before-its-first-event": {failed, `"max_tokens":20,`},
+		"after-its-first-event":  {first + failed, `"max_tokens":4096,`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			up := downThen("text/event-stream", whole)
+			up.answers["gpt-big"] = modelAnswer{contentType: "text/event-stream", body: tt.stream}
+			e := pinnedEnv(t, up, []any{map[string]any{"big": []any{"small"}}})
+			w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"stream":true}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(w.Body.String(), "ok") {
+				t.Fatalf("answered %s", w.Body.String())
+			}
+			if got := sent(up, 1); !strings.Contains(got, tt.limit) {
+				t.Errorf("the fallback got %s", got)
+			}
+		})
+	}
+}
+
+// A fallback that is an auto router routes the call again, from the client's limits and over what the
+// first tier pinned; its headers, decision and name are the answer's.
+func TestFallbackToAnAutoRouter(t *testing.T) {
+	t.Parallel()
+	up := downThen("", chatAnswer)
+	e := pinnedEnv(t, up, []any{map[string]any{"big": []any{"next"}}})
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sent(up, 1), `{"max_tokens":20,"model":"gpt-med","reasoning_effort":"low","temperature":0.3,"top_p":0.5}`; got != want {
+		t.Errorf("the second router's tier got %s", got)
+	}
+	if v := w.Header().Get("x-litellm-complexity-router-tier"); v == "" {
+		t.Error("no tier")
+	}
+	if v := w.Header().Get("x-litellm-complexity-router-reasoning-effort"); v != "" {
+		t.Errorf("the first router's effort %q", v)
+	}
+	e.flush(t)
+	p := e.rec.successes[0].Payload
+	if d, _ := json.Marshal(p.Metadata.RoutingDecision); p.ModelGroup != "next" || !strings.Contains(string(d), `"next"`) {
+		t.Errorf("logged in %s with decision %s", p.ModelGroup, d)
 	}
 }

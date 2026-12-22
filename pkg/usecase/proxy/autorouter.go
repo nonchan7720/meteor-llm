@@ -230,6 +230,14 @@ func (c *call) classifierLog(p *callback.StandardLoggingPayload) {
 	if c.classifier.direct && p.Status == callback.StatusSuccess {
 		c.passThroughLog(p)
 	}
+	if d := c.classifies.asked; d != nil {
+		// the call routes a fallback: LiteLLM's classifier call carries the parent's metadata, whose
+		// deployment (the last one of the group asked for that was tried) its row is told by
+		p.Model, p.ModelID = string(d.Provider)+"/"+d.UpstreamModel, d.ID
+		if c.classifier.direct || p.Status == callback.StatusFailure {
+			p.HiddenParams.LiteLLMModelName = callback.OptionalString(p.Model)
+		}
+	}
 	if c.classifies.in.CallType != hook.CallTypeCompletion {
 		// LiteLLM's classifier call carries the parent's metadata, which only a Chat Completions
 		// request keeps under the key the row's requester_metadata is read from
@@ -269,10 +277,14 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	if !c.routable() {
 		return nil
 	}
-	group, err := c.routeTo(ctx, w.Header(), c.req.Model)
-	if group == "" || err != nil {
+	d, err := c.routeTo(ctx, w.Header(), c.req.Model)
+	if d == nil || err != nil {
 		return err
 	}
+	if d.ClassifierCost != nil {
+		w.Header().Set("x-litellm-classifier-cost", pytext.FloatRepr(*d.ClassifierCost))
+	}
+	group := d.Group
 	c.routedGroup = group
 	c.rawModelName = c.s.autoRouters[c.req.Model].Config.ReturnRawModelName
 	if dep, ok := c.s.deployments.Find(group); ok {
@@ -290,18 +302,18 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 // makes itself.
 func (c *call) routable() bool { return c.sys == nil && !c.internal && c.classifies == nil }
 
-// routeTo has the auto router named name route the call, and returns the model group it chose; ""
-// when no auto router has the name.
-func (c *call) routeTo(ctx context.Context, h http.Header, name string) (string, error) {
+// routeTo has the auto router named name route the call, and returns its decision; nil when no auto
+// router has the name.
+func (c *call) routeTo(ctx context.Context, h http.Header, name string) (*complexityrouter.Decision, error) {
 	ar := c.s.autoRouters[name]
 	if ar == nil {
-		return "", nil
+		return nil, nil
 	}
 	req := complexityrouter.Request{Surface: surfaceOf(c.in.CallType), Body: c.req.Body,
 		UserAgent: c.in.Header.Get("User-Agent"), RequestClass: c.in.Header.Get("X-Claude-Code-Request-Class")}
 	d := ar.Route(context.WithValue(ctx, parentKey{}, c), req)
 	if d == nil {
-		return "", badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", name))
+		return nil, badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", name))
 	}
 	c.req.RoutingDecision = d.Record
 	if c.limits == nil {
@@ -318,10 +330,7 @@ func (c *call) routeTo(ctx context.Context, h http.Header, name string) (string,
 	if effort, ok := d.Params["reasoning_effort"]; ok {
 		h.Set("x-litellm-complexity-router-reasoning-effort", pytext.Str(effort))
 	}
-	if d.ClassifierCost != nil {
-		h.Set("x-litellm-classifier-cost", pytext.FloatRepr(*d.ClassifierCost))
-	}
-	return d.Group, nil
+	return d, nil
 }
 
 // routerHeaders are the headers that tell how an auto router routed the call; a fallback's answer

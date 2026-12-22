@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"strconv"
@@ -32,13 +33,18 @@ func outputLimits(body map[string]any) map[string]any {
 // does before the router picks a deployment (of an order tier too): the request gets the client's
 // own output limits back (see restoreLimits), and what the last routing told of the call is
 // forgotten. When the group is an auto router, that one routes the call in its turn, over the
-// parameters the first one's tier left: reroute returns the group it chose.
+// parameters the first one's tier left: reroute returns the group it chose. The classifier's cost
+// the client is told stays the first routing's (LiteLLM reads it from the request the proxy keeps).
 //
 // The hook does not run when LiteLLM's router goes on from a stream that failed once it was opened
 // (recover_stream), before or after its output: those fallbacks keep the tier's limit and are told
 // as the first routing's, and an auto router among them has no deployment to serve them.
 func (c *call) reroute(ctx context.Context, h http.Header, group string) (string, error) {
 	if c.recovering {
+		if c.s.autoRouters[group] != nil {
+			return "", badRequest(fmt.Sprintf(
+				"model=%s is a complexity router: it routes no fallback of a stream that failed", group))
+		}
 		return "", nil
 	}
 	c.req.Body = maps.Clone(c.req.Body)
@@ -47,7 +53,11 @@ func (c *call) reroute(ctx context.Context, h http.Header, group string) (string
 	for _, k := range routerHeaders {
 		h.Del(k)
 	}
-	return c.routeTo(ctx, h, group)
+	d, err := c.routeTo(ctx, h, group)
+	if d == nil || err != nil {
+		return "", err
+	}
+	return d.Group, nil
 }
 
 // restoreLimits puts the client's own output limits back in place of a tier's: none when it sent

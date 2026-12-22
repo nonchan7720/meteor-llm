@@ -196,10 +196,10 @@ func (w *walk) lists(s Settings) (fallbacks, contextWindow, contentPolicy Fallba
 }
 
 // lookup are the groups a level's fallbacks are looked up by (fallback_lookup_groups): its own, the
-// auto router's that routed to it, then the one the client asked for.
+// one the client asked for, then the auto router's that routed to it.
 func (w *walk) lookup(lv level) []string {
 	var groups []string
-	for _, g := range []string{lv.group, lv.router, w.asked()} {
+	for _, g := range []string{lv.group, w.asked(), lv.router} {
 		if g != "" && !slices.Contains(groups, g) {
 			groups = append(groups, g)
 		}
@@ -351,7 +351,11 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 	if lv.depth >= r.maxFallbacks(w) {
 		return Result{}, nil, false
 	}
-	w.tried[Target{Group: lv.group}.id()] = true
+	if len(steps) > 0 {
+		// the group a fallback chain leaves is tried too, even when every target of the chain was; one
+		// that has no chain is not: a sibling chain may still reach a group an auto router routed to
+		w.tried[Target{Group: lv.group}.id()] = true
+	}
 	params := lv.params
 	hop := lv.depth
 	for _, s := range steps {
