@@ -1134,7 +1134,7 @@ func (c *call) log(ctx context.Context, err error) {
 	for k := range p.ModelParameters {
 		if v, ok := c.continued[k]; ok && in.Sent == nil {
 			// a continuation lowers the output limits
-			p.ModelParameters[k] = v
+			p.ModelParameters[k] = callback.LoggedValue(k, v)
 		}
 	}
 	c.emit(ctx, in, p)

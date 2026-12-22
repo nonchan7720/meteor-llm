@@ -290,6 +290,23 @@ func TestNative(t *testing.T) {
 			replies: []reply{jsonReply(`{"input_tokens":10}`)},
 		},
 		{
+			// the credentials of an MCP server are not logged
+			name: "messages/mcp-server-credentials",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "mcp-client-2025-04-04"},
+				Body: `{"model":"claude-native","max_tokens":10,"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse","authorization_token":"compat-mcp-token"}],` +
+					`"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "responses/mcp-tool-credentials",
+			logs: 1,
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"gpt-native","input":"hi","tools":[{"type":"mcp","server_label":"m","server_url":"https://mcp.example/sse","require_approval":"never",` +
+					`"authorization":"compat-mcp-token","headers":{"x-key":"compat-mcp-key"}}]}`},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
 			name: "messages/count-tokens-not-json",
 			req:  clientRequest{Path: "/v1/messages/count_tokens", Body: `{not json`},
 		},

@@ -560,6 +560,24 @@ func TestNewPayloadSent(t *testing.T) {
 	}
 }
 
+// The credentials of an MCP server never reach the log (LiteLLM's _without_entry_credentials).
+func TestNewPayloadRedactsEntryCredentials(t *testing.T) {
+	t.Parallel()
+	server := map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "secret-1"}
+	tool := map[string]any{"type": "mcp", "server_label": "m", "authorization": "secret-2", "headers": map[string]any{"x-key": "secret-3"}}
+	p := callback.NewPayload(callback.PayloadInput{Request: &hook.Request{Body: map[string]any{"mcp_servers": []any{server}, "tools": []any{tool, "x"}}}})
+	want := map[string]any{
+		"mcp_servers": []any{map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "REDACTED"}},
+		"tools":       []any{map[string]any{"type": "mcp", "server_label": "m", "authorization": "REDACTED", "headers": "REDACTED"}, "x"},
+	}
+	if !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
+	}
+	if server["authorization_token"] != "secret-1" {
+		t.Error("the request was changed")
+	}
+}
+
 // The credentials a deployment's URL carries never reach the log.
 func TestNewPayloadRedactsAPIBase(t *testing.T) {
 	t.Parallel()

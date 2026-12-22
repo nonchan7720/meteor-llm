@@ -118,6 +118,35 @@ func loggedParam(k string, v any) bool {
 	return v != nil && k != "model" && loggedParams[k]
 }
 
+// entryCredentials are the fields of an entry of tools or mcp_servers that carry credentials.
+var entryCredentials = map[string]bool{"authorization": true, "authorization_token": true, "headers": true}
+
+// LoggedValue is the value v of the request field k as model_parameters has it: without the credentials the
+// entries of tools and mcp_servers carry (_without_entry_credentials).
+func LoggedValue(k string, v any) any {
+	entries, ok := v.([]any)
+	if !ok || k != "tools" && k != "mcp_servers" {
+		return v
+	}
+	out := make([]any, len(entries))
+	for i, e := range entries {
+		out[i] = e
+		entry, ok := e.(map[string]any)
+		if !ok {
+			continue
+		}
+		redacted := make(map[string]any, len(entry))
+		for name, value := range entry {
+			if entryCredentials[name] {
+				value = "REDACTED"
+			}
+			redacted[name] = value
+		}
+		out[i] = redacted
+	}
+	return out
+}
+
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
 const masterKeyHash = "litellm_proxy_master_key"
@@ -224,7 +253,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	default:
 		for k, v := range logged {
 			if loggedParam(k, v) {
-				p.ModelParameters[k] = v
+				p.ModelParameters[k] = LoggedValue(k, v)
 			}
 		}
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
