@@ -69,6 +69,8 @@ type Config struct {
 	costMap *cost.Map
 	// requestTimeout is litellm_settings.request_timeout as written, nil when it is not
 	requestTimeoutNode *yaml.Node
+	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
+	permitUnsafeMasterKey bool
 
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
@@ -293,8 +295,11 @@ type GeneralSettings struct {
 	// CacheHitCostRatio is the part of a call's price a response cache hit is charged: 0 (LiteLLM's)
 	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
 	// either way. meteor-llm's own setting.
-	CacheHitCostRatio Number         `yaml:"cache_hit_cost_ratio"`
-	Unsupported       map[string]any `yaml:",inline"`
+	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
+	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
+	// reads it as it is written).
+	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
+	Unsupported           map[string]any `yaml:",inline"`
 }
 
 // CostQueue types.
@@ -543,6 +548,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &root); err != nil {
 		return nil, err
 	}
+	permitUnsafe := permitsUnsafeMasterKey(&root)
 	if err := resolveEnv(&root); err != nil {
 		return nil, err
 	}
@@ -561,8 +567,8 @@ func Parse(b []byte) (*Config, error) {
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
-			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 && v != "" {
-				// set to something, but no key: refused rather than read as no master key
+			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 {
+				// set, but no key: refused rather than read as no master key
 				return nil, fmt.Errorf("%s is set but holds no key", EnvMasterKey)
 			}
 		}
@@ -578,6 +584,7 @@ func Parse(b []byte) (*Config, error) {
 		return nil, err
 	}
 	cfg.costMap = m
+	cfg.permitUnsafeMasterKey = permitUnsafe
 	return cfg, nil
 }
 
@@ -724,7 +731,7 @@ func (c *Config) validate() error {
 	}
 	if c.GeneralSettings.MasterKey != nil && len(c.GeneralSettings.MasterKey) == 0 {
 		// written but empty (an empty environment variable, ""): refused rather than read as no master key,
-		// which lets every caller in
+		// which the settings may permit to let every caller in
 		errs = append(errs, errors.New("general_settings.master_key is set but holds no key"))
 	}
 	for _, name := range accessSettings {
@@ -736,7 +743,8 @@ func (c *Config) validate() error {
 		errs = append(errs, q.validate(c.GeneralSettings.DatabaseURL)...)
 	}
 	if c.GeneralSettings.DatabaseURL != "" && len(c.GeneralSettings.MasterKey) == 0 {
-		// without a master key every caller is let in, so the virtual keys would check nothing
+		// without a master key nobody could manage the virtual keys, and where the settings let every
+		// caller in they would check nothing
 		errs = append(errs, fmt.Errorf("general_settings.database_url (or %s) needs a master_key (or %s)", EnvDatabaseURL, EnvMasterKey))
 	}
 	return errors.Join(errs...)
