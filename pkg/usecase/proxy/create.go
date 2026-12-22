@@ -386,7 +386,7 @@ func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
 	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
 	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != "",
-		OwnDeployment: func(params map[string]any) bool { return llm.OwnDeployment(body, params) }}
+		OwnDeployment: c.ownDeployment}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}

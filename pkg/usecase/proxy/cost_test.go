@@ -23,7 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
-var pricedDeployments = llm.NewDeployments([]llm.Deployment{
+var pricedDeployments = keyed([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5"},
 	// its own prices win over the cost map's

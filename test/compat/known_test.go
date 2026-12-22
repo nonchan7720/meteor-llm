@@ -90,7 +90,7 @@ var known = []knownDiff{
 	{
 		reason: "the values of a tier's headers are masked in the log whatever their names; LiteLLM masks those named for a secret",
 		paths:  []string{"$.log[*].metadata.routing_decision.tier_litellm_params.extra_headers.x-team"},
-		tests:  []string{"TestComplexityRouter/responses/tier-credentials"},
+		tests:  []string{"TestCallParams/tier/responses"},
 		meteor: `"****"`,
 	},
 	{

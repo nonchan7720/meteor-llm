@@ -47,22 +47,20 @@ func WithoutCallParams(body map[string]any) {
 	maps.DeleteFunc(body, func(k string, _ any) bool { return slices.Contains(callParams, k) || IsCredentialField(k) })
 }
 
-// OwnDeployment is whether a call's parameters make it one on a deployment of the caller's own
-// (LiteLLM's request-scoped deployment, see credentialParams): how it goes says nothing of the
-// deployment's health.
-func OwnDeployment(sources ...map[string]any) bool {
-	return slices.ContainsFunc(sources, func(src map[string]any) bool {
-		return slices.ContainsFunc(credentialParams, func(k string) bool {
-			_, ok := src[k]
-			return ok
-		})
+// OwnDeployment is whether params, those a call is made with (see ForCall), make it one on a deployment
+// of the caller's own (LiteLLM's request-scoped deployment, see credentialParams): how it goes says
+// nothing of the deployment's health.
+func OwnDeployment(params map[string]any) bool {
+	return slices.ContainsFunc(credentialParams, func(k string) bool {
+		_, ok := params[k]
+		return ok
 	})
 }
 
 // With is the deployment as a call of the type with params (see CallParams) uses it.
 func (d Deployment) With(ct hook.CallType, params map[string]any) (Deployment, error) {
 	if len(params) == 0 {
-		return d, nil
+		return d.withCredentials(ct)
 	}
 	var err error
 	text := func(k string, dst *string) {
@@ -271,10 +269,11 @@ func invalidCallParam(name, want string) error {
 }
 
 // withCredentials is d with what LiteLLM sends in place of the credentials the call left it without,
-// or the error it fails the call with. Bedrock and Azure's Responses API have none: the first signs
-// the call with the SDK's own credentials, the second is called without any.
+// or the error it fails the call with. A header that authenticates the call counts for the Responses API
+// and for Anthropic's own alone. Bedrock and Azure's Responses API have none: the first signs the call
+// with the SDK's own credentials, the second is called without any.
 func (d Deployment) withCredentials(ct hook.CallType) (Deployment, error) {
-	if d.APIKey != "" || slices.ContainsFunc([]string{"authorization", "x-api-key", "api-key"}, d.setsHeader) {
+	if d.APIKey != "" {
 		return d, nil
 	}
 	missing := func(status int, class, message string) error {
@@ -285,8 +284,9 @@ func (d Deployment) withCredentials(ct hook.CallType) (Deployment, error) {
 		return d, missing(http.StatusInternalServerError, "AuthenticationError", "The api_key client option must be set either by "+
 			"passing api_key to the client or by setting the OPENAI_API_KEY environment variable")
 	case d.Provider == ProviderOpenAI:
-		// its Responses API call formats the key it has: Python's None
+		// its Responses API call formats the key it has: Python's None. An Authorization header replaces it
 		d.APIKey = "None"
+	case d.Provider == ProviderAnthropic && ct == hook.CallTypeAnthropicMessages && (d.setsHeader("authorization") || d.setsHeader("x-api-key")):
 	case d.Provider == ProviderAnthropic:
 		message := "Missing Anthropic API Key - A call is being made to anthropic but no key is set either in the environment " +
 			"variables or via params. Please set `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in your environment vars"

@@ -62,19 +62,10 @@ func (c *call) withCallParams(ctx context.Context, d llm.Deployment) (llm.Deploy
 		if c.sys != nil {
 			c.sys.extraHeaders, c.sys.setsHeaders = c.req.Body["extra_headers"]
 		}
-		return d, nil
+		return d.With(c.in.CallType, nil)
 	}
-	asked := c.s.deployments.Group(cmp.Or(c.routedGroup, c.req.Model))
-	own := c.req.Body
-	if c.tierParams != nil {
-		own = c.ownParams
-	}
-	sources := []llm.CallSource{{Params: own, Group: asked, Client: true}, {Params: c.tierParams, Group: asked}}
 	at, _ := router.AttemptingOf(ctx)
-	for _, o := range at.Overrides {
-		sources = append(sources, llm.CallSource{Params: o.Params, Group: c.s.deployments.Group(o.Group), Client: o.Request})
-	}
-	d, over, err := d.ForCall(c.in.CallType, sources...)
+	d, over, err := d.ForCall(c.in.CallType, c.callSources(at.Overrides)...)
 	if err != nil {
 		return d, err
 	}
@@ -85,4 +76,30 @@ func (c *call) withCallParams(ctx context.Context, d llm.Deployment) (llm.Deploy
 		delete(over, "headers")
 	}
 	return d.With(c.in.CallType, over)
+}
+
+// ownDeployment is whether the call uses d with an endpoint or a key that is not d's: LiteLLM tells it by
+// the call's parameters, here those that do not go to d (see llm.Deployment.ForCall) are none.
+func (c *call) ownDeployment(d llm.Deployment, overrides []router.Override) bool {
+	if c.internal || c.classifies != nil {
+		return false
+	}
+	_, over, err := d.ForCall(c.in.CallType, c.callSources(overrides)...)
+	// a call it refuses never goes to d
+	return err != nil || llm.OwnDeployment(over)
+}
+
+// callSources are the parameters of the client's body, of the tier an auto router chose, and of the
+// fallbacks the attempt is made for.
+func (c *call) callSources(overrides []router.Override) []llm.CallSource {
+	asked := c.s.deployments.Group(cmp.Or(c.routedGroup, c.req.Model))
+	own := c.req.Body
+	if c.tierParams != nil {
+		own = c.ownParams
+	}
+	sources := []llm.CallSource{{Params: own, Group: asked, Client: true}, {Params: c.tierParams, Group: asked}}
+	for _, o := range overrides {
+		sources = append(sources, llm.CallSource{Params: o.Params, Group: c.s.deployments.Group(o.Group), Client: o.Request})
+	}
+	return sources
 }

@@ -92,10 +92,15 @@ func TestDeploymentWithNoKey(t *testing.T) {
 		key      string
 	}{
 		{"OpenAI chat", llm.ProviderOpenAI, chat, nil, 500, ""},
+		{"OpenAI chat, with a header", llm.ProviderOpenAI, chat, map[string]any{"Authorization": "Bearer k"}, 500, ""},
 		{"OpenAI Responses", llm.ProviderOpenAI, responses, nil, 0, "None"},
 		{"Anthropic", llm.ProviderAnthropic, messages, nil, 401, ""},
 		{"Anthropic, with the header", llm.ProviderAnthropic, messages, map[string]any{"X-Api-Key": "k"}, 0, ""},
+		{"Anthropic, with a bearer token", llm.ProviderAnthropic, messages, map[string]any{"authorization": "Bearer k"}, 0, ""},
+		{"Anthropic chat, with the header", llm.ProviderAnthropic, chat, map[string]any{"X-Api-Key": "k"}, 401, ""},
+		{"Anthropic Responses, with the header", llm.ProviderAnthropic, responses, map[string]any{"X-Api-Key": "k"}, 401, ""},
 		{"Azure chat", llm.ProviderAzure, chat, nil, 500, ""},
+		{"Azure chat, with the header", llm.ProviderAzure, chat, map[string]any{"api-key": "k"}, 500, ""},
 		{"Azure Responses", llm.ProviderAzure, responses, nil, 0, ""},
 		{"Bedrock", llm.ProviderBedrock, messages, nil, 0, ""},
 	} {
@@ -110,6 +115,17 @@ func TestDeploymentWithNoKey(t *testing.T) {
 		}
 		if status != tc.status || (err != nil) != (tc.status != 0) || got.APIKey != tc.key {
 			t.Errorf("%s: key %q, %v; want %q and status %d", tc.name, got.APIKey, err, tc.key, tc.status)
+		}
+		// the deployment's own setting does as the call's
+		d := deployment(tc.provider)
+		d.APIKey, d.ExtraHeaders = "", nil
+		for k, v := range tc.headers {
+			d.ExtraHeaders = map[string]string{k: v.(string)}
+		}
+		for name, p := range map[string]map[string]any{"no parameters": nil, "a timeout": {"timeout": 1}} {
+			if own, ownErr := d.With(tc.ct, p); own.APIKey != got.APIKey || !reflect.DeepEqual(ownErr, err) {
+				t.Errorf("%s, with %s: key %q, %v; want %q, %v", tc.name, name, own.APIKey, ownErr, got.APIKey, err)
+			}
 		}
 	}
 }

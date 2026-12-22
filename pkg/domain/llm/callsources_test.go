@@ -23,6 +23,9 @@ func TestForCall(t *testing.T) {
 	open, pattern := asked, asked
 	open.ClientParams = []llm.ClientParam{{Name: "api_base"}}
 	pattern.ClientParams = []llm.ClientParam{{Name: "api_base", Pattern: regexp.MustCompile(`https://.*[.]example[.]com`)}}
+	port, anyHost := asked, asked
+	port.ClientParams = []llm.ClientParam{{Name: "api_base", Pattern: regexp.MustCompile(`https://eu[.]example[.]com(:8443)?`)}}
+	anyHost.ClientParams = []llm.ClientParam{{Name: "api_base", Pattern: regexp.MustCompile(`https://.*:8443`)}}
 	client := func(d llm.Deployment, body string) llm.CallSource {
 		return llm.CallSource{Params: params(t, body), Group: []llm.Deployment{d}, Client: true}
 	}
@@ -59,8 +62,17 @@ func TestForCall(t *testing.T) {
 		{"not the host the pattern means", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com.evil.test/v1"}`)}, ``, false},
 		{"the pattern in the path", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://evil.test/x.example.com"}`)}, ``, false},
 		{"the pattern before an @", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com@evil.test"}`)}, ``, false},
+		{"approved, at its default port", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com:443/v1"}`)}, `{"api_base":"https://eu.example.com:443/v1"}`, false},
+		{"another port than the pattern's", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com:8443/v1"}`)}, ``, false},
+		{"another scheme's default port", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com:80/v1"}`)}, ``, false},
+		{"the pattern's port", port, []llm.CallSource{client(port, `{"api_base":"https://eu.example.com:8443/v1"}`)}, `{"api_base":"https://eu.example.com:8443/v1"}`, false},
+		{"another host at the pattern's port", port, []llm.CallSource{client(port, `{"api_base":"https://eu.example.com.evil.test:8443/v1"}`)}, ``, false},
+		{"a port that goes on after the pattern's", port, []llm.CallSource{client(port, `{"api_base":"https://eu.example.com:84430/v1"}`)}, ``, false},
+		{"the pattern of any host at a port", anyHost, []llm.CallSource{client(anyHost, `{"api_base":"https://evil.test:8443/v1"}`)}, ``, false},
 		{"approved, another not", pattern, []llm.CallSource{client(pattern, `{"api_base":"https://eu.example.com/v1","base_url":"https://x"}`)}, ``, false},
 		{"Bedrock's endpoint", bedrock, []llm.CallSource{client(bedrock, `{"aws_bedrock_runtime_endpoint":"https://x","aws_access_key_id":"i"}`)}, ``, false},
+		{"Bedrock's endpoint, with a header", bedrock, []llm.CallSource{client(bedrock, `{"aws_bedrock_runtime_endpoint":"https://x","headers":{"Authorization":"Bearer own"}}`)}, ``, false},
+		{"Bedrock's endpoint, with a profile", bedrock, []llm.CallSource{client(bedrock, `{"api_base":"https://x","api_key":"own","aws_profile_name":"p"}`)}, `{"api_base":"https://x","api_key":"own"}`, true},
 		{"Bedrock's endpoint, with AWS keys", bedrock, []llm.CallSource{client(bedrock, `{"aws_bedrock_runtime_endpoint":"https://x","aws_access_key_id":"i","aws_secret_access_key":"s"}`)},
 			`{"aws_bedrock_runtime_endpoint":"https://x","aws_access_key_id":"i","aws_secret_access_key":"s"}`, true},
 		{"Azure's endpoint, with a token", azure, []llm.CallSource{client(azure, `{"api_base":"https://x","azure_ad_token":"t"}`)}, `{"api_base":"https://x","azure_ad_token":"t"}`, true},
@@ -76,7 +88,7 @@ func TestForCall(t *testing.T) {
 			t.Errorf("%s: called with %v, %v; want %s", tc.name, got, err, tc.want)
 		}
 		left := d.APIKey != "" || d.ExtraHeaders != nil || d.AWS.SecretAccessKey != "" || d.Azure.ClientSecret != ""
-		if left == tc.bare || d.AWS.Region != "us-east-1" || d.Azure.APIVersion != "v" {
+		if left == tc.bare || d.ClientOnly != tc.bare || d.AWS.Region != "us-east-1" || d.Azure.APIVersion != "v" {
 			t.Errorf("%s: called %+v", tc.name, d)
 		}
 	}

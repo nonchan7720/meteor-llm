@@ -47,10 +47,10 @@ type Call struct {
 	// Stream is a streamed call: latency-based routing ranks deployments by their time to first
 	// token for it.
 	Stream bool
-	// OwnDeployment, when set, is whether the call goes to a deployment of the caller's own once params,
-	// what its fallback overrides, are laid over it (its api_key, its api_base): how it goes there says
-	// nothing of the deployment picked, which it neither cools down nor ranks.
-	OwnDeployment func(params map[string]any) bool
+	// OwnDeployment, when set, is whether an attempt on d makes of it a deployment of the caller's own, once
+	// the call's parameters and overrides, those of the fallbacks it is made for, are laid over it (its
+	// api_key, its api_base): how it goes there says nothing of d, which it neither cools down nor ranks.
+	OwnDeployment func(d llm.Deployment, overrides []Override) bool
 	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
 	// hold against the deployments' tpm; nil for 0. It is called once at most.
 	InputTokens func() int
@@ -481,7 +481,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 			return d, nil, err
 		}
 	}
-	own := w.call.OwnDeployment != nil && w.call.OwnDeployment(lv.params)
+	own := w.call.OwnDeployment != nil && w.call.OwnDeployment(d, lv.overrides)
 	start := r.now()
 	res.Deployment = d
 	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), Overrides: lv.overrides}

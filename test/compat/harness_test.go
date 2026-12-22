@@ -841,6 +841,9 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-azure
       api_version: 2025-04-01-preview
     model_info: {id: router-own-azure, cooldown_time: 0}
+  - model_name: router-own-keyless
+    litellm_params: {model: openai/gpt-own-keyless, api_base: "{{.Upstream}}/v1"}
+    model_info: {id: router-own-keyless, cooldown_time: 0}
   - model_name: router-own-health
     litellm_params:
       <<: *own

@@ -166,6 +166,33 @@ func TestOwnKeyCoolsNothingDown(t *testing.T) {
 	}
 }
 
+// The key of a call that stays with its endpoint says nothing of how the call goes on a fallback
+// elsewhere, which its own key fails: that one cools down.
+func TestKeyLeftBehindCoolsTheFallbackDown(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		base string
+		want int
+	}{"another endpoint": {"https://elsewhere/v1", 1}, "the same endpoint": {"", 2}} {
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "m", APIKey: "dep"},
+			{ModelName: "other", ID: "a", Provider: llm.ProviderOpenAI, UpstreamModel: "m", APIKey: "dep", APIBase: tc.base},
+			{ModelName: "other", ID: "b", Provider: llm.ProviderOpenAI, UpstreamModel: "m", APIKey: "dep", APIBase: tc.base}}))
+		bad := reply(401, "application/json", `{"error":{"message":"bad key"}}`)
+		e.gw.reply = replies(bad, bad, reply(200, "application/json", `{"id":"r","output":[]}`))
+		_, _ = e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0,"api_key":"own","fallbacks":["other"]}`)
+		_, _ = e.create(t, hook.CallTypeResponses, `{"model":"other","input":"x","num_retries":0}`)
+		first := 0
+		for _, r := range e.gw.reqs {
+			if r.Deployment.ID == "a" {
+				first++
+			}
+		}
+		if len(e.gw.reqs) != 3 || first != tc.want {
+			t.Errorf("%s: the deployment was called %d times of %d, want %d", name, first, len(e.gw.reqs), tc.want)
+		}
+	}
+}
+
 // CheckBody is LiteLLM's: a client sets the endpoint its call goes to only where every deployment the
 // call can reach lets it, or the proxy does.
 func TestCheckBody(t *testing.T) {

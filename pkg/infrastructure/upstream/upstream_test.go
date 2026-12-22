@@ -3,15 +3,20 @@ package upstream_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 )
 
@@ -296,5 +301,110 @@ func TestRedirectElsewhere(t *testing.T) {
 	_ = resp.Body.Close()
 	if s.body != `{"model":"m"}` || s.header.Get("X-Api-Key") != "" || s.header.Get("X-Team") != "" || s.header.Get("Content-Type") != "application/json" {
 		t.Errorf("redirected %s with %v", s.body, s.header)
+	}
+}
+
+// An endpoint the client chose gets none of the credentials the environment gives the proxy, whatever
+// the client leaves out of its own.
+func TestClientEndpointGetsNothingOfTheEnvironment(t *testing.T) {
+	for name, value := range map[string]string{
+		"AWS_BEARER_TOKEN_BEDROCK": "ENV-bearer", "AWS_ACCESS_KEY_ID": "ENVID", "AWS_SECRET_ACCESS_KEY": "ENV-secret", "AWS_SESSION_TOKEN": "ENV-session",
+		"OPENAI_API_KEY": "ENV-openai", "ANTHROPIC_API_KEY": "ENV-anthropic", "TYPESAFE_API_KEY": "ENV-typesafe",
+		"AZURE_OPENAI_API_KEY": "ENV-azure", "AZURE_API_KEY": "ENV-azure", "AZURE_AD_TOKEN": "ENV-ad", "AZURE_TENANT_ID": "ENV-tenant",
+		"AZURE_CLIENT_ID": "ENV-client", "AZURE_CLIENT_SECRET": "ENV-client-secret",
+	} {
+		t.Setenv(name, value)
+	}
+	cfg, err := config.Parse([]byte(`
+litellm_settings: {enable_azure_ad_token_refresh: true}
+model_list:
+  - {model_name: openai, litellm_params: {model: openai/m, organization: ENV-org, extra_headers: {X-Key: ENV-header}}}
+  - {model_name: anthropic, litellm_params: {model: anthropic/m}}
+  - {model_name: azure, litellm_params: {model: azure/m, api_base: "https://az"}}
+  - {model_name: typesafe, litellm_params: {model: typesafe/m}}
+  - {model_name: bedrock, litellm_params: {model: bedrock/anthropic.claude-3-haiku-20240307-v1:0, aws_role_name: ENV-role, aws_profile_name: ENV-profile}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string][]string{"openai": {llm.OpenAIChatPath, "/responses"}, "anthropic": {"/v1/messages"}, "azure": {llm.AzureChatPath, "/responses"},
+		"typesafe": {"/v1/systemone"}, "bedrock": {"/v1/messages", llm.BedrockConversePath}}
+	types := map[string]hook.CallType{llm.OpenAIChatPath: hook.CallTypeCompletion, "/responses": hook.CallTypeResponses, "/v1/messages": hook.CallTypeAnthropicMessages,
+		llm.BedrockConversePath: hook.CallTypeCompletion}
+	for name, own := range map[string]map[string]any{
+		"none":         {},
+		"key":          {"api_key": "own-key"},
+		"header":       {"extra_headers": map[string]any{"Authorization": "Bearer own-key"}},
+		"other header": {"headers": map[string]any{"api-key": "own-key"}},
+		"AWS keys":     {"aws_access_key_id": "OWNID", "aws_secret_access_key": "own-secret"},
+		"half of them": {"aws_access_key_id": "OWNID"},
+		"profile":      {"api_key": "own-key", "aws_profile_name": "default"},
+		"blank key":    {"api_key": " ", "headers": map[string]any{"Authorization": "Bearer own-key"}},
+	} {
+		for _, d := range ds {
+			for _, path := range paths[d.ModelName] {
+				for _, stream := range []string{`false`, `true`} {
+					s := &seen{}
+					srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						*s = seen{method: r.Method, header: r.Header.Clone()}
+						_, _ = io.WriteString(w, `{}`)
+					}))
+					params := map[string]any{"api_base": srv.URL}
+					maps.Copy(params, own)
+					at, over, err := d.ForCall(types[path], llm.CallSource{Params: params, Group: []llm.Deployment{d}, Client: true})
+					if err == nil {
+						at, err = at.With(types[path], over)
+					}
+					if err == nil {
+						var resp *llm.UpstreamResponse
+						if resp, err = upstream.New(srv.Client()).Send(t.Context(), llm.UpstreamRequest{Deployment: at, Method: http.MethodPost, Path: path,
+							Body: []byte(`{"max_tokens":1,"messages":[{"role":"user","content":"x"}],"stream":` + stream + `}`)}); err == nil {
+							_ = resp.Body.Close()
+						}
+					}
+					srv.Close()
+					signed := d.ModelName == "bedrock" && (name == "AWS keys" || name == "key" || name == "profile")
+					keyed := d.ModelName != "bedrock" && slices.Contains([]string{"key", "profile"}, name) ||
+						// a header of the client's own is enough for these alone
+						slices.Contains([]string{"header", "blank key", "other header"}, name) && (path == "/responses" || path == "/v1/systemone" ||
+							d.ModelName == "anthropic" && name != "other header")
+					if got := s.method != ""; got != (signed || keyed) {
+						t.Errorf("%s%s with %s: sent %t (%v)", d.ModelName, path, name, got, err)
+					}
+					if all := fmt.Sprint(s.header, err); strings.Contains(all, "ENV") || name == "AWS keys" && signed && !strings.Contains(all, "Credential=OWNID/") {
+						t.Errorf("%s%s with %s: %s", d.ModelName, path, name, all)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The error of an endpoint that is no URL quotes none of it: what of it is a password, nothing says.
+func TestInvalidEndpointIsNotQuoted(t *testing.T) {
+	t.Parallel()
+	for provider, path := range map[llm.Provider]string{llm.ProviderOpenAI: llm.OpenAIChatPath, llm.ProviderAnthropic: "/v1/messages", llm.ProviderTypeSafe: "/v1/systemone",
+		llm.ProviderAzure: "/responses", llm.ProviderBedrock: "/v1/messages"} {
+		for _, base := range []string{"https://user:SEC/RET@host/v1", "https://user:SECRET%zz@host/v1", "https://host:SECRET/v1"} {
+			d := llm.Deployment{ID: "dep", Provider: provider, APIBase: base, APIKey: "key", UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"}
+			paths := []string{path}
+			switch provider {
+			case llm.ProviderAzure:
+				paths = append(paths, llm.AzureChatPath)
+			case llm.ProviderBedrock:
+				paths = append(paths, llm.BedrockConversePath)
+			}
+			for _, path := range paths {
+				_, err := upstream.New(http.DefaultClient).Send(t.Context(), llm.UpstreamRequest{Deployment: d, Method: http.MethodPost, Path: path,
+					Body: []byte(`{"max_tokens":1,"messages":[{"role":"user","content":"x"}]}`)})
+				if err == nil || strings.Contains(err.Error(), "SEC") || strings.Contains(err.Error(), "RET") || !strings.Contains(err.Error(), "not a valid URL") {
+					t.Errorf("%s%s: %v", provider, path, err)
+				}
+			}
+		}
 	}
 }

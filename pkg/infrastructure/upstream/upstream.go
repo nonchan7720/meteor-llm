@@ -98,7 +98,7 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 	httpReq, err := http.NewRequestWithContext(ctx, req.Method, target, body)
 	if err != nil {
 		idle.cancel()
-		return nil, err
+		return nil, errInvalidEndpoint(req.Deployment)
 	}
 	for k, vs := range req.Header {
 		for _, v := range vs {
@@ -148,6 +148,12 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		Body:       newReadErrorBody(resp.Body, idle),
 		URL:        logged,
 	}, nil
+}
+
+// errInvalidEndpoint is the error of a deployment whose endpoint is no URL. It quotes none of it, not the
+// part url.Parse names either: the endpoint may hold credentials.
+func errInvalidEndpoint(d llm.Deployment) error {
+	return fmt.Errorf("%s: the endpoint (api_base) of %s is not a valid URL", d.Provider, d.ID)
 }
 
 func setExtraHeaders(h http.Header, d llm.Deployment) {

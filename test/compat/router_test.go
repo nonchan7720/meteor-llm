@@ -25,15 +25,7 @@ const openAIContextWindow = `{"error":{"message":"This model's maximum context l
 // its own group (see the config), as a cooldown outlives the case that caused it.
 func TestRouter(t *testing.T) {
 	pr := mainPair(t)
-	badKey := errorReply(http.StatusUnauthorized, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":null}}`, nil)
 	pr.runCases(t, []compatCase{
-		// two calls the client's own key failed leave the deployment to the third
-		{name: "health/own-key", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `,"api_key":"sk-own-secret"}`},
-			replies: []reply{badKey}, logs: 1},
-		{name: "health/own-key-again", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `,"api_key":"sk-own-secret"}`},
-			replies: []reply{badKey}, logs: 1},
-		{name: "health/deployment", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `}`},
-			replies: []reply{jsonReply(openAIChatText)}, logs: 1},
 		{
 			// a deployment that fails is retried at once on the other deployment of the group
 			name:    "retry/other-deployment",

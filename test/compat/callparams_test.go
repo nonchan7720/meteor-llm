@@ -24,6 +24,7 @@ const (
 func TestCallParams(t *testing.T) {
 	pr := mainPair(t)
 	failed, claudeFailed := errorReply(http.StatusInternalServerError, openAIError500, nil), errorReply(http.StatusInternalServerError, anthropicError500, nil)
+	badKey := errorReply(http.StatusUnauthorized, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":null}}`, nil)
 	hop := func(model string) string { return `,"fallbacks":[{"model":"` + model + `",` + ownParams + `}]}` }
 	ignoredHop := func(model string) string { return `,"fallbacks":[{"model":"` + model + `",` + ignoredParams + `}]}` }
 	pr.runCases(t, []compatCase{
@@ -65,6 +66,21 @@ func TestCallParams(t *testing.T) {
 		{name: "open/api-base", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own-open",` + ownInput + `,"api_key":"sk-own-secret","api_base":"<upstream>/own/v1"}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
 		{name: "open/pattern", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own-pattern",` + ownInput + `,"api_base":"<upstream>/own/v1"}`},
+			replies: []reply{jsonReply(openAIText)}, logs: 1},
+		// what an auto router's tier overrides are parameters of the call too, which the log masks
+		{name: "tier/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own-smart",` + ownInput + `,"api_key":"sk-own-secret"}`},
+			replies: []reply{jsonReply(openAIText)}, logs: 1},
+		// two calls the client's own key failed leave the deployment to the third
+		{name: "health/own-key", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `,"api_key":"sk-own-secret"}`},
+			replies: []reply{badKey}, logs: 1},
+		{name: "health/own-key-again", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `,"api_key":"sk-own-secret"}`},
+			replies: []reply{badKey}, logs: 1},
+		{name: "health/deployment", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-health",` + ownChat + `}`},
+			replies: []reply{jsonReply(openAIChatText)}, logs: 1},
+		// a deployment without a key fails, or sends none, whatever the call sets
+		{name: "keyless/chat", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-keyless",` + ownChat + `}`}, logs: 1},
+		{name: "keyless/chat-timeout", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-keyless",` + ownChat + `,"timeout":20}`}, logs: 1},
+		{name: "keyless/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own-keyless",` + ownInput + `}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
 		{name: "body/systemone", req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev", `,`+ownParams)}, replies: []reply{jsonReply(jevAnswer)}, logs: 1},
 		{name: "refused/systemone", req: clientRequest{Path: "/v1/systemone", Body: systemOne("jev", `,"api_base":"https://evil.example"`)}, logs: 1},
