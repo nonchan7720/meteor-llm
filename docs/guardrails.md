@@ -18,7 +18,7 @@
 
 ### ガードレールに届かないとき
 
-ガードレール自身が落ちていて判定できない呼び出しは、通さずに 500 で返します（Responses API のストリームを `post_call` で検査できないときは、200 のストリームの `response.failed`）。ログは LiteLLM と同じです。
+ガードレール自身が落ちていて判定できない呼び出しは、通さずに 500 で返します。Bedrock が 200 で例外（`ThrottlingException` など）や判定のない応答を返したときも、何も検査できていないので同じです（Responses API のストリームを `post_call` で検査できないときは、200 のストリームの `response.failed`）。ログは LiteLLM と同じです。
 
 - `pre_call` / `during_call` で届かない呼び出しは、StandardLoggingPayload のログに残りません。
 - ストリームの応答を `post_call` で検査できなかったときは、クライアントには返していない応答を、成功した呼び出しとして記録します。
@@ -63,7 +63,12 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
   - **ストリーム**: `mask_response_content` を設定しなくても、途中のイベントまで伏せ字にします（LiteLLM は設定したときだけ）。
   - **応答キャッシュ**: 伏せ字にした応答は保存しません（[応答キャッシュのヒット](#応答キャッシュのヒット)）。
 - **保存済みプロンプトの変数も検査する**: リクエストの `prompt` の `variables` は、文章・画像・ファイルのどれも `input` と同じように検査します（マスクは書き戻し、検査できないファイルはブロックします）。
-- **検査の範囲は LiteLLM より広い**: LiteLLM が見落とす文章（ツールの実行結果の一部、途中で切れて続きを書いたストリームの全文など）も検査します。
+- **検査の範囲は LiteLLM より広い**: 途中で切れて続きを書いたストリームの全文のほか、リクエストの中でモデルに届く次の文章も検査し、マスクは書き戻します。
+  - **検索や Web ページの結果**: `search_result` の `title`・`source`・`content`、Web 検索と Web ページ取得の結果、Chat Completions の `search_results`、Responses API の `file_search_call` と `web_search_call`
+  - **コマンドやツールの出力**: コード実行・シェル・パッチ・コンピュータ操作（`computer_call_output`）・MCP の出力とエラー
+  - **ふつうと違う形の `content`**: 文字列のリスト、リストではない 1 つのブロック、文章を取り出せないオブジェクト（JSON の文字列として検査）
+  - **そのほか**: アシスタントの `refusal`、Chat Completions の `prediction`、`mcp_approval_response` の `reason`
+- **判定のない応答は失敗にする**: Bedrock が 200 で例外や判定のない応答を返したら、その呼び出しを 500 にします（[ガードレールに届かないとき](#ガードレールに届かないとき)）。
 
 ## ログ
 
