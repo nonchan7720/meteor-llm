@@ -3,6 +3,7 @@ package genericapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -265,5 +266,58 @@ func TestDepthCappedAsLiteLLM(t *testing.T) {
 				t.Errorf("capped = %v, want %v", capped, tt.capped)
 			}
 		})
+	}
+}
+
+// A redirect is followed as LiteLLM follows it; the configured headers stay with the host they are for.
+func TestRedirect(t *testing.T) {
+	t.Parallel()
+	for code, method := range map[int]string{
+		http.StatusMovedPermanently: http.MethodGet, http.StatusFound: http.MethodGet, http.StatusSeeOther: http.MethodGet,
+		http.StatusTemporaryRedirect: http.MethodPost, http.StatusPermanentRedirect: http.MethodPost,
+	} {
+		for _, elsewhere := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d elsewhere=%t", code, elsewhere), func(t *testing.T) {
+				t.Parallel()
+				final := &server{}
+				var methods []string
+				record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					methods = append(methods, r.Method)
+					final.ServeHTTP(w, r)
+				})
+				other := httptest.NewServer(record)
+				defer other.Close()
+				to := ""
+				if elsewhere {
+					to = other.URL
+				}
+				mux := http.NewServeMux()
+				mux.Handle("/old", http.RedirectHandler(to+"/new", code))
+				mux.Handle("/new", record)
+				from := httptest.NewServer(mux)
+				defer from.Close()
+				l := newLogger(t, callback.Settings{
+					"endpoint": from.URL + "/old?token=in-url",
+					"headers":  map[string]any{"Authorization": "Bearer t", "X-Api-Key": "k", "X-Team": "a"},
+				})
+				_ = l.LogSuccessEvent(t.Context(), event("1", callback.StatusSuccess))
+				_ = l.Close(t.Context())
+				got := final.got()
+				if len(got) != 1 || methods[0] != method {
+					t.Fatalf("requests %d by %v, want one %s", len(got), methods, method)
+				}
+				if method == http.MethodPost && (len(ids(t, got[0].body)) != 1 || got[0].header.Get("Content-Type") != "application/json") {
+					t.Errorf("body %q as %q", got[0].body, got[0].header.Get("Content-Type"))
+				}
+				for _, k := range []string{"Authorization", "X-Api-Key", "X-Team"} {
+					if sent := got[0].header.Get(k) != ""; sent == elsewhere {
+						t.Errorf("%s sent: %t", k, sent)
+					}
+				}
+				if elsewhere && got[0].header.Get("Referer") != "" {
+					t.Errorf("the endpoint is quoted: %s", got[0].header.Get("Referer"))
+				}
+			})
+		}
 	}
 }

@@ -1,0 +1,102 @@
+package otel_test
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
+)
+
+// export sends one span to endpoint through the exporter of the environment.
+func export(t *testing.T, endpoint string) {
+	t.Helper()
+	for k, v := range map[string]string{
+		"OTEL_EXPORTER": "otlp_http", "OTEL_ENDPOINT": endpoint, "OTEL_HEADERS": "x-api-key=k",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "", "OTEL_EXPORTER_OTLP_PROTOCOL": "", "OTEL_EXPORTER_OTLP_HEADERS": "",
+	} {
+		t.Setenv(k, v)
+	}
+	l, err := otel.New(nil, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload()}); err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close(t.Context())
+}
+
+// A redirect is not followed, as LiteLLM's exporter does not: the headers stay with the collector.
+func TestRedirect(t *testing.T) {
+	var elsewhere, collector atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	from := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") == "k" {
+			collector.Add(1)
+		}
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer from.Close()
+	export(t, from.URL)
+	if collector.Load() != 1 || elsewhere.Load() != 0 {
+		t.Errorf("collector %d, elsewhere %d", collector.Load(), elsewhere.Load())
+	}
+}
+
+// The certificates of the environment are used: the collector's authority, and the client's own.
+func TestCertificates(t *testing.T) {
+	var got atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if len(r.TLS.PeerCertificates) == 1 {
+			got.Add(1)
+		}
+	}))
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
+	srv.StartTLS()
+	defer srv.Close()
+	key, err := x509.MarshalPKCS8PrivateKey(srv.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, block := range map[string]*pem.Block{
+		"crt": {Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}, "key": {Type: "PRIVATE KEY", Bytes: key},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), pem.EncodeToMemory(block), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", filepath.Join(dir, "crt"))
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE", filepath.Join(dir, "crt"))
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY", filepath.Join(dir, "key"))
+	export(t, srv.URL)
+	if got.Load() != 1 {
+		t.Errorf("exports: %d", got.Load())
+	}
+}
+
+// The timeout of the environment bounds an export and its retries.
+func TestTimeout(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer srv.Close()
+	defer close(stop)
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "60000")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "100")
+	start := time.Now()
+	export(t, srv.URL)
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("gave up after %s", d)
+	}
+}

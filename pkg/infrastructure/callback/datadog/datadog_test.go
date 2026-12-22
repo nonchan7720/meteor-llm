@@ -222,3 +222,38 @@ func TestMessageDepthCapped(t *testing.T) {
 		t.Errorf("message not capped: %s", batches[0][0].Message[len(batches[0][0].Message)-80:])
 	}
 }
+
+// A redirect is followed with the logs, and the API key stays with the intake it is for.
+func TestRedirect(t *testing.T) {
+	for name, elsewhere := range map[string]bool{"another host": true, "the same host": false} {
+		t.Run(name, func(t *testing.T) {
+			final := &intake{}
+			other := httptest.NewServer(final)
+			defer other.Close()
+			to := other.URL
+			if !elsewhere {
+				to = ""
+			}
+			mux := http.NewServeMux()
+			mux.Handle("/old/api/v2/logs", http.RedirectHandler(to+"/api/v2/logs", http.StatusTemporaryRedirect))
+			mux.Handle("/api/v2/logs", final)
+			from := httptest.NewServer(mux)
+			defer from.Close()
+			setEnv(t, from.URL+"/old")
+			l, err := datadog.New(nil, slog.Default())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a", callback.StatusSuccess)})
+			_ = l.Close(t.Context())
+			want := "dd-key"
+			if elsewhere {
+				want = ""
+			}
+			batches, keys := final.got()
+			if len(batches) != 1 || len(batches[0]) != 1 || len(keys) != 1 || keys[0] != want {
+				t.Errorf("batches %d, keys %q, want one with key %q", len(batches), keys, want)
+			}
+		})
+	}
+}

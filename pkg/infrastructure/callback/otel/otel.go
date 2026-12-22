@@ -129,11 +129,16 @@ func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
 	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
 	switch exporter {
 	case "otlp_http", "http/protobuf", "http/json":
-		opts := []otlptracehttp.Option{otlptracehttp.WithHeaders(headers)}
+		client := newHTTPClient()
+		opts := []otlptracehttp.Option{otlptracehttp.WithHeaders(headers), otlptracehttp.WithHTTPClient(client)}
 		if endpoint != "" {
 			opts = append(opts, otlptracehttp.WithEndpointURL(TracesEndpoint(endpoint)))
 		}
-		return otlptracehttp.New(ctx, opts...)
+		exp, err := otlptracehttp.New(ctx, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return timedExporter{exp, client.Timeout}, nil
 	case "otlp_grpc", "grpc":
 		opts := []otlptracegrpc.Option{otlptracegrpc.WithHeaders(headers)}
 		if endpoint != "" {

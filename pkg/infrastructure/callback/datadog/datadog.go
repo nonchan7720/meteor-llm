@@ -28,6 +28,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
 )
 
@@ -82,7 +83,7 @@ func New(_ callback.Settings, logger *slog.Logger) (*DataDogLogger, error) {
 	l := &DataDogLogger{
 		url:    IntakeURL(),
 		apiKey: apiKey,
-		client: &http.Client{Timeout: requestTimeout},
+		client: &http.Client{Timeout: requestTimeout, CheckRedirect: redirect.WithoutHeaders},
 		logger: logger.With("callback", Name),
 	}
 	l.batch = batch.New(l.send, batch.Options{Size: batchSize()})

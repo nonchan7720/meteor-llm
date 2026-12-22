@@ -24,6 +24,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
 )
 
@@ -105,7 +106,7 @@ func New(s callback.Settings, logger *slog.Logger) (*GenericAPILogger, error) {
 		format:     format,
 		maxRetries: max(0, cfg.MaxRetries.Int()),
 		retryDelay: time.Duration(max(0, cfg.RetryDelay.Float()) * float64(time.Second)),
-		client:     &http.Client{Timeout: timeout},
+		client:     &http.Client{Timeout: timeout, CheckRedirect: redirect.WithoutHeaders},
 		logger:     logger.With("callback", Name),
 	}
 	l.batch = batch.New(l.send, batch.Options{})
