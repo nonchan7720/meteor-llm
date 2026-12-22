@@ -2,6 +2,7 @@ package keystore_test
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -42,6 +43,15 @@ func TestItems(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got, err = s.Items(ctx, []string{"a"}, now.Add(-time.Hour)); err != nil || len(got) != 2 {
+				t.Errorf("%v, %+v", err, got)
+			}
+			// owners and teams a collation takes for one another are not
+			alike := []responseid.Item{item("d", "user:Alice", "Red", 0), item("d", "user:alice", "Red", 2*time.Hour), item("d", "user:Alicé", "Red", 0),
+				item("d", "user:Alice", "red", 0), item("d", "user:Alice", "", 0), item("d", "user:", "AliceRed", 0)}
+			if err := s.AddItems(ctx, alike); err != nil {
+				t.Fatal(err)
+			}
+			if got, err = s.Items(ctx, []string{"d"}, now.Add(-3*time.Hour)); err != nil || len(got) != len(alike) || !maps.Equal(hashes(got), hashes(alike)) {
 				t.Errorf("%v, %+v", err, got)
 			}
 			if err := s.AddItems(ctx, []responseid.Item{item("old", "user:u1", "", 5*time.Hour)}); err != nil {
