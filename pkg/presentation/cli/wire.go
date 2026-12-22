@@ -39,7 +39,9 @@ type app struct {
 	stopConsuming func(context.Context) error
 	// blocked stores the texts guardrails refuse, nil without a database
 	blocked *blockedtext.Writer
-	mux     *http.ServeMux
+	// stopExpiring ends the deletion of those past their retention period
+	stopExpiring func()
+	mux          *http.ServeMux
 }
 
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
@@ -91,6 +93,10 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	}
 	a.spend = spend.NewTracker(spends, trackerOpts...)
 	if a.keys != nil {
+		retention, err := cfg.BlockedTextsRetention()
+		if err != nil {
+			return nil, errors.Join(err, a.close(ctx))
+		}
 		secret, warning := cfg.BlockedTextsKey()
 		if warning != "" {
 			logger.Warn(warning)
@@ -100,6 +106,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 			return nil, errors.Join(err, a.close(ctx))
 		}
 		a.blocked = blockedtext.NewWriter(a.keys, sealer, logger)
+		a.stopExpiring = expire(a.keys, retention, logger)
 	}
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
 	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks, p.Map, applyguardrail.WithSpend(a.spend, cfg.SpendHeaders()),
@@ -122,10 +129,28 @@ func (a *app) close(ctx context.Context) error {
 		err = errors.Join(err, a.queue.Close())
 	}
 	err = errors.Join(err, a.blocked.Close(ctx))
+	if a.stopExpiring != nil {
+		a.stopExpiring()
+	}
 	if a.keys != nil {
 		err = errors.Join(err, a.keys.Close())
 	}
 	return err
+}
+
+// expire deletes the blocked texts of repo past their retention period in the background, until stop is called,
+// which gives up the deletion under way.
+func expire(repo blockedtext.Expirer, r blockedtext.Retention, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		blockedtext.Expire(ctx, repo, r, logger)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // consume writes the spends of q to repo, its calls priced by p, until stop is called, which
