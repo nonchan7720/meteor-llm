@@ -113,11 +113,7 @@ func decodeBody(raw []byte) (map[string]any, bool) {
 func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	var body map[string]any
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
-		model := c.req.Model
-		if c.rawModelName() {
-			model = ""
-		}
-		events, err := cachereplay.Messages(stored, model)
+		events, err := cachereplay.Messages(stored, c.replayedModel())
 		if err != nil {
 			return nil, nil, false
 		}
@@ -139,6 +135,11 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if full, ok := c.fullPrice(); ok {
 		price = &full
 	}
+	// the usage of the hit is the replay's: priced afresh, not as the stored stream was
+	c.response = withUsageCost(body, nil)
+	if price != nil {
+		c.response = withUsageCost(body, *price)
+	}
 	var events []sse.Event
 	var err error
 	if c.in.CallType == hook.CallTypeCompletion {
@@ -153,7 +154,7 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 		c.response = nil
 		return nil, nil, false
 	}
-	return events, body, true
+	return events, c.response, true
 }
 
 // serveCachedStream answers a streamed call with the replay of a stored response, which the
@@ -355,8 +356,9 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	clear(p.ModelParameters)
 	if c.req.Stream {
 		// a replayed stream is logged as the stream wrapper logs it: the deployment's model, and on the
-		// Responses API a breakdown the discount and margin did not run on
-		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 {
+		// Responses API a breakdown the discount and margin did not run on (but for an auto router's
+		// call, which LiteLLM logs as it logs the router's)
+		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" {
 			p.CostBreakdown.Unadjusted = true
 		}
 		return
@@ -371,7 +373,7 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 
 // fullPrice is what the call's response would have cost had the provider answered it.
 func (c *call) fullPrice() (float64, bool) {
-	r, ok := c.record(c.response)
+	r, ok := c.recordOf(c.response, true)
 	if !ok {
 		return 0, false
 	}
