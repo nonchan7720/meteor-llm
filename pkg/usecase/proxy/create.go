@@ -238,6 +238,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	c.stream.try(at)
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
+		if _, ok := errors.AsType[*streamStartFailure](err); ok && c.in.CallType != hook.CallTypeCompletion {
+			at.Result.Opened()
+		}
 		return err
 	}
 	c.endpoint = resp.URL
@@ -253,6 +256,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	if c.in.CallType != hook.CallTypeCompletion {
 		// only a chat stream holds its deployment's slot until it ends (see hop.watch)
 		at.Result.FreeSlot()
+		// LiteLLM's attempt returns a chat stream once it read its first chunk (see hop.pass), any
+		// other at once
+		at.Result.Opened()
 	}
 	h := c.stream.open(resp, at)
 	if err := h.beforeOutput(ctx); err != nil {
@@ -322,7 +328,7 @@ func (c *call) routed(w Sink, res router.Result) {
 // deployment's format, or the client's for a stream): the tokens its usage reports, whichever API's
 // names it uses.
 func (c *call) answered(resp map[string]any) router.Outcome {
-	o := router.Outcome{Answered: true, FirstByte: c.completionStart}
+	o := router.Outcome{Answered: true, FirstByte: c.completionStart, Counted: c.countedTokens(resp)}
 	usage, _ := resp["usage"].(map[string]any)
 	if usage == nil {
 		return o
@@ -343,6 +349,31 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 			count("cache_creation_input_tokens") + o.OutputTokens
 	}
 	return o
+}
+
+// countedTokens are the tokens LiteLLM's router counts for the answer resp on its router-wide usage:
+// the total the answer reports (total_tokens, router_rust/core.py), which it finds none of in a
+// Messages answer; a Messages stream's by its frames, a chat stream's as it adds them up.
+func (c *call) countedTokens(resp map[string]any) int {
+	usage, _ := resp["usage"].(map[string]any)
+	sum := func(keys ...string) int {
+		var total int64
+		for _, k := range keys {
+			if n, ok := jsonvalue.Integer(usage[k]); ok {
+				total += n
+			}
+		}
+		return int(max(total, 0))
+	}
+	switch {
+	case c.in.CallType == hook.CallTypeAnthropicMessages && !c.req.Stream:
+		return 0
+	case c.in.CallType == hook.CallTypeAnthropicMessages:
+		return sum("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+	case c.in.CallType == hook.CallTypeCompletion && c.req.Stream:
+		return sum("prompt_tokens", "completion_tokens")
+	}
+	return sum("total_tokens")
 }
 
 // routerCall is what the request asks of the router.

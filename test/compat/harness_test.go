@@ -222,6 +222,7 @@ func run(m *testing.M) (int, error) {
 		redisAddr = addr
 	}
 	litellmRedis.redis, meteorRedis.redis = redisAddr, redisAddr
+	litellmRedis.cache, meteorRedis.cache = true, true
 
 	bin, err := buildMeteor(dir)
 	if err != nil {
@@ -692,6 +693,129 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 48
     model_info:
       id: router-usage-claude-tools
+  - model_name: router-count
+    litellm_params:
+      model: openai/gpt-count
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 100
+    model_info:
+      id: router-count
+  - model_name: router-count-other
+    litellm_params:
+      model: openai/gpt-count-other
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 100
+    model_info:
+      id: router-count-other
+  - model_name: router-count-claude
+    litellm_params:
+      model: anthropic/claude-count
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      rpm: 100
+    model_info:
+      id: router-count-claude
+  - model_name: router-count-nova
+    litellm_params:
+      model: bedrock/amazon.nova-lite-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      rpm: 100
+    model_info:
+      id: router-count-nova
+  - model_name: router-count-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      rpm: 100
+    model_info:
+      id: router-count-azure
+  - model_name: router-count-azure-responses
+    litellm_params:
+      model: azure/responses/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      rpm: 100
+    model_info:
+      id: router-count-azure-responses
+  - model_name: router-count-converse
+    litellm_params:
+      model: bedrock/converse/amazon.nova-lite-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      rpm: 100
+    model_info:
+      id: router-count-converse
+  - model_name: router-count-itpm
+    litellm_params:
+      model: openai/gpt-count-itpm
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-count-itpm
+      itpm: 1000
+  - model_name: router-count-jev
+    litellm_params:
+      model: typesafe/jev-1
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-typesafe
+      rpm: 100
+    model_info:
+      id: router-count-jev
+  - model_name: router-count-closed
+    litellm_params:
+      model: openai/gpt-count-closed
+      api_base: http://127.0.0.1:9/v1
+      api_key: sk-upstream-openai
+      rpm: 100
+    model_info:
+      id: router-count-closed
+  - model_name: router-count-none
+    litellm_params:
+      model: openai/gpt-count-none
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-count-none
+  - model_name: router-count-mapped
+    litellm_params:
+      model: openai/gpt-4o
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-count-mapped
+  - model_name: router-count-tpm
+    litellm_params:
+      model: openai/gpt-count-tpm
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      tpm: 0
+    model_info:
+      id: router-count-tpm
+  - model_name: router-count-info
+    litellm_params:
+      model: openai/gpt-count-info
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-count-info
+      tpm: 1000
+  - model_name: router-count-parallel
+    litellm_params:
+      model: openai/gpt-count-parallel
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      rpm: 100
+      max_parallel_requests: 1
+    model_info:
+      id: router-count-parallel
   - model_name: router-shared-usage-a
     litellm_params:
       model: openai/gpt-shared-usage-a

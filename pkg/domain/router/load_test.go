@@ -3,8 +3,12 @@ package router_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -253,4 +257,126 @@ func TestPanicEndsTheCall(t *testing.T) {
 		})
 	}()
 	served(t, r, router.Call{Group: "g", NumRetries: new(0)})
+}
+
+// writes is a store that notes what is written of LiteLLM's router-wide usage, in order.
+type writes struct {
+	*store
+	got []string
+}
+
+func (w *writes) IncrBy(ctx context.Context, key string, by float64, ttl time.Duration) (float64, error) {
+	w.note(map[string]float64{key: by}, "keep ttl")
+	return w.store.IncrBy(ctx, key, by, ttl)
+}
+
+func (w *writes) IncrMany(ctx context.Context, by map[string]float64, ttl time.Duration) (map[string]float64, error) {
+	w.note(by, "ttl "+ttl.String())
+	return w.store.IncrMany(ctx, by, ttl)
+}
+
+func (w *writes) note(by map[string]float64, ttl string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, key := range slices.Backward(slices.Sorted(maps.Keys(by))) {
+		if name, ok := strings.CutPrefix(key, "global_router:"); ok {
+			w.got = append(w.got, fmt.Sprintf("%s +%v %s", name, by[key], ttl))
+		}
+	}
+}
+
+// The usage LiteLLM's router shares of every deployment by minute: a plain answer when it arrives, a
+// stream's request when it opens and its tokens when it ends, a failure as a request.
+func TestRouterWideUsage(t *testing.T) {
+	t.Parallel()
+	counted := func(d llm.Deployment) llm.Deployment {
+		d.Routing.RPM = new(100.0)
+		return d
+	}
+	tokens := dep("tokens", "t")
+	tokens.Routing.TokenLimits = true
+	deps := []llm.Deployment{counted(dep("g", "a")), counted(dep("other", "b")), dep("free", "f"), tokens}
+	const (
+		opened   = "+0 ttl 1m0s"
+		request  = "+1 ttl 1m0s"
+		failed   = "+1 keep ttl"
+		a, b     = "a:openai/a:", "b:openai/b:"
+		minute   = ":05-46"
+		aTPM     = a + "tpm" + minute + " "
+		aRPM     = a + "rpm" + minute + " "
+		bTPM     = b + "tpm" + minute + " "
+		bRPM     = b + "rpm" + minute + " "
+		aTokens  = aTPM + "+17 ttl 1m0s"
+		aNothing = aRPM + opened
+	)
+	answered := router.Outcome{Answered: true, Counted: 17}
+	cut := router.Outcome{Err: fail(500)}
+	for _, tc := range []struct {
+		name  string
+		group string
+		// attempts are the failures of the attempts in turn, nil for one that serves the call; opens
+		// are the attempts whose stream opens
+		attempts []error
+		opens    []bool
+		fallback bool
+		left     bool
+		end      router.Outcome
+		want     []string
+	}{
+		{name: "answer", group: "g", end: answered, want: []string{aTPM + "+17 ttl 1m0s", aRPM + request}},
+		{name: "stream", group: "g", opens: []bool{true}, end: answered, want: []string{aTPM + opened, aRPM + request, aTokens, aNothing}},
+		{name: "stream without tokens", group: "g", opens: []bool{true}, end: router.Outcome{Answered: true}, want: []string{aTPM + opened, aRPM + request}},
+		{name: "stream cut", group: "g", opens: []bool{true}, end: cut, want: []string{aTPM + opened, aRPM + request, aRPM + failed}},
+		{name: "stream that ended early", group: "g", opens: []bool{true}, end: router.Outcome{Answered: true, Unfinished: true}, want: []string{aTPM + opened, aRPM + request, aRPM + failed}},
+		{name: "failure LiteLLM passes on", group: "g", opens: []bool{true}, end: router.Outcome{Err: fail(500), PassedOn: true, Counted: 17}, want: []string{aTPM + opened, aRPM + request, aTokens, aNothing}},
+		{name: "client left", group: "g", opens: []bool{true}, left: true, end: router.Outcome{}, want: []string{aTPM + opened, aRPM + request}},
+		{name: "failure", group: "g", attempts: []error{fail(500)}, want: []string{aRPM + failed}},
+		{name: "refused before it was sent", group: "g", attempts: []error{router.Unsent(fail(400))}},
+		{name: "stream that failed, then a fallback", group: "g", attempts: []error{fail(500), nil}, opens: []bool{true, true}, fallback: true, end: answered,
+			want: []string{aTPM + opened, aRPM + request, aRPM + failed, bTPM + opened, bRPM + request, bTPM + "+17 ttl 1m0s", bRPM + opened}},
+		// LiteLLM logs one failure a call, and records no stream's after it
+		{name: "stream cut after a failure", group: "g", attempts: []error{fail(500), nil}, opens: []bool{false, true}, fallback: true, end: cut,
+			want: []string{aRPM + failed, bTPM + opened, bRPM + request}},
+		{name: "no limits", group: "free", end: answered},
+		{name: "no limits, failure", group: "free", attempts: []error{fail(500)}, want: []string{"f:openai/f:rpm" + minute + " " + failed}},
+		{name: "limits of input tokens", group: "tokens", end: answered, want: []string{"t:openai/t:tpm" + minute + " +17 ttl 1m0s", "t:openai/t:rpm" + minute + " " + request}},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := &writes{store: newStore()}
+			c := &clock{at: time.Unix(1_765_000_000, 0)}
+			r, err := router.New(deps, router.DefaultSettings(), router.WithClock(c.now, c.sleep), router.WithState(router.NewSharedState(w)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			call := router.Call{Group: tc.group, NumRetries: new(0)}
+			if tc.fallback {
+				call.Fallbacks = new(list(t, `["other"]`))
+			}
+			n := 0
+			res, err := r.Run(ctx, call, func(ctx context.Context, _ llm.Deployment, _ map[string]any) error {
+				at, _ := router.AttemptingOf(ctx)
+				if n < len(tc.opens) && tc.opens[n] {
+					at.Result.Opened()
+					at.Result.Opened() // once
+				}
+				n++
+				if n <= len(tc.attempts) {
+					return tc.attempts[n-1]
+				}
+				return nil
+			})
+			if tc.left {
+				leave()
+			}
+			if err == nil {
+				res.Done(tc.end)
+			}
+			synctest.Wait()
+			if !slices.Equal(w.got, tc.want) {
+				t.Errorf("%s: wrote %q, want %q", tc.name, w.got, tc.want)
+			}
+		})
+	}
 }

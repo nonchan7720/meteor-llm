@@ -56,9 +56,10 @@ type Result struct {
 	Retries, MaxRetries int
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
-	// done ends the call on its deployment, freeSlot gives back the deployment's slot before.
-	done     func(Outcome)
-	freeSlot func()
+	// done ends the call on its deployment; freeSlot gives back the deployment's slot before, opened
+	// counts a stream.
+	done             func(Outcome)
+	freeSlot, opened func()
 	// where the call was served, for a response that fails under way to fall back from
 	router *Router
 	walk   *walk
@@ -74,6 +75,15 @@ type Outcome struct {
 	FirstByte time.Time
 	// OutputTokens and TotalTokens are the tokens the response reported; 0 when it reported none.
 	OutputTokens, TotalTokens int
+	// Counted are the tokens LiteLLM's router-wide usage counts for the response, which are not always
+	// those it reported.
+	Counted int
+	// PassedOn is an Err the response only told the client of: LiteLLM relays such a stream without
+	// noticing, and its router-wide usage counts an answer.
+	PassedOn bool
+	// Unfinished is an answer whose stream closed before its end, though without an error: LiteLLM's
+	// router-wide usage counts a failure.
+	Unfinished bool
 	// Err is the failure that cut the response short once under way (a stream that failed): it
 	// counts as the deployment's failure, as a failed attempt does.
 	Err error
@@ -99,6 +109,15 @@ func (r Result) FreeSlot() {
 	}
 }
 
+// Opened tells the router the attempt has a stream LiteLLM's attempt would return, though the call may
+// still be retried: its router-wide usage counts the request then. It acts once, and only on the
+// Result an attempt is told of.
+func (r Result) Opened() {
+	if r.opened != nil {
+		r.opened()
+	}
+}
+
 // FallBack serves the call again after its response failed under way with cause (a stream cut
 // after it started): the deployment that served it counts the failure, and the call goes on along
 // the fallbacks of the level that served it, the targets already tried left out, as LiteLLM falls
@@ -118,7 +137,7 @@ func (r Result) FallBack(ctx context.Context, cause error, attempt Attempt) (Res
 // Attempting is what an attempt is told of itself (see AttemptingOf).
 type Attempting struct {
 	// Result is how the router answers if the attempt serves the call (Done does nothing; FreeSlot
-	// does).
+	// and Opened do).
 	Result Result
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
@@ -174,6 +193,10 @@ type walk struct {
 	// failed is set once a deployment failed the call: latency-based routing learns from the
 	// first failure only, as LiteLLM logs one failure per request
 	failed bool
+	// failureLogged is set once LiteLLM logged a failure of the call (see attemptUsage)
+	failureLogged bool
+	// counts are the call's writes to the router-wide usage
+	counts inOrder
 }
 
 // level is one level of the walk: the group it serves (or an order tier of it), the request
@@ -437,6 +460,10 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 			// a full deployment: least-busy counts it busy for the rest of the call, as LiteLLM's
 			// reservation of a pick that never started does
 			w.refused[d.ID]++
+		} else {
+			// LiteLLM logs a pick that found no deployment as the call's failure (_log_refused_pick),
+			// and no full one
+			w.failureLogged = true
 		}
 		return Result{}, d, err
 	}
@@ -455,11 +482,15 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 		}
 	}
 	start := r.now()
-	res.Deployment, res.freeSlot = d, fl.freeSlot
+	counts := &attemptUsage{r: r, d: d, w: w, after: w.failureLogged}
+	res.Deployment, res.freeSlot, res.opened = d, fl.freeSlot, func() { counts.open(ctx) }
 	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
+		if !f.unsent && !f.final {
+			counts.fail(ctx)
+		}
 		if !f.unsent && !f.final && !w.failed {
 			w.failed = true
 			if f.is("Timeout") {
@@ -474,6 +505,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	res.done = func(o Outcome) {
 		once.Do(func() {
 			fl.end()
+			counts.end(ctx, o)
 			if o.Err != nil {
 				r.failed(ctx, d, FailureOf(o.Err), o.Err.Error(), w.call.CooldownTime)
 				return
