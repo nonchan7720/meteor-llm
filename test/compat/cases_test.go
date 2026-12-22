@@ -24,9 +24,6 @@ type compatCase struct {
 	name    string
 	req     clientRequest
 	replies []reply
-	// guard are the answers of Bedrock's ApplyGuardrail, in order; once they are used up it answers by
-	// the words of the texts it is asked about (see verdict).
-	guard []reply
 	// logs is how many generic_api payloads the call logs (0: none are compared, outside a survey).
 	logs int
 	// drain is how many payloads a proxy (by kind) logs that are not compared: they are waited for, so
@@ -75,7 +72,6 @@ func onBoth[T any](a, b *proxy, f func(*proxy) T) (T, T) {
 func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	t.Helper()
 	p.upstream.script(c.replies...)
-	p.upstream.scriptGuard(c.guard...)
 	p.logs.reset()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -104,21 +100,32 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		}
 		header[k] = v
 	}
-	var upstream, guarded []any
+	var upstream []any
 	for _, r := range p.upstream.requests() {
-		upstream = append(upstream, comparedRequest(r))
-	}
-	for _, r := range p.upstream.guardRequests() {
-		guarded = append(guarded, comparedRequest(r))
+		h := map[string]any{}
+		for _, k := range upstreamHeaders {
+			// a header sent on several lines shows each of them
+			if v := strings.Join(r.Header.Values(k), " | "); v != "" {
+				if k == "content-type" {
+					v, _, _ = strings.Cut(v, ";")
+				}
+				if k == "authorization" {
+					v = sigV4Volatile.ReplaceAllString(v, "$1<volatile>")
+					v = sigV4SignedHeaders.ReplaceAllString(v, "SignedHeaders=<by SDK>")
+				}
+				h[k] = v
+			}
+		}
+		upstream = append(upstream, map[string]any{
+			"method": r.Method, "path": r.Path, "query": r.Query, "header": h,
+			"body": body(r.Header.Get("Content-Type"), r.Body),
+		})
 	}
 	out := map[string]any{
 		"status":   resp.Status,
 		"header":   header,
 		"body":     body(resp.Header.Get("Content-Type"), resp.Body),
 		"upstream": upstream,
-	}
-	if len(guarded) > 0 {
-		out["guardrail"] = guarded
 	}
 	if os.Getenv("COMPAT_SURVEY") != "" {
 		// every payload logged until none comes for a while, whatever the case expects
@@ -160,28 +167,6 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	}
 	v, _ := decode(b)
 	return normalize(v).(map[string]any)
-}
-
-// comparedRequest is a request an upstream got, as it is compared.
-func comparedRequest(r received) map[string]any {
-	h := map[string]any{}
-	for _, k := range upstreamHeaders {
-		// a header sent on several lines shows each of them
-		if v := strings.Join(r.Header.Values(k), " | "); v != "" {
-			if k == "content-type" {
-				v, _, _ = strings.Cut(v, ";")
-			}
-			if k == "authorization" {
-				v = sigV4Volatile.ReplaceAllString(v, "$1<volatile>")
-				v = sigV4SignedHeaders.ReplaceAllString(v, "SignedHeaders=<by SDK>")
-			}
-			h[k] = v
-		}
-	}
-	return map[string]any{
-		"method": r.Method, "path": r.Path, "query": r.Query, "header": h,
-		"body": body(r.Header.Get("Content-Type"), r.Body),
-	}
 }
 
 // byOutcome is payloads ordered by status and then model: each is posted on its own, so a failed
