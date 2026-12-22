@@ -21,12 +21,12 @@ const (
 // response_cost is the cost of a call whose response the proxy read (see pkg/domain/cost), 0 for a
 // failure, as LiteLLM's.
 type StandardLoggingPayload struct {
-	ID            string       `json:"id"`
-	TraceID       string       `json:"trace_id"`
-	LiteLLMCallID string       `json:"litellm_call_id"`
-	CallType      string       `json:"call_type"`
-	Stream        OptionalBool `json:"stream"`
-	ResponseCost  float64      `json:"response_cost"`
+	ID            string         `json:"id"`
+	TraceID       string         `json:"trace_id"`
+	LiteLLMCallID OptionalString `json:"litellm_call_id"`
+	CallType      string         `json:"call_type"`
+	Stream        OptionalBool   `json:"stream"`
+	ResponseCost  float64        `json:"response_cost"`
 	// CostBreakdown itemizes response_cost (null when the call was not priced).
 	CostBreakdown *cost.Breakdown `json:"cost_breakdown"`
 	Status        Status          `json:"status"`
@@ -68,6 +68,17 @@ type StandardLoggingPayload struct {
 type BuiltInToolsParams struct {
 	WebSearchOptions any `json:"web_search_options"`
 	FileSearch       any `json:"file_search"`
+	// Null makes the field itself null, as on the row of a call LiteLLM logs as a pass-through.
+	Null bool `json:"-"`
+}
+
+// MarshalJSON implements json.Marshaler.
+func (b BuiltInToolsParams) MarshalJSON() ([]byte, error) {
+	if b.Null {
+		return []byte("null"), nil
+	}
+	type fields BuiltInToolsParams
+	return json.Marshal(fields(b))
 }
 
 // OptionalString is a string that is null in JSON when empty, as LiteLLM's Optional[str] fields are.
@@ -113,6 +124,8 @@ type Metadata struct {
 	RequesterCustomHeaders map[string]string `json:"requester_custom_headers"`
 	AppliedGuardrails      []string          `json:"applied_guardrails"`
 	UsageObject            map[string]any    `json:"usage_object"`
+	// RoutingDecision is how an auto router routed the call; null when none did, as LiteLLM logs it.
+	RoutingDecision map[string]any `json:"routing_decision"`
 }
 
 // ErrorInformation describes a failed call (StandardLoggingPayloadErrorInformation); it is there,
