@@ -262,9 +262,8 @@ var known = []knownDiff{
 	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
 			"the Messages-to-Responses translation LiteLLM has for OpenAI; LiteLLM's completion bridges its chat " +
-			"translation to the Responses API instead, which asks for no encrypted reasoning and ends the " +
-			"stream's message_delta without stop_sequence",
-		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
+			"translation to the Responses API instead, which ends the stream's message_delta without stop_sequence",
+		paths: []string{"$.body[*].data.delta.stop_sequence"},
 		tests: []string{"TestAzure/messages/stream"},
 	},
 	{

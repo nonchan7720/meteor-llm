@@ -105,6 +105,9 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", translatedTool, 1),
 			cachedAs(keyAlice, "/v1/responses", translatedTools, 1, streamReply(anthropicStreamTwoTools)),
 			cachedAs(keyAlice, "/v1/responses", translatedTools, 1),
+			// of a model with no price known
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache stream","stream":true,"cache":{"use-cache":true}}`, 1),
 		}},
 		// and with a thinking block
 		{name: "responses-anthropic-thinking", steps: []keyStep{

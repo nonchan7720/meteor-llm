@@ -578,6 +578,45 @@ func TestNewPayloadRedactsEntryCredentials(t *testing.T) {
 	}
 }
 
+// Nor do those LiteLLM logs: deeper in an entry, by another name, in a URL, or in the tools a prompt or an
+// answer lists. A property a schema names so stays.
+func TestNewPayloadRedactsNestedCredentials(t *testing.T) {
+	t.Parallel()
+	schema := func() map[string]any {
+		return map[string]any{"type": "object", "properties": map[string]any{"token": map[string]any{"type": "string"}, "headers": map[string]any{"type": "object"}}}
+	}
+	tools := func(secret, url string) []any {
+		parameters := schema()
+		parameters["headers"] = secret
+		return []any{
+			map[string]any{"type": "mcp", "server_url": url, "x": map[string]any{"api_key": secret, "max_tokens": 3, "Cookie": secret, "none_token": nil}},
+			map[string]any{"type": "function", "function": map[string]any{"name": "f", "description": "see https://a.example/?code=1 there", "parameters": parameters}},
+			map[string]any{"type": "code_interpreter", "container": map[string]any{"domain_secrets": secret}},
+		}
+	}
+	sent := tools("secret-1", "https://u:secret-1@mcp.example/?token=secret-1")
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{
+			"tools": sent, "text": map[string]any{"format": map[string]any{"schema": schema()}},
+			"input": []any{map[string]any{"type": "tool_search_output", "tools": sent}, "x"},
+		}},
+		Response: map[string]any{"tools": sent},
+	})
+	want := tools("REDACTED", "https://REDACTED@mcp.example/?token=REDACTED")
+	if params := map[string]any{"tools": want, "text": map[string]any{"format": map[string]any{"schema": schema()}}}; !reflect.DeepEqual(p.ModelParameters, params) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, params)
+	}
+	if messages := []any{map[string]any{"type": "tool_search_output", "tools": want}, "x"}; !reflect.DeepEqual(p.Messages, any(messages)) {
+		t.Errorf("messages %v, want %v", p.Messages, messages)
+	}
+	if !reflect.DeepEqual(p.Response["tools"], any(want)) {
+		t.Errorf("response tools %v, want %v", p.Response["tools"], want)
+	}
+	if !reflect.DeepEqual(sent, tools("secret-1", "https://u:secret-1@mcp.example/?token=secret-1")) {
+		t.Error("the request was changed")
+	}
+}
+
 // The credentials a deployment's URL carries never reach the log.
 func TestNewPayloadRedactsAPIBase(t *testing.T) {
 	t.Parallel()

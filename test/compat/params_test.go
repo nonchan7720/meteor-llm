@@ -32,14 +32,16 @@ var ownedStreamParams = strings.NewReplacer(`"complete_response":true,`, "", `"s
 const clientMetadata = `"metadata":{"user_id":"u-1","_complexity_router_return_raw_model_name":"yes",` +
 	`"_session_deployment_affinity_ttl":"5","_x":"y","plain":"z","num":1,"obj":{"a":"b"},"hidden_params":"h"}`
 
+// sensitiveSchema has properties named as credentials are.
+const sensitiveSchema = `{"type":"object","properties":{"api_key":{"type":"string"},"city":{"type":"string"},"headers":{"type":"object"},"token":{"type":"string"}},"required":["city"]}`
+
 // TestLiteLLMParams: the fields a provider gets, and the parameters the call logs, are those LiteLLM
 // sends and logs. A provider of the call's own API (Responses on OpenAI and Azure, Messages on
 // Anthropic) gets the fields that API names alone; a translated call passes the fields that are no
-// OpenAI parameter on to the provider; LiteLLM's own keyword arguments reach neither. The calls
-// whose logged parameters are the translated request's compare no log (see known).
+// OpenAI parameter on to the provider; LiteLLM's own keyword arguments reach neither. A
+// translated call is logged with the parameters of the request LiteLLM translated.
 func TestLiteLLMParams(t *testing.T) {
 	pr := mainPair(t)
-	unlogged := map[string]int{"litellm": 1, "meteor-llm": 1}
 	converseStreamReply := reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}
 	responses := func(name, model, fields string, r reply) compatCase {
 		return compatCase{name: name, logs: 1, replies: []reply{r},
@@ -52,10 +54,6 @@ func TestLiteLLMParams(t *testing.T) {
 	chat := func(name, model, fields string, r reply) compatCase {
 		return compatCase{name: name, logs: 1, replies: []reply{r}, req: clientRequest{Path: "/v1/chat/completions",
 			Body: `{"model":"` + model + `","messages":[{"role":"user","content":"Say hello"}],` + fields + `}`}}
-	}
-	translated := func(c compatCase) compatCase {
-		_ = unlogged
-		return c
 	}
 	pr.runCases(t, []compatCase{
 		// the Responses API on OpenAI and Azure
@@ -103,33 +101,43 @@ func TestLiteLLMParams(t *testing.T) {
 		messages("messages/metadata-stream", "claude-native", `"stream":true,`+clientMetadata, streamReply(anthropicStream)),
 		messages("messages/metadata-without-user", "claude-native", `"metadata":{"plain":"z"}`, jsonReply(anthropicText)),
 		messages("messages/metadata-null", "claude-native", `"metadata":null`, jsonReply(anthropicText)),
-		translated(messages("messages/bedrock-invoke-owned", "claude-bedrock", ownedParams, jsonReply(anthropicText))),
+		messages("messages/bedrock-invoke-owned", "claude-bedrock", ownedParams, jsonReply(anthropicText)),
 
 		// the Responses API through LiteLLM's bridge to Chat Completions
-		translated(responses("responses-to-anthropic/owned", "claude-native", ownedParams, jsonReply(anthropicText))),
-		translated(responses("responses-to-anthropic/owned-stream", "claude-native", `"stream":true,`+ownedStreamParams,
-			streamReply(anthropicStream))),
-		translated(responses("responses-to-anthropic/metadata", "claude-native", clientMetadata, jsonReply(anthropicText))),
-		translated(responses("responses-to-anthropic/metadata-stream", "claude-native", `"stream":true,`+clientMetadata,
-			streamReply(anthropicStream))),
+		responses("responses-to-anthropic/owned", "claude-native", ownedParams, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/owned-stream", "claude-native", `"stream":true,`+ownedStreamParams,
+			streamReply(anthropicStream)),
+		responses("responses-to-anthropic/metadata", "claude-native", clientMetadata, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/metadata-stream", "claude-native", `"stream":true,`+clientMetadata,
+			streamReply(anthropicStream)),
 		// Chat Completions parameters the bridge passes on are mapped
-		translated(responses("responses-to-anthropic/chat-params", "claude-native", `"stop":["x"],"max_tokens":100`,
-			jsonReply(anthropicText))),
-		translated(responses("responses-to-anthropic/extra-body", "claude-native", `"extra_body":{"foo":1}`, jsonReply(anthropicText))),
-		translated(responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText))),
+		responses("responses-to-anthropic/chat-params", "claude-native", `"stop":["x"],"max_tokens":100`,
+			jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body", "claude-native", `"extra_body":{"foo":1}`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText)),
 		// a Responses field the bridge cannot translate is refused, unless the call drops it
 		responses("responses-to-anthropic/untranslatable", "claude-native", `"max_tool_calls":3`, jsonReply(anthropicText)),
-		translated(responses("responses-to-anthropic/untranslatable-dropped", "claude-native", `"max_tool_calls":3,"drop_params":true`,
-			jsonReply(anthropicText))),
-		translated(responses("responses-converse/claude-owned", "claude-bedrock", ownedParams, jsonReply(converseText))),
-		translated(responses("responses-converse/nova-owned-stream", "nova-bedrock", `"stream":true,`+ownedStreamParams,
-			converseStreamReply)),
-		translated(responses("responses-converse/metadata", "nova-bedrock", clientMetadata, jsonReply(converseText))),
+		responses("responses-to-anthropic/untranslatable-dropped", "claude-native", `"max_tool_calls":3,"drop_params":true`,
+			jsonReply(anthropicText)),
+		responses("responses-converse/claude-owned", "claude-bedrock", ownedParams, jsonReply(converseText)),
+		responses("responses-converse/nova-owned-stream", "nova-bedrock", `"stream":true,`+ownedStreamParams,
+			converseStreamReply),
+		responses("responses-converse/metadata", "nova-bedrock", clientMetadata, jsonReply(converseText)),
 
 		// the Messages API through LiteLLM's translations
-		translated(messages("messages-to-openai/owned", "gpt-native", ownedParams, jsonReply(openAIText))),
-		translated(messages("messages-to-azure-chat/owned", "gpt-azure", ownedParams, jsonReply(azureChatText))),
-		translated(messages("messages-converse/owned", "nova-bedrock", ownedParams, jsonReply(converseText))),
+		messages("messages-to-openai/owned", "gpt-native", ownedParams, jsonReply(openAIText)),
+		messages("messages-to-azure-chat/owned", "gpt-azure", ownedParams, jsonReply(azureChatText)),
+		messages("messages-converse/owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
+
+		// what is logged of a translated call: not its credentials, nor a schema's property named as one
+		responses("responses-to-anthropic/credentials", "claude-native", `"stream":false,"prompt_cache_key":"k","tools":[{"type":"mcp",`+
+			`"server_label":"m","server_url":"https://mcp.example/sse","authorization":"compat-mcp-token","headers":{"X-Key":"compat-mcp-key"}}]`,
+			jsonReply(anthropicText)),
+		responses("responses-to-anthropic/sensitive-names", "claude-native", `"tools":[{"type":"function","name":"f","parameters":`+sensitiveSchema+
+			`}],"text":{"format":{"type":"json_schema","name":"x","schema":`+sensitiveSchema+`}}`, jsonReply(anthropicText)),
+		messages("messages-to-openai/credentials", "gpt-native", `"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse",`+
+			`"authorization_token":"compat-mcp-token"}]`, jsonReply(openAIText)),
+		messages("messages-to-openai/sensitive-names", "gpt-native", `"tools":[{"name":"f","input_schema":`+sensitiveSchema+`}]`, jsonReply(openAIText)),
 
 		// the Chat Completions API: an OpenAI or Azure call logs its OpenAI parameters (the others go
 		// in its extra_body)
@@ -138,7 +146,7 @@ func TestLiteLLMParams(t *testing.T) {
 		chat("chat/azure-owned", "gpt-azure", ownedParams, jsonReply(azureChatText)),
 		chat("chat/openai-null", "gpt-mini-chat", `"temperature":null,"top_p":0.5,"unknown_field":null`, jsonReply(openAIChatText)),
 		chat("chat/openai-metadata", "gpt-mini-chat", clientMetadata, jsonReply(openAIChatText)),
-		translated(chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText))),
+		chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
 	})
 }
 
