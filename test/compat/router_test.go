@@ -62,6 +62,14 @@ func TestRouter(t *testing.T) {
 			logs: 2,
 		},
 		{
+			// the client gets the error typed as LiteLLM's InternalServerError, not as the provider's
+			name: "fallback/all-fail/chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
+		},
+		{
 			name: "fallback/all-fail",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
@@ -95,6 +103,22 @@ func TestRouter(t *testing.T) {
 			// no deployment of the group is left to call
 			name: "cooldown/no-deployments",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
+			logs: 1,
+		},
+		{
+			// the log names no parameter of a call no deployment got
+			name: "cooldown/no-deployments-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi","stream":true,"temperature":0.5}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages-stream",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
 			logs: 1,
 		},
 		{

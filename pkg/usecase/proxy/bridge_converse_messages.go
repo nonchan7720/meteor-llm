@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
@@ -48,7 +49,7 @@ var messagesConverse = &bridge{
 func newConverseMessagesCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
 	messages, chat, err := messageschat.RequestToChat(body, "bedrock/"+upstream, opts)
 	if err != nil {
-		return converseCall{}, err
+		return converseCall{}, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 	}
 	return mappedConverseCall(messages, chat, upstream, opts)
 }

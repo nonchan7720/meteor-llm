@@ -1,9 +1,12 @@
 package responsesbridge
 
 import (
+	"errors"
 	"maps"
 	"regexp"
+	"slices"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -47,6 +50,32 @@ type builtRequest struct {
 
 func buildRequest(body map[string]any, model string, opts translate.RequestOptions) (*builtRequest, error) {
 	req := jsonvalue.CloneObject(body)
+	call, err := mapRequest(req, model, opts)
+	if err != nil {
+		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
+	}
+	built, err := anthropicBody(model, developerAsSystem(call.messages), call.optional)
+	if err != nil {
+		return nil, err
+	}
+	built.chat = call.chat
+	if extra, ok := jsonvalue.Object(req["extra_body"]); ok {
+		// the request's extra_body goes on the body last, as the HTTP client merges it
+		maps.Copy(built.body, jsonvalue.CloneObject(extra))
+	}
+	return built, nil
+}
+
+// mappedRequest is the Chat Completions call of a request: its messages, and its parameters as they are
+// (chat) and mapped for Anthropic (optional).
+type mappedRequest struct {
+	messages       []map[string]any
+	chat, optional map[string]any
+}
+
+// mapRequest is what LiteLLM does with a request before its log knows the provider: the conversion into a
+// Chat Completions call and get_optional_params.
+func mapRequest(req map[string]any, model string, opts translate.RequestOptions) (*mappedRequest, error) {
 	kwargs, err := bridgedKwargs(req, "anthropic", model, opts.DropParams)
 	if err != nil {
 		return nil, err
@@ -58,15 +87,17 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 		return nil, excluded("context_management", "context_management")
 	}
 	if err := checkMessageRoles(req["input"]); err != nil {
-		return nil, err
+		return nil, unconverted(err)
 	}
-	plan, err := planTools(req["tools"])
+	// an mcp or tool_search tool is refused with the mapping of the tools, after the parameters the model does
+	// not take: LiteLLM translates both
+	plan, err := planChatTools(req["tools"], "mcp", "tool_search")
 	if err != nil {
-		return nil, err
+		return nil, unconverted(err)
 	}
 	messages, err := inputToMessages(req, plan)
 	if err != nil {
-		return nil, err
+		return nil, unconverted(err)
 	}
 	// litellm.completion gets the **kwargs with the translated parameters over them: the OpenAI
 	// parameters among them are mapped, the others passed on as they are
@@ -74,21 +105,76 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	chat := kwargs
 	maps.Copy(chat, chatParams(req, plan))
 	asked := maps.Clone(chat) // the mapping takes out what it drops
+	if err := RefuseHostedToolChoice("anthropic", chat, false); err != nil {
+		return nil, err
+	}
 	optional, err := mapAnthropicParams(model, chat, opts)
 	if err != nil {
 		return nil, err
 	}
 	maps.Copy(optional, chatparams.ProviderSpecific(chat))
-	built, err := anthropicBody(model, developerAsSystem(messages), optional)
+	return &mappedRequest{messages: messages, chat: asked, optional: optional}, nil
+}
+
+// unconverted is the refusal of a request that has no Chat Completions form: LiteLLM raises it without
+// naming the provider.
+func unconverted(err error) error {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	if !ok {
+		return err
+	}
+	refused := *he
+	refused.NoProvider = true
+	return &refused
+}
+
+// planChatTools is planTools with the tools of the types asIs among the chat tools as they are: what becomes
+// of them is up to the provider's mapping.
+func planChatTools(raw any, asIs ...string) (*toolPlan, error) {
+	// planTools keeps a tool of a type it does not know: so it does one with the tool as its type
+	type keptTool map[string]any
+	var tools []any
+	for _, tool := range toolObjects(raw) {
+		if toolType, _ := tool["type"].(string); slices.Contains(asIs, toolType) {
+			tool = map[string]any{"type": keptTool(tool)}
+		}
+		tools = append(tools, tool)
+	}
+	plan, err := planTools(tools)
 	if err != nil {
 		return nil, err
 	}
-	built.chat = asked
-	if extra, ok := jsonvalue.Object(req["extra_body"]); ok {
-		// the request's extra_body goes on the body last, as the HTTP client merges it
-		maps.Copy(built.body, jsonvalue.CloneObject(extra))
+	for i, tool := range plan.chatTools {
+		if kept, ok := tool["type"].(keptTool); ok {
+			plan.chatTools[i] = jsonvalue.CloneObject(kept)
+		}
 	}
-	return built, nil
+	return plan, nil
+}
+
+// hostedToolChoices is HOSTED_TOOL_CHOICE_TYPES: the tools OpenAI runs itself.
+var hostedToolChoices = []string{
+	"file_search", "tool_search", "web_search", "web_search_preview", "web_search_preview_2025_03_11", "computer",
+	"computer_use", "computer_use_preview", "code_interpreter", "image_generation", "mcp", "shell", "apply_patch",
+}
+
+// RefuseHostedToolChoice is raise_if_a_forced_hosted_tool_stays: a provider other than OpenAI and Azure
+// cannot be made to run a hosted tool. dropsMCP is whether it leaves the request's mcp tools out: the choice
+// of one of those goes with it.
+func RefuseHostedToolChoice(provider string, chat map[string]any, dropsMCP bool) error {
+	choice, _ := jsonvalue.Object(chat["tool_choice"])
+	forced, _ := choice["type"].(string)
+	if !slices.Contains(hostedToolChoices, forced) {
+		return nil
+	}
+	if label, ok := choice["server_label"].(string); ok && forced == "mcp" && dropsMCP {
+		sent := func(tool map[string]any) bool { return tool["type"] == "mcp" && tool["server_label"] == label }
+		if slices.ContainsFunc(toolObjects(chat["tools"]), sent) {
+			return nil
+		}
+	}
+	return translate.BadRequest("tool_choice type " + forced + " forces a tool OpenAI hosts, which " + provider +
+		" cannot be made to run. Remove the tool_choice or set it to auto.")
 }
 
 // chatParams builds the Chat Completions parameters of the pivot request

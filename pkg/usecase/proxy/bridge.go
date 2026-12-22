@@ -65,7 +65,7 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 			path: "/responses",
 			request: func(body map[string]any, model string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
 				translated, err := messagesbridge.ToResponsesRequest(body, model, opts)
-				return translated, nil, err
+				return translated, nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 			},
 			response: func(resp, _ map[string]any, model, _ string) (map[string]any, error) {
 				return messagesbridge.ToMessagesResponse(resp, model)
@@ -87,7 +87,11 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 			request: responsesbridge.ToAnthropicCall,
 			betas:   responsesbridge.AnthropicBetas,
 			response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
-				return responsesbridge.ToResponsesResponse(resp, req, model)
+				out, err := responsesbridge.ToResponsesResponse(resp, req, model)
+				if err != nil {
+					return nil, err
+				}
+				return responsesbridge.WithDeclaredTools(out), nil
 			},
 			stream: func(req map[string]any, model, upstream string) translate.Stream {
 				return responsesbridge.NewResponsesStream(req, model, upstream)
