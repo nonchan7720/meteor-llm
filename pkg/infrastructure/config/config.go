@@ -285,6 +285,12 @@ type GeneralSettings struct {
 	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
 	// either way. meteor-llm's own setting.
 	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
+	// DisableResponseIDSecurity lets every caller address every stored response, and
+	// AllowUnmanagedResponseIDs address one by an id this proxy did not encrypt; EncryptionAlgorithm is
+	// what the ids are encrypted with (see ResponseIDs).
+	DisableResponseIDSecurity Flag `yaml:"disable_responses_id_security"`
+	AllowUnmanagedResponseIDs Flag `yaml:"allow_unmanaged_response_ids"`
+	EncryptionAlgorithm       any  `yaml:"encryption_algorithm"`
 	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
 	// reads it as it is written).
 	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`

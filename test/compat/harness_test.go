@@ -116,6 +116,10 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
+	// settings are lines of the config's general_settings, and environment variables, besides those of
+	// every proxy.
+	settings    string
+	environment []string
 }
 
 var (
@@ -833,12 +837,12 @@ router_settings:
 {{- end}}
 general_settings:
   master_key: {{.MasterKey}}
-`))
+{{.Settings}}`))
 
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "Settings": p.settings}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -863,7 +867,7 @@ func env(p *proxy) []string {
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
 	}
-	return e
+	return append(e, p.environment...)
 }
 
 func buildMeteor(dir string) (string, error) {

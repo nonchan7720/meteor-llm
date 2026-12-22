@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -240,7 +241,7 @@ func (c *call) charge() {
 		return
 	}
 	c.charged = true
-	if id, ok := backgroundID(c.response); ok && !c.s.background.add(id) {
+	if id, ok := c.backgroundID(); ok && !c.s.background.add(id) {
 		// charged already: by the stream that made it, or by an earlier read
 		return
 	}
@@ -271,14 +272,15 @@ func (c *call) hand(r cost.Record) {
 func (c *call) unbilled() bool {
 	switch c.in.CallType {
 	case hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems:
-		_, background := backgroundID(c.response)
+		_, background := c.backgroundID()
 		return !background
 	}
 	return false
 }
 
-// backgroundID is the provider's id of resp, a response made with background=true.
-func backgroundID(resp map[string]any) (string, bool) {
+// backgroundID is the provider's id of the call's response, when it was made with background=true.
+func (c *call) backgroundID() (string, bool) {
+	resp := c.response
 	if inner, ok := resp["response"].(map[string]any); ok {
 		resp = inner
 	}
@@ -286,7 +288,7 @@ func backgroundID(resp map[string]any) (string, bool) {
 	if resp["background"] != true || id == "" {
 		return "", false
 	}
-	return llm.OriginalResponseID(id), true
+	return llm.OriginalResponseID(cmp.Or(c.encodedID, id)), true
 }
 
 // countedBreakdown is the cost breakdown LiteLLM logs for a stream that failed: what the usage it
