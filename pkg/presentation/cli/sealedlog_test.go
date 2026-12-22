@@ -25,7 +25,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 // asProgram makes the test binary run the command line of its arguments instead of the tests.

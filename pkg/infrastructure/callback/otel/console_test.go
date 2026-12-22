@@ -15,7 +15,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 // fill sets every string of v, at any depth, to s, so that a field added later is covered too.

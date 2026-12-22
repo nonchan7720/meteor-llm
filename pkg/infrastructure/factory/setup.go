@@ -18,7 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/s3"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/guardrail/bedrock"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 // GuardrailRegistry maps the `guardrail` value of a config entry (e.g. "bedrock") to its factory

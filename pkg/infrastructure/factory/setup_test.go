@@ -8,7 +8,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 type recorder struct {

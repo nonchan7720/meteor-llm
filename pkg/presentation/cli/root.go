@@ -17,7 +17,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/librarylog"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
 

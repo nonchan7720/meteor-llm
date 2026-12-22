@@ -18,6 +18,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -79,7 +80,11 @@ func TestBlockedTexts(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = db.Close() })
-			sealer, err := blockedtext.NewSealer("sk-secret")
+			keys, err := slowkey.New("sk-secret", blockedtext.Purpose)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sealer, err := blockedtext.NewSealer(keys)
 			if err != nil {
 				t.Fatal(err)
 			}

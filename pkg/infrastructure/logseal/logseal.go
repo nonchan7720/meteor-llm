@@ -21,7 +21,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/nonchan7720/meteor-llm/pkg/shared/slowkey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
 )
 
 const (
