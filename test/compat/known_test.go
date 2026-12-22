@@ -71,6 +71,17 @@ var known = []knownDiff{
 		meteor: `"***REDACTED***"`,
 	},
 	{
+		reason: "a provider's cookies, credentials and requests for one are not passed on to the client; LiteLLM " +
+			"passes them on as llm_provider-<name>, as it does every other header",
+		paths: []string{
+			"$.header.llm_provider-set-cookie", "$.header.llm_provider-set-cookie2", "$.header.llm_provider-cookie",
+			"$.header.llm_provider-authorization", "$.header.llm_provider-proxy-authorization",
+			"$.header.llm_provider-www-authenticate", "$.header.llm_provider-proxy-authenticate",
+			"$.header.llm_provider-x-auth-token", "$.header.llm_provider-x-api-key", "$.header.llm_provider-x-amz-security-token",
+		},
+		tests: []string{"TestProviderHeaders/", "TestStoredResponses/"},
+	},
+	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
 		// the names a complexity router's answers give are compared

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -232,6 +233,119 @@ func TestResponsesForward(t *testing.T) {
 	p := e.rec.successes[0].Payload
 	if p.TotalTokens != 5 || p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.CustomLLMProvider != "openai" || len(p.RequestTags) != 1 || p.ModelID != "gpt-dep" {
 		t.Errorf("payload %+v", p)
+	}
+}
+
+// TestProviderCredentialHeaders: a provider's cookies and credentials reach neither the client nor the
+// logs, of an answer, a stream or an error.
+func TestProviderCredentialHeaders(t *testing.T) {
+	t.Parallel()
+	secrets := []string{"Set-Cookie", "Set-Cookie2", "Cookie", "Authorization", "Proxy-Authorization", "Www-Authenticate",
+		"Proxy-Authenticate", "X-Auth-Token", "X-Api-Key", "X-Amz-Security-Token", "X-Client-Secret"}
+	const input = `{"model":"gpt","input":"hi"`
+	for name, tt := range map[string]struct {
+		status            int
+		contentType, body string
+		request           string
+	}{
+		"answer": {200, "application/json", `{"id":"resp_up","object":"response","output":[]}`, input + `}`},
+		"stream": {200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_up\"}}\n\n", input + `,"stream":true}`},
+		"error":  {400, "application/json", `{"error":{"message":"no"}}`, input + `}`},
+	} {
+		e := newEnv(t)
+		answer := reply(tt.status, tt.contentType, tt.body)
+		e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			resp, err := answer(ctx, req)
+			for _, k := range secrets {
+				resp.Header.Set(k, "sekret")
+			}
+			resp.Header.Set("X-Ratelimit-Remaining-Tokens", "9")
+			return resp, err
+		}
+		w, err := e.create(t, hook.CallTypeResponses, tt.request)
+		h := w.Header().Clone()
+		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+			maps.Copy(h, svc.Header)
+		}
+		if h.Get("llm_provider-x-ratelimit-remaining-tokens") != "9" || h.Get("llm_provider-x-request-id") != "up-1" {
+			t.Errorf("%s: the provider's other headers are missing: %v", name, h)
+		}
+		e.flush(t)
+		logs := e.rec.successes
+		if err != nil {
+			logs = e.rec.failures
+		}
+		if len(logs) != 1 {
+			t.Fatalf("%s: %d logs", name, len(logs))
+		}
+		logged, err := json.Marshal(logs[0].Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, got := range map[string]string{"the client's headers": fmt.Sprint(h), "the log": string(logged)} {
+			if strings.Contains(got, "sekret") {
+				t.Errorf("%s: a credential is in %s: %s", name, what, got)
+			}
+		}
+	}
+}
+
+// TestAnswerBrokenOff: a failure reading an answer that is not a stream is the attempt's, as LiteLLM
+// reads it: it is retried, answered with the timeout of the attempt and without the router's headers,
+// and of the class LiteLLM's handler of the API gives a broken connection.
+func TestAnswerBrokenOff(t *testing.T) {
+	t.Parallel()
+	dep := func(name string, p llm.Provider, model string) llm.Deployment {
+		return llm.Deployment{ModelName: name, ID: name, Provider: p, UpstreamModel: model, Timeout: 30 * time.Second}
+	}
+	deployments := llm.NewDeployments([]llm.Deployment{
+		dep("openai", llm.ProviderOpenAI, "gpt-4o"), dep("azure", llm.ProviderAzure, "gpt"), dep("anthropic", llm.ProviderAnthropic, "claude"),
+		dep("invoke", llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0"), dep("converse", llm.ProviderBedrock, "amazon.nova-pro-v1:0"),
+	})
+	for _, tt := range []struct {
+		model  string
+		ct     hook.CallType
+		err    error
+		status int
+		class  string
+		by     string
+	}{
+		{"openai", hook.CallTypeResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeCompletion, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeGetResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeResponses, timedOut, 408, "", "openai"},
+		{"azure", hook.CallTypeResponses, incomplete, 500, "APIError", "azure"},
+		{"azure", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "azure"},
+		{"anthropic", hook.CallTypeAnthropicMessages, incomplete, 500, "InternalServerError", "anthropic"},
+		{"invoke", hook.CallTypeAnthropicMessages, incomplete, 503, "ServiceUnavailableError", "bedrock"},
+		{"converse", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "bedrock"},
+		{"converse", hook.CallTypeResponses, timedOut, 408, "", "litellm-httpx-handler"},
+	} {
+		name := fmt.Sprintf("%s %s %v", tt.model, tt.ct, tt.err)
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(io.MultiReader(strings.NewReader(`{"id":`), failReader{tt.err}))}, nil
+		}
+		w := httptest.NewRecorder()
+		var err error
+		switch tt.ct {
+		case hook.CallTypeGetResponses:
+			err = e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: tt.ct, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", tt.model, "resp_up")}, w)
+		default:
+			w, err = e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":2,"messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+		}
+		svc, ok := errors.AsType[*hook.ServiceError](err)
+		if !ok || svc.StatusCode != tt.status || svc.Class != tt.class || svc.Service != tt.by {
+			t.Errorf("%s: %#v", name, err)
+		}
+		if tt.ct != hook.CallTypeGetResponses && len(e.gw.reqs) != 3 {
+			t.Errorf("%s: %d calls upstream, want 3", name, len(e.gw.reqs))
+		}
+		h := w.Header()
+		if h.Get("x-litellm-timeout") != "30.0" || h.Get("x-litellm-attempted-retries") != "" {
+			t.Errorf("%s: headers %v", name, h)
+		}
 	}
 }
 

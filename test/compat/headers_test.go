@@ -16,7 +16,7 @@ import (
 
 // providerHeaders are headers of every kind a provider's answer has: rate limits (OpenAI's names and
 // Anthropic's), request ids, a retry-after, and those no upstream may set on the proxy's own response
-// (a browser's security headers, a cookie, LiteLLM's own names).
+// (a browser's security headers, LiteLLM's own names).
 var providerHeaders = map[string]string{
 	"X-Ratelimit-Limit-Requests": "100", "X-Ratelimit-Remaining-Requests": "99", "X-Ratelimit-Reset-Requests": "1s",
 	"X-Ratelimit-Limit-Tokens": "10000", "X-Ratelimit-Remaining-Tokens": "9900", "X-Ratelimit-Reset-Tokens": "2s",
@@ -29,7 +29,6 @@ var providerHeaders = map[string]string{
 	"X-Request-Id":                           "xreq_up_1",
 	"X-Ms-Request-Id":                        "ms_up_1",
 	"Retry-After":                            "3",
-	"Set-Cookie":                             "session=up; Path=/",
 	"X-Frame-Options":                        "SAMEORIGIN",
 	"Content-Security-Policy":                "default-src 'self'",
 	"Access-Control-Allow-Origin":            "*",
@@ -39,12 +38,25 @@ var providerHeaders = map[string]string{
 	"X-Custom-Up":                            "custom",
 	"Cache-Control":                          "private",
 	"Keep-Alive":                             "timeout=5",
-	"Www-Authenticate":                       "Bearer",
+}
+
+// credentialHeaders are the headers of a provider's answer that are about a credential.
+var credentialHeaders = map[string]string{
+	"Set-Cookie":           "session=up; Path=/",
+	"Set-Cookie2":          "session=up",
+	"Cookie":               "session=up",
+	"Authorization":        "Bearer up",
+	"Proxy-Authorization":  "Basic up",
+	"Www-Authenticate":     "Bearer",
+	"Proxy-Authenticate":   "Basic",
+	"X-Auth-Token":         "up",
+	"X-Api-Key":            "up",
+	"X-Amz-Security-Token": "up",
 }
 
 func withHeaders(r reply, more map[string]string) reply {
 	h := map[string]string{}
-	for _, m := range []map[string]string{r.Header, providerHeaders, more} {
+	for _, m := range []map[string]string{r.Header, providerHeaders, credentialHeaders, more} {
 		maps.Copy(h, m)
 	}
 	r.Header = h
@@ -144,6 +156,15 @@ func (pr pair) compareHeaders(t *testing.T, cases []compatCase) {
 			want, got := onBoth(pr.litellm, pr.meteor, func(p *proxy) map[string]any { return snapshot(t, p, c) })
 			if want == nil || got == nil {
 				return
+			}
+			// meteor-llm passes none of the provider's credentials on; LiteLLM all of them (known_test.go)
+			header, _ := got["header"].(map[string]any)
+			for k := range credentialHeaders {
+				for _, name := range []string{strings.ToLower(k), "llm_provider-" + strings.ToLower(k)} {
+					if v, ok := header[name]; ok {
+						t.Errorf("the client got the provider's credential %s: %v", name, v)
+					}
+				}
 			}
 			for _, side := range []map[string]any{want, got} {
 				calls, _ := side["upstream"].([]any)

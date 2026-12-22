@@ -612,6 +612,17 @@ func isCredentialHeader(name string) bool {
 	return false
 }
 
+// credentialResponseHeaders are the headers a provider sets a credential with, or asks for one with.
+var credentialResponseHeaders = []string{"set-cookie", "set-cookie2", "www-authenticate", "proxy-authenticate"}
+
+// IsCredentialResponseHeader reports whether a provider's response header is about a credential: one
+// that sets or asks for one, or whose name says so by the rule of the logged request headers. Neither
+// the client nor the logs get it.
+func IsCredentialResponseHeader(name string) bool {
+	name = strings.ToLower(name)
+	return slices.Contains(credentialResponseHeaders, name) || isCredentialHeader(name)
+}
+
 // redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then
 // redact_credential_headers): lowercased, one value each (the last), without the headers
 // keptHeader leaves out, and with credentials masked.
