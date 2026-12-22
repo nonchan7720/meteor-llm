@@ -88,6 +88,43 @@ func ProviderSpecific(chat map[string]any) map[string]any {
 	return out
 }
 
+// throughOpenAI are the providers LiteLLM calls through the OpenAI SDK: the fields that are no OpenAI
+// parameter go in the call's extra_body.
+var throughOpenAI = []string{"openai", "azure"}
+
+// Logged are the parameters LiteLLM logs for a chat call (pre_process_non_default_params): the OpenAI
+// parameters as the call has them, before the provider's mapping drops or renames any, and the provider's
+// own where they are arguments of the call rather than its extra_body, all without their sensitive keys.
+func Logged(provider string, chat map[string]any) map[string]any {
+	out := map[string]any{}
+	if !slices.Contains(throughOpenAI, provider) {
+		out = ProviderSpecific(chat)
+	}
+	for _, k := range NonDefault(chat) {
+		out[k] = chat[k]
+	}
+	return withoutSensitiveKeys(out)
+}
+
+// withoutSensitiveKeys is remove_sensitive_keys_from_dict: the keys that name a credential are left out of
+// an object and the objects in it, not of those in an array. A schema's property of such a name goes with
+// them, as does prompt_cache_key.
+func withoutSensitiveKeys(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		name := strings.ToLower(k)
+		if name == "token" || strings.HasSuffix(name, "_token") ||
+			slices.ContainsFunc([]string{"key", "secret", "access", "credential"}, func(s string) bool { return strings.Contains(name, s) }) {
+			continue
+		}
+		if o, ok := v.(map[string]any); ok {
+			v = withoutSensitiveKeys(o)
+		}
+		out[k] = v
+	}
+	return out
+}
+
 // NonDefault are the OpenAI parameters chat sets (to anything but None), in the order
 // get_optional_params collects them in (its non_default_params): the order a provider's
 // map_openai_params handles them in.
