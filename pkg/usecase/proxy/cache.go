@@ -88,6 +88,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
+		c.askCostBase(c.deployment, true)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	body, ok := decodeBody(e.Response)
@@ -95,6 +96,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		return false, nil
 	}
 	c.cache.hit, c.cache.store = true, false
+	c.askCostBase(c.deployment, true)
 	return true, c.serveCached(ctx, w, body, e.Response)
 }
 

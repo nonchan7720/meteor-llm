@@ -102,9 +102,13 @@ const (
 // failedLookupRetry, the CacheSize latest. A Catalog's rows do not change once it is made, so its
 // cache is the model cost map version's.
 type lookupCache struct {
-	mu   sync.Mutex
-	size int
-	now  func() time.Time
+	// flight is held through a lookup the cache cannot answer: LiteLLM sends a server lookup
+	// synchronously on its event loop, so no other lookup starts (and none is answered from the
+	// cache) until it ends
+	flight sync.Mutex
+	mu     sync.Mutex
+	size   int
+	now    func() time.Time
 	// lru are the answers, most recently used first
 	lru     *list.List
 	answers map[string]*list.Element
@@ -187,6 +191,8 @@ func (c *Catalog) WithServers(client ServerClient, settings ServerSettings) *Cat
 // cachedLookup is _cached_get_model_info(model): the answer kept for model, else a lookup, whose
 // answer is kept (lookupCache). maxDepth is how deeply a server's answer may nest at the caller.
 func (c *Catalog) cachedLookup(model string, maxDepth int) (ModelInfo, bool) {
+	c.cache.flight.Lock()
+	defer c.cache.flight.Unlock()
 	if info, ok := c.cache.get(model); ok {
 		return info, true
 	}

@@ -234,6 +234,10 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 			}
 		}()
 	}
+	if d.ModelName != c.req.Model {
+		// the router judges a fallback's model group before it sends the call there
+		c.s.judgeZeroCost(d.ModelName)
+	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
 	resp, err := c.attempt(ctx, d, params)
@@ -426,6 +430,12 @@ func (c *call) parse() error {
 		return he
 	}
 	c.req.Body = body
+	if !c.refused {
+		// the proxy's auth judges the model before the route reads the body (see judgeZeroCost)
+		if model := budgetModel(body); model != "" {
+			c.s.judgeZeroCost(model)
+		}
+	}
 	if c.sys != nil && !c.refused {
 		// a call refused for its key never reached the route's checks, which do not log
 		if err := c.parseSystemOne(); err != nil {
@@ -906,6 +916,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
 	c.response, c.whole = body, true
+	c.askCostBase(c.deployment, false)
 	changed = c.encodeResponseID(body) || changed
 
 	if c.cache.store {

@@ -127,6 +127,8 @@ type hop struct {
 	held    []sse.Event
 	// ended is set once the provider's stream ended (cleanly or not)
 	ended bool
+	// askedCost is set once the first event asked for the base model's info (askCostBase)
+	askedCost bool
 	// failure is the first failure an event passed to the client reported
 	failure error
 	// cut is the failure the stream was stopped for: retried or sent to a fallback before output,
@@ -337,6 +339,11 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		}
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
+		}
+		if !h.askedCost {
+			// LiteLLM prices the stream as its first chunk comes (see askCostBase)
+			h.askedCost = true
+			c.askCostBase(h.deployment, false)
 		}
 		if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))

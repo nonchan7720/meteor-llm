@@ -101,6 +101,12 @@ type Deployment struct {
 	// BaseModel is the model the deployment serves, when its name does not say (model_info's
 	// base_model, else litellm_params'); empty for none.
 	BaseModel string
+	// ParamsBaseModel is litellm_params.base_model alone, which LiteLLM's cost calculation of a chat
+	// completion prices under ahead of model_info's; empty for none.
+	ParamsBaseModel string
+	// PricingProvider is model_info.pricing_provider, else litellm_params.custom_llm_provider: the
+	// provider LiteLLM's router looks the base model's prices up under; empty for none.
+	PricingProvider string
 	// Prices are the deployment's own prices (input_cost_per_token, ... of its litellm_params and
 	// model_info), which price its calls instead of LiteLLM's cost map; nil for none.
 	Prices map[string]any
