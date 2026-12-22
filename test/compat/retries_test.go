@@ -47,6 +47,10 @@ func TestRetryCounts(t *testing.T) {
 			replies: []reply{streamReply(openAIStream)}, logs: 1},
 		compatCase{name: "string/stream-failed-once", req: clientRequest{Path: "/v1/responses", Body: stream},
 			replies: []reply{fail, streamReply(openAIStream)}, logs: 1},
+		// a stream that failed before its output is retried as if no num_retries was given, also when the
+		// retry fails before its stream starts
+		compatCase{name: "string/stream-cut-then-failed", req: clientRequest{Path: "/v1/responses", Body: stream},
+			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)), fail, streamReply(openAIStream)}, logs: 3},
 	)
 	pr.runCases(t, cases)
 }

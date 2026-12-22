@@ -403,8 +403,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		if !policy && !r.shouldRetry(w, f, len(healthy), size) {
 			return res, err
 		}
-		if !policy && w.call.RetryCountError != "" && !f.beforeOutput {
-			// LiteLLM's `if num_retries > 0:` (or `range(num_retries)`) raises in the failure's place
+		if retry == 0 && !policy && w.call.RetryCountError != "" && !f.beforeOutput {
+			// LiteLLM's `if num_retries > 0:` (or `range(num_retries)`) raises in the failure's place;
+			// it reads the count once, on the failure that set the budget
 			return res, &hook.ProxyError{StatusCode: http.StatusInternalServerError,
 				Type: "internal_server_error", Message: w.call.RetryCountError}
 		}
