@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -82,25 +81,9 @@ func dropLimits(body map[string]any) {
 
 // recovers reports whether LiteLLM's router goes on from the failure err of an attempt in a walk of
 // its own (recover_stream), which the pre-routing hook does not see: a stream's that the provider
-// opened. A Chat Completions stream is read up to its first event within the attempt, whose failure
-// until then is the attempt's.
+// opened.
 func (c *call) recovers(err error) bool {
-	if !isStreamFailure(err) {
-		return false
-	}
-	if c.in.CallType != hook.CallTypeCompletion {
-		return true
-	}
-	ce, ok := errors.AsType[*cutError](err)
-	if !ok {
-		return false
-	}
-	events := ce.hop.events
-	if ce.hop.cutEvent != nil {
-		// the event that reported the failure
-		events--
-	}
-	return events > 0
+	return isStreamFailure(err)
 }
 
 // pinTierParams lays the tier's parameters over the request (_pin_tier_params): the output limit

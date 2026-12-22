@@ -13,6 +13,9 @@ func errorTimes(n int, then ...reply) []reply {
 	return append(out, then...)
 }
 
+// openAIChatStreamError is a Chat Completions stream that fails on its first event.
+const openAIChatStreamError = `data: {"error":{"message":"The server had an error while processing your request.","type":"server_error","param":null,"code":500}}` + "\n\n"
+
 // routedFallbackCases are the calls of a complexity router whose tier fails: what its fallbacks get
 // of the parameters the tier pinned (smart-pinned pins an output limit of 8000 and a temperature; a
 // call harder than a greeting, a reasoning effort too), and a fallback that is a router itself
@@ -119,6 +122,25 @@ var routedFallbackCases = []compatCase{
 		replies: []reply{streamReply(cutStream(openAIStream, 5, openAIStreamError)),
 			streamReply(openAIStreamBackup)},
 		logs: 2,
+	},
+	{
+		// a chat stream that fails on its first event is an attempt that failed: the next fallback of
+		// the tier's chain serves the call, with the client's limit
+		name: "pinned/chat/first-event",
+		req: clientRequest{Path: "/v1/chat/completions",
+			Body: `{"model":"smart-pinned","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"num_retries":0,"stream":true,"stream_options":{"include_usage":true},` +
+				`"fallbacks":[{"tier-pinned":["router-backup","tier-next"]}]}`},
+		replies: errorTimes(1, streamReply(openAIChatStreamError), streamReply(openAIChatStream)),
+		logs:    2,
+	},
+	{
+		// a fallback whose stream was opened, and failed as its retry did, does not go back to the
+		// tier's chain: that is no chain of the fallback's, nor of the group the client asked for
+		name: "pinned/responses/opened",
+		req: clientRequest{Path: "/v1/responses",
+			Body: `{"model":"smart-pinned","input":"hi","max_output_tokens":20,"num_retries":1,"stream":true,"fallbacks":[{"tier-pinned":["router-backup","tier-next"]}]}`},
+		replies: append(errorTimes(1, streamReply(cutStream(openAIStreamBackup, 1, openAIStreamError))), errorTimes(1, streamReply(openAIStream))...),
+		logs:    1,
 	},
 	{
 		// the Messages API on an Anthropic deployment, whose requests are not translated

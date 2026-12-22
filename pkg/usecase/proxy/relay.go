@@ -139,8 +139,10 @@ type hop struct {
 	readErr error
 	// ending is set while the stream's own failure event goes out: it is not a failure to handle
 	ending bool
-	// events counts the events the stream sent
+	// events counts the events the stream sent; unread is set once a Chat Completions stream failed
+	// or ended before the first (see unopened)
 	events int
+	unread bool
 	// partial is the usage of a stream cut short, when known
 	partial *midstream.Usage
 	// attempt is the number of the attempt that opened the stream
@@ -196,6 +198,11 @@ func (cs *clientStream) try(at router.Attempting) {
 
 func (h *hop) ct() hook.CallType { return h.cs.c.in.CallType }
 
+// unopened is whether h's stream sent no event yet and LiteLLM's router still reads it within the
+// attempt: a Chat Completions stream, whose failure on its first event is the attempt's as an error
+// response is, whatever may take over.
+func (h *hop) unopened() bool { return h.ct() == hook.CallTypeCompletion && h.events == 0 }
+
 // bridged is a stream translated from the other API's.
 func (h *hop) bridged() bool { return h.tr.stream != nil }
 
@@ -212,11 +219,11 @@ func (h *hop) pass(ev sse.Event) error {
 		}
 	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
-	defer func() { h.events++ }()
 	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
 	}
+	defer func() { h.events++ }()
 	h.assembler.Add(data)
 	if h.cs.c.cache.store && h.ct() == hook.CallTypeAnthropicMessages {
 		h.frames = append(h.frames, string(raw))
@@ -262,6 +269,9 @@ func isPing(data []byte) bool {
 // that it may continue on a fallback, or a provider's own failure event of a Responses stream, which
 // the client never gets (the proxy's response.failed replaces it, as LiteLLM's does).
 func (h *hop) stops(f error, data []byte) bool {
+	if h.unopened() {
+		return true
+	}
 	status := statusOf(f)
 	if !h.progress.Output() && h.holding && midstream.Continuable(status) {
 		return !h.raisedAfterFirst()
@@ -320,7 +330,7 @@ func failedUsage(data []byte) *midstream.Usage {
 func (h *hop) read(ctx context.Context, untilOutput bool) {
 	c := h.cs.c
 	for !h.ended && h.cut == nil {
-		if untilOutput && (!h.holding || h.progress.Output()) {
+		if untilOutput && !h.unopened() && (!h.holding || h.progress.Output()) {
 			return
 		}
 		ev, err := h.reader.Next()
@@ -531,7 +541,8 @@ func (h *hop) readFailure(ctx context.Context) error {
 // a retry or a fallback could take over, is the attempt's (a *cutError).
 func (h *hop) beforeOutput(ctx context.Context) error {
 	h.read(ctx, true)
-	if h.progress.Output() || !h.holding {
+	h.unread = h.unopened()
+	if h.progress.Output() || !h.holding && !h.unread {
 		return nil
 	}
 	var err error
@@ -544,6 +555,9 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 		return nil
 	}
 	_ = h.resp.Body.Close()
+	if h.unread {
+		return &cutError{hop: h, err: err}
+	}
 	h.cs.cut = true
 	return router.BeforeOutput(&cutError{hop: h, err: err})
 }

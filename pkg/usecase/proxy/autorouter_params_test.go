@@ -315,3 +315,33 @@ func TestRouterRefusesAFailedStream(t *testing.T) {
 		t.Errorf("logged %d failures", len(e.rec.failures))
 	}
 }
+
+// A chat stream that fails on its first event is an attempt that failed, whatever may take over: the
+// tier's chain goes on, and with none left the client gets the error in place of a stream.
+func TestChatStreamFailsOnItsFirstEvent(t *testing.T) {
+	t.Parallel()
+	const failed = "data: {\"error\":{\"message\":\"boom\",\"type\":\"server_error\",\"code\":500}}\n\n"
+	const whole = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-med\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	for name, tt := range map[string]struct {
+		chain []any
+		sent  int
+		fails bool
+	}{
+		"the chain goes on": {[]any{"small", "next"}, 3, false},
+		"none left":         {[]any{"small"}, 2, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			up := downThen("text/event-stream", whole)
+			up.answers["gpt-small"] = modelAnswer{contentType: "text/event-stream", body: failed}
+			e := pinnedEnv(t, up, []any{map[string]any{"big": tt.chain}})
+			w, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"stream":true}`)
+			if (err != nil) != tt.fails || strings.Contains(w.Body.String(), "ok") == tt.fails {
+				t.Errorf("answered %q (%v)", w.Body.String(), err)
+			}
+			if got, _ := up.requests(); len(got) != tt.sent {
+				t.Errorf("upstream got %v", got)
+			}
+		})
+	}
+}

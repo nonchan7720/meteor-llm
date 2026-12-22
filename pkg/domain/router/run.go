@@ -71,6 +71,8 @@ type Result struct {
 	Retries, MaxRetries int
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
+	// opened is whether the call failed once a stream was opened, before its output
+	opened bool
 	// done ends the call on its deployment.
 	done func(Outcome)
 	// where the call was served, for a response that fails under way to fall back from
@@ -239,7 +241,13 @@ func (r *Router) withFallbacks(ctx context.Context, w *walk, lv level) (Result, 
 	if err == nil {
 		return res, nil
 	}
-	return r.fallBack(ctx, w, lv, err)
+	opened := res.opened
+	if res, err = r.fallBack(ctx, w, lv, err); err != nil && opened && lv.depth > 0 {
+		// the fallback had served the call: LiteLLM goes on from its stream alone, not along the rest of
+		// the chain that led to it (which the lookup finds again when it is the requested group's)
+		err = Final(err)
+	}
+	return res, err
 }
 
 // fallBack walks the level's fallbacks after its failure err.
@@ -415,6 +423,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		return res, nil
 	}
 	f := FailureOf(err)
+	res.opened = f.beforeOutput
 	if f.final || f.hopeless {
 		return res, err
 	}
@@ -449,7 +458,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 			res.Deployment, res.done = d, done
 			return res, nil
 		}
-		if f = FailureOf(err); f.final || f.hopeless {
+		f = FailureOf(err)
+		res.opened = res.opened || f.beforeOutput
+		if f.final || f.hopeless {
 			return res, err
 		}
 	}

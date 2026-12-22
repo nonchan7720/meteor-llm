@@ -214,7 +214,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	c.stream = cs
 	res, err := c.router().Run(ctx, call, c.attemptStream)
 	if err != nil {
-		if ce, ok := errors.AsType[*cutError](err); ok {
+		if ce, ok := errors.AsType[*cutError](err); ok && !ce.hop.unread {
 			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
 				return err
 			}
@@ -1149,10 +1149,11 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	return out
 }
 
-// isStreamFailure is whether err is the failure of a stream the provider opened, before its output.
+// isStreamFailure is whether err is the failure of a stream the provider opened, before its output;
+// not of a Chat Completions stream's first event (see hop.unopened).
 func isStreamFailure(err error) bool {
-	if _, ok := errors.AsType[*cutError](err); ok {
-		return true
+	if ce, ok := errors.AsType[*cutError](err); ok {
+		return !ce.hop.unread
 	}
 	_, ok := errors.AsType[*streamStartFailure](err)
 	return ok

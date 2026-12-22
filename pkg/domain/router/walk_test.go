@@ -280,6 +280,44 @@ func TestFallbacksOfARoutedGroup(t *testing.T) {
 	}
 }
 
+// A fallback whose stream was opened before it failed goes on along the chains it finds itself (its
+// own, the group's the client asked for, the router's), not along the rest of the chain that led to
+// it: of a tier an auto router routed to, no lookup finds that chain again.
+func TestFallbacksOfAnOpenedStream(t *testing.T) {
+	t.Parallel()
+	opened := router.BeforeOutput(fail(500))
+	for _, tt := range []struct {
+		name, fallbacks string
+		call            router.Call
+		errs            []error
+		want            []string
+		fails           bool
+	}{
+		{"not along the tier's", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500)}, []string{"tier", "a", "a"}, true},
+		{"nor after its own", `[{"tier": ["a", "b"]}, {"a": ["c"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500), fail(500), fail(500)}, []string{"tier", "a", "a", "c", "c"}, true},
+		{"along the router's", `[{"auto": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500)}, []string{"tier", "a", "a", "b"}, false},
+		{"along the requested group's", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier"},
+			[]error{fail(500), fail(500), opened, fail(500)}, []string{"tier", "tier", "a", "a", "b"}, false},
+		{"along the tier's when none was opened", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), fail(500), fail(500)}, []string{"tier", "a", "a", "b"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := router.DefaultSettings()
+			s.NumRetries, s.DisableCooldowns = 1, true
+			s.Fallbacks = list(t, tt.fallbacks)
+			r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c"), dep("tier", "tier")}, s)
+			sc := &script{errs: tt.errs}
+			if _, err := r.Run(context.Background(), tt.call, sc.attempt); (err != nil) != tt.fails || !slices.Equal(sc.got, tt.want) {
+				t.Errorf("%v (%v), want %v", sc.got, err, tt.want)
+			}
+		})
+	}
+}
+
 // A routed group's failure is not retried, however many retries the call has; a plain fallback's is.
 func TestRoutedGroupIsNotRetried(t *testing.T) {
 	t.Parallel()
