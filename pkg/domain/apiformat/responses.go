@@ -1,5 +1,12 @@
 package apiformat
 
+import (
+	"maps"
+	"slices"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
+)
+
 // The OpenAI Responses API (POST /v1/responses).
 
 // toolOutputItemTypes are the input items that carry a tool's output in `output`.
@@ -140,24 +147,145 @@ func toolOutputSlots(item map[string]any) []Slot {
 	return slots
 }
 
-// responsesResponseSlots: the non-empty texts of the content parts of every output item (tool calls and
-// reasoning have none).
-func responsesResponseSlots(resp map[string]any) []Slot {
+// placeKind is what a text of a Responses answer is.
+type placeKind int
+
+const (
+	placeAnswer placeKind = iota + 1
+	placeSummary
+	// placeContent is a reasoning item's content, placeContentOnly that of an item without a
+	// summary, which LiteLLM streams as its summary too
+	placeContent
+	placeContentOnly
+	placeThinking
+	placeCompaction
+	// placeProvider is a thinking block of the response's provider_specific_fields
+	placeProvider
+)
+
+// place is where a text of a Responses answer is: a part of an output item. Its events in a stream
+// name the same place.
+type place struct {
+	kind         placeKind
+	output, part int
+}
+
+// deliver tells of a text written back to a place; nil when nobody asks.
+type deliver func(at place, v string)
+
+// responsesResponseSlots: the non-empty texts of the content parts of every output item but the
+// reasoning ones, whose texts are scanned on their own (see reasoningSlots), and the summary a
+// compaction item keeps; a tool call has none.
+func responsesResponseSlots(resp map[string]any, to deliver) []Slot {
 	var slots []Slot
-	for _, it := range asList(resp["output"]) {
+	for i, it := range asList(resp["output"]) {
 		item, ok := asMap(it)
+		if !ok || item["type"] == "reasoning" {
+			continue
+		}
+		if s, ok := compactionSlot(item); ok {
+			slots = append(slots, s.placed(place{placeCompaction, i, 0}, to))
+			continue
+		}
+		slots = append(slots, partSlots(item["content"], place{placeAnswer, i, 0}, to)...)
+	}
+	return slots
+}
+
+// compactionSlot is the summary of a compaction item, which LiteLLM keeps in its encrypted_content.
+func compactionSlot(item map[string]any) (Slot, bool) {
+	encrypted, _ := item["encrypted_content"].(string)
+	summary, ok := thinking.Compaction(encrypted)
+	if item["type"] != "compaction" || !ok {
+		return Slot{}, false
+	}
+	return Slot{Text: summary, Set: func(v string) {
+		item["encrypted_content"] = thinking.WithCompaction(encrypted, v)
+	}}, true
+}
+
+// partSlots are the non-empty texts of parts, the first of which is at.
+func partSlots(parts any, at place, to deliver) []Slot {
+	var slots []Slot
+	for i, p := range asList(parts) {
+		part, ok := asMap(p)
 		if !ok {
 			continue
 		}
-		for _, p := range asList(item["content"]) {
-			part, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			if s, ok := fieldSlot(part, partTextField(part)); ok && s.Text != "" {
-				slots = append(slots, s)
+		if s, ok := fieldSlot(part, partTextField(part)); ok && s.Text != "" {
+			slots = append(slots, s.placed(place{at.kind, at.output, i}, to))
+		}
+	}
+	return slots
+}
+
+// placed is s at the place at of a Responses answer.
+func (s Slot) placed(at place, to deliver) Slot {
+	set := s.Set
+	s.at = at
+	if to != nil {
+		s.Set = func(v string) { set(v); to(at, v) }
+	}
+	return s
+}
+
+// reasoningSlots are the texts a Responses answer keeps of what the model thought (LiteLLM's
+// _response_reasoning_texts): each reasoning item's summary, content, and the thinking blocks its
+// encrypted_content carries, then those of provider_specific_fields.
+func reasoningSlots(resp map[string]any, to deliver) []Slot {
+	var slots []Slot
+	for i, it := range asList(resp["output"]) {
+		if item, ok := asMap(it); ok && item["type"] == "reasoning" {
+			slots = append(slots, reasoningItemSlots(item, i, to)...)
+		}
+	}
+	fields, _ := asMap(resp["provider_specific_fields"])
+	for i, b := range asList(fields["thinking_blocks"]) {
+		if block, ok := asMap(b); ok {
+			if s, ok := fieldSlot(block, "thinking"); ok && s.Text != "" {
+				slots = append(slots, s.placed(place{placeProvider, -1, i}, to))
 			}
 		}
 	}
 	return slots
+}
+
+func reasoningItemSlots(item map[string]any, output int, to deliver) []Slot {
+	content := placeContent
+	if len(asList(item["summary"])) == 0 {
+		content = placeContentOnly
+	}
+	slots := append(partSlots(item["summary"], place{placeSummary, output, 0}, to),
+		partSlots(item["content"], place{content, output, 0}, to)...)
+	encrypted, _ := item["encrypted_content"].(string)
+	texts := thinking.Texts(encrypted)
+	for _, i := range slices.Sorted(maps.Keys(texts)) {
+		s := Slot{Text: texts[i], Set: func(v string) { setThinking(item, i, v) }}
+		slots = append(slots, s.placed(place{placeThinking, output, i}, to))
+	}
+	return slots
+}
+
+func setThinking(item map[string]any, index int, v string) {
+	if encrypted, ok := item["encrypted_content"].(string); ok {
+		item["encrypted_content"] = thinking.WithText(encrypted, index, v)
+	}
+}
+
+// distinct merges the slots with the same text into the first of them (a summary often comes back as
+// thinking): the text is scanned once, and written back to each of its places.
+func distinct(slots []Slot) []Slot {
+	var out []Slot
+	at := map[string]int{}
+	for _, s := range slots {
+		i, seen := at[s.Text]
+		if !seen {
+			at[s.Text] = len(out)
+			out = append(out, s)
+			continue
+		}
+		first := out[i].Set
+		out[i].Set = func(v string) { first(v); s.Set(v) }
+	}
+	return out
 }

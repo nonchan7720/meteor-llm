@@ -85,7 +85,8 @@ func chatAttachments(body map[string]any) []string {
 	return out
 }
 
-// chatResponseSlots: the non-empty string content of each choice's message.
+// chatResponseSlots: each choice's message: its non-empty content (a string, or the texts of its
+// parts) and its refusal.
 func chatResponseSlots(resp map[string]any) []Slot {
 	var slots []Slot
 	for _, c := range asList(resp["choices"]) {
@@ -98,6 +99,17 @@ func chatResponseSlots(resp map[string]any) []Slot {
 			continue
 		}
 		if s, ok := fieldSlot(msg, "content"); ok && s.Text != "" {
+			slots = append(slots, s)
+		} else if !ok {
+			for _, p := range asList(msg["content"]) {
+				if part, ok := asMap(p); ok {
+					if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
+						slots = append(slots, s)
+					}
+				}
+			}
+		}
+		if s, ok := fieldSlot(msg, "refusal"); ok && s.Text != "" {
 			slots = append(slots, s)
 		}
 	}

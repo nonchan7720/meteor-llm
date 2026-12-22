@@ -11,6 +11,8 @@ import "github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 type Slot struct {
 	Text string
 	Set  func(string)
+	// at is where the text is in a Responses answer
+	at place
 }
 
 // RequestSlots returns the texts of a request body in a fixed order, and the images it carries. Call
@@ -48,7 +50,7 @@ func RequestAttachments(callType hook.CallType, body map[string]any) []string {
 func ResponseSlots(callType hook.CallType, resp map[string]any) []Slot {
 	switch callType {
 	case hook.CallTypeResponses:
-		return responsesResponseSlots(resp)
+		return responsesResponseSlots(resp, nil)
 	case hook.CallTypeAnthropicMessages:
 		return anthropicResponseSlots(resp)
 	case hook.CallTypeCompletion:

@@ -31,9 +31,8 @@ import (
 // fallback that continues it.
 //
 // With post_call guardrails to run, the events are held until the stream ends and the guardrails
-// have checked the whole response: a clean verdict releases them as they came, a block replaces them
-// (nothing of a blocked response reaches the client). Masks are not applied to a stream, as in
-// LiteLLM's default streaming mode (block_only).
+// have checked the whole response, which decide what of it the client gets (see apiformat.Stream):
+// nothing of a blocked response reaches the client.
 type clientStream struct {
 	c *call
 	w Sink
@@ -45,7 +44,7 @@ type clientStream struct {
 	ending *nativeStream
 	// postCall are the guardrails that check the whole response; guarded holds its events for them
 	postCall []guardrail.Guardrail
-	guarded  [][]byte
+	guarded  []sse.Event
 	// opened is the stream of the attempt that served the call
 	opened *hop
 	// res is how the router served the call (the last fallback that continued it)
@@ -565,7 +564,7 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 		return nil
 	}
 	if len(cs.postCall) > 0 {
-		cs.guarded = append(cs.guarded, raw)
+		cs.guarded = append(cs.guarded, sse.Event{Name: ev.Name, Data: ev.Data, Raw: raw})
 		return nil
 	}
 	cs.start(h)
@@ -666,51 +665,28 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 	c.log(ctx, err)
 }
 
-// guard runs the post_call guardrails on the response the client gets: the text of the streams a
-// fallback continued, then the last's. It returns their verdict, nil when they let it through.
+// guard runs the post_call guardrails on the stream the client gets: the streams a fallback
+// continued, then the last's. It returns their verdict, nil when they let it through, masked as they
+// want it; the call is logged with the response as the client gets it.
 func (cs *clientStream) guard(ctx context.Context) error {
 	c := cs.c
 	if len(cs.postCall) == 0 || (c.response == nil && c.continuation == nil) {
 		return nil
 	}
-	// check a copy: a mask is not applied, and the log keeps what the provider sent
-	checked := map[string]any{"object": "response", "output": []any{}}
+	stream := &apiformat.Stream{Events: cs.guarded}
 	if c.response != nil {
-		checked = deepCopy(c.response)
+		stream.Response = deepCopy(c.response)
 	}
 	if c.continuation != nil {
-		prependText(checked, c.continuation.Text())
+		stream.Earlier = c.continuation.Text()
 	}
 	for _, g := range cs.postCall {
-		if err := apiformat.GuardResponse(ctx, g, c.req, checked, guardrail.PostCall); err != nil {
+		if err := stream.Guard(ctx, g, c.req); err != nil {
 			return err
 		}
 	}
+	cs.guarded, c.response = stream.Events, stream.Response
 	return nil
-}
-
-// prependText puts text ahead of a Responses response's text: in its first output text, else as a
-// message of its own.
-func prependText(resp map[string]any, text string) {
-	output, _ := resp["output"].([]any)
-	for _, it := range output {
-		item, _ := it.(map[string]any)
-		if item["type"] != "message" {
-			continue
-		}
-		content, _ := item["content"].([]any)
-		for _, p := range content {
-			if part, _ := p.(map[string]any); part["type"] == "output_text" {
-				t, _ := part["text"].(string)
-				part["text"] = text + t
-				return
-			}
-		}
-	}
-	msg := map[string]any{"type": "message", "role": "assistant", "content": []any{
-		map[string]any{"type": "output_text", "text": text},
-	}}
-	resp["output"] = append([]any{msg}, output...)
 }
 
 // left ends a call whose client went away. The provider goes on and bills the whole response, so the
@@ -834,6 +810,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		return cs.left(ctx, h)
 	}
 	c.whole = h.failure == nil
+	answer := c.response
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, cs.w, err)
 	}
@@ -842,7 +819,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
-		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
+		c.storeStream(ctx, answer, h.frames, h.tr.chatCompletion())
 		c.log(ctx, nil)
 		return nil
 	}
@@ -861,8 +838,8 @@ func (cs *clientStream) writeGuarded() {
 		setHeaders(cs.w.Header(), cost.StreamHeaders())
 		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
 	}
-	for _, raw := range cs.guarded {
-		_, _ = cs.w.Write(raw)
+	for _, ev := range cs.guarded {
+		_, _ = cs.w.Write(ev.Raw)
 	}
 	cs.guarded = nil
 	cs.w.Flush()
