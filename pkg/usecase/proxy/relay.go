@@ -928,7 +928,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	if failed == nil {
 		o := c.answered(c.response)
 		o.Counted, o.Unfinished = h.total(), h.unfinished()
-		c.done(o)
+		c.done(c.asHit(o))
 		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
 		c.log(ctx, nil)
 		return nil

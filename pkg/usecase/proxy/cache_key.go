@@ -3,25 +3,53 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"reflect"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 )
 
-// requestCacheKey is the call's key as LiteLLM computes it (responsecache.Key), false for a call
-// that is not cached. LiteLLM keys the request its pre-call hooks leave: a body they changed is
-// keyed as it is now, its fields in Go's order rather than the client's.
-func (c *call) requestCacheKey() (string, bool) {
+// askedBody is the request an attempt asks for: the client's as the pre-call hooks leave it, or the
+// one that continues a cut stream, with the params a fallback overrides.
+func (c *call) askedBody(params map[string]any) map[string]any {
+	body := c.req.Body
+	if c.continued != nil {
+		body = c.continued
+	}
+	if len(params) > 0 {
+		body = maps.Clone(body)
+		maps.Copy(body, params)
+	}
+	return body
+}
+
+// requestCacheKey is the key of an attempt on group with the params a fallback overrides, as LiteLLM
+// computes it (responsecache.Key), false for one that is not cached. LiteLLM keys the request its
+// pre-call hooks leave: a body they changed, or that continues a cut stream, is keyed as it is now,
+// its fields in Go's order rather than the client's, as the params are.
+func (c *call) requestCacheKey(group string, params map[string]any) (string, bool) {
 	body := c.in.Body
-	if c.bodyChanged() {
-		changed, err := json.Marshal(c.req.Body)
+	if now := c.askedBody(nil); c.continued != nil || c.bodyChanged() {
+		changed, err := json.Marshal(now)
 		if err != nil {
 			return "", false
 		}
 		body = changed
 	}
+	if group == c.routedGroup {
+		// LiteLLM names an auto router's call by the router
+		group = c.req.Model
+	}
+	var overrides []byte
+	if len(params) > 0 {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return "", false
+		}
+		overrides = b
+	}
 	key, err := responsecache.Key(responsecache.Request{
-		CallType: c.in.CallType, Body: body, ModelGroup: c.req.Model,
+		CallType: c.in.CallType, Body: body, ModelGroup: group, Overrides: overrides,
 		// the deployments' litellm_params set none of the parameters LiteLLM keys on
 		SupportsStreamOptions: c.groupTakesStreamOptions(),
 	})

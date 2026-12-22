@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,8 +15,10 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -44,78 +47,151 @@ type cacheCall struct {
 	// hit is set when the call was served from the cache; bridged when the entry is a chat response
 	// its Responses API stream was replayed from through the bridge to Chat Completions
 	hit, bridged bool
+	// what a hit answers: the response, and as the client gets it, its JSON or its stream's events
+	body   map[string]any
+	raw    []byte
+	events []sse.Event
+	// at is the attempt a hit answered
+	at router.Attempting
 }
 
-// lookUp serves the call from the cache when it holds the call's answer, as LiteLLM looks it up
-// once the call is routed and its pre-call hooks ran; served reports whether it did.
-func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
+// lookUp looks the call up in the cache once the router picked its deployment, as LiteLLM does within
+// the router's attempt (the wrapper of the call the attempt makes): a pick that fails, the
+// deployment's slot and its rpm come before a hit, and each attempt looks up the request it would
+// send (params are what a fallback overrides), of the group it is made on. It reports whether the cache
+// holds the attempt's answer, which c.cache then has.
+func (c *call) lookUp(ctx context.Context, at router.Result, params map[string]any) (hit bool) {
+	c.cache = cacheCall{}
 	rc := c.s.cache
-	if rc == nil {
-		return false, nil
+	if rc == nil || c.classifies != nil {
+		return false
 	}
-	controls := responsecache.ReadControls(c.req.Body, c.in.Header)
-	reads := rc.settings.Reads(c.in.CallType, c.req.Body, controls)
-	stores := rc.settings.Stores(c.in.CallType, c.req.Body, controls)
+	// a hit is the client's answer already, whose own model it is priced by: nothing translates it
+	bridge := c.bridge
+	c.bridge = nil
+	defer func() {
+		if !hit {
+			c.bridge = bridge
+		}
+	}()
+	asked := c.askedBody(params)
+	controls := responsecache.ReadControls(asked, c.in.Header)
+	reads := rc.settings.Reads(c.in.CallType, asked, controls)
+	stores := rc.settings.Stores(c.in.CallType, asked, controls)
 	if !reads && !stores {
-		return false, nil
+		return false
 	}
-	requestKey, ok := c.requestCacheKey()
+	requestKey, ok := c.requestCacheKey(at.Group, params)
 	if !ok {
-		return false, nil
+		return false
 	}
 	c.cache = cacheCall{
 		key: responsecache.EntryKey(
-			responsecache.ResolveNamespace(controls.Namespace, redisNamespace(c.req.Body), rc.settings.Namespace),
+			responsecache.ResolveNamespace(controls.Namespace, redisNamespace(asked), rc.settings.Namespace),
 			c.in.Auth.APIKeyHash, requestKey),
 		store: stores, ttl: rc.settings.TTLFor(controls),
 	}
 	if !reads {
-		return false, nil
+		return false
 	}
 	raw, found, err := rc.store.Get(ctx, c.cache.key)
 	if err != nil {
 		// a cache that fails is a miss (async_get_cache)
 		slog.WarnContext(ctx, "reading the response cache", "err", err)
-		return false, nil
+		return false
 	}
 	if !found {
-		return false, nil
+		return false
 	}
 	var e responsecache.Entry
 	if err := json.Unmarshal(raw, &e); err != nil || !e.Fresh(time.Now(), controls.MaxAge) {
-		return false, nil
+		return false
 	}
 	if c.req.Stream {
+		served := c.servedGroup
+		if at.Fallbacks > 0 {
+			// the replay names the model as a fallback's stream does
+			c.servedGroup = at.Group
+		}
 		events, body, ok := c.replay(e.Response)
 		if !ok {
-			return false, nil
+			c.servedGroup = served
+			return false
 		}
-		c.hitCache(ctx, body)
-		return true, c.serveCachedStream(ctx, w, body, events)
+		c.cache.body, c.cache.events = body, events
+		c.cache.hit, c.cache.store = true, false
+		return true
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
 		// a chat response stored for a stream answers only a stream (the stream is part of the key)
-		return false, nil
+		return false
 	}
 	body, ok := decodeBody(e.Response)
 	if !ok || !hasOutput(c.in.CallType, body) {
-		return false, nil
+		return false
 	}
 	raw = e.Response
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.ServedResponse(body) {
 		if raw, err = json.Marshal(body); err != nil {
-			return false, nil
+			return false
 		}
 	}
-	c.hitCache(ctx, body)
-	return true, c.serveCached(ctx, w, body, raw)
+	c.cache.body, c.cache.raw = body, raw
+	c.cache.hit, c.cache.store = true, false
+	return true
 }
 
-// hitCache notes a hit that answers body. LiteLLM looks the cache up within the router's attempt, so
-// its router-wide usage counts a hit as a call.
-func (c *call) hitCache(ctx context.Context, body map[string]any) {
-	c.cache.hit, c.cache.store = true, false
-	c.s.router.CountAside(ctx, c.deployment, c.req.Stream, c.countedTokens(body), nil)
+// serveHit answers the call with the hit of the attempt that served it.
+func (c *call) serveHit(ctx context.Context, w Sink) error {
+	c.completionStart = time.Now()
+	c.done(c.asHit(c.answered(c.cache.body)))
+	if c.req.Stream {
+		return c.serveCachedStream(ctx, w, c.cache.body, c.cache.events)
+	}
+	return c.serveCached(ctx, w, c.cache.body, c.cache.raw)
+}
+
+// asHit is o as the router counts it if a hit of the cache answered the call: like any answer, but
+// for the routing strategies, which go by the log of a hit. LiteLLM logs a Responses or Messages one
+// without the metadata latency-based routing reads, and under the attempt sent last (see loggedAs);
+// and a Chat Completions or Responses answer that is no stream with its model less the provider,
+// which is the name of no deployment's usage.
+func (c *call) asHit(o router.Outcome) router.Outcome {
+	if !c.cache.hit {
+		return o
+	}
+	o.Hit = &router.Hit{Latency: c.in.CallType == hook.CallTypeCompletion}
+	if c.req.Stream || c.in.CallType == hook.CallTypeAnthropicMessages {
+		if as := c.loggedAs(); as.deployment.ID != "" {
+			o.Hit.TokensOf = &as.deployment
+		}
+	}
+	return o
+}
+
+// loggedAs is the attempt a hit is logged as: its own on Chat Completions. On the other APIs
+// LiteLLM's lookup leaves the call's log as it was, so it is the attempt last sent to a deployment; a
+// fallback's hit after none was is logged as the group asked for, with no deployment.
+func (c *call) loggedAs() sentAttempt {
+	switch {
+	case c.in.CallType == hook.CallTypeCompletion:
+	case c.sent != nil:
+		return *c.sent
+	case c.servedGroup != "":
+		return sentAttempt{group: c.req.Model}
+	}
+	return sentAttempt{c.deployment, c.groupOf(c.deployment.ModelName)}
+}
+
+// cachedStream is the hit of an attempt that continues a cut stream, as the stream of a deployment.
+func (c *call) cachedStream() *llm.UpstreamResponse {
+	var b bytes.Buffer
+	for _, ev := range c.cache.events {
+		b.Write(ev.Raw)
+	}
+	return &llm.UpstreamResponse{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(&b),
+	}
 }
 
 func decodeBody(raw []byte) (map[string]any, bool) {
@@ -249,7 +325,6 @@ func withEventCost(data []byte, cost float64) ([]byte, bool) {
 // serveCachedStream answers a streamed call with the replay of a stored response, which the
 // post-call guardrails check as they check a provider's stream.
 func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]any, events []sse.Event) error {
-	c.completionStart = time.Now()
 	c.response, c.whole = body, true
 	cs := c.newClientStream(w)
 	if err := cs.guard(ctx); err != nil {
@@ -267,9 +342,10 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 		h.Set("x-litellm-response-cost", pytext.FloatRepr(priced.Cost))
 	}
 	h.Set("x-litellm-cache-key", c.cache.key)
-	h.Set("x-litellm-attempted-retries", "0")
-	h.Set("x-litellm-attempted-fallbacks", "0")
-	c.writeHeader(ctx, w, nil, nil, http.StatusOK)
+	if !c.stream.started {
+		// else a keepalive of a stream that failed before output did
+		c.writeHeader(ctx, w, nil, nil, http.StatusOK)
+	}
 	for _, ev := range c.keepalivesFirst(events) {
 		if _, err := w.Write(ev.Raw); err != nil {
 			break
@@ -281,23 +357,23 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 }
 
 // keepalivesFirst orders a replayed Messages API stream as LiteLLM's proxy sends it, frame by
-// frame: after the first frame, the frames are held until one has output, and a ping that comes
-// meanwhile goes out at once.
+// frame: while a retry or a fallback could still take over from the attempt the hit answered, the
+// frames are held until one has output, and a ping that comes meanwhile goes out at once; so does the
+// message_start the stream begins with when only a retry could.
 func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
-	if c.in.CallType != hook.CallTypeAnthropicMessages || len(events) == 0 {
+	if c.in.CallType != hook.CallTypeAnthropicMessages || !c.cache.at.Recoverable {
 		return events
 	}
-	out := []sse.Event{events[0]}
-	var held []sse.Event
+	startsLive := c.cache.at.RetryOnly && c.req.Body["thread"] == nil
+	var out, held []sse.Event
 	var progress midstream.Progress
-	progress.See(c.in.CallType, []byte(events[0].Data))
-	for _, ev := range events[1:] {
+	for _, ev := range events {
 		progress.See(c.in.CallType, []byte(ev.Data))
 		switch {
 		case progress.Output():
 			out = append(append(out, held...), ev)
 			held = nil
-		case isPing([]byte(ev.Data)):
+		case isPing([]byte(ev.Data)), startsLive && len(held) == 0 && ev.Name == "message_start":
 			out = append(out, ev)
 		default:
 			held = append(held, ev)
@@ -333,7 +409,6 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 // serveCached answers the call with a stored response, which the post-call hooks check as they
 // check an answer of the provider's.
 func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw []byte) error {
-	c.completionStart = time.Now()
 	// the stored answer names the model that answered: the client gets the one it asked for, as
 	// the call that stored it did (_override_openai_response_model)
 	changed := false
@@ -351,9 +426,6 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	c.costHeaders(h)
 	h.Set("x-litellm-cache-key", c.cache.key)
 	h.Set("content-type", "application/json")
-	// the router served the call at once (LiteLLM's lookup is within its first attempt)
-	h.Set("x-litellm-attempted-retries", "0")
-	h.Set("x-litellm-attempted-fallbacks", "0")
 	c.writeHeader(ctx, w, nil, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
@@ -440,8 +512,25 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 		p.CacheKey = new(c.cache.key)
 		p.HiddenParams.CacheKey = p.CacheKey
 	}
-	if full, ok := c.fullPrice(); ok {
+	full, priced := c.fullPrice()
+	if priced {
 		p.SavedCacheCost = full
+	}
+	if as := c.loggedAs(); as.deployment.ID != c.deployment.ID {
+		p.ModelID, p.Model = as.deployment.ID, c.deployment.UpstreamModel
+		if as.deployment.ID != "" {
+			p.Model = as.deployment.Model()
+		}
+		p.HiddenParams.LiteLLMModelName = callback.OptionalString(p.Model)
+		if as.deployment.ID == "" {
+			p.HiddenParams.LiteLLMModelName = ""
+			if c.req.Stream && c.in.CallType == hook.CallTypeAnthropicMessages {
+				p.Model = c.deployment.Model()
+			}
+		}
+		if as.deployment.ModelName != c.deployment.ModelName {
+			p.ModelGroup = as.group
+		}
 	}
 	// a hit is logged with no model parameters (the cached response's call sent none), and a Chat
 	// Completions or Responses hit, through response_metadata, with the model get_llm_provider
@@ -449,10 +538,10 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	clear(p.ModelParameters)
 	if c.req.Stream {
 		// a replayed stream is logged as the stream wrapper logs it: the deployment's model, and on the
-		// Responses API a breakdown the discount and margin did not run on (but for a chat response
-		// replayed through the bridge, which logs as the bridge's stream, and for an auto router's call,
-		// which LiteLLM logs as it logs the router's)
-		if c.in.CallType == hook.CallTypeResponses && !c.cache.bridged && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" {
+		// Responses API a breakdown the discount and margin did not run on: the stored response tells
+		// its cost, if it had one (but for a chat response replayed through the bridge, which logs as
+		// the bridge's stream)
+		if c.in.CallType == hook.CallTypeResponses && !c.cache.bridged && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && priced {
 			p.CostBreakdown.Unadjusted = true
 		}
 		return
