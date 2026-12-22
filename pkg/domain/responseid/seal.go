@@ -3,6 +3,7 @@ package responseid
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -15,14 +16,19 @@ import (
 // gcmPrefix marks what is encrypted with AES-256-GCM (V2_GCM_PREFIX).
 const gcmPrefix = "v2:gcm:"
 
+// ownKeyContext is what a signing key's own key is derived for.
+const ownKeyContext = "meteor-llm response id with escaped owner"
+
 // nonceSize is XSalsa20-Poly1305's.
 const nonceSize = 24
 
 // sealer encrypts text as LiteLLM's encrypt_value_helper does (proxy/common_utils/encrypt_decrypt_utils.py).
 type sealer struct {
-	// keys are the SHA-256 digests of the signing keys
-	keys   [][sha256.Size]byte
-	aesGCM bool
+	// keys are the SHA-256 digests of the signing keys, as LiteLLM's
+	keys [][sha256.Size]byte
+	// ownKeys are derived from the signing keys for what LiteLLM must not read or write
+	ownKeys [][sha256.Size]byte
+	aesGCM  bool
 	// random fills a nonce
 	random func([]byte)
 }
@@ -33,6 +39,9 @@ func newSealer(signingKeys []string, aesGCM bool) sealer {
 	for _, k := range signingKeys {
 		if k != "" {
 			s.keys = append(s.keys, sha256.Sum256([]byte(k)))
+			mac := hmac.New(sha256.New, []byte(k))
+			mac.Write([]byte(ownKeyContext))
+			s.ownKeys = append(s.ownKeys, [sha256.Size]byte(mac.Sum(nil)))
 		}
 	}
 	return s
@@ -40,46 +49,53 @@ func newSealer(signingKeys []string, aesGCM bool) sealer {
 
 func (s sealer) ready() bool { return len(s.keys) > 0 }
 
-// seal encrypts text with the first key, to what has no idPrefix in it: LiteLLM would read up to there.
-func (s sealer) seal(text string) string {
+// seal encrypts text with the first signing key, or the one derived from it, to what has no idPrefix in it:
+// LiteLLM would read up to there.
+func (s sealer) seal(text string, own bool) string {
+	key := s.keys[0]
+	if own {
+		key = s.ownKeys[0]
+	}
 	for {
-		if sealed := s.sealOnce(text); !strings.Contains(sealed, idPrefix) {
+		if sealed := s.sealOnce(text, key); !strings.Contains(sealed, idPrefix) {
 			return sealed
 		}
 	}
 }
 
-func (s sealer) sealOnce(text string) string {
+func (s sealer) sealOnce(text string, key [sha256.Size]byte) string {
 	if s.aesGCM {
-		aead := gcm(s.keys[0])
+		aead := gcm(key)
 		nonce := make([]byte, aead.NonceSize())
 		s.random(nonce)
 		return gcmPrefix + base64.URLEncoding.EncodeToString(aead.Seal(nonce, nonce, []byte(text), nil))
 	}
 	var nonce [nonceSize]byte
 	s.random(nonce[:])
-	return base64.URLEncoding.EncodeToString(secretbox.Seal(nonce[:], []byte(text), &nonce, &s.keys[0]))
+	return base64.URLEncoding.EncodeToString(secretbox.Seal(nonce[:], []byte(text), &nonce, &key))
 }
 
-// open decrypts what seal, or LiteLLM, encrypted with one of the keys; ok is false for anything else.
-func (s sealer) open(sealed string) (text string, ok bool) {
+// open decrypts what seal, or LiteLLM, encrypted with one of the keys; own is whether that is a derived one,
+// and ok is false for anything else.
+func (s sealer) open(sealed string) (text string, own, ok bool) {
 	encoded, isGCM := strings.CutPrefix(sealed, gcmPrefix)
 	raw, ok := decodeBase64(encoded)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
-	for _, key := range s.keys {
-		var plain []byte
-		if isGCM {
-			plain, ok = openGCM(key, raw)
-		} else {
-			plain, ok = openBox(key, raw)
+	decrypt := openBox
+	if isGCM {
+		decrypt = openGCM
+	}
+	for i := range s.keys {
+		if plain, ok := decrypt(s.keys[i], raw); ok && utf8.Valid(plain) {
+			return string(plain), false, true
 		}
-		if ok && utf8.Valid(plain) {
-			return string(plain), true
+		if plain, ok := decrypt(s.ownKeys[i], raw); ok && utf8.Valid(plain) {
+			return string(plain), true, true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 func gcm(key [sha256.Size]byte) cipher.AEAD {
