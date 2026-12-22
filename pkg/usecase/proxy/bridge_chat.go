@@ -157,7 +157,7 @@ var chatConverse = &bridge{
 			return nil, nil, err
 		}
 		req, err := converse.Request(converseModel(upstream), messages, optional, opts)
-		return req, nil, err
+		return req, nil, hook.RefusedAt(hook.RefusedUnsent, err)
 	},
 	response: func(resp, req map[string]any, _, upstream string) (map[string]any, error) {
 		messages, optional, err := converseChatCall(req, upstream, answeredRequest)

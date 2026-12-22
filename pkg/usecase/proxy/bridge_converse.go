@@ -2,11 +2,13 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -36,7 +38,7 @@ var responsesConverse = &bridge{
 		if err != nil {
 			return nil, err
 		}
-		return responsesbridge.FromChatResponse(chat, req, model), nil
+		return responsesbridge.WithDeclaredTools(responsesbridge.FromChatResponse(chat, req, model)), nil
 	},
 	chat: func(body map[string]any, upstream string) []any {
 		call, _ := newConverseCall(body, upstream, answeredRequest)
@@ -72,13 +74,16 @@ func (c converseCall) request(upstream string, opts translate.RequestOptions, er
 		return nil, nil, err
 	}
 	body, err = converse.Request(converseModel(upstream), c.messages, c.optional, opts)
-	return body, c.chat, err
+	return body, c.chat, hook.RefusedAt(hook.RefusedUnsent, err)
 }
 
 // newConverseCall is the call of a Responses request.
 func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
 	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream))
 	if err != nil {
+		if hook.RefusalOf(err) == hook.RefusedLate {
+			err = hook.RefusedAt(hook.RefusedBeforeProvider, err)
+		}
 		return converseCall{}, err
 	}
 	return mappedConverseCall(messages, chat, upstream, opts)
@@ -97,15 +102,54 @@ func mappedConverseCall(messages []any, chat map[string]any, upstream string, op
 // parameters the model does not support are refused (or dropped), the others mapped, and the fields
 // that are no OpenAI parameter passed on as they are.
 func converseOptional(model string, chat map[string]any, opts translate.RequestOptions) (map[string]any, error) {
+	if err := responsesbridge.RefuseHostedToolChoice("bedrock", chat, opts.DropParams); err != nil {
+		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
+	}
 	if err := responsesbridge.CheckSupportedParams("bedrock", model, chat, converse.SupportedParams(model), opts); err != nil {
+		return nil, err
+	}
+	if err := withoutHostedMCP(model, chat, opts); err != nil {
 		return nil, err
 	}
 	optional, err := converse.MapParams(model, chat, opts)
 	if err != nil {
-		return nil, err
+		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 	}
 	maps.Copy(optional, chatparams.ProviderSpecific(chat))
 	return optional, nil
+}
+
+// withoutHostedMCP is tool_params_without_hosted_mcp on Bedrock, which runs no MCP server: a call with an mcp
+// tool is refused, or loses the tool with drop_params, and its tool_choice with that if it forced the tool or
+// no tool is left.
+func withoutHostedMCP(model string, chat map[string]any, opts translate.RequestOptions) error {
+	tools, _ := chat["tools"].([]any)
+	isMCP := func(v any) bool { tool, ok := v.(map[string]any); return ok && tool["type"] == "mcp" }
+	kept := slices.DeleteFunc(slices.Clone(tools), isMCP)
+	if len(kept) == len(tools) {
+		return nil
+	}
+	if !opts.DropParams {
+		var servers []string
+		for _, v := range tools {
+			if isMCP(v) {
+				label, _ := v.(map[string]any)["server_label"].(string)
+				servers = append(servers, "`"+cmp.Or(label, "unlabeled")+"`")
+			}
+		}
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "UnsupportedParamsError", NamesProvider: true,
+			Detail: model + " on bedrock cannot run the hosted MCP tool " + strings.Join(servers, ", ") + ". " + translate.DropParamsHint}
+	}
+	chat["tools"] = kept
+	if choice, ok := chat["tool_choice"].(map[string]any); ok && choice["type"] == "mcp" {
+		delete(chat, "tool_choice")
+	}
+	if len(kept) == 0 {
+		delete(chat, "tools")
+		delete(chat, "tool_choice")
+		delete(chat, "parallel_tool_calls")
+	}
+	return nil
 }
 
 // converseResponsesStream translates ConverseStream's events (named by their type; an exception as

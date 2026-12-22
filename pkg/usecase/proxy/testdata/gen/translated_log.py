@@ -1,5 +1,6 @@
 """Prints the golden cases of translated_log_test.go: what LiteLLM logs (messages and model_parameters of
-StandardLoggingPayload) of the calls it translates into another API than the client's. Each case is a real
+StandardLoggingPayload, and of a refused call what it names) of the calls it translates into another API than
+the client's. Each case is a real
 Router call against a local server standing in for the provider.
 
   LITELLM_LOCAL_MODEL_COST_MAP=True python -I translated_log.py > ../translated_log.json
@@ -108,6 +109,7 @@ FUNCTION = {"type": "function", "name": "get_weather", "description": "d", "para
 TOOL = {"name": "get_weather", "description": "d", "input_schema": CITY}
 SENSITIVE = {"type": "object", "properties": {"api_key": {"type": "string"}, "city": {"type": "string"}, "token": {"type": "string"}}}
 IMAGE = "iVBORw0KGgo="
+MCP = {"type": "mcp", "server_label": "m", "server_url": "https://mcp.example/sse"}
 RESPONSES_MODELS = ["claude", "claude-bedrock", "nova"]
 MESSAGES_MODELS = ["gpt", "gpt-reasoning", "azure", "azure-responses", "nova"]
 
@@ -162,11 +164,33 @@ RESPONSES_CASES = {
     "stream-options": {"input": "hi", "stream": True, "stream_options": {"include_obfuscation": False}},
     "no-stream": {"input": "hi", "stream": False},
     "failed": {"input": "please fail", "max_output_tokens": 64},
+    # refused: by the conversion into a chat call, by its parameters, then by the provider's transformation
+    "allowed-callers": {"input": "hi", "tools": [{**FUNCTION, "allowed_callers": "x"}], "prompt_cache_key": "k"},
+    "defer-loading": {"input": "hi", "tools": [{"type": "custom", "name": "c", "defer_loading": "x"}]},
+    "tool-names": {"input": "hi", "tools": [{**FUNCTION, "name": "n__f"}, {"type": "namespace", "name": "n", "description": "d", "tools": [{**FUNCTION, "name": "f"}]}]},
+    "role-type": {"input": [{"role": 1, "content": "hi"}]},
+    "hosted-choice": {"input": "hi", "tools": [FUNCTION], "tool_choice": {"type": "web_search"}, "prompt_cache_key": "k", "drop_params": True},
+    "mcp": {"input": "hi", "tools": [MCP]},
+    "mcp-unsupported": {"input": "hi", "tools": [MCP], "prompt_cache_key": "k"},
+    "mcp-choice": {"input": "hi", "tools": [MCP], "tool_choice": {"type": "mcp", "server_label": "m"}},
+    "mcp-dropped": {"input": "hi", "tools": [MCP, FUNCTION], "tool_choice": {"type": "mcp", "server_label": "m"}, "drop_params": True},
+    "mcp-dropped-alone": {"input": "hi", "tools": [MCP], "tool_choice": "required", "parallel_tool_calls": False, "drop_params": True},
+    "mcp-choice-kept": {"input": "hi", "tools": [MCP], "tool_choice": {"type": "mcp", "server_label": "x"}, "drop_params": True},
+    "effort": {"input": "hi", "reasoning": {"effort": "bogus"}},
+    "file": {"input": [{"role": "user", "content": [{"type": "input_file"}]}]},
+    "image": {"input": [{"role": "user", "content": [{"type": "input_image", "image_url": "data:image/png,xx"}]}]},
+    "no-messages": {"input": []},
+    "empty-input": {"input": ""},
 }
 # the cases meteor-llm sends another request for than LiteLLM, so that their logs differ as well
 UNTRANSLATED = {
     ("claude-bedrock", "web-search"),  # LiteLLM leaves the tool out where the model has no web search
     ("claude-bedrock", "untranslatable"), ("nova", "untranslatable"),  # drop_params drops them
+    ("claude", "mcp"), ("claude", "mcp-dropped"), ("claude", "mcp-dropped-alone"),  # becomes Anthropic's mcp_servers
+    # LiteLLM's Converse transformation names its provider bedrock_converse in these errors
+    ("claude-bedrock", "role-type"), ("nova", "role-type"), ("claude-bedrock", "effort"),
+    ("claude-bedrock", "no-messages"), ("nova", "no-messages"),
+    ("azure-responses", "unsupported"),  # LiteLLM converts it into a chat request first, and checks that
     ("gpt", "stop"),  # goes to Chat Completions
     ("gpt-reasoning", "effort"), ("azure-responses", "effort"),  # is left out without thinking
     # LiteLLM reaches azure/responses/... through a chat call: its tools are not strict but null, and what
@@ -204,6 +228,8 @@ MESSAGES_CASES = {
     "stream": {"stream": True, "system": "s"},
     "no-stream": {"stream": False},
     "failed": {"messages": [{"role": "user", "content": "please fail"}], "system": "s"},
+    "text-type": {"messages": [{"role": "user", "content": [{"type": "text", "text": 1}]}]},
+    "unsupported": {"tools": [{**TOOL, "eager_input_streaming": "x"}]},
 }
 
 
@@ -235,14 +261,21 @@ async def run(route, log, api, model, name, body):
             async for _ in out:
                 pass
     except Exception as e:
-        error = type(e).__name__
+        error = e
     for _ in range(100):
         if log.payloads:
             break
         await asyncio.sleep(0.05)
     payload = log.payloads[0]
+    refused = None
+    if error is not None:
+        info = payload["error_information"]
+        refused = {
+            "error_class": info["error_class"], "llm_provider": info["llm_provider"],
+            "custom_llm_provider": payload["custom_llm_provider"], "api_base": bool(payload["api_base"]),
+        }
     return {
-        "api": api, "model": model, "name": name, "request": body, "error": error,
+        "api": api, "model": model, "name": name, "request": body, "error": refused,
         "messages": payload["messages"], "model_parameters": payload["model_parameters"],
     }
 
