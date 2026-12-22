@@ -41,16 +41,10 @@ func CallParams(sources ...map[string]any) map[string]any {
 	return out
 }
 
-// WithoutCallParams takes the callParams out of body, a request about to be sent in api. The one kept
-// is azure_ad_token on OpenAI's Chat Completions: no LiteLLM parameter but Azure's, its OpenAI chat
-// call sends it as it sends any field it does not know.
-func WithoutCallParams(body map[string]any, api Provider) {
-	for _, k := range callParams {
-		if k == "azure_ad_token" && api == ProviderOpenAIChat {
-			continue
-		}
-		delete(body, k)
-	}
+// WithoutCallParams takes the callParams, and the credentials of any provider (IsCredentialField), out of
+// body, a request about to be sent.
+func WithoutCallParams(body map[string]any) {
+	maps.DeleteFunc(body, func(k string, _ any) bool { return slices.Contains(callParams, k) || IsCredentialField(k) })
 }
 
 // OwnDeployment is whether a call's parameters make it one on a deployment of the caller's own

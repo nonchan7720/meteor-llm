@@ -152,6 +152,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
 	// metadata.user_id, then safety_identifier
 	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
+	if refusedBody {
+		endUser = ""
+	}
 	if (req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne) && !refusedBody {
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
 	}
@@ -225,7 +228,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	default:
 		for k, v := range req.Body {
 			if loggedParam(k, v) {
-				p.ModelParameters[k] = v
+				p.ModelParameters[k] = maskedParameter(k, v)
 			}
 		}
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
@@ -245,6 +248,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 
 	if in.Response != nil {
 		p.Response = in.Response
+		if tools, ok := in.Response["tools"]; ok {
+			// the Responses API answers with the tools it was sent
+			masked := maps.Clone(in.Response)
+			masked["tools"] = maskedTool("tools", tools)
+			p.Response = masked
+		}
 		if req.CallType == hook.CallTypeCompletion {
 			p.Response = chatLoggedResponse(in.Response)
 		}

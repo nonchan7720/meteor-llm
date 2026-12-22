@@ -53,7 +53,7 @@ router_settings:
 - `api_key`、`api_base`（Chat Completions と Azure OpenAI の Chat Completions では `base_url` も）、`timeout`・`request_timeout`・`stream_timeout`。
 - `extra_headers` はデプロイメントのものと入れ替え、`headers` は加えます。
 - `organization` は OpenAI の Chat Completions の `OpenAI-Organization` ヘッダになります。
-- `aws_*` は Bedrock、`api_version`・`azure_ad_token`・`tenant_id`・`client_id`・`client_secret`・`azure_scope` は Azure OpenAI のデプロイメントだけで使います。例外として、OpenAI の Chat Completions の `azure_ad_token` は LiteLLM と同じくボディに入れて送ります。Azure 以外の先に書かないでください。
+- `aws_*` は Bedrock、`api_version`・`azure_ad_token`・`tenant_id`・`client_id`・`client_secret`・`azure_scope` は Azure OpenAI のデプロイメントだけで使います。ほかのプロバイダのデプロイメントには送りません。
 - クライアントが書ける項目は限られます（[設定](configuration.md#クライアントが書けるパラメータ)）。
 - `api_key`・`api_base`・`base_url` を書いた呼び出しの成否は、デプロイメントのクールダウンや速さの記録に数えません。
 - クライアントの `api_key` はフォールバック先にも引き継ぎます。ただし Anthropic 向けのキーは、OpenAI と Bedrock の既定の接続先には、自分の認証情報があれば送りません。

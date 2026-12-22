@@ -163,13 +163,15 @@ func objectKeys(raw json.RawMessage) []string {
 		return nil
 	}
 	var keys []string
+	seen := map[string]bool{}
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
 			return keys
 		}
 		k, _ := t.(string)
-		if !slices.Contains(keys, k) {
+		if !seen[k] {
+			seen[k] = true
 			keys = append(keys, k)
 		}
 		var skip json.RawMessage
