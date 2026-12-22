@@ -488,4 +488,3 @@ func getQuery(url string) *string {
 	q := strings.Join(parts, "&")
 	return &q
 }
-
