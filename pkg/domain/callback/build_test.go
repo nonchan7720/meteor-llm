@@ -339,7 +339,7 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group",
-		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5}}
+		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5, "drop_params": true}}
 	for _, tt := range []struct {
 		name string
 		err  error

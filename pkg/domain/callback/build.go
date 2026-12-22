@@ -109,6 +109,7 @@ func (u *CountedUsage) usageObject() map[string]any {
 var contentKeys = map[string]bool{
 	"model": true, "messages": true, "input": true, "system": true, "tags": true,
 	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
+	"drop_params": true, // how LiteLLM makes the call, not what it asks of the model
 }
 
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
