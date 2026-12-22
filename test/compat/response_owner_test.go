@@ -329,6 +329,60 @@ func TestResponseOwners(t *testing.T) {
 	})
 }
 
+// TestResponseOwnersAcross: a user or team id that looks like another's in the id of a response lets nobody
+// else at it, whichever proxy made it, and an ordinary one lets its owner at it from both.
+func TestResponseOwnersAcross(t *testing.T) {
+	inLane(t, &keysLane)
+	owners := []struct {
+		key, user, team string
+		// interchangeable is whether the other proxy knows the owner
+		interchangeable bool
+	}{
+		{"sk-compat-across-0001", "across-alice", "", true},
+		{"sk-compat-across-0002", "escaped:across-alice", "", true},
+		{"sk-compat-across-0003", "across;alice", "", false},
+		{"sk-compat-across-0004", "escaped:across%3Balice", "", true},
+		{"sk-compat-across-0005", "across", "", true},
+		{"sk-compat-across-0006", "", "across-red", true},
+		{"sk-compat-across-0007", "", "escaped:across-red", true},
+		{"sk-compat-across-0008", "", "across-red;west", false},
+		{"sk-compat-across-0009", "", "escaped:across-red%3Bwest", true},
+	}
+	for _, o := range owners {
+		if o.team != "" {
+			newTeams(t, o.team)
+		}
+		for _, p := range []*proxy{litellmDB, meteorDB} {
+			if resp, err := p.do(t.Context(), ownerKey(o.key, o.user, o.team).req); err != nil || resp.Status != http.StatusOK {
+				t.Fatalf("%s: key of %q %q: %v %d %s", p.name, o.user, o.team, err, resp.Status, resp.Body)
+			}
+		}
+	}
+	for from, readers := range map[*proxy][]*proxy{litellmDB: {meteorDB}, meteorDB: {litellmDB, meteorDB}} {
+		for _, maker := range owners {
+			from.upstream.script(jsonReply(openAIText))
+			resp, err := from.do(t.Context(), creates("", maker.key, ownedGroup, "").req)
+			var b struct{ ID string }
+			if err != nil || json.Unmarshal(resp.Body, &b) != nil || b.ID == "" {
+				t.Fatalf("%s: %v %s", from.name, err, resp.Body)
+			}
+			for _, to := range readers {
+				for _, reader := range owners {
+					want := http.StatusForbidden
+					if reader.key == maker.key && (maker.interchangeable || from == to) {
+						want = http.StatusOK
+					}
+					to.upstream.script(jsonReply(openAIText))
+					got, err := to.do(t.Context(), asKey("", http.MethodGet, reader.key, "/v1/responses/"+b.ID, "").req)
+					if err != nil || got.Status != want {
+						t.Errorf("%s: %q %q reads what %s made for %q %q: %v %d, want %d", to.name, reader.user, reader.team, from.name, maker.user, maker.team, err, got.Status, want)
+					}
+				}
+			}
+		}
+	}
+}
+
 // settingsPair starts a pair with settings of its own, on the keys of litellmDB and meteorDB.
 func settingsPair(t *testing.T, name, settings string, environment ...string) (l, m *proxy) {
 	t.Helper()
