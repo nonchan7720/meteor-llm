@@ -24,11 +24,11 @@ func TestSealHoldsNoPrefix(t *testing.T) {
 			}
 			nonce[0] = byte(drawn)
 		}
-		sealed := s.seal("text")
+		sealed := s.seal("text", gcm)
 		if drawn != 3 || strings.Contains(sealed, idPrefix) {
 			t.Errorf("sealed %q with nonce %d", sealed, drawn)
 		}
-		if text, ok := s.open(sealed); !ok || text != "text" {
+		if text, own, ok := s.open(sealed); !ok || own != gcm || text != "text" {
 			t.Errorf("open = %q, %v", text, ok)
 		}
 	}

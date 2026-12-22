@@ -1,6 +1,8 @@
 package responseid_test
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -31,6 +33,12 @@ const (
 	// ofSemicolon and ofName are those of the users "dept;alice" and "x user_id:bob"
 	ofSemicolon = "resp_E3n87hWouwpGyBQeV5yqKxTzRKteJMykB9DKbS0TbjQeND6kM-T25NWohFu833ZXf9InzRflul6HqxhG0wKsm2eStoJZtNOxGClieOiVeSJ4bZ0R3ituWqLb23PSglI3UbOeowolAQCtBfh6lTMsz1TH8Lr80geVEyOb0OaqtPCWuY2eV9G_DuUy3Cicz7p73eWhNF4RSwVLJgmUqmcRoinJQzy6d3D7VFS8q1USWUrVqx_jZiU5oQvAtOjQUHNEj6V0HP1D6uMaTZOktK2rCh8="
 	ofName      = "resp_C7MXtDk3Ye0W5yx_X-KNiVUEzZL4nbP3ne0wzj5hcgi7OOutoBJtHL5iV99EoZ4fKZ1LgFKIQXwcp7bpR-fiq_pzsQlX_tJ6SmMTZGfaCKRqTHSB7bzj8TZKBC2FuECl7uiRdZ2yran-7AGWqjsSLQUPGxBn382LIQkZtSqHbSzQp1Wi8SP2w76ESS0xuq4nM9ia2Sd01bk-LLVgYLs_RJjAwVTnQQLFnoRkv9wJTV0kPgvawrGKsuiwPOXUaa4-LiukP4HrqWdDeg_O47Wp0U41Spk="
+	// and those of users and teams whose id looks escaped, and of the user "key:b0b"
+	ofEscapedUser      = "resp_mAg_laLN5N4zBiAGHB3gtQdfJVqFY43gl3D9BK6e4wNknrayX1DuQDFcDCLRh-0umdPeMrA-JV7pkav7CJalcbrMA6RXFvpQlQnF51uSDkaFk3DS1AtL3NNZIdSZmNGkRDg2fpXa40BggudT3xfjquRWFacOJqRerWWPqIiX3SJRj1_cHkpDywhUHGElmX5uXY3f2ZKW0ASiEG1TgOU7o-VYWRhFanjkE1UUMLzERew_yYmWG3mlCpHr5dSMLBY76OtOHiAkHqnFua39ScxOztkP_n4="
+	ofEscapedTeam      = "resp_afuY2pc_-5YmxtDXjRaxRYE2qLG4tc7f4QcAe1Q2BSRHm9rSD0MGK1K301TjJakrEQ-JdlYUtmUGate8GKuQyGPcTSZnxfFSE0ZAm3AivcWncPZnz3KFccDwje9jo1GguCRVyCqrrs_XWXrndhYc_xYUyVYLMOixTx-mzFnvi8j1nwv6sSvUwc8bm4wph6064FyPubQPqEm-aOyoc63kVhz82AVzTT3zuMIUw4OAriVN_WjfpDQw4zuQ3nv-4LdK0g7gc0U5u_HHM4mDMUCwwhrOjXs="
+	ofEscapedSemicolon = "resp_B-yEpbAorKnXwudJ4HRq8N744_aoGEg-aONa8rrPSGj2PqkRTiv3eEHrs40KHL6rwbK4h4m5Wn6j8R1tPryPVWtaTsbRjOOQka9KgFvRWzSeQECxYcjLKioW2E4iaI0j9enXruHYjNTutMDVLcB66R0gmDMAYfmMxLvCyLOvDvp5tdjWo4AO_-fW4MNKLTIvEMXmPsfgf3B7wgo7YHCKWxF_6Sirsu6yV5lVuYbK-naFX2wr_oYvwsmNqPMdufV5wJiHYu72UUhsmppz8oolSH3NzgJguTbpXw=="
+	ofEscapedWestTeam  = "resp_84ZlNNhfAnRhVlgz9vlCSaOCJm9edqATwmCTnjxJIxuhSJy8MGH7XOJfpB3fazaaKylS88riMJm8_ReegDtqi7KzYlCkYKBMnrkJ9IG-V7SKUrTdeJIlsGs2skBLtBdCYadqxL17pA1WNJ1gbvWfEydJ1oEZsO6tssFWtESdkykg7VlPQfUyeNVS__jt5rMohm00jW0QbLpwb6Ur0Goy3csGhW_YliYQO0nGVFpTSWGFGh3VMDQxw1j4umVICLZrlELTHdx5qH9B9O9tFRROo_oefc9qUvi4KA=="
+	ofKeyName          = "resp_2SvHts7y6SZf39_29x_E_p-cHRdY_wsOF3vUBm9-EVxU-gdOFB4oy5_UlOKe4aGm6Yr_nTwCiT4CgvUuj3752FZtW6uNHELBp-kiAlJaORx1HZ4CcPYix8RQqNt3A5DRr_anDKt1rQ3zRIxzerZeaL8FCyiYxh1YgyiVUzO-B_3pFImglq55xkTbC_IcnWxuAUOYEhnFHumArD_WH9ogAvmqIjZHbuXXEphRe6E9tbSUqtiMYjxuHVcAvAEk5zqc5DmGLSV__V9qoi5vLxY="
 )
 
 var (
@@ -194,7 +202,7 @@ func TestDelimitersInOwners(t *testing.T) {
 	ids := []string{
 		"dept", "alice", "dept;alice", "dept;bob", "dept%3Balice", "escaped:dept%3Balice", "escaped:dept;alice", "escaped:", ";", "; ",
 		"bob", "x user_id:bob", "user_id:bob", "x team_id:bob", "team_id:bob", "bob;team_id:", ";team_id:bob", "bob;team_id:alice", ";user_id:bob;team_id:alice",
-		"response_id:x", "a b", "a+b", "%", "é",
+		"response_id:x", "a b", "a+b", "%", "é", "key:", "key:b0b",
 	}
 	for _, maker := range ids {
 		for _, asker := range ids {
@@ -214,6 +222,14 @@ func TestDelimitersInOwners(t *testing.T) {
 				t.Errorf("team %q reads what user %q made", asker, maker)
 			}
 		}
+	}
+	// a user named as the owner of a key's response is not that key
+	named := user("key:b0b", "")
+	if _, err := s.Authorize(seal(s, bob), named); err == nil {
+		t.Error("the user key:b0b reads what the key b0b made")
+	}
+	if _, err := s.Authorize(seal(s, named), bob); err == nil {
+		t.Error("the key b0b reads what the user key:b0b made")
 	}
 	for _, both := range []hook.UserAPIKeyAuth{user("dept", "alice"), user("a", "blue;team_id:red"), user("a;team_id:blue", "red")} {
 		for _, asker := range []hook.UserAPIKeyAuth{user("dept;alice", ""), user("dept", "alice"), user("a", "blue;team_id:red"), user("a;team_id:blue", "red"), user("a", "blue"), user("a", "red")} {
@@ -239,6 +255,16 @@ func TestLiteLLMDelimiters(t *testing.T) {
 		{ofSemicolon, user("dept", ""), unowned},
 		{ofSemicolon, user("dept;alice", ""), unowned},
 		{ofSemicolon, admin, ""},
+		{ofEscapedUser, user("escaped:alice", ""), ""},
+		{ofEscapedUser, user("alice", ""), otherUser},
+		{ofEscapedTeam, user("", "escaped:alice"), ""},
+		{ofEscapedTeam, user("", "alice"), otherTeam},
+		{ofEscapedSemicolon, user("escaped:red%3Bwest", ""), ""},
+		{ofEscapedSemicolon, user("red;west", ""), otherUser},
+		{ofEscapedWestTeam, user("u1", "escaped:red%3Bwest"), ""},
+		{ofEscapedWestTeam, user("", "red;west"), otherTeam},
+		// a user is not the key its id names
+		{ofKeyName, user("key:b0b", ""), otherUser},
 	} {
 		got, err := s.Authorize(tt.id, tt.asker)
 		refused(t, err, tt.want)
@@ -246,6 +272,59 @@ func TestLiteLLMDelimiters(t *testing.T) {
 			t.Errorf("addressed %+v", got)
 		}
 	}
+}
+
+// An id LiteLLM would read as another's is encrypted so that only meteor-llm reads it, by any of the signing
+// keys: with a key LiteLLM does not derive, which tells an escaped value from one that looks it.
+func TestOwnKey(t *testing.T) {
+	t.Parallel()
+	west := user("", "red;west")
+	for _, gcm := range []bool{false, true} {
+		sealed := seal(security(responseid.Settings{AESGCM: gcm}), west)
+		if text, ok := openAsLiteLLM(t, sealed); ok {
+			t.Errorf("LiteLLM reads %q", text)
+		}
+		if text, ok := openAsLiteLLM(t, seal(security(responseid.Settings{AESGCM: gcm}), user("escaped:alice", "red"))); !ok || !strings.HasSuffix(text, ";user_id:escaped:alice;team_id:red") {
+			t.Errorf("LiteLLM reads %q of an ordinary owner", text)
+		}
+		rotated := security(responseid.Settings{SigningKeys: []string{"new", masterKey}, AESGCM: gcm})
+		for name, id := range map[string]string{"the old key": sealed, "the new key": seal(rotated, west)} {
+			if got, err := rotated.Authorize(id, west); err != nil || got.ID != routed {
+				t.Errorf("by %s: %+v, %v", name, got, err)
+			}
+			_, err := rotated.Authorize(id, user("", "red"))
+			refused(t, err, otherTeam)
+			_, err = rotated.Authorize(id, user("", "escaped:red%3Bwest"))
+			refused(t, err, otherTeam)
+		}
+		_, err := security(responseid.Settings{SigningKeys: []string{"another key"}}).Authorize(sealed, west)
+		refused(t, err, unmanaged)
+	}
+}
+
+// openAsLiteLLM decrypts an id with the master key as LiteLLM does.
+func openAsLiteLLM(t *testing.T, id string) (string, bool) {
+	t.Helper()
+	encoded, isGCM := strings.CutPrefix(strings.TrimPrefix(id, "resp_"), "v2:gcm:")
+	raw, err := base64.URLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := sha256.Sum256([]byte(masterKey))
+	if !isGCM {
+		plain, ok := secretbox.Open(nil, raw[24:], (*[24]byte)(raw), &key)
+		return string(plain), ok
+	}
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], nil)
+	return string(plain), err == nil
 }
 
 func TestEmptySigningKeys(t *testing.T) {

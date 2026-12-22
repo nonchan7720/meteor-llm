@@ -8,14 +8,16 @@
 // decrypt as if it were the decrypted text, so a client that writes the text itself
 // ("resp_litellm_proxy:...;user_id:<its own>") names any response as its own; here only what decrypts
 // names an owner. And an empty LITELLM_SALT_KEY, which LiteLLM encrypts with, is no signing key here
-// (see newSealer). And a user or team id with a ";" or a field's name in it is written escaped (see escape):
-// LiteLLM reads "red;west" as "red", who gets at the responses in its place.
+// (see newSealer). And the id for a user or team whose own id would be read as another's is encrypted so that
+// LiteLLM does not read it (see needsOwnKey): LiteLLM reads "red;west" as "red", who gets at the responses in its
+// place.
 //
 // Not ported: fips_mode, which derives another key, and the fields a client may send LiteLLM an
 // addressed id in (_litellm_addressed_response_id), which LiteLLM checks in place of the request's.
 package responseid
 
 import (
+	"errors"
 	"maps"
 	"net/url"
 	"strings"
@@ -29,8 +31,11 @@ const (
 	// managedPrefix starts what the id of a response the proxy made decrypts to
 	// (SpecialEnums.LITELM_MANAGED_FILE_ID_PREFIX).
 	managedPrefix = "litellm_proxy"
-	// escapedPrefix starts a user or team id written escaped (see escape).
-	escapedPrefix = "escaped:"
+	// userField and teamField start the user and team id in it.
+	userField = ";user_id:"
+	teamField = ";team_id:"
+	// keyOwner starts the owner of a response of a key with neither.
+	keyOwner = "key:"
 )
 
 // Settings are how the ids are protected.
@@ -72,7 +77,7 @@ func Owner(auth hook.UserAPIKeyAuth) string {
 	case auth.TeamID != "" || auth.APIKeyHash == "":
 		return ""
 	}
-	return "key:" + auth.APIKeyHash
+	return keyOwner + auth.APIKeyHash
 }
 
 // Addressed is the id of a response a caller may address.
@@ -101,7 +106,7 @@ func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, er
 		switch {
 		case r.user == "" && r.team == "":
 			return Addressed{}, unowned()
-		case r.user != "" && r.user != Owner(auth):
+		case r.user != "" && !r.madeFor(auth):
 			return Addressed{}, notOwned("user")
 		case r.team != "" && r.team != auth.TeamID:
 			return Addressed{}, notOwned("team")
@@ -157,31 +162,41 @@ func (s *Security) Advertise(id string, addressed Addressed, auth hook.UserAPIKe
 }
 
 func (s *Security) seal(id string, auth hook.UserAPIKeyAuth) string {
-	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+";user_id:"+escape(Owner(auth))+";team_id:"+escape(auth.TeamID))
-}
-
-// escape is a user or team id as an encrypted id says it: as it is, which LiteLLM reads, unless it would
-// be read as something else, by LiteLLM (which splits at every ";" and takes what follows the last name of
-// the field) or by unescape.
-func escape(id string) string {
-	if !strings.ContainsRune(id, ';') && !strings.Contains(id, "user_id:") && !strings.Contains(id, "team_id:") && !strings.HasPrefix(id, escapedPrefix) {
-		return id
+	user, own := Owner(auth), needsOwnKey(auth)
+	if own {
+		id, user, auth.TeamID = url.QueryEscape(id), url.QueryEscape(user), url.QueryEscape(auth.TeamID)
 	}
-	return escapedPrefix + url.QueryEscape(id)
+	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+userField+user+teamField+auth.TeamID, own)
 }
 
-// unescape is the user or team id that escape wrote.
-func unescape(s string) string {
-	if escaped, ok := strings.CutPrefix(s, escapedPrefix); ok {
-		if id, err := url.QueryUnescape(escaped); err == nil {
-			return id
+// needsOwnKey reports whether an id that says the user and team of auth as they are would be read as another's:
+// by LiteLLM, which splits at every ";" and takes what follows the last name of a field, or as the id of a key's
+// response. Such an id is encrypted with a key of meteor-llm's own (see sealer), and its values are escaped:
+// the key tells that they are, which no value could, as LiteLLM writes any value as it is.
+func needsOwnKey(auth hook.UserAPIKeyAuth) bool {
+	for _, v := range []string{auth.UserID, auth.TeamID} {
+		if strings.Contains(v, ";") || strings.Contains(v, "user_id:") || strings.Contains(v, "team_id:") {
+			return true
 		}
 	}
-	return s
+	return strings.HasPrefix(auth.UserID, keyOwner)
 }
 
-// record is what an encrypted id says: the id the router made, and whom the response was made for.
-type record struct{ id, user, team string }
+// record is what an encrypted id says: the id the router made, and whom the response was made for. own is
+// whether it is encrypted with meteor-llm's own key.
+type record struct {
+	id, user, team string
+	own            bool
+}
+
+// madeFor reports whether the response was made for the user of auth, or for its key.
+func (r record) madeFor(auth hook.UserAPIKeyAuth) bool {
+	if r.own || strings.HasPrefix(r.user, keyOwner) && auth.UserID != "" {
+		// a user's id is not a key's owner, whatever it says
+		return r.own && r.user == auth.UserID
+	}
+	return r.user == Owner(auth)
+}
 
 // open reads an encrypted id (_decrypt_response_id): what stands between its first "resp_" and the next, or
 // the end, as LiteLLM encrypts ids to text that has a "resp_" in it, though it cannot read those.
@@ -192,24 +207,37 @@ func (s *Security) open(id string) (r record, ok bool) {
 		return record{}, false
 	}
 	sealed, _, more := strings.Cut(rest, idPrefix)
-	text, ok := s.sealer.open(sealed)
+	text, own, ok := s.sealer.open(sealed)
 	if !ok && more {
-		text, ok = s.sealer.open(rest)
+		text, own, ok = s.sealer.open(rest)
 	}
 	if !ok || !strings.HasPrefix(text, managedPrefix) {
 		return record{}, false
 	}
 	parts := strings.Split(text, ";")
-	r.id = parts[0]
+	r = record{id: parts[0], own: own}
 	if _, after, found := strings.CutLast(r.id, "response_id:"); found {
 		r.id = after
 	}
-	if len(parts) > 3 {
+	if own {
+		return r, r.unescape(parts)
+	}
+	if len(parts) != 3 || !strings.HasPrefix(";"+parts[1], userField) || !strings.HasPrefix(";"+parts[2], teamField) {
 		// a LiteLLM wrote a user or team id with a ";" in it: where it ends is not known, nor whose it is
 		return r, true
 	}
-	parts = append(parts, "", "")
-	r.user = unescape(strings.TrimPrefix(parts[1], "user_id:"))
-	r.team = unescape(strings.TrimPrefix(parts[2], "team_id:"))
+	r.user, r.team = parts[1][len(userField)-1:], parts[2][len(teamField)-1:]
 	return r, true
+}
+
+// unescape reads the escaped fields of an id of meteor-llm's own.
+func (r *record) unescape(parts []string) bool {
+	if len(parts) != 3 {
+		return false
+	}
+	var errs [3]error
+	r.id, errs[0] = url.QueryUnescape(r.id)
+	r.user, errs[1] = url.QueryUnescape(strings.TrimPrefix(";"+parts[1], userField))
+	r.team, errs[2] = url.QueryUnescape(strings.TrimPrefix(";"+parts[2], teamField))
+	return errors.Join(errs[:]...) == nil
 }
