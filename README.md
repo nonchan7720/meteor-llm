@@ -6,6 +6,7 @@
 
 - **LLM proxy**: OpenAI Responses API と Anthropic Messages API を、OpenAI・Anthropic・AWS Bedrock・Azure OpenAI へ転送します。どちらの API からもすべてのモデルを呼べます（形式は自動で相互変換）。OpenAI Chat Completions API も OpenAI・Azure OpenAI・Bedrock（Converse）のモデルへ送れます。
 - **ルーター**: LiteLLM の Router と同じ規則での振り分け・リトライ・フォールバック・クールダウン。Redis で LiteLLM のプロセスと状態を共有できます。
+- **自動ルーター**: LiteLLM の complexity router。リクエストの難しさを TypeSafe の Jev（またはヒューリスティック）で判定し、段階ごとのモデルへ振り分けます。
 - **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 - **仮想キー**: LiteLLM 互換の `/key/*` API。SQLite / MySQL / PostgreSQL に保存します。
@@ -65,6 +66,7 @@ curl -s localhost:4000/v1/messages -H "x-api-key: $MASTER_KEY" \
 | [使い方](docs/usage.md) | コマンド、共通フラグ、エンドポイント、認証 |
 | [設定](docs/configuration.md) | `config.yaml` の書き方、環境変数、タイムアウト |
 | [ルーター](docs/router.md) | 振り分け方式、リトライ、フォールバック、クールダウン、Redis での共有 |
+| [自動ルーター](docs/auto-router.md) | Jev やヒューリスティックでリクエストの難しさを判定し、段階ごとのモデルへ振り分ける complexity router |
 | [応答キャッシュ](docs/cache.md) | 仮想キーごとの応答キャッシュ、リクエストごとの制御、ヒットの請求 |
 | [API 形式の相互変換](docs/api-translation.md) | Responses API・Messages API・Chat Completions API の変換、`drop_params` |
 | [AWS Bedrock](docs/bedrock.md) | InvokeModel / Converse、認証、エラー、未対応のもの |
