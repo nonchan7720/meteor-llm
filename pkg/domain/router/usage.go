@@ -262,7 +262,9 @@ func overRPM(d llm.Deployment, limit, n float64) error {
 }
 
 // choose is usage-based routing's pick among the candidates: at random among those with the
-// fewest tokens this minute, of those whose rpm and tpm leave room for the call. With none, the
+// fewest tokens this minute, of those whose rpm and tpm leave room for the call. As LiteLLM filters
+// (rpm + 1 >= limit), a deployment is left out one call short of its rpm: one of rpm N is picked N-1
+// times a minute, or once with rpm 1, as it has no count before its first call. With none left, the
 // call is refused for now, or for good when it alone is over every tpm limit of the group (all
 // its deployments, the cooling ones included).
 func (u *usage) choose(group string, candidates, all []llm.Deployment, inputTokens int, now time.Time, random func() float64) (int, error) {
@@ -275,7 +277,7 @@ func (u *usage) choose(group string, candidates, all []llm.Deployment, inputToke
 		if tpm+float64(inputTokens) > tpmLimit(d) {
 			continue
 		}
-		if rpm, ok := u.get(d.ID, requests, now); ok && d.Routing.RPM != nil && rpm+1 > *d.Routing.RPM {
+		if rpm, ok := u.get(d.ID, requests, now); ok && d.Routing.RPM != nil && rpm+1 >= *d.Routing.RPM {
 			continue
 		}
 		switch {

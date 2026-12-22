@@ -212,10 +212,19 @@ func TestRouterLoad(t *testing.T) {
 				`"messages":[{"role":"user","content":"hi"}],"routing_strategy":"usage-based-routing-v2","num_retries":2}`}),
 		},
 		{
-			// a deployment at its rpm this minute is not picked: with none left, a 429 asks for a minute
+			// a deployment is picked until one call short of its rpm this minute: with none left, a 429
+			// asks for a minute
 			name:       "usage/rpm",
-			reqs:       at(0, 0, 0)(responses("router-usage-rpm", `,"routing_strategy":"usage-based-routing-v2","num_retries":0`)),
-			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 3),
+			reqs:       at(0, 0, 0, 0)(responses("router-usage-rpm", `,"routing_strategy":"usage-based-routing-v2","num_retries":0`)),
+			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 4),
+			sequential: true,
+			sameMinute: true,
+		},
+		{
+			// one of rpm 1 is picked once: it has no count to filter by before its first call
+			name:       "usage/rpm-one",
+			reqs:       at(0, 0)(responses("router-shared-usage-a", `,"routing_strategy":"usage-based-routing-v2","num_retries":0`)),
+			replies:    slices.Repeat([]reply{jsonReply(openAIText)}, 2),
 			sequential: true,
 			sameMinute: true,
 		},

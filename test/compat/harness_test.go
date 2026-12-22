@@ -638,7 +638,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-usage-rpm
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
-      rpm: 2
+      rpm: 3
     model_info:
       id: router-usage-rpm
   - model_name: router-usage-claude-tpm

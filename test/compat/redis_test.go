@@ -130,9 +130,8 @@ func TestRouterSharesRedis(t *testing.T) {
 		{"usage/meteor-to-litellm", meteorRedis, litellmRedis, "router-shared-usage-b"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// the deployment takes 1 call a minute (where LiteLLM and meteor-llm agree: see the known
-			// difference of usage/rpm): one proxy's call leaves the other none (without retries:
-			// LiteLLM would retry the refusal after the minute it asks for)
+			// the deployment takes 1 call a minute: one proxy's call leaves the other none (without
+			// retries: LiteLLM would retry the refusal after the minute it asks for)
 			body := `{"model":"` + c.id + `","input":"hi","routing_strategy":"usage-based-routing-v2","num_retries":0}`
 			minute := withinAMinute()
 			model := "openai/gpt-" + strings.TrimPrefix(c.id, "router-")
