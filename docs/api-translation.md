@@ -30,11 +30,13 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 ## ストリーミングとエラー
 
-ストリーミングもイベントごとに変換します。ガードレールとコールバックのフックはクライアントの形式で動きます。ログは LiteLLM と同じ形で残します。`messages` はクライアントが送ったもの（Messages API の `system` は含めません）、`model_parameters` は変換後のパラメーターです。Responses API に変換した呼び出しでは上流に送ったパラメーター、Chat Completions の形を経由する呼び出し（Anthropic・Bedrock Converse・Azure の Chat Completions への変換）では、上流の形式にする前の Chat Completions のパラメーター（`max_tokens`・`response_format`・`reasoning_effort` など）になります。`drop_params` で外したパラメーターも、後者では LiteLLM と同じく残ります。上流のエラーはステータスとメッセージをクライアントの形式で返します（変換しない呼び出しでは、上流のエラー応答をステータス・ヘッダ・ボディともそのまま返します）。変換できないリクエストの 400 は、原因の項目が 1 つに決まるとき OpenAI 形式の `param` にその名前を入れます（LiteLLM は `null`）。変換した呼び出しでは次のものを 400 にします。
+ストリーミングもイベントごとに変換します。ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します（変換しない呼び出しでは、上流のエラー応答をステータス・ヘッダ・ボディともそのまま返します）。変換できないリクエストの 400 は、原因の項目が 1 つに決まるとき OpenAI 形式の `param` にその名前を入れます（LiteLLM は `null`）。変換した呼び出しでは次のものを 400 にします。
 
 - Responses → Anthropic の `previous_response_id`。変換したレスポンスはどこにも保存されないので、`/v1/responses/{id}` への操作も 404 です。
 - Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
 - OpenAI モデルへの `/v1/messages/count_tokens`。
+
+変換した呼び出しのログは、LiteLLM と同じ内容で残します。`messages` はクライアントが送ったもの（Messages API の `system` は含めません）、`model_parameters` は変換後のパラメーターです。Responses API に変換した呼び出しでは上流に送ったパラメーター、Chat Completions の形を経由する呼び出し（Anthropic・Bedrock Converse・Azure の Chat Completions への変換）では、上流の形式にする前の Chat Completions のパラメーター（`max_tokens`・`response_format`・`reasoning_effort` など）になります。`drop_params` で外したパラメーターも、後者では LiteLLM と同じく残ります。
 
 ## 対応しないパラメータ（`drop_params`）
 
