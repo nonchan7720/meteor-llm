@@ -140,8 +140,8 @@ func (a chatCompletions) bridge() *bridge {
 			_, _, messages, _ := call(body, answeredRequest)
 			return messages
 		},
-		stream: func(req map[string]any, model, _ string) translate.Stream {
-			return &chatRelay{out: newChatOut(req, model), mapError: a.mapError, streamChunk: a.streamChunk}
+		stream: func(req map[string]any, model, upstream string) translate.Stream {
+			return &chatRelay{out: newChatOut(req, model, upstream), mapError: a.mapError, streamChunk: a.streamChunk}
 		},
 	}
 }
@@ -175,7 +175,7 @@ var chatConverse = &bridge{
 		if err != nil {
 			optional = map[string]any{}
 		}
-		return &converseChatStream{chunks: converse.NewStream(converseModel(upstream), optional), out: newChatOut(req, model)}
+		return &converseChatStream{chunks: converse.NewStream(converseModel(upstream), optional), out: newChatOut(req, model, converseModel(upstream))}
 	},
 }
 
@@ -237,9 +237,12 @@ type chatOut struct {
 	ended  bool
 }
 
-// newChatOut is the client's stream of a call of the client's body req, which names model.
-func newChatOut(req map[string]any, model string) chatOut {
-	return chatOut{chunks: chatstream.New(model, chatstream.AskedUsage(req))}
+// newChatOut is the client's stream of a call of the client's body req, which names model, "" for the
+// provider's; called is the one LiteLLM calls the provider with.
+func newChatOut(req map[string]any, model, called string) chatOut {
+	chunks := chatstream.New(model, chatstream.AskedUsage(req))
+	chunks.Called = called
+	return chatOut{chunks: chunks}
 }
 
 func (o *chatOut) chunk(chunk map[string]any, emit translate.Emit) {

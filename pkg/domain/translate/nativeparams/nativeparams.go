@@ -7,6 +7,7 @@ package nativeparams
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -57,9 +58,17 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 }
 
 // ExtraBody are the fields of the client's body's extra_body, which the OpenAI SDK merges into the
-// request it sends, over its parameters: LiteLLM neither maps nor logs them.
+// request it sends, over its parameters: LiteLLM neither maps nor logs them. Its model and stream are left
+// out, where LiteLLM sends them: the proxy checked the key for the request's model alone, and reads the
+// answer as the request's stream says.
 func ExtraBody(body map[string]any) map[string]any {
-	extra, _ := jsonvalue.Object(body["extra_body"])
+	extra, ok := jsonvalue.Object(body["extra_body"])
+	if !ok {
+		return nil
+	}
+	extra = maps.Clone(extra)
+	delete(extra, "model")
+	delete(extra, "stream")
 	return extra
 }
 
