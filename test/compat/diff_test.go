@@ -24,6 +24,9 @@ var volatile = map[string]bool{
 	"updated_at": true, "expires": true,
 }
 
+// clientCallID is what the call ids a test's client gives contain: these are compared as they are.
+const clientCallID = "compat-call"
+
 // timestamp is a time written as a string; its digits are volatile but its format is compared.
 var timestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
 
@@ -80,6 +83,10 @@ func normalizeIn(v any, inError bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, item := range x {
+			if id, ok := item.(string); ok && k == "litellm_call_id" && strings.Contains(id, clientCallID) {
+				out[k] = id
+				continue
+			}
 			text := errorTexts[k] || inError && k == "message"
 			if (volatile[k] || text) && item != nil {
 				out[k] = volatileValue(item)

@@ -13,6 +13,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
 
@@ -277,6 +278,26 @@ func errorHeaders(resp *llm.UpstreamResponse) http.Header {
 		h.Set("Content-Type", ct)
 	}
 	return h
+}
+
+// maxCallID is the length of the longest call id a client may give (MAX_LITELLM_CALL_ID_LENGTH).
+const maxCallID = 256
+
+// takeCallID gives the call its id and answers it in h: the one the client sent in x-litellm-call-id
+// when it is of a length LiteLLM takes, else one of the proxy's (resolve_litellm_call_id). LiteLLM
+// reads a header as Latin-1, which is what its length is counted in and how it is logged. A call with
+// the client's id is still part of a trace of its own.
+func (c *call) takeCallID(h http.Header) {
+	c.req.CallID = ids.UUID()
+	if given := c.in.Header.Get("X-Litellm-Call-Id"); given != "" && len(given) <= maxCallID {
+		c.req.TraceID = c.req.CallID
+		id := make([]rune, len(given))
+		for i := range len(given) {
+			id[i] = rune(given[i])
+		}
+		c.req.CallID = string(id)
+	}
+	setHeader(h, "x-litellm-call-id", c.req.CallID)
 }
 
 // setHeader sets a header as LiteLLM's proxy does: not one without a value ("None" is Python's), nor

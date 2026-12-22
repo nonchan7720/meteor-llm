@@ -161,7 +161,7 @@ func (s *Proxy) newCall(in CallInput) *call {
 // An error returned is for the caller to write; nothing was written to w then except headers.
 func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
 	c := s.newCall(in)
-	w.Header().Set("x-litellm-call-id", c.req.CallID)
+	c.takeCallID(w.Header())
 	err := c.run(ctx, w)
 	if err != nil {
 		return c.fail(ctx, w, err)
@@ -1162,8 +1162,9 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	}
 	if c.unreadable {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
-		// though it logs the failure
+		// though it logs the failure (under an id of its own, not the client's)
 		w.Header().Del("x-litellm-call-id")
+		c.req.CallID = ids.UUID()
 	}
 	switch {
 	case c.failedStream != nil:

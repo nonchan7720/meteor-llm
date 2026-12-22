@@ -102,6 +102,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			if strings.Join(vs, "") == "" {
 				header[k] = "<empty>"
 			}
+			if id := strings.Join(vs, ""); strings.Contains(id, clientCallID) {
+				header[k] = id
+			}
 			continue
 		}
 		if ignoredResponseHeaders[k] {
@@ -494,7 +497,7 @@ func TestProxyEdges(t *testing.T) {
 	pr := mainPair(t)
 	pr.runCases(t, []compatCase{
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
-		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789", "x-litellm-call-id": clientCallID}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
 		// a credential is masked in the logged headers, LiteLLM's list's and a header named for one, which
 		// LiteLLM logs as it came (known_test.go); a count of tokens is logged
 		{name: "headers/credentials", logs: 1, req: clientRequest{Path: "/v1/responses", Header: map[string]string{
@@ -512,6 +515,7 @@ func TestProxyEdges(t *testing.T) {
 			logs: 1,
 		},
 	})
+	pr.runCases(t, clientCallIDCases())
 }
 
 // TestBedrockClaude compares the Messages API sent to Bedrock's InvokeModel for Claude.

@@ -187,3 +187,68 @@ func TestStoredResponses(t *testing.T) {
 	}
 	pr.compareHeaders(t, cases)
 }
+
+// clientCallIDCases: a client's x-litellm-call-id is the call's id, in the answer and in the logs, on
+// every route and however the call ends; one that is empty or too long is not taken (nor is one with a
+// refused key: TestProxyEdges/auth/wrong-key).
+func clientCallIDCases() []compatCase {
+	id := func(v string) map[string]string { return map[string]string{"x-litellm-call-id": v} }
+	const responses = `{"model":"gpt-native","input":"hi"}`
+	const messages = `"messages":[{"role":"user","content":"hi"}]`
+	return []compatCase{
+		{
+			name:    "call-id/responses",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-1"), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/longest",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-" + strings.Repeat("a", 244)), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/too-long",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-" + strings.Repeat("a", 245)), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/empty",
+			req:     clientRequest{Path: "/v1/responses", Header: id(""), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/latin-1",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call \"\xe9"), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/provider-error",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-2"), Body: responses},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
+			logs:    1,
+		},
+		{
+			name:    "call-id/messages-stream",
+			req:     clientRequest{Path: "/v1/messages", Header: id("compat-call-3"), Body: `{"model":"claude-native","max_tokens":9,"stream":true,` + messages + `}`},
+			replies: []reply{streamReply(anthropicStream)},
+			logs:    1,
+		},
+		{
+			// the failure and the fallback's answer are one call
+			name:    "call-id/fallback",
+			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-4"), Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
+			logs:    2,
+		},
+		{
+			name:    "call-id/count-tokens",
+			req:     clientRequest{Path: "/v1/messages/count_tokens", Header: id("compat-call-5"), Body: `{"model":"claude-native",` + messages + `}`},
+			replies: []reply{jsonReply(`{"input_tokens":10}`)},
+		},
+	}
+}

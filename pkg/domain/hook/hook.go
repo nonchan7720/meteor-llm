@@ -68,10 +68,11 @@ type Request struct {
 	Headers  http.Header
 	// Host is the Host header the client sent, which Go keeps out of Headers.
 	Host string
-	// CallID is the litellm_call_id of this request.
+	// CallID is the litellm_call_id of this request: the client's own, when it sent one.
 	CallID string
-	// TraceID is the trace the request is part of (litellm_trace_id): its own call id, unless it was
-	// made for another (an auto router's classifier call is its parent's).
+	// TraceID is the trace the request is part of (litellm_trace_id): its own call id when empty.
+	// It is set for a request whose client gave the call id, and for one made for another (an auto
+	// router's classifier call is in its parent's trace).
 	TraceID string
 	// RoutingDecision is how an auto router routed the request (metadata.routing_decision), nil when
 	// none did.
