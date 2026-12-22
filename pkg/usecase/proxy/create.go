@@ -326,7 +326,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 			return c.decideLocally(ctx, d)
 		})
 	}
-	body, err := c.upstreamBody(params)
+	body, err := c.upstreamBody(ctx, params)
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
@@ -658,7 +658,7 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
-func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
+func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte, error) {
 	if c.sys != nil {
 		return c.sys.call.UpstreamBody(), nil
 	}
@@ -688,6 +688,12 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
+		}
+		if c.bridge.path == upstreamPath(hook.CallTypeResponses) {
+			// what the client's body names its items by is only known now
+			if err := c.authorizeItems(ctx, translated); err != nil {
+				return nil, router.Final(err)
+			}
 		}
 		body = translated
 		c.translated = translated

@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -104,8 +105,6 @@ func TestReferencesToItems(t *testing.T) {
 		`{"model":"gpt","input":[{"id":"msg_1","type":null}],"stream":true}`,
 		`{"model":"gpt","input":[{"id":"rs_1","type":"reasoning","summary":[{"type":"summary_text","text":"x"}]}]}`,
 		`{"model":"gpt","input":[{"id":"ig_1","type":"image_generation_call"}]}`,
-		`{"model":"gpt","input":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"mine"}]}]}`,
-		`{"model":"gpt","input":[{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"mine"}]}`,
 		`{"model":"gpt","input":[{"type":"mcp_approval_response","approval_request_id":"msg_1","approve":true}]}`,
 		`{"model":"gpt","input":"x","extra_body":{"input":[{"type":"item_reference","id":"msg_1"}]}}`,
 		`{"model":"gpt","input":"x","fallbacks":[{"model":"gpt","input":[{"type":"item_reference","id":"msg_1"}]}]}`,
@@ -310,5 +309,103 @@ func TestItemStoreDown(t *testing.T) {
 	}
 	if _, err := e.as(aliceKey, `{"model":"gpt","input":"hi","previous_response_id":"`+llm.EncodeResponseID("openai", "gpt-dep", "x")+`"}`); !isForbidden(err) {
 		t.Errorf("err = %v, want a 403", err)
+	}
+}
+
+// A caller sends its history back with the content once its key, user or team is another: the provider gets it
+// without the ids it was not given to, wherever the request has it.
+func TestHistoryOfAnotherOwner(t *testing.T) {
+	t.Parallel()
+	e, _ := newItemsEnv(t)
+	if _, err := e.as(aliceKey, itemsRequest); err != nil {
+		t.Fatal(err)
+	}
+	const history = `[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"e"},` +
+		`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"a"}]},{"type":"message","id":"msg_x","role":"assistant","content":"b"},{"role":"user","content":"more"}]`
+	const sent = `[{"encrypted_content":"e","summary":[],"type":"reasoning"},` +
+		`{"content":[{"text":"a","type":"output_text"}],"role":"assistant","type":"message"},{"content":"b","id":"msg_x","role":"assistant","type":"message"},{"content":"more","role":"user"}]`
+	for _, tt := range []struct {
+		who        hook.UserAPIKeyAuth
+		body, want string
+	}{
+		{bobKey, `{"model":"gpt","input":` + history + `}`, sent},
+		{bobKey, `{"model":"gpt","input":"x","extra_body":{"input":` + history + `}}`, sent},
+		{bobKey, `{"model":"claude","input":"x","num_retries":0,"fallbacks":[{"model":"gpt","input":` + history + `}]}`, sent},
+		{aliceKey, `{"model":"gpt","input":` + history + `}`, ""},
+	} {
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if strings.Contains(tt.body, "claude") {
+			e.gw.reply = replies(reply(500, "application/json", `{}`), reply(200, "application/json", storedReply))
+		}
+		if _, err := e.as(tt.who, tt.body); err != nil {
+			t.Errorf("%s: %v", tt.body, err)
+			continue
+		}
+		_, body := e.gw.last(t)
+		if extra, _ := body["extra_body"].(map[string]any); extra != nil {
+			body = extra
+		}
+		got, _ := json.Marshal(body["input"])
+		if tt.want != "" && string(got) != tt.want {
+			t.Errorf("%s: sent %s", tt.body, got)
+		}
+		if tt.want == "" && (!strings.Contains(string(got), `"msg_1"`) || !strings.Contains(string(got), `"rs_1"`)) {
+			t.Errorf("%s: sent %s", tt.body, got)
+		}
+	}
+}
+
+// A Messages call names the items of a Responses deployment by the ids of its MCP calls: they are recorded for whom
+// they were given to, and checked, as those of a Responses call.
+func TestItemsOfMessages(t *testing.T) {
+	t.Parallel()
+	const call = `{"type":"mcp_call","id":"mcp_1","server_label":"s","name":"n","arguments":"{}","output":"o"}`
+	whole := `{"id":"resp_up","object":"response","status":"completed","model":"gpt-4o","output":[` + call + `],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	stream := sseBody(`{"type":"response.created","response":{"id":"resp_up","status":"in_progress","output":[]}}`,
+		`{"type":"response.output_item.added","output_index":0,"item":`+call+`}`, `{"type":"response.output_item.done","output_index":0,"item":`+call+`}`,
+		`{"type":"response.completed","response":`+whole+`}`)
+	messages := func(e *ownedEnv, who hook.UserAPIKeyAuth, body string) (*httptest.ResponseRecorder, error) {
+		w := httptest.NewRecorder()
+		return w, e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages", Body: []byte(body), Header: http.Header{}, Auth: who}, w)
+	}
+	const again = `{"model":"gpt","max_tokens":9,"messages":[{"role":"user","content":"x"},{"role":"assistant","content":[{"type":"mcp_tool_use","id":"mcp_1","server_name":"s","name":"n","input":{}},` +
+		`{"type":"mcp_tool_result","tool_use_id":"mcp_1","content":"mine"}]},{"role":"user","content":"y"}]}`
+	for _, streamed := range []bool{false, true} {
+		e, store := newItemsEnv(t)
+		ask := `{"model":"gpt","max_tokens":9,"messages":[{"role":"user","content":"x"}]}`
+		e.gw.reply = reply(200, "application/json", whole)
+		if streamed {
+			ask = strings.Replace(ask, "{", `{"stream":true,`, 1)
+			e.gw.reply = reply(200, "text/event-stream", stream)
+		}
+		if w, err := messages(e, aliceKey, ask); err != nil || !strings.Contains(w.Body.String(), "mcp_1") || len(store.items) != 1 {
+			t.Fatalf("%v, %d items: %s", err, len(store.items), w.Body)
+		}
+		e.gw.reply = reply(200, "application/json", whole)
+		for _, tt := range []struct {
+			who  hook.UserAPIKeyAuth
+			kept bool
+		}{{aliceKey, true}, {bobKey, false}} {
+			if _, err := messages(e, tt.who, again); err != nil {
+				t.Fatal(err)
+			}
+			_, body := e.gw.last(t)
+			item, _ := body["input"].([]any)[1].(map[string]any)
+			if _, kept := item["id"]; item["type"] != "mcp_call" || item["output"] != "mine" || kept != tt.kept {
+				t.Errorf("%s: sent %v", tt.who.APIKeyHash, item)
+			}
+		}
+		if _, err := e.as(aliceKey, referencing("mcp_1")); err != nil {
+			t.Errorf("its reference: %v", err)
+		}
+		store.err = errors.New("down")
+		before := e.sent()
+		_, err := messages(e, aliceKey, again)
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusServiceUnavailable || e.sent() != before {
+			t.Errorf("err = %v after %d calls", err, e.sent()-before)
+		}
+		if _, err := messages(e, aliceKey, ask); err != nil {
+			t.Errorf("without ids: %v", err)
+		}
 	}
 }

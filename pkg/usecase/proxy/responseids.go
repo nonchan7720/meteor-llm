@@ -35,7 +35,7 @@ func (c *call) authorizeResponses(ctx context.Context) (err error) {
 		c.continues(c.addressed.ID)
 	}
 	// a deployment of another API stores no items: its translation leaves the references out
-	if c.itemsRefusal = c.authorizeItems(ctx, inputItems(body)); c.deployment.StoresResponses() {
+	if c.itemsRefusal = c.authorizeItems(ctx, body); c.deployment.StoresResponses() {
 		return c.itemsRefusal
 	}
 	return nil
@@ -98,7 +98,7 @@ func (c *call) authorizeHop(ctx context.Context, params map[string]any) error {
 	if _, err := c.authorizeFields(params); err != nil {
 		return err
 	}
-	return c.authorizeItems(ctx, inputItems(params))
+	return c.authorizeItems(ctx, params)
 }
 
 // continues keeps the call that continues the response prev on the deployment that holds the

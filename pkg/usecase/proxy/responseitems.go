@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"time"
 
@@ -16,18 +17,24 @@ import (
 // to be looked up.
 const itemsTimeout = 2 * time.Second
 
-// inputItems are the items a Responses request with the fields names by ids, those of extra_body's input
-// included.
-func inputItems(fields map[string]any) []responseid.InputItem {
-	extra, _ := fields["extra_body"].(map[string]any)
-	return append(responseid.InputItems(fields["input"]), responseid.InputItems(extra["input"])...)
-}
-
-// authorizeItems is whether the caller may send the items.
-func (c *call) authorizeItems(ctx context.Context, items []responseid.InputItem) error {
+// authorizeItems is whether the caller may send the items of a Responses request with the fields, those of
+// extra_body's input included. It takes the ids out of them that it may not send but can do without.
+func (c *call) authorizeItems(ctx context.Context, fields map[string]any) error {
 	ctx, cancel := context.WithTimeout(ctx, itemsTimeout)
 	defer cancel()
-	err := c.s.responseIDs.AuthorizeItems(ctx, items, c.req.Auth)
+	extra, _ := fields["extra_body"].(map[string]any)
+	items := append(responseid.InputItems(fields["input"]), responseid.InputItems(extra["input"])...)
+	others, err := c.s.responseIDs.AuthorizeItems(ctx, items, c.req.Auth)
+	if err == nil && len(others) > 0 {
+		if input, ok := fields["input"]; ok {
+			fields["input"] = c.s.responseIDs.WithoutIDs(input, others)
+		}
+		if input, ok := extra["input"]; ok {
+			extra = maps.Clone(extra)
+			extra["input"] = c.s.responseIDs.WithoutIDs(input, others)
+			fields["extra_body"] = extra
+		}
+	}
 	if _, refused := errors.AsType[*hook.HTTPError](err); err == nil || refused {
 		return err
 	}
@@ -42,6 +49,9 @@ func (c *call) givesItems() bool {
 	case hook.CallTypeResponses:
 		// which deployment a cached answer is of is not known
 		return (c.cache.hit || c.deployment.StoresResponses()) && c.s.responseIDs.RecordsItems()
+	case hook.CallTypeAnthropicMessages:
+		// the MCP calls of a Responses deployment's answer
+		return (c.cache.hit || c.bridge != nil && c.deployment.StoresResponses()) && c.s.responseIDs.RecordsItems()
 	case hook.CallTypeGetResponses, hook.CallTypeCancelResponses:
 		// what the caller sent has the ids it was sent with: the answer of input_items makes none its own
 		return c.s.responseIDs.RecordsItems()
@@ -59,10 +69,24 @@ func (c *call) giveItems(ctx context.Context, body map[string]any) {
 }
 
 func (c *call) seeItems(response map[string]any) {
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		content, _ := response["content"].([]any)
+		for _, block := range content {
+			c.seeBlock(block)
+		}
+		return
+	}
 	c.items.Unstored = c.unstored()
 	output, _ := response["output"].([]any)
 	for _, item := range output {
 		c.items.Add(item)
+	}
+}
+
+// seeBlock notes the item a block of a Messages answer was translated from, when the block has its id.
+func (c *call) seeBlock(v any) {
+	if block, _ := v.(map[string]any); block["type"] == "mcp_tool_use" {
+		c.items.Add(block)
 	}
 }
 
@@ -80,8 +104,8 @@ func (c *call) unstored() bool {
 
 // itemEvents are the events of a stream that have an item, and those that end it, which have them all.
 var (
-	itemEvents = [][]byte{[]byte(`response.output_item.added`), []byte(`response.output_item.done`)}
-	lastEvents = [][]byte{[]byte(`response.completed`), []byte(`response.incomplete`), []byte(`response.failed`)}
+	itemEvents = [][]byte{[]byte(`response.output_item.added`), []byte(`response.output_item.done`), []byte(`mcp_tool_use`)}
+	lastEvents = [][]byte{[]byte(`response.completed`), []byte(`response.incomplete`), []byte(`response.failed`), []byte(`message_stop`)}
 )
 
 // giveEvent notes the item of an event of a stream, before the caller gets the event, and records those there
@@ -104,6 +128,10 @@ func (c *call) giveEvent(ctx context.Context, data []byte) {
 	}
 	ev, _ := decodeBody(data)
 	switch ev["type"] {
+	case "content_block_start":
+		c.seeBlock(ev["content_block"])
+	case "message_stop":
+		c.recordItems(ctx)
 	case "response.output_item.added", "response.output_item.done":
 		c.items.Unstored = c.unstored()
 		c.items.Add(ev["item"])

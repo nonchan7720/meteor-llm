@@ -32,8 +32,9 @@ func TestResponseItems(t *testing.T) {
 	})
 }
 
-// TestItemsOfOthers: an item another key was given, or one there is no record of, is refused by meteor-llm, as its
-// owner decided: a provider takes the content of an item from its id alone. LiteLLM passes both on.
+// TestItemsOfOthers: a reference to an item another key was given, or to one there is no record of, is refused by
+// meteor-llm, as its owner decided: a provider takes the content of an item from its id alone. An item another key
+// was given goes without its id when it has its content. LiteLLM passes all of them on.
 func TestItemsOfOthers(t *testing.T) {
 	inLane(t, &keysLane)
 	const maker, other, id = "sk-compat-items-0002", "sk-compat-items-0003", "msg_others_3"
@@ -65,8 +66,8 @@ func TestItemsOfOthers(t *testing.T) {
 			{other, `{"id":"` + id + `"}`, http.StatusForbidden},
 			{other, `{"type":"item_reference","id":"msg_nobodys"}`, http.StatusForbidden},
 			{other, `{"type":"image_generation_call","id":"ig_nobodys"}`, http.StatusForbidden},
-			// its content does not say what the provider makes of the id
-			{other, `{"type":"message","id":"` + id + `","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Mine","annotations":[]}]}`, http.StatusForbidden},
+			// its content does not say what the provider makes of the id: it goes without
+			{other, `{"type":"message","id":"` + id + `","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Mine","annotations":[]}]}`, http.StatusOK},
 			{other, `{"type":"message","id":"msg_nobodys","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Mine","annotations":[]}]}`, http.StatusOK},
 		} {
 			want, sent := tt.status, 0
@@ -79,6 +80,9 @@ func TestItemsOfOthers(t *testing.T) {
 			resp, n := send(tt.key, fmt.Sprintf(`{"model":%q,"input":[%s]}`, ownedGroup, tt.item), jsonReply(openAIText))
 			if resp.Status != want || n != sent {
 				t.Errorf("%s: %s takes %s: %d after %d calls, want %d: %s", p.name, tt.key, tt.item, resp.Status, n, want, resp.Body)
+			}
+			if reqs := p.upstream.requests(); p == meteorDB && tt.key == other && len(reqs) == 1 && strings.Contains(string(reqs[0].Body), id) {
+				t.Errorf("%s: %s takes %s: the provider gets its id: %s", p.name, tt.key, tt.item, reqs[0].Body)
 			}
 		}
 	}
