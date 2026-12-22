@@ -87,6 +87,8 @@ type Request struct {
 
 	// AppliedGuardrails are the guardrails that ran on this request, in order.
 	AppliedGuardrails []string
+	// UnknownGuardrails are those of AppliedGuardrails that are none of the config: names only the client says.
+	UnknownGuardrails []string
 	// GuardrailInformation records each guardrail run, for the logging payload.
 	GuardrailInformation []GuardrailInformation
 	// Block is the refusal of the request, or of its answer, by a guardrail; nil when none refused it.
