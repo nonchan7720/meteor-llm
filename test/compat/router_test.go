@@ -62,6 +62,14 @@ func TestRouter(t *testing.T) {
 			logs: 2,
 		},
 		{
+			// the client gets the error typed as LiteLLM's InternalServerError, not as the provider's
+			name: "fallback/all-fail/chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
+		},
+		{
 			name: "fallback/all-fail",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
