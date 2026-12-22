@@ -221,7 +221,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		if _, ok := errors.AsType[*streamStartFailure](err); ok {
 			cs.attempted(cs.fallbacks)
 		}
-		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+		// (LiteLLM's Messages API answers without it)
+		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok && c.in.CallType != hook.CallTypeAnthropicMessages {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
 		}
 		// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
@@ -1259,6 +1260,10 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if loggedParam := c.loggedParam(); loggedParam != nil {
 		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
+	}
+	if _, ok := errors.AsType[*router.NoDeploymentsError](in.Err); ok {
+		// no deployment was picked, so LiteLLM's proxy knows of no parameters
+		p.ModelParameters = map[string]any{}
 	}
 	if in.Err != nil {
 		p.Stream = false

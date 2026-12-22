@@ -106,6 +106,22 @@ func TestRouter(t *testing.T) {
 			logs: 1,
 		},
 		{
+			// the log names no parameter of a call no deployment got
+			name: "cooldown/no-deployments-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi","stream":true,"temperature":0.5}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages-stream",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
 			// a deployment of weight 0 is never picked while another has weight
 			name:    "pick/weight",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-weight","input":"hi"}`},
