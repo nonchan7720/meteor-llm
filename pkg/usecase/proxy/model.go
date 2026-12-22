@@ -206,6 +206,13 @@ func (c *call) replayedModel() string {
 	return m.named()
 }
 
+// replayedBridgeModel is the model the events of a translated stream replayed from the cache name:
+// LiteLLM replays the stored chat response through the translation, so it is the one the provider's
+// stream names (see translatedModel).
+func (c *call) replayedBridgeModel() string {
+	return c.newStreamModel(router.Result{}).translatedModel(c, router.Result{})
+}
+
 // The model the log's response names is that of the object LiteLLM's call returned, as it stands
 // once the proxy restamped what the client gets (litellm_logging.py builds the standard logging
 // payload after the response went out):

@@ -77,3 +77,23 @@ func TestSettled(t *testing.T) {
 		t.Errorf("half of it: %+v %v", got, ok)
 	}
 }
+
+// A hit charged nothing itemizes at 0 the cache and reasoning lines its price had, as LiteLLM's
+// _cache_hit_cost_breakdown does, and keeps the price's rates.
+func TestChargedNothingKeepsTheLines(t *testing.T) {
+	t.Parallel()
+	full := cost.Priced{
+		Cost: 3, Original: 3, Input: 1, Output: 2, CacheRead: 0.5, Reasoning: 1,
+		Adjusted: cost.Adjusted{DiscountPercent: 0.1, MarginPercent: 0.2, DiscountAmount: 0.3},
+	}
+	b := full.Charged(0).Breakdown()
+	if b.CacheReadCost == nil || *b.CacheReadCost != 0 || b.ReasoningCost == nil || *b.ReasoningCost != 0 {
+		t.Errorf("cache read %v, reasoning %v: want both itemized at 0", b.CacheReadCost, b.ReasoningCost)
+	}
+	if b.CacheCreationCost != nil {
+		t.Errorf("cache creation = %v, want none (the price had none)", *b.CacheCreationCost)
+	}
+	if b.TotalCost != 0 || b.DiscountAmount != 0 || b.DiscountPercent != 0.1 || b.MarginPercent != 0.2 {
+		t.Errorf("breakdown %+v: want every amount 0 and the rates kept", b)
+	}
+}

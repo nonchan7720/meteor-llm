@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 )
 
@@ -20,6 +21,33 @@ func cachedAs(key, path, body string, logs int, replies ...reply) keyStep {
 	}
 }
 
+// anthropicStreamThinking is a streamed answer that thinks first.
+var anthropicStreamThinking = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_9","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Let me think it over."}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2lnbmF0dXJl"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`content_block_start`, `{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello  from\nupstream."}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":1}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":9}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
+// anthropicStreamTwoTools is a streamed answer that calls two tools.
+var anthropicStreamTwoTools = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_10","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":40,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_up_10a","name":"get_weather","input":{}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"city\": \"Tokyo\"}"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`content_block_start`, `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_up_10b","name":"get_weather","input":{}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"city\": \"Osaka\"}"}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":1}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":30}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
 // keyOf makes the key the scenario calls with; what /key/generate answers is TestKeys' to compare.
 func keyOf(key, alias string) keyStep {
 	s := generate(fmt.Sprintf(`{"key":%q,"key_alias":%q}`, key, alias))
@@ -34,6 +62,11 @@ func TestResponseCache(t *testing.T) {
 	}
 	chat := `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache chat"}],"max_tokens":64,"cache":{"use-cache":true}}`
 	messages := `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache messages"}],"cache":{"use-cache":true}}`
+	translatedTool := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache tool","stream":true,"cache":{"use-cache":true}}`
+	translatedTools := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache two tools","stream":true,"cache":{"use-cache":true}}`
+	translatedThinking := `{"model":"claude-sonnet","input":"cache thinking","stream":true,"cache":{"use-cache":true}}`
+	converseBody := `{"model":"claude-bedrock","input":"cache converse stream","stream":true,"cache":{"use-cache":true}}`
+	converseTool := `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"input":"cache converse tool","stream":true,"cache":{"use-cache":true}}`
 	alice := keyOf(keyAlice, "alice")
 	runKeyScenarios(t, []keyScenario{
 		{name: "hit", steps: []keyStep{
@@ -60,6 +93,34 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/chat/completions", `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
 			cachedAs(keyAlice, "/v1/messages", `{"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":"cache stream"}],"stream":true,"cache":{"use-cache":true}}`, 1),
+		}},
+		// translated: the Responses call answered by an Anthropic deployment
+		{name: "responses-anthropic", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-sonnet","input":"cache translated","max_output_tokens":64,"cache":{"use-cache":true}}`, 1, jsonReply(anthropicText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-sonnet","input":"cache translated","max_output_tokens":64,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-sonnet","input":"cache translated stream","max_output_tokens":64,"stream":true,"cache":{"use-cache":true}}`, 1, streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-sonnet","input":"cache translated stream","max_output_tokens":64,"stream":true,"cache":{"use-cache":true}}`, 1),
+			cachedAs(keyAlice, "/v1/responses", translatedTool, 1, streamReply(anthropicStreamToolUse)),
+			cachedAs(keyAlice, "/v1/responses", translatedTool, 1),
+			cachedAs(keyAlice, "/v1/responses", translatedTools, 1, streamReply(anthropicStreamTwoTools)),
+			cachedAs(keyAlice, "/v1/responses", translatedTools, 1),
+		}},
+		// and with a thinking block
+		{name: "responses-anthropic-thinking", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", translatedThinking, 1, streamReply(anthropicStreamThinking)),
+			cachedAs(keyAlice, "/v1/responses", translatedThinking, 1),
+		}},
+		// and by a Bedrock one through Converse
+		{name: "responses-bedrock", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", converseBody, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}),
+			cachedAs(keyAlice, "/v1/responses", converseBody, 1),
+			cachedAs(keyAlice, "/v1/responses", converseTool, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}),
+			cachedAs(keyAlice, "/v1/responses", converseTool, 1),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-bedrock","input":"cache converse","cache":{"use-cache":true}}`, 1, jsonReply(converseText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-bedrock","input":"cache converse","cache":{"use-cache":true}}`, 1),
 		}},
 		{name: "router", steps: []keyStep{
 			alice,
@@ -105,6 +166,14 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router responses smart stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), streamReply(openAIStream)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
+		}},
+		// the same translated for the router's Anthropic tier
+		{name: "router-responses-anthropic", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router translated smart","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning), streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router translated smart","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router translated smart-raw","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning), streamReply(anthropicStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router translated smart-raw","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning)),
 		}},
 		{name: "controls", steps: []keyStep{
 			alice,
