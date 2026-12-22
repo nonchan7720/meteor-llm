@@ -1,6 +1,10 @@
 package pyregex
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 // Names Python 3.13's unicodedata.lookup finds and does not (testdata/schemas.json of package
 // azurechat has whole patterns).
@@ -40,5 +44,17 @@ func TestLookupName(t *testing.T) {
 		if ok != (want >= 0) || ok && got != want {
 			t.Errorf("lookupName(%q) = %#x, %v", name, got, ok)
 		}
+	}
+}
+
+// A pattern full of names costs a look-up each, not a scan of the names: the bound is hundreds of times what
+// the look-ups take, and a fraction of what the scans would.
+func TestManyNames(t *testing.T) {
+	start := time.Now()
+	if !Compiles(strings.Repeat(`\N{VS256}`, 100_000)) {
+		t.Error("the pattern does not compile")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("100000 names took %v", took)
 	}
 }

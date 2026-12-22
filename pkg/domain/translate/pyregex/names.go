@@ -23,9 +23,8 @@ type nameRange struct {
 	first, last rune
 }
 
-// nameTable reads namesGz, once a pattern has a \N{...}: the ranges, and the lines of the other
-// names, after a line break.
-var nameTable = sync.OnceValues(func() ([]nameRange, string) {
+// nameTable reads namesGz, once a pattern has a \N{...}: the ranges, and the other names and aliases.
+var nameTable = sync.OnceValues(func() ([]nameRange, map[string]rune) {
 	r, err := gzip.NewReader(bytes.NewReader(namesGz))
 	if err != nil {
 		panic(fmt.Sprintf("pyregex: names.txt.gz: %v", err))
@@ -42,7 +41,17 @@ var nameTable = sync.OnceValues(func() ([]nameRange, string) {
 		fields := strings.Split(line[1:], ";")
 		ranges = append(ranges, nameRange{fields[0], hexRune(fields[1]), hexRune(fields[2])})
 	}
-	return ranges, "\n" + text
+	names := make(map[string]rune, strings.Count(text, "\n"))
+	next := rune(0) // the code point of a line without one: that after the last line's
+	for line := range strings.Lines(text) {
+		name, code, ok := strings.Cut(strings.TrimSuffix(line, "\n"), ";")
+		if ok {
+			next = hexRune(code)
+		}
+		names[name] = next
+		next++
+	}
+	return ranges, names
 })
 
 func hexRune(s string) rune {
@@ -68,7 +77,7 @@ func lookupName(name string) (rune, bool) {
 	if syllable, ok := strings.CutPrefix(name, "HANGUL SYLLABLE "); ok {
 		return hangulSyllable(syllable)
 	}
-	ranges, lines := nameTable()
+	ranges, names := nameTable()
 	for _, r := range ranges {
 		digits, ok := strings.CutPrefix(name, r.prefix)
 		if !ok {
@@ -78,20 +87,8 @@ func lookupName(name string) (rune, bool) {
 			return rune(n), true
 		}
 	}
-	at := strings.Index(lines, "\n"+name+"\n")
-	if at < 0 {
-		if at = strings.Index(lines, "\n"+name+";"); at < 0 {
-			return 0, false
-		}
-	}
-	// the code point is that of the last line with one, plus the lines since
-	for since := rune(0); ; since++ {
-		line, _, _ := strings.Cut(lines[at+1:], "\n")
-		if _, code, ok := strings.Cut(line, ";"); ok {
-			return hexRune(code) + since, true
-		}
-		at = strings.LastIndexByte(lines[:at], '\n')
-	}
+	r, ok := names[name]
+	return r, ok
 }
 
 // The Hangul jamo in the order the syllables combine them.
