@@ -195,6 +195,7 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 	}
 	finding.Response = map[string]any(out)
 	finding.Detail = out.detail()
+	finding.Detail.Region = g.client.Options().Region
 	if out.blocks() {
 		finding.Status = hook.GuardrailIntervened
 		return nil, g.blockError(out, req)

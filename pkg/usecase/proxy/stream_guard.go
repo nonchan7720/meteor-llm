@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
@@ -179,7 +178,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	if !cs.started {
 		cs.started = true
-		setHeaders(cs.w.Header(), cost.StreamHeaders())
+		cs.c.streamCostHeaders(cs.w.Header())
 		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
 	}
 	for _, ev := range cs.guarded {

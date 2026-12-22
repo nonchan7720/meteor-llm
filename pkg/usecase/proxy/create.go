@@ -1143,7 +1143,15 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
-		setHeaders(w.Header(), cost.StreamHeaders())
+		c.streamCostHeaders(w.Header())
+	case c.whole:
+		// a post_call guardrail refused the answer, after it was priced
+		w.Header().Del("x-litellm-attempted-retries")
+		w.Header().Del("x-litellm-attempted-fallbacks")
+		setHeaders(w.Header(), cost.FailedHeaders())
+		if c.in.CallType != hook.CallTypeAnthropicMessages {
+			c.costHeaders(w.Header())
+		}
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
 	}
@@ -1264,6 +1272,7 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 // payload is the logging payload of in: without the router's parameters, which the router spent,
 // and without the stream flag on a failure, as LiteLLM logs them.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
+	guardrail.Price(in.Request.GuardrailInformation, c.s.costs)
 	p := callback.NewPayload(in)
 	for _, k := range routerFields {
 		delete(p.ModelParameters, k)
@@ -1293,6 +1302,8 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	if c.streamFailed {
 		p.CostBreakdown = cost.UnpricedBreakdown()
 	}
+	p.ResponseCost = c.guardrailCost()
+	p.CostBreakdown = p.CostBreakdown.Guarded(p.ResponseCost)
 	c.logFailure(ctx, in, p, failedAttempt)
 }
 
@@ -1332,7 +1343,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	p := c.payload(in)
 	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
-	p.CostBreakdown = c.countedBreakdown(in.Counted)
+	p.ResponseCost, p.CostBreakdown = c.guardrailCost(), c.countedBreakdown(in.Counted)
 	return in, p
 }
 

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -71,6 +72,26 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, event EventHook
 		req.AddAppliedGuardrail(base.Name)
 	}
 	return named(err, base)
+}
+
+// Price prices the runs of infos that report the units they are billed by, at m's prices, and returns
+// what they cost in all.
+func Price(infos []hook.GuardrailInformation, m *cost.Map) float64 {
+	if m == nil {
+		return 0
+	}
+	var total float64
+	for i := range infos {
+		info := &infos[i]
+		if info.GuardrailCost == nil && len(info.GuardrailUsage) > 0 {
+			byUnit, sum := m.GuardrailCost(info.Region, info.GuardrailUsage)
+			info.GuardrailCost, info.GuardrailCostByUnit = &sum, byUnit
+		}
+		if info.GuardrailCost != nil {
+			total += *info.GuardrailCost
+		}
+	}
+	return total
 }
 
 // outcome is the status of a run and what the log says of it: its verdict, or why it did not pass.
