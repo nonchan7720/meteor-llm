@@ -598,13 +598,15 @@ func TestBedrockBrokenStream(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		f       *fakeBedrock
+		timeout time.Duration
 		message string
 		// read is how reading Bedrock's body failed, as the stream's body reports it
 		read llm.ReadKind
 	}{
-		{"slow", &fakeBedrock{events: events, pause: 60 * time.Millisecond}, "", 0},
-		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, "reading the provider's response: nothing came for 150ms", llm.ReadTimeout},
-		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"},
+		// the whole stream takes longer than the timeout, no read of it nearly as long
+		{"slow", &fakeBedrock{events: events, pause: 250 * time.Millisecond}, time.Second, "", 0},
+		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, 150 * time.Millisecond, "reading the provider's response: nothing came for 150ms", llm.ReadTimeout},
+		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"}, time.Second,
 			"reading the provider's response: the connection closed before the response was complete", llm.ReadIncomplete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -612,7 +614,7 @@ func TestBedrockBrokenStream(t *testing.T) {
 			srv := httptest.NewServer(tt.f)
 			defer srv.Close()
 			d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
-			d.Timeout = 150 * time.Millisecond
+			d.Timeout = tt.timeout
 			resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 			checkReadFailure(t, resp, tt.message != "", tt.read)
 			if tt.message == "" {

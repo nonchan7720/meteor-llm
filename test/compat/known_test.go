@@ -76,7 +76,7 @@ var known = []knownDiff{
 			"as null in a response, and null fields are dropped from stream events",
 		paths: []string{
 			"$.body.output[*].phase", "$.body.output[*].namespace", "$.body.tools[*].defer_loading",
-			"$.body.tools[*].strict", "$.body.usage.cost", "$.body.usage.input_tokens_details.*",
+			"$.body.usage.cost", "$.body.usage.input_tokens_details.*",
 			"$.body.usage.output_tokens_details.*", "$.body.provider_specific_fields",
 			"$.body[*].data.part.logprobs", "$.body[*].data.response.error",
 			"$.body[*].data.response.incomplete_details", "$.body[*].data.response.instructions",
@@ -91,7 +91,7 @@ var known = []knownDiff{
 		reason: "errors: LiteLLM wraps a provider's error (litellm.<Class>: <Provider>Exception - ..., " +
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
-		paths: []string{"$.body.error.*"},
+		paths: []string{"$.body.error.code", "$.body.error.param", "$.body.error.provider_specific_fields*", "$.body.error.details*", "$.body.error.litellm_error_type"},
 		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{
@@ -244,13 +244,6 @@ var known = []knownDiff{
 			"$.log[*].metadata.usage_object.service_tier", "$.log[*].metadata.usage_object.inference_geo",
 			"$.log[*].metadata.usage_object.iterations", "$.log[*].metadata.usage_object.speed",
 		},
-	},
-	{
-		reason: "Anthropic thinking through the Responses bridge's stream: the reasoning item opens with the " +
-			"null summary LiteLLM leaves out (responsesbridge's stream approximations), and LiteLLM's " +
-			"completed response carries the thinking blocks of the stream's chunks in provider_specific_fields",
-		paths: []string{"$.body[*].data.item.summary", "$.body[*].data.response.provider_specific_fields"},
-		tests: []string{"TestResponseCache/responses-anthropic-thinking"},
 	},
 	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +

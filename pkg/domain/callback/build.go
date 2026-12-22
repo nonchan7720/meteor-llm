@@ -198,7 +198,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	// the exception names the deployment's provider, even where the log names none
 	refused, provider := hook.RefusalOf(in.Err), in.Provider
-	if refused >= hook.RefusedBeforeParams {
+	if refused == hook.RefusedUnsent || refused >= hook.RefusedBeforeParams {
 		in.APIBase = ""
 	}
 	in.APIBase = redactedURL(in.APIBase)
@@ -305,7 +305,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 				p.ModelParameters[k] = LoggedValue(v)
 			}
 		}
-		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate && !in.Translated &&
+		if _, ok := p.ModelParameters["stream"]; !ok && refused <= hook.RefusedUnsent && !in.Translated &&
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
 		}
@@ -377,8 +377,14 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		case errClass == "BedrockError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
 			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
 			p.ErrorInformation.LLMProvider = new("")
-		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
-			p.ErrorInformation.LLMProvider = nil
+		case errClass == "UnsupportedParamsError":
+			if he, ok := errors.AsType[*hook.HTTPError](in.Err); !ok || !he.NamesProvider {
+				p.ErrorInformation.LLMProvider = nil
+			}
+		default:
+			if he, ok := errors.AsType[*hook.HTTPError](in.Err); ok && he.NoProvider {
+				p.ErrorInformation.LLMProvider = new("")
+			}
 		}
 		if pe, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
 			// the proxy refused the call itself: no provider was involved
@@ -509,7 +515,8 @@ func tags(m map[string]any) []string {
 }
 
 // messages is the conversation of the request (body) as LiteLLM logs it: Anthropic's messages after the
-// system prompt, or the Responses API's input (a string input is one user message).
+// system prompt, or the Responses API's input (a string input is one user message, and an empty input
+// LiteLLM's placeholder).
 func messages(body map[string]any) any {
 	if m, ok := body["messages"]; ok {
 		list, isList := m.([]any)
@@ -520,11 +527,14 @@ func messages(body map[string]any) any {
 		return append([]any{map[string]any{"role": "system", "content": system}}, list...)
 	}
 	if s, ok := body["input"].(string); ok {
-		return []any{map[string]any{"role": "user", "content": s}}
+		return []any{map[string]any{"role": "user", "content": cmp.Or(s, "default-message-value")}}
 	}
 	items, ok := body["input"].([]any)
 	if !ok {
 		return body["input"]
+	}
+	if len(items) == 0 {
+		return []any{map[string]any{"role": "user", "content": "default-message-value"}}
 	}
 	out := make([]any, len(items))
 	for i, item := range items {
@@ -567,12 +577,6 @@ func errorCode(err error) (status int, class, message string) {
 		return cmp.Or(e.StatusCode, http.StatusBadRequest), "", e.Message
 	}
 	return http.StatusInternalServerError, "", err.Error()
-}
-
-// namesProvider is whether err is an UnsupportedParamsError that names its provider.
-func namesProvider(err error) bool {
-	he, ok := errors.AsType[*hook.HTTPError](err)
-	return ok && he.NamesProvider
 }
 
 // codeless are the exceptions LiteLLM raises anew for a provider's failure, without the provider's

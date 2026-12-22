@@ -146,6 +146,19 @@ func TestLiteLLMParams(t *testing.T) {
 			jsonReply(anthropicText)),
 		responses("responses-to-anthropic/sensitive-names", "claude-native", `"tools":[{"type":"function","name":"f","parameters":`+sensitiveSchema+
 			`}],"text":{"format":{"type":"json_schema","name":"x","schema":`+sensitiveSchema+`}}`, jsonReply(anthropicText)),
+		// refused once the parameters are checked, before the provider is known
+		responses("responses-to-anthropic/hosted-choice", "claude-native", `"tools":[{"type":"function","name":"f","parameters":{}}],`+
+			`"tool_choice":{"type":"web_search"}`, jsonReply(anthropicText)),
+		responses("responses-converse/nova-mcp", "nova-bedrock", `"tools":[{"type":"mcp","server_label":"m","server_url":"https://mcp.example/sse",`+
+			`"authorization":"compat-mcp-token"}]`, jsonReply(converseText)),
+		responses("responses-converse/nova-mcp-dropped", "nova-bedrock", `"drop_params":true,"tools":[{"type":"mcp","server_label":"m",`+
+			`"server_url":"https://mcp.example/sse"},{"type":"function","name":"f","parameters":{}}],"tool_choice":{"type":"mcp","server_label":"m"}`,
+			jsonReply(converseText)),
+		// the response's tools have null for what the request's leave out, unless one is no tool of the API
+		responses("responses-converse/nova-tools", "nova-bedrock", `"tools":[{"type":"function","name":"f","parameters":{}},{"type":"custom","name":"c"},`+
+			`{"type":"namespace","name":"n","description":"d","tools":[{"type":"function","name":"g","parameters":{}}]}]`, jsonReply(converseText)),
+		responses("responses-to-anthropic/undeclared-tool", "claude-native", `"tools":[{"type":"function","name":"f","parameters":{}},`+
+			`{"type":"function","name":"g","parameters":{},"strict":"x"}]`, jsonReply(anthropicText)),
 		messages("messages-to-openai/credentials", "gpt-native", `"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse",`+
 			`"authorization_token":"compat-mcp-token"}]`, jsonReply(openAIText)),
 		messages("messages-to-openai/sensitive-names", "gpt-native", `"tools":[{"name":"f","input_schema":`+sensitiveSchema+`}]`, jsonReply(openAIText)),
