@@ -58,6 +58,8 @@ const envPrefix = "os.environ/"
 type Config struct {
 	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
 	costMap *cost.Map
+	// secrets are the values its errors must not quote
+	secrets secrets
 	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
 	permitUnsafeMasterKey bool
 
@@ -541,20 +543,30 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Parse reads a config from YAML.
+// Parse reads a config from YAML. Its errors quote no secret (see secrets).
 func Parse(b []byte) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(b, &root); err != nil {
-		return nil, err
+		return nil, secrets{}.hide(err)
 	}
-	permitUnsafe := permitsUnsafeMasterKey(&root)
-	if err := resolveEnv(&root); err != nil {
+	hide := secretsOf(&root)
+	cfg, err := parse(&root)
+	if err != nil {
+		return nil, (&Config{secrets: hide}).HideSecrets(err)
+	}
+	cfg.secrets = hide
+	return cfg, nil
+}
+
+func parse(root *yaml.Node) (*Config, error) {
+	permitUnsafe := permitsUnsafeMasterKey(root)
+	if err := resolveEnv(root); err != nil {
 		return nil, err
 	}
 	cfg := &Config{}
 	if root.Kind != 0 {
 		// re-encode the resolved tree so the decoder can check for unknown fields
-		resolved, err := yaml.Marshal(&root)
+		resolved, err := yaml.Marshal(root)
 		if err != nil {
 			return nil, err
 		}
