@@ -157,7 +157,7 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-converse/nova-tools", "nova-bedrock", `"tools":[{"type":"function","name":"f","parameters":{}},{"type":"custom","name":"c"},`+
 			`{"type":"namespace","name":"n","description":"d","tools":[{"type":"function","name":"g","parameters":{}}]}]`, jsonReply(converseText)),
 		responses("responses-to-anthropic/undeclared-tool", "claude-native", `"tools":[{"type":"function","name":"f","parameters":{}},`+
-			`{"type":"function","name":"g","parameters":{},"strict":0}]`, jsonReply(anthropicText)),
+			`{"type":"function","name":"g","parameters":{},"strict":"x"}]`, jsonReply(anthropicText)),
 		messages("messages-to-openai/credentials", "gpt-native", `"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse",`+
 			`"authorization_token":"compat-mcp-token"}]`, jsonReply(openAIText)),
 		messages("messages-to-openai/sensitive-names", "gpt-native", `"tools":[{"name":"f","input_schema":`+sensitiveSchema+`}]`, jsonReply(openAIText)),

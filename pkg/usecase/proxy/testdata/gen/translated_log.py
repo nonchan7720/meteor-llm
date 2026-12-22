@@ -181,6 +181,7 @@ RESPONSES_CASES = {
     "image": {"input": [{"role": "user", "content": [{"type": "input_image", "image_url": "data:image/png,xx"}]}]},
     "no-messages": {"input": []},
     "empty-input": {"input": ""},
+    "strict-type": {"input": "hi", "tools": [{**FUNCTION, "strict": "x"}]},
 }
 # the cases meteor-llm sends another request for than LiteLLM, so that their logs differ as well
 UNTRANSLATED = {
