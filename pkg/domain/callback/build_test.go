@@ -575,3 +575,45 @@ func TestNewPayloadRedactsAPIBase(t *testing.T) {
 		}
 	}
 }
+
+// The usage of a Messages answer translated from a Chat Completions one is the provider's.
+func TestNewPayloadChatUsage(t *testing.T) {
+	t.Parallel()
+	nulls := func(set map[string]any, keys ...string) map[string]any {
+		for _, k := range keys {
+			if _, ok := set[k]; !ok {
+				set[k] = nil
+			}
+		}
+		return set
+	}
+	for name, c := range map[string]struct{ usage, want map[string]any }{
+		"no details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0,
+				"prompt_tokens_details": nil, "completion_tokens_details": nil},
+		},
+		"details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details":     map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0},
+				"completion_tokens_details": map[string]any{"reasoning_tokens": 2.0}},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details": nulls(map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0, "cache_creation_tokens": 3.0},
+					"audio_tokens", "image_tokens", "initial_prompt_tokens", "text_tokens", "video_tokens"),
+				"completion_tokens_details": nulls(map[string]any{"reasoning_tokens": 2.0},
+					"accepted_prediction_tokens", "audio_tokens", "image_tokens", "rejected_prediction_tokens", "text_tokens", "video_tokens")},
+		},
+	} {
+		p := callback.NewPayload(callback.PayloadInput{
+			Request:   &hook.Request{CallType: hook.CallTypeAnthropicMessages},
+			Response:  map[string]any{"usage": map[string]any{"input_tokens": 5.0, "output_tokens": 5.0}},
+			ChatUsage: c.usage,
+		})
+		if !reflect.DeepEqual(p.Metadata.UsageObject, c.want) {
+			t.Errorf("%s: usage_object %v, want %v", name, p.Metadata.UsageObject, c.want)
+		}
+		if p.PromptTokens != 12 || float64(p.TotalTokens) != c.want["total_tokens"] {
+			t.Errorf("%s: tokens %d, %d", name, p.PromptTokens, p.TotalTokens)
+		}
+	}
+}

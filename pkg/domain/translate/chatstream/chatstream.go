@@ -25,8 +25,8 @@ type Wrapper struct {
 	// held are the fields of the chunks without choices before the first that has some, which go
 	// with it (_hold_attributes_before_first_choice)
 	held map[string]any
-	// reported is the usage the chunks reported, as stream_chunk_builder joins it
-	reported map[string]any
+	// reported is the usage the chunks reported
+	reported Usage
 	// last are the id and created of the last chunk, which the usage chunk is given, and its
 	// system_fingerprint and service_tier, which it is given when they are set
 	id, created       any
@@ -66,7 +66,7 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	chunk["object"] = "chat.completion.chunk"
 	usage, hadUsage := jsonvalue.Object(chunk["usage"])
 	if hadUsage {
-		w.report(usage)
+		w.reported.Add(usage)
 	}
 	delete(chunk, "usage")
 	choices, _ := jsonvalue.Array(chunk["choices"])
@@ -141,12 +141,13 @@ func carriesPayload(choices []any) bool {
 // Usage is the chunk that ends the stream with its usage (_new_usage_chunk), and whether the client
 // gets it (it asked for the usage); false for a stream that reported none.
 func (w *Wrapper) Usage() (chunk map[string]any, sent, ok bool) {
-	if w.reported == nil {
+	usage, ok := w.reported.Final()
+	if !ok {
 		return nil, false, false
 	}
 	chunk = map[string]any{
 		"id": w.id, "created": w.created, "model": w.model, "object": "chat.completion.chunk",
-		"choices": []any{}, "usage": w.final(),
+		"choices": []any{}, "usage": usage,
 	}
 	if w.fingerprint != nil {
 		chunk["system_fingerprint"] = w.fingerprint
@@ -157,41 +158,58 @@ func (w *Wrapper) Usage() (chunk map[string]any, sent, ok bool) {
 	return chunk, w.usage, true
 }
 
-// report joins a chunk's usage into what the stream reported (_calculate_usage_per_chunk): a token
-// count replaces the one before unless it is 0, the details and cache counts replace theirs.
-func (w *Wrapper) report(u map[string]any) {
-	if w.reported == nil {
-		w.reported = map[string]any{}
+// Usage is the usage the chunks of a stream reported, as LiteLLM's stream_chunk_builder joins it. Its
+// zero value is that of a stream that reported none.
+type Usage struct{ reported map[string]any }
+
+// Add joins a chunk's usage into what the stream reported (_calculate_usage_per_chunk): a token count
+// replaces the one before unless it is 0, the details and cache counts replace theirs.
+func (r *Usage) Add(u map[string]any) {
+	if r.reported == nil {
+		r.reported = map[string]any{}
 	}
 	for _, k := range []string{"prompt_tokens", "completion_tokens"} {
 		v, ok := u[k]
 		if !ok || v == nil {
 			continue
 		}
-		if _, seen := w.reported[k]; !seen || number(v) > 0 {
-			w.reported[k] = v
+		if _, seen := r.reported[k]; !seen || number(v) > 0 {
+			r.reported[k] = v
 		}
 	}
 	for _, k := range []string{"cache_creation_input_tokens", "cache_read_input_tokens", "completion_tokens_details",
 		"prompt_tokens_details", "server_tool_use", "cost"} {
 		if v, ok := u[k]; ok && v != nil {
-			w.reported[k] = v
+			r.reported[k] = v
 		}
 	}
 }
 
-// final is the usage of the stream (calculate_usage): the counts reported, their total, and the
-// completion's details, which give its text tokens when the provider gave none.
-func (w *Wrapper) final() map[string]any {
-	u := maps.Clone(w.reported)
+// Final is the usage of the stream (calculate_usage), false when it reported none: the counts reported,
+// their total, and the completion's details, which count its reasoning and text tokens when the provider
+// did not count its reasoning.
+func (r *Usage) Final() (map[string]any, bool) {
+	if r.reported == nil {
+		return nil, false
+	}
+	u := maps.Clone(r.reported)
 	prompt, completion := number(u["prompt_tokens"]), number(u["completion_tokens"])
 	u["prompt_tokens"], u["completion_tokens"] = json.Number(itoa(prompt)), json.Number(itoa(completion))
 	u["total_tokens"] = json.Number(itoa(prompt + completion))
-	if _, ok := u["completion_tokens_details"]; !ok {
+	details, _ := jsonvalue.Object(u["completion_tokens_details"])
+	if details["reasoning_tokens"] == nil {
 		// the stream's reasoning counts no tokens, as there is no reasoning content
-		u["completion_tokens_details"] = map[string]any{"reasoning_tokens": json.Number("0"), "text_tokens": json.Number(itoa(completion))}
+		details = maps.Clone(details)
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["reasoning_tokens"] = json.Number("0")
+		if details["text_tokens"] == nil {
+			details["text_tokens"] = json.Number(itoa(completion))
+		}
+		u["completion_tokens_details"] = details
 	}
-	return u
+	return u, true
 }
 
 func cmpOr(v, old any) any {

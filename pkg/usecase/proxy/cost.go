@@ -75,12 +75,26 @@ func (c *call) costScopes() ([]spend.Scope, error) {
 // marked up, and itemized): false when the response reports no usage, or neither states its cost
 // nor names a model a price is known for.
 func (c *call) cost() (cost.Priced, bool) {
-	return c.priceOf(c.response)
+	return c.price(c.billed())
+}
+
+// billed is the call's response as it is priced: by the usage of the Chat Completions response it was
+// translated from, when the bridge tells it, as the translation leaves out what LiteLLM itemizes (the
+// reasoning tokens).
+func (c *call) billed() (cost.Record, bool) {
+	r, ok := c.record(c.response)
+	if ok && c.chatUsage != nil {
+		r.API, r.Response = cost.ChatAPI, map[string]any{"usage": c.chatUsage}
+	}
+	return r, ok
 }
 
 // priceOf prices resp, a response of the call in the client's format.
 func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
-	r, ok := c.record(resp)
+	return c.price(c.record(resp))
+}
+
+func (c *call) price(r cost.Record, ok bool) (cost.Priced, bool) {
 	if !ok {
 		return cost.Priced{}, false
 	}
@@ -220,7 +234,7 @@ func (c *call) charge() {
 	if c.charged || c.s.spend == nil {
 		return
 	}
-	r, ok := c.record(c.response)
+	r, ok := c.billed()
 	if !ok {
 		return
 	}

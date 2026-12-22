@@ -52,6 +52,9 @@ type PayloadInput struct {
 	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
 	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
 	ReportedTotal int
+	// ChatUsage, if set, is the usage of the Chat Completions response the Response was translated from:
+	// LiteLLM logs it, with the details its provider gave alone.
+	ChatUsage map[string]any
 }
 
 // CountedUsage is the usage the proxy counted of a stream cut short.
@@ -246,6 +249,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
+			if in.ChatUsage != nil {
+				u = apiformat.ChatUsage(in.ChatUsage)
+			}
 			p.PromptTokens = intOf(u["prompt_tokens"])
 			p.CompletionTokens = intOf(u["completion_tokens"])
 			if in.ReportedTotal != 0 {

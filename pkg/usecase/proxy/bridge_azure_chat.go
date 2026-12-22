@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
@@ -44,7 +46,7 @@ func azureChatBridge(d llm.Deployment) *bridge {
 	return &bridge{
 		path:          llm.AzureChatPath,
 		upstreamError: azurechat.MapError,
-		reportedTotal: chatReportedTotal,
+		chatUsage:     azureChatUsage,
 		// LiteLLM prices an Azure call by the model Azure says served it (the deployment's name is
 		// the user's own), and logs the api_base its client was given
 		answeredModel: func(resp map[string]any) string { m, _ := resp["model"].(string); return m },
@@ -74,6 +76,18 @@ func azureChatBridge(d llm.Deployment) *bridge {
 	}
 }
 
+// azureChatUsage is the usage Azure's response reports; details it left empty are none (Usage).
+func azureChatUsage(resp map[string]any) map[string]any {
+	reported, _ := resp["usage"].(map[string]any)
+	usage := maps.Clone(reported)
+	for _, k := range []string{"prompt_tokens_details", "completion_tokens_details"} {
+		if d, ok := usage[k].(map[string]any); ok && len(d) == 0 {
+			delete(usage, k)
+		}
+	}
+	return usage
+}
+
 // chatReportedTotal is the total of tokens a Chat Completions answer reports (usage.total_tokens).
 func chatReportedTotal(resp map[string]any) int {
 	usage, _ := resp["usage"].(map[string]any)
@@ -94,11 +108,18 @@ type azureChatMessagesStream struct {
 	failed bool
 	// model is the model the chunks name
 	model string
+	usage chatstream.Usage
 	failures
 }
 
 // AnsweredModel is the model Azure's chunks named.
 func (s *azureChatMessagesStream) AnsweredModel() string { return s.model }
+
+// ChatUsage is the usage Azure's chunks reported.
+func (s *azureChatMessagesStream) ChatUsage() map[string]any {
+	usage, _ := s.usage.Final()
+	return usage
+}
 
 func (s *azureChatMessagesStream) Event(_ string, data []byte, emit translate.Emit) error {
 	data = bytes.TrimSpace(data)
@@ -123,6 +144,9 @@ func (s *azureChatMessagesStream) Event(_ string, data []byte, emit translate.Em
 		// the last chunk's model, as LiteLLM's stream wrapper keeps it (its usage chunk names the
 		// deployment's when Azure names none)
 		s.model = m
+	}
+	if usage, ok := chunk["usage"].(map[string]any); ok {
+		s.usage.Add(usage)
 	}
 	return s.out.Chunk(azurechat.StreamChunk(chunk), emit)
 }

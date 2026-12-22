@@ -254,13 +254,6 @@ var known = []knownDiff{
 		tests: []string{"TestAzure/messages/stream"},
 	},
 	{
-		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
-			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
-		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
-			"$.log[*].metadata.usage_object.completion_tokens_details"},
-		tests: []string{"TestAzure/messages/"},
-	},
-	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",
 		paths:  []string{"$.log[*].error_information.traceback"},
 	},

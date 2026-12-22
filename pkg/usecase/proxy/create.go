@@ -92,6 +92,9 @@ type call struct {
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
+	// chatUsage is the usage of the Chat Completions response a Messages call was translated from, if the
+	// bridge tells it: LiteLLM logs it in place of the translated one
+	chatUsage map[string]any
 	// answeredModel is the model the upstream's translated response named, if the bridge tells it
 	answeredModel string
 	// loggedModel, if set, is the model the logged response names in place of response's (see
@@ -534,7 +537,7 @@ func (c *call) useWith(d llm.Deployment, params map[string]any) error {
 	}
 	c.bridge = b
 	c.deployment = d
-	c.endpoint, c.sent = "", nil
+	c.endpoint, c.sent, c.chatUsage = "", nil, nil
 	c.answeredModel, c.billStamped, c.upstreamCost, c.loggedModel = "", false, nil, ""
 	return nil
 }
@@ -924,6 +927,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.reportedTotal != nil {
 			c.reportedTotal = c.bridge.reportedTotal(body)
 		}
+		if c.bridge.chatUsage != nil {
+			c.chatUsage = c.bridge.chatUsage(body)
+		}
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
@@ -1109,7 +1115,7 @@ func (c *call) log(ctx context.Context, err error) {
 		in.Response = maps.Clone(c.response)
 		in.Response["model"] = c.loggedModel
 	}
-	in.ReportedTotal = c.reportedTotal
+	in.ReportedTotal, in.ChatUsage = c.reportedTotal, c.chatUsage
 	if err != nil {
 		in.Counted = c.counted
 	}
