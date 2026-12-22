@@ -16,7 +16,9 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -41,8 +43,9 @@ type cacheCall struct {
 	ttl   responsecache.TTL
 	// read is set when the entry was looked up
 	read bool
-	// hit is set when the call was served from the cache
-	hit bool
+	// hit is set when the call was served from the cache; bridged when the entry is a chat response
+	// its Responses API stream was replayed from through the bridge to Chat Completions
+	hit, bridged bool
 }
 
 // lookUp serves the call from the cache when it holds the call's answer, as LiteLLM looks it up
@@ -92,12 +95,22 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		c.cache.hit, c.cache.store = true, false
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
+	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
+		// a chat response stored for a stream answers only a stream (the stream is part of the key)
+		return false, nil
+	}
 	body, ok := decodeBody(e.Response)
 	if !ok || !hasOutput(c.in.CallType, body) {
 		return false, nil
 	}
+	raw = e.Response
+	if c.in.CallType == hook.CallTypeResponses && cachereplay.ServedResponse(body) {
+		if raw, err = json.Marshal(body); err != nil {
+			return false, nil
+		}
+	}
 	c.cache.hit, c.cache.store = true, false
-	return true, c.serveCached(ctx, w, body, e.Response)
+	return true, c.serveCached(ctx, w, body, raw)
 }
 
 func decodeBody(raw []byte) (map[string]any, bool) {
@@ -115,7 +128,7 @@ func decodeBody(raw []byte) (map[string]any, bool) {
 func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	var body map[string]any
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
-		events, err := cachereplay.Messages(stored, c.req.Model)
+		events, err := cachereplay.Messages(stored, c.replayModel())
 		if err != nil {
 			return nil, nil, false
 		}
@@ -125,6 +138,9 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 		}
 		body = asm.Response()
 		return events, body, hasOutput(c.in.CallType, body)
+	}
+	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(stored) {
+		return c.replayBridged(stored)
 	}
 	body, ok := decodeBody(stored)
 	if !ok || !hasOutput(c.in.CallType, body) {
@@ -137,21 +153,92 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if full, ok := c.fullPrice(); ok {
 		price = &full
 	}
+	// the usage of the hit is the replay's: priced afresh, not as the stored stream was
+	c.response = withUsageCost(body, nil)
+	if price != nil {
+		c.response = withUsageCost(body, *price)
+	}
 	var events []sse.Event
 	var err error
 	if c.in.CallType == hook.CallTypeCompletion {
 		opts, _ := c.req.Body["stream_options"].(map[string]any)
 		events, err = cachereplay.Chat(stored, cachereplay.ChatOptions{
-			Model: c.req.Model, IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
+			Model: c.replayModel(), IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
 		})
 	} else {
-		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.req.Model, Cost: price})
+		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.replayModel(), Cost: price})
 	}
 	if err != nil {
 		c.response = nil
 		return nil, nil, false
 	}
+	return events, c.response, true
+}
+
+// replayBridged is the Responses API stream a stored chat response is replayed as: LiteLLM replays
+// it as Chat Completions chunks (cachereplay.Chat) through its Responses bridge's streaming
+// iterator, and the proxy writes what the call would have cost into the usage of the last event.
+func (c *call) replayBridged(stored []byte) ([]sse.Event, map[string]any, bool) {
+	chunks, err := cachereplay.Chat(stored, cachereplay.ChatOptions{IncludeUsage: true, Created: time.Now().Unix()})
+	if err != nil {
+		return nil, nil, false
+	}
+	var events []sse.Event
+	// the bridge's response id is encoded with the deployment the call was routed to, as the
+	// provider's stream's is (LiteLLM's bridge encodes it on a hit as on a miss)
+	ids := &streamIDs{c: c}
+	emit := func(name string, data []byte) {
+		if name != translate.Unsent {
+			raw, data := ids.rewrite(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
+			events = append(events, sse.Event{Name: name, Data: string(data), Raw: raw})
+		}
+	}
+	out := responsesbridge.NewChatStream(c.req.Body, c.bridgeModel(nil))
+	for _, ev := range chunks {
+		chunk, ok := decodeBody([]byte(ev.Data))
+		if !ok {
+			// [DONE]
+			continue
+		}
+		out.Chunk(chunk, emit)
+	}
+	if err := out.Close(emit); err != nil {
+		return nil, nil, false
+	}
+	asm := apiformat.NewStreamAssembler(c.in.CallType)
+	for _, ev := range events {
+		asm.Add([]byte(ev.Data))
+	}
+	body := asm.Response()
+	if !hasOutput(c.in.CallType, body) {
+		return nil, nil, false
+	}
+	c.response = body
+	if full, ok := c.fullPrice(); ok && len(events) > 0 {
+		last := &events[len(events)-1]
+		if data, ok := withEventCost([]byte(last.Data), full); ok {
+			*last = sse.Event{Name: last.Name, Data: string(data), Raw: sse.Encode(last.Name, data)}
+		}
+	}
+	c.cache.bridged = true
 	return events, body, true
+}
+
+// withEventCost is a Responses API event with the cost written into the usage of the response it
+// carries, as orjson writes a float; ok is false for an event without a usage.
+func withEventCost(data []byte, cost float64) ([]byte, bool) {
+	ev, ok := decodeBody(data)
+	if !ok {
+		return nil, false
+	}
+	resp, _ := ev["response"].(map[string]any)
+	usage, _ := resp["usage"].(map[string]any)
+	if usage == nil {
+		return nil, false
+	}
+	usage["cost"] = json.Number(pytext.OrjsonFloat(cost))
+	out, err := translate.Marshal(ev)
+	return out, err == nil
 }
 
 // serveCachedStream answers a streamed call with the replay of a stored response, which the
@@ -166,8 +253,11 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	h := w.Header()
 	setHeaders(h, cost.StreamHeaders())
 	h.Set("content-type", "text/event-stream")
-	// what the hit costs is known before it streams (0 unless a hit is charged)
-	h.Set("x-litellm-response-cost", "0.0")
+	// what the hit costs is known before it streams (0 unless a hit is charged); LiteLLM's Responses
+	// bridge, which a chat response is replayed through, tells none
+	if !c.cache.bridged {
+		h.Set("x-litellm-response-cost", "0.0")
+	}
 	if priced, ok := c.cost(); ok && priced.Cost != 0 {
 		h.Set("x-litellm-response-cost", pytext.FloatRepr(priced.Cost))
 	}
@@ -215,15 +305,20 @@ func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
 // frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
 // LiteLLM finds the process's layer for a native Messages stream through the handler the lookup
 // made: the stream of a call that did not look the entry up (no-cache) goes to Redis alone.
-func (c *call) storeStream(ctx context.Context, frames []string, bridged bool) {
+func (c *call) storeStream(ctx context.Context, frames []string, bridged bool, chat map[string]any) {
 	if !c.cache.store || !hasOutput(c.in.CallType, c.response) {
 		return
 	}
 	var value []byte
 	var err error
-	if c.in.CallType == hook.CallTypeAnthropicMessages {
+	switch {
+	case c.in.CallType == hook.CallTypeResponses && chat != nil:
+		// a stream the Responses bridge served from Chat Completions: the chat response its stream
+		// wrapper assembled
+		value, err = json.Marshal(chat)
+	case c.in.CallType == hook.CallTypeAnthropicMessages:
 		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
-	} else {
+	default:
 		value, err = json.Marshal(c.response)
 	}
 	if err != nil {
@@ -236,8 +331,16 @@ func (c *call) storeStream(ctx context.Context, frames []string, bridged bool) {
 // check an answer of the provider's.
 func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw []byte) error {
 	c.completionStart = time.Now()
+	// the stored answer names the model that answered: the client gets the one it asked for, as
+	// the call that stored it did (_override_openai_response_model)
+	changed := false
+	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
+		c.answeredModel, _ = model.(string)
+		body["model"] = c.req.Model
+		changed = true
+	}
 	c.response, c.whole = body, true
-	raw, err := c.postCall(ctx, w, body, raw, false)
+	raw, err := c.postCall(ctx, w, body, raw, changed)
 	if err != nil {
 		return err
 	}
@@ -346,8 +449,10 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	clear(p.ModelParameters)
 	if c.req.Stream {
 		// a replayed stream is logged as the stream wrapper logs it: the deployment's model, and on the
-		// Responses API a breakdown the discount and margin did not run on
-		if c.in.CallType == hook.CallTypeResponses && p.CostBreakdown != nil && c.s.cache.hitShare == 0 {
+		// Responses API a breakdown the discount and margin did not run on (but for a chat response
+		// replayed through the bridge, which logs as the bridge's stream, and for an auto router's call,
+		// which LiteLLM logs as it logs the router's)
+		if c.in.CallType == hook.CallTypeResponses && !c.cache.bridged && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" {
 			p.CostBreakdown.Unadjusted = true
 		}
 		return
@@ -362,7 +467,7 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 
 // fullPrice is what the call's response would have cost had the provider answered it.
 func (c *call) fullPrice() (float64, bool) {
-	r, ok := c.record(c.response)
+	r, ok := c.recordOf(c.response, true)
 	if !ok {
 		return 0, false
 	}

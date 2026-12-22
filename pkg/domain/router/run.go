@@ -5,11 +5,13 @@ import (
 	"context"
 	"maps"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
@@ -19,6 +21,11 @@ type Call struct {
 	Group string
 	// NumRetries, when set, replaces the router's retries (the request's num_retries).
 	NumRetries *int
+	// RetryCountError is the error LiteLLM's retry loop raises reading a request num_retries that is
+	// no count of retries (a string, a list, a positive fraction, ...); empty for none. A level's
+	// first failure that would be retried ends with it, unless a retry policy sets the count; the
+	// call's fallbacks still serve it.
+	RetryCountError string
 	// MaxFallbacks, when set, replaces the router's bound on how deep the fallbacks go.
 	MaxFallbacks *int
 	// Fallbacks, ContextWindowFallbacks and ContentPolicyFallbacks, when set, replace the router's
@@ -26,6 +33,9 @@ type Call struct {
 	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks *FallbackList
 	// DisableFallbacks keeps the call within its group.
 	DisableFallbacks bool
+	// Unretried leaves the group the call asked for without retries, whatever allows them: only
+	// the groups it falls back to are retried, as LiteLLM retries an auto router's routed group.
+	Unretried bool
 	// CooldownTime, when set, is how long a deployment the call fails sits out, unless the
 	// deployment's model_info sets its own.
 	CooldownTime *time.Duration
@@ -382,7 +392,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		return res, err
 	}
 	// the budget is the first failure's
-	budget, policy := r.budget(w.call, d, f, lv.group)
+	budget, policy := r.budget(w.call, d, f, lv)
 	size := len(r.groups[lv.group])
 	for retry := 0; retry <= budget; retry++ {
 		healthy, _ := r.candidates(ctx, pickInput{group: lv.group, order: lv.order})
@@ -392,6 +402,12 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		}
 		if !policy && !r.shouldRetry(w, f, len(healthy), size) {
 			return res, err
+		}
+		if retry == 0 && !policy && w.call.RetryCountError != "" && !f.beforeOutput {
+			// LiteLLM's `if num_retries > 0:` (or `range(num_retries)`) raises in the failure's place;
+			// it reads the count once, on the failure that set the budget
+			return res, &hook.ProxyError{StatusCode: http.StatusInternalServerError,
+				Type: "internal_server_error", Message: w.call.RetryCountError}
 		}
 		if budget == 0 {
 			return res, err
@@ -497,9 +513,15 @@ func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stre
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:
-// the group's retry policy (else the router's) for the failure, unless the request turned retries
-// off; else the request's num_retries, the deployment's, the router's.
-func (r *Router) budget(call Call, d llm.Deployment, f Failure, group string) (int, bool) {
+// none for the group a call of Unretried asked for; else the group's retry policy (else the
+// router's) for the failure, unless the request turned retries off; else the request's num_retries,
+// the deployment's, the router's. A num_retries that is no count allows none, except to a stream that
+// failed before its output, which counts as none was given.
+func (r *Router) budget(call Call, d llm.Deployment, f Failure, lv level) (int, bool) {
+	if call.Unretried && lv.depth == 0 {
+		return 0, false
+	}
+	group := lv.group
 	if call.NumRetries == nil || *call.NumRetries != 0 {
 		policy, ok := r.settings.GroupRetryPolicy[group]
 		if !ok {
@@ -510,6 +532,8 @@ func (r *Router) budget(call Call, d llm.Deployment, f Failure, group string) (i
 		}
 	}
 	switch {
+	case call.RetryCountError != "" && !f.beforeOutput:
+		return 0, false
 	case call.NumRetries != nil:
 		return max(*call.NumRetries, 0), false
 	case d.Routing.NumRetries != nil:

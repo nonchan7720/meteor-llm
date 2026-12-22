@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
 // The proxy command end to end: config, auth, forwarding to a provider.
@@ -93,9 +95,51 @@ callback_settings:
 	}
 }
 
+// TestStartWithoutAMasterKey: the server does not start without a master key; permitted to, it says
+// so in its log and lets every caller in, though not as the admin.
+func TestStartWithoutAMasterKey(t *testing.T) {
+	for _, name := range []string{config.EnvMasterKey, config.EnvPermitUnsafeMasterKey} {
+		// Setenv puts back what was set before the test; one set to "" is not an unset one
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte("model_list: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	if _, err := (&options{configPath: p}).loadConfig(logger); err == nil || !strings.Contains(err.Error(), "refused to start: no master key is set") {
+		t.Fatalf("err = %v", err)
+	}
+	t.Setenv(config.EnvPermitUnsafeMasterKey, "true")
+	cfg, err := (&options{configPath: p}).loadConfig(logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "accepts every request without authentication") {
+		t.Errorf("logs: %s", logs.String())
+	}
+	h, cleanup, err := proxyHandler(t.Context(), cfg, logger, http.DefaultTransport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cleanup(t.Context()) }()
+	for path, want := range map[string]int{"GET /v1/models": 200, "POST /key/generate": 401} {
+		method, target, _ := strings.Cut(path, " ")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, target, strings.NewReader("{}")))
+		if w.Code != want {
+			t.Errorf("%s = %d %s, want %d", path, w.Code, w.Body, want)
+		}
+	}
+}
+
 func TestProxyRejectsUnsupportedProviders(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(p, []byte("model_list:\n  - {model_name: a, litellm_params: {model: vertex_ai/gemini}}\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("model_list:\n  - {model_name: a, litellm_params: {model: vertex_ai/gemini}}\ngeneral_settings: {master_key: sk-1}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)

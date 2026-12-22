@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -63,6 +65,9 @@ type call struct {
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
+	// holder is the deployment holding the call's previous response, in whatever model group: an auto
+	// router's call stays on it when it is routed to that group
+	holder *llm.Deployment
 	// done ends the call on the deployment the router picked (see router.Result.Done).
 	done func(router.Outcome)
 	// plain is the response of an attempt that served the call without a stream.
@@ -75,6 +80,10 @@ type call struct {
 	continued    map[string]any
 	// servedGroup is the group of the fallback that served the call (or continued its stream last).
 	servedGroup string
+	// fallbackStarted is set once a fallback's stream starts the client's, which it can before the
+	// router returns it (while a retry or a further fallback could still take over) and so before
+	// servedGroup is set
+	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
@@ -113,6 +122,15 @@ type call struct {
 	sys *systemOne
 	// internal: the call is part of another, a LocalJev call's chat call, which logs and bills it
 	internal bool
+	// classifies is the call an auto router's classifier call is made for, classifier that router;
+	// nil for any other call
+	classifies *call
+	classifier *autoRouter
+	question   *complexityrouter.Question
+	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
+	// answers with the routed model's own name, not the router's
+	routedGroup  string
+	rawModelName bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -162,15 +180,20 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		// a System One call names its deployment once it is prepared for it
 		w.Header().Set("x-litellm-model-id", c.deployment.ID)
 	}
-	if err := c.budget(ctx); err != nil {
-		return err
-	}
-
-	if err := c.preCall(ctx); err != nil {
-		return c.blockOr(ctx, w, err)
-	}
-	if served, err := c.lookUp(ctx, w); served {
-		return err
+	// an auto router's classifier call runs none of the checks: the call it is made for passed them
+	if c.classifies == nil {
+		if err := c.budget(ctx); err != nil {
+			return err
+		}
+		if err := c.preCall(ctx); err != nil {
+			return c.blockOr(ctx, w, err)
+		}
+		if err := c.autoRoute(ctx, w); err != nil {
+			return err
+		}
+		if served, err := c.lookUp(ctx, w); served {
+			return err
+		}
 	}
 	call, err := c.routerCall()
 	if err != nil {
@@ -178,7 +201,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	}
 	cs := c.newClientStream(w)
 	c.stream = cs
-	res, err := c.s.router.Run(ctx, call, c.attemptStream)
+	res, err := c.router().Run(ctx, call, c.attemptStream)
 	if err != nil {
 		if ce, ok := errors.AsType[*cutError](err); ok {
 			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
@@ -270,7 +293,12 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
 		// providers bill them whether the client waits or not, so they are read to the end to count
 		// what they cost; a refusal of the checks cancels them.
-		return c.moderated(context.WithoutCancel(ctx), func(ctx context.Context) (*llm.UpstreamResponse, error) {
+		lctx := context.WithoutCancel(ctx)
+		if c.classifies != nil {
+			// an auto router's classifier gives up on its call when it times out or the request ends
+			lctx = ctx
+		}
+		return c.moderated(lctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
 			return c.decideLocally(ctx, d)
 		})
 	}
@@ -282,7 +310,8 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	// to the end to count what it cost. A LocalJev call's chat call ends with that call instead, which
 	// its moderation hooks cancel when they refuse it.
 	sendCtx := context.WithoutCancel(ctx)
-	if c.internal {
+	if c.internal || c.classifies != nil {
+		// an auto router's classifier gives up on its call when it times out
 		sendCtx = ctx
 	}
 	resp, err := c.send(sendCtx, body)
@@ -344,20 +373,18 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	call := router.Call{Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream}
+	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
+	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != ""}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
-	for name, dst := range map[string]**int{"num_retries": &call.NumRetries, "max_fallbacks": &call.MaxFallbacks} {
-		v, ok := body[name]
-		if !ok || v == nil {
-			continue
-		}
+	call.NumRetries, call.RetryCountError = requestRetries(body["num_retries"])
+	if v, ok := body["max_fallbacks"]; ok && v != nil {
 		n, ok := wholeNumber(v)
 		if !ok {
-			return call, badRequest(name + " must be a whole number")
+			return call, badRequest("max_fallbacks must be a whole number")
 		}
-		*dst = &n
+		call.MaxFallbacks = &n
 	}
 	call.DisableFallbacks, _ = body["disable_fallbacks"].(bool)
 	if name, ok := body["routing_strategy"].(string); ok {
@@ -398,6 +425,49 @@ func (c *call) routerCall() (router.Call, error) {
 		call.CooldownTime = &d
 	}
 	return call, nil
+}
+
+// requestRetries is a request's num_retries as LiteLLM's retry loop reads it, which never casts
+// it: it compares it with 0 (`if num_retries > 0:`) and counts with `range(num_retries)`. A whole
+// number counts (true and false are 1 and 0, a negative one none at all; JSON's numbers with a
+// fraction or an exponent are floats: one that is 0 counts none, a negative one none at all). Any
+// other value is no count: raised is the error the loop raises on reading it after a failure.
+func requestRetries(v any) (n *int, raised string) {
+	switch v := v.(type) {
+	case nil:
+		return nil, ""
+	case bool:
+		return new(map[bool]int{false: 0, true: 1}[v]), ""
+	case json.Number:
+		s := v.String()
+		if !strings.ContainsAny(s, ".eE") {
+			i, err := v.Int64()
+			switch {
+			case err == nil && i <= math.MaxUint32:
+				return new(int(i)), ""
+			case strings.HasPrefix(s, "-"):
+				return new(-1), ""
+			}
+			// router-core counts at most a u32's worth
+			return new(math.MaxUint32), ""
+		}
+		// one out of a float's range reads as an infinity
+		f, err := v.Float64()
+		switch {
+		case err == nil && f == 0:
+			return new(0), ""
+		case f < 0 || err != nil && strings.HasPrefix(s, "-"):
+			return new(-1), ""
+		}
+		return nil, "'float' object cannot be interpreted as an integer"
+	case string:
+		return nil, "'>' not supported between instances of 'str' and 'int'"
+	case []any:
+		return nil, "'>' not supported between instances of 'list' and 'int'"
+	case map[string]any:
+		return nil, "'>' not supported between instances of 'dict' and 'int'"
+	}
+	return nil, ""
 }
 
 // wholeNumber is a JSON number with no fraction.
@@ -447,7 +517,7 @@ func (c *call) parse() error {
 		c.req.Metadata["guardrails"] = g
 	}
 
-	dep, ok := c.s.deployments.Find(model)
+	dep, ok := c.deployments().Find(model)
 	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
 		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
 		c.deployment = dep
@@ -468,9 +538,12 @@ func (c *call) parse() error {
 		// the response id names the deployment that holds the conversation: the call stays on it
 		// when it is in the model group asked for, as LiteLLM's router pins it
 		if d, ok := llm.DecodeResponseID(prev); ok {
-			if pinned, ok := c.s.deployments.FindByID(d.ModelID); ok && pinned.ModelName == model {
-				dep = pinned
-				c.pinned = pinned.ID
+			if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
+				c.holder = &pinned
+				if pinned.ModelName == model {
+					dep = pinned
+					c.pinned = pinned.ID
+				}
 			}
 			body["previous_response_id"] = d.ResponseID
 		}
@@ -699,7 +772,8 @@ func (b *cancelOnClose) Failure() error {
 
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
-	if c.internal {
+	// an auto router's classifier call runs none: the call it is made for runs them
+	if c.internal || c.classifies != nil {
 		return nil
 	}
 	var out []func(context.Context) error
@@ -892,15 +966,21 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
+		if body, err = c.bridge.response(body, c.req.Body, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true
 	}
-	if _, named := body["model"]; named && c.in.CallType == hook.CallTypeCompletion && c.servedGroup == "" {
-		// the model the client asked for, unless a fallback served the call
-		// (_override_openai_response_model)
+	// the model the response named before it was given the client's, which the cache keeps
+	var answered any
+	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
+		if c.bridge == nil {
+			// the client gets the model it asked for; the call is priced by the one that answered
+			c.answeredModel, _ = model.(string)
+		}
+		answered = model
 		body["model"] = c.req.Model
+		changed = true
 	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
@@ -911,9 +991,22 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if c.cache.store {
 		answer := raw
 		if changed {
-			answer, _ = json.Marshal(body)
+			// kept as LiteLLM's cache keeps it: naming the model that answered, which a hit is
+			// priced by and gives the client's in its place as the call does
+			kept := body
+			if answered != nil {
+				kept = maps.Clone(body)
+				kept["model"] = answered
+			}
+			answer, _ = json.Marshal(kept)
 		}
 		c.storeAnswer(ctx, body, answer)
+	}
+	if c.classifies != nil {
+		// an auto router's classifier call runs none of the checks
+		_, _ = w.Write(raw)
+		c.logSuccess(ctx)
+		return nil
 	}
 	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
 		return err
@@ -989,6 +1082,12 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
 func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
+	if c.routedGroup != "" && (c.servedGroup != "" || c.fallbackStarted) {
+		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
+		for _, k := range routerHeaders {
+			w.Header().Del(k)
+		}
+	}
 	maps.Copy(w.Header(), clientHeaders(upstream))
 	c.hookHeaders(ctx, w, resp)
 	w.WriteHeader(status)
@@ -1011,6 +1110,13 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		setHeaders(w.Header(), cost.FailedHeaders())
 		c.hookHeaders(ctx, w, nil)
 		return out
+	}
+	if c.routedGroup != "" {
+		// a failure is not the tier's answer: LiteLLM tells none of the routing, only the
+		// classifier's cost
+		for _, k := range routerHeaders {
+			w.Header().Del(k)
+		}
 	}
 	if c.unreadable {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
@@ -1079,6 +1185,8 @@ func (c *call) log(ctx context.Context, err error) {
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
+		// the fallback's call is not the one the auto router routed, as LiteLLM logs it
+		p.Metadata.RoutingDecision = nil
 	}
 	c.priced(p, in.Counted, err)
 	c.cacheHitLog(p)
@@ -1160,7 +1268,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
 	p := c.payload(in)
-	p.ModelGroup = c.deployment.ModelName
+	p.ModelGroup = c.groupOf(c.deployment.ModelName)
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
@@ -1204,7 +1312,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
-	p.ModelGroup = h.deployment.ModelName
+	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
@@ -1250,6 +1358,9 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	}
 	if c.sys != nil {
 		c.systemOneLog(p)
+	}
+	if c.classifies != nil {
+		c.classifierLog(p)
 	}
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
