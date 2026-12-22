@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"time"
 
@@ -328,7 +329,12 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 	case c.in.CallType == hook.CallTypeAnthropicMessages:
 		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
 	default:
-		value, err = json.Marshal(c.response)
+		answer := c.response
+		if c.in.CallType == hook.CallTypeCompletion && c.loggedModel != "" {
+			answer = maps.Clone(answer)
+			answer["model"] = c.loggedModel
+		}
+		value, err = json.Marshal(answer)
 	}
 	if err != nil {
 		return
