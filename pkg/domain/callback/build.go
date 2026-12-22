@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -393,7 +394,11 @@ var (
 
 // redactedURL is u without the credentials it carries: an api_base may hold some, and the logs never do.
 // LiteLLM masks a key= parameter alone, but for its last four characters (mask_api_base_credentials).
+// One that is no URL may be all credentials, as nothing says where they end.
 func redactedURL(u string) string {
+	if _, err := url.Parse(u); err != nil {
+		return redacted
+	}
 	return urlQuery.ReplaceAllStringFunc(urlUserinfo.ReplaceAllString(u, "${1}REDACTED@"), func(param string) string {
 		// a value may go on with a query of its own
 		if llm.IsSecretQuery(param[1:strings.LastIndexByte(param, '=')]) {
