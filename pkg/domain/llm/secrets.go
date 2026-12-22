@@ -77,13 +77,17 @@ func (d Deployment) secrets() []string {
 const maxUserName = 20
 
 // urlSecrets are the credentials in base, as they are and as they may be written: its password, the
-// values of the query parameters named for a secret (IsSecretQuery), and its user name when that may be
-// a token: with no password to speak of beside it, or too long for a name. All of a base that is no URL
-// may be one.
+// values of the parameters named for a secret (IsSecretQuery), its fragment, and its user name when that may be
+// a token: with no password to speak of beside it, or too long for a name. All of a base that is no
+// endpoint may be one (IsEndpoint).
 func urlSecrets(base string) []string {
 	u, err := url.Parse(base)
 	if err != nil {
 		return []string{base, strings.TrimRight(base, "/")}
+	}
+	if !IsEndpoint(base) {
+		// also as the URL is written again
+		return []string{base, strings.TrimRight(base, "/"), strings.TrimRight(u.String(), "/"), u.Path, u.Opaque}
 	}
 	var out []string
 	add := func(s string) { out = append(out, s, url.PathEscape(s), url.QueryEscape(s)) }
@@ -93,8 +97,12 @@ func urlSecrets(base string) []string {
 	if len(password) < minSecret || len(user) > maxUserName {
 		add(user)
 	}
-	// url.Values has no part of a query it cannot read
-	for part := range strings.FieldsFuncSeq(u.RawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+	add(u.Fragment)
+	out = append(out, u.EscapedFragment())
+	// url.Values has no part of a query it cannot read; a path may have parameters too (/v1;token=...)
+	parts := slices.Collect(strings.FieldsFuncSeq(u.RawQuery, func(r rune) bool { return r == '&' || r == ';' }))
+	parts = append(parts, strings.FieldsFunc(u.EscapedPath(), func(r rune) bool { return r == '/' || r == ';' })...)
+	for _, part := range parts {
 		name, raw, _ := strings.Cut(part, "=")
 		if !IsSecretQuery(name) {
 			continue
@@ -105,6 +113,14 @@ func urlSecrets(base string) []string {
 		}
 	}
 	return out
+}
+
+// IsEndpoint is whether the credentials of base can be told: it is a URL, and one with an "@" has a
+// host, so that what stands before it is a user info. url.Parse takes user:password@host and
+// https:/user:password@host for URLs with none.
+func IsEndpoint(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && (u.Host != "" || !strings.Contains(base, "@"))
 }
 
 // secretQuery matches the names of query parameters that carry a credential.

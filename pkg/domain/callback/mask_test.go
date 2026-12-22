@@ -52,8 +52,14 @@ func TestNewPayloadLogsNoCredentials(t *testing.T) {
 	if p.APIBase != "https://REDACTED@host/v1?api-key=REDACTED&v=1&to%6ben=REDACTED&w=REDACTED&deployment=production" {
 		t.Errorf("api_base %s", p.APIBase)
 	}
-	if p := callback.NewPayload(callback.PayloadInput{APIBase: "https://user:pa/ss@host/v1", Request: &hook.Request{}}); p.APIBase != "REDACTED" {
-		t.Errorf("api_base %s", p.APIBase)
+	for base, want := range map[string]string{
+		"https://user:pa/ss@host/v1": "REDACTED", "user:password@host/v1": "REDACTED", "https:/user:password@host/v1": "REDACTED",
+		"https:///user:password@host/v1": "REDACTED", "https://host/v1;token=k#t": "https://host/v1;token=REDACTED#REDACTED",
+		"host:8000/v1": "host:8000/v1", "https://host/a@b": "https://host/a@b", "": "",
+	} {
+		if p := callback.NewPayload(callback.PayloadInput{APIBase: base, Request: &hook.Request{}}); p.APIBase != want {
+			t.Errorf("api_base %s, want %s", p.APIBase, want)
+		}
 	}
 	if want := map[string]any{"temperature": 0.5}; !reflect.DeepEqual(p.ModelParameters, want) {
 		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
