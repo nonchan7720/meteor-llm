@@ -634,6 +634,9 @@ func (c *call) runPreCall(ctx context.Context) error {
 		// LiteLLM reports every guardrail the request names, once those of pre_call ran
 		for _, name := range guardrail.Named(c.req) {
 			c.req.AddAppliedGuardrail(name)
+			if !slices.ContainsFunc(c.s.guardrails, func(g guardrail.Guardrail) bool { return g.Base().Name == name }) {
+				c.req.UnknownGuardrails = append(c.req.UnknownGuardrails, name)
+			}
 		}
 	}()
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.PreCall) {

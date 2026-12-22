@@ -67,9 +67,10 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 | `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）は `[blocked by guardrail]`、知らない名前のものは載せません |
 | `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
 | リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]` |
-| タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]` |
+| `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]` |
 | `cache_key` | `null`（リクエストのハッシュのため） |
-| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します |
+| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
+| `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
 
 - 応答だけがブロックされたときも、入力を載せません。応答は入力の文章を繰り返すことが多いためです。
 - ブロックより前に失敗した試行（リトライ・フォールバックの前）と、オートルーターの分類の呼び出しのログも同じ扱いです。`during_call` か `post_call` のガードレールが付く呼び出しでは、これらのログを呼び出しが終わるまで待ってから送ります。

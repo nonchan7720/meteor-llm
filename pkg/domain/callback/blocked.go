@@ -28,9 +28,11 @@ const Blocked = "[blocked by guardrail]"
 //     reply in its place (ev.Reply) is kept, but for what it quotes of the call.
 //   - the parameters keep their numbers and flags; those that may be text are Blocked.
 //   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked.
-//     So is a tag, a header, an end user, a session or a trace that repeats a text of the call.
+//     So is the host, a tag, a header, an end user, a session or a trace that repeats a text of the call.
 //   - which guardrail refused the call and why is kept. The error of an attempt before it is not, but
 //     for its class and code, as a provider's may quote the request.
+//   - of the guardrails that were applied, those that the config does not have are left out: a request can
+//     name any.
 //   - the key of the response cache, a hash of the request, is left out.
 func withoutBlocked(ev *LogEvent) *LogEvent {
 	out := *ev
@@ -43,6 +45,8 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	req.Body = blockedBody(ev.Request.Body)
 	req.Metadata = map[string]any{}
 	req.Headers = w.header(req.Headers)
+	req.Host = w.host(req.Host)
+	req.AppliedGuardrails, req.UnknownGuardrails = applied(&req, req.AppliedGuardrails), nil
 	req.TraceID = w.withheld(req.TraceID)
 	req.Auth.EndUserID = w.withheld(req.Auth.EndUserID)
 	req.GuardrailInformation = w.guardrails(req.GuardrailInformation)
@@ -71,6 +75,7 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 		p.RequestTags[i] = w.withheld(tag)
 	}
 	m := &p.Metadata
+	m.AppliedGuardrails = applied(ev.Request, m.AppliedGuardrails)
 	m.KeyEndUserID, m.UserAgent = p.EndUser, p.UserAgent
 	m.RoutingDecision = routing(m.RoutingDecision)
 	m.RequesterMetadata = w.requesterMetadata(req.CallType, m.RequesterMetadata)
@@ -376,6 +381,19 @@ func (w writing) headerValue(name, v string) string {
 	return w.withheld(v)
 }
 
+// host is the Host header h as a log holds it.
+func (w writing) host(h string) string {
+	if h == "" {
+		return ""
+	}
+	return w.headerValue("host", h)
+}
+
+// applied is names without the guardrails that only the request req names.
+func applied(req *hook.Request, names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(req.UnknownGuardrails, name) })
+}
+
 func (w writing) header(h http.Header) http.Header {
 	out := http.Header{}
 	for name, values := range h {
@@ -426,6 +444,14 @@ var labels = nameSet(`
 	action actionReason category confidence filterStrength finish_reason guardrailIdentifier guardrailVersion
 	guardrail_mode guardrail_name id model name object policy role status stop_reason type`)
 
+// quotes are the fields of a guardrail's findings that are a quote of what it checked or restate it, whole or in
+// part: a match of a filter, and the statements of Bedrock's automated reasoning.
+var quotes = nameSet(`
+	logic match naturalLanguage regex untranslatedClaims untranslatedPremises`)
+
+// redactedQuote is what guardrail.Redact left of one already.
+const redactedQuote = "[REDACTED]"
+
 // finding is v, what a guardrail answered, without the texts; its own words for a refusal are kept.
 func (w writing) finding(v any, refusal bool) any {
 	switch n := v.(type) {
@@ -436,6 +462,10 @@ func (w writing) finding(v any, refusal bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(n))
 		for k, child := range n {
+			if quotes[k] && child != nil && child != redactedQuote {
+				out[k] = Blocked
+				continue
+			}
 			if s, ok := child.(string); ok && k == "text" && !refusal && s != "" {
 				out[k] = Blocked
 				continue
