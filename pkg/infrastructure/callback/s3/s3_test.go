@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -167,6 +170,53 @@ func TestConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = l.Close(t.Context())
+}
+
+// The region the upload is signed for: s3_region_name, else AWS_REGION, else AWS_REGION_NAME, where a
+// variable set to an empty text is the region, and nothing is uploaded. As LiteLLM's s3_v2 does.
+func TestRegion(t *testing.T) {
+	var regions []string
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, scope, _ := strings.Cut(r.Header.Get("Authorization"), "Credential=")
+		regions = append(regions, strings.Split(scope, "/")[2])
+	}))
+	defer ts.Close()
+	for _, c := range []struct {
+		setting string
+		env     map[string]string
+		want    string
+	}{
+		{"", map[string]string{"AWS_REGION": "eu-west-1", "AWS_REGION_NAME": "ap-northeast-1"}, "[eu-west-1]"},
+		{"", map[string]string{"AWS_REGION_NAME": "ap-northeast-1"}, "[ap-northeast-1]"},
+		{"", map[string]string{"AWS_REGION": "eu-west-1", "AWS_REGION_NAME": ""}, "[eu-west-1]"},
+		{"", map[string]string{"AWS_REGION": "", "AWS_REGION_NAME": "ap-northeast-1"}, "[]"},
+		{"", map[string]string{"AWS_REGION_NAME": "", "AWS_DEFAULT_REGION": "eu-north-1"}, "[]"},
+		{"us-east-1", map[string]string{"AWS_REGION": ""}, "[us-east-1]"},
+	} {
+		t.Run(fmt.Sprint(c.setting, c.env), func(t *testing.T) {
+			for _, n := range []string{"AWS_REGION", "AWS_REGION_NAME", "AWS_DEFAULT_REGION"} {
+				t.Setenv(n, "")
+				_ = os.Unsetenv(n)
+			}
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			regions = nil
+			l, err := s3.New(callback.Settings{"s3_bucket_name": "b", "s3_region_name": c.setting, "s3_endpoint_url": ts.URL,
+				"s3_aws_access_key_id": "a", "s3_aws_secret_access_key": "s"}, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a")}); err != nil {
+				t.Fatal(err)
+			}
+			_ = l.Close(t.Context())
+			if got := fmt.Sprint(regions); got != c.want {
+				t.Errorf("uploaded for %s, want %s", got, c.want)
+			}
+		})
+	}
 }
 
 // s3_use_team_prefix cannot be honoured (no team alias is known): the proxy says so when it starts.

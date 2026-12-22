@@ -19,7 +19,7 @@
 - プロバイダに送る前に断った呼び出しも LiteLLM と同じ形で記録します。対応しないパラメータ（`UnsupportedParamsError`）は `custom_llm_provider` と `error_information.llm_provider` を `null`（LiteLLM がプロバイダ名を付ける、Responses API の変換できない項目のエラーでは `llm_provider` を付けます）、`model_parameters` を `{}`、`api_base` を空にし（`model` はプロバイダ付きのまま）、`max_tokens` の無い InvokeModel の呼び出しは `ProxyMissingRequiredParamError` です。
 - ログの JSON は LiteLLM の `safe_dumps` と同じく、深さ 100 を超える値を `"MaxDepthExceeded"` に置き換えます（generic_api の `json_array` はバッチ全体、`single` / `ndjson` は 1 件、datadog はメッセージが深さの起点です）。
 - `normalized_error` は LiteLLM の `normalize_error` と同じ順（文面 → ステータス 529 → 例外クラス → ステータス）で決めます。ただし meteor-llm が自分の言葉で文面を書く例外クラス（接続エラー・タイムアウトなど）は、クラスを先に見ます。
-- 環境変数を空文字にしたものは未設定と同じに扱います（LiteLLM は空文字のまま使います）。
+- 環境変数を空文字にしたものは、LiteLLM と同じく空文字のまま使います（例: 空の `DD_SOURCE` は `ddsource` が空、空の `OTEL_EXPORTER_OTLP_ENDPOINT` は `OTEL_ENDPOINT` を見ない、s3 で空の `AWS_REGION` はアップロードが失敗します）。LiteLLM が空文字を未設定とみなす変数（`DD_BASE_URL`・`LITELLM_DD_AGENT_HOST`・`GENERIC_LOGGER_HEADERS`・バッチの大きさや間隔）は同じく未設定です。
 
 ## 停止時
 
