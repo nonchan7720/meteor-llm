@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
@@ -56,6 +57,11 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 		if request {
 			r.Body = req.Body
 			ev.Payload.Messages = callback.LoggedMessages(&r)
+			if ev.Payload.ModelParameters["prompt"] != nil {
+				params := maps.Clone(ev.Payload.ModelParameters)
+				params["prompt"] = r.Body["prompt"]
+				ev.Payload.ModelParameters = params
+			}
 		}
 		if answer && own {
 			ev.Response = response
