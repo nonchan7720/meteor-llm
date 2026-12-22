@@ -38,6 +38,6 @@
 - **リクエストのボディ**: 認証情報の項目（`azure_ad_token`・`*_api_key`・`*_secret`・`aws_*`・`vertex_*` など）は、どのプロバイダへのボディにも入れません。`extra_body` の直下に書いたものも同じです。LiteLLM は `azure_ad_token` と `extra_body` の中身を OpenAI に送ります。
 - **`extra_body` とリクエストの `fallbacks`**: ガードレールは、本文を置き換える `extra_body` とリクエスト自身のフォールバック先の `input`・`messages`・`instructions` も検査し、伏せた結果を送ります。LiteLLM は外側の本文だけを検査します。`extra_body` の `model`・`previous_response_id`・`conversation`・`extra_body` と、フォールバック先に書いた `previous_response_id`・`conversation` は送りません。そのほかの項目は LiteLLM と同じく本文より優先して送ります（自動ルーターの段階の出力上限も置き換えます）。
 - **ヘッダの値**: 自動ルーターの段階に書いた `extra_headers`・`headers` の値は、名前によらず `routing_decision` で伏せます。LiteLLM は `Authorization` のような名前のものだけを伏せます。
-- **ツールの認証情報**: MCP サーバーの `authorization`・`authorization_token`・`headers`、シェルの `domain_secrets` の値は `model_parameters` と応答の `tools` で伏せます。プロバイダにはそのまま送ります。
+- **ツールの認証情報**: MCP サーバーの `authorization`・`authorization_token`・`headers` は、LiteLLM と同じく `model_parameters` で `REDACTED` にします。加えて、URL に含まれる認証情報とシェルの `domain_secrets` の値、応答の `tools` にあるものも伏せます。プロバイダにはそのまま送ります。
 - **URL**: `api_base` などに含まれる `user:password@` とキーのパラメータは伏せます。
 - **エラー**: プロバイダのエラーや接続エラーがデプロイメントのキーを引用しているときは、クライアントへの応答でもログでも `REDACTED` に置き換えます。

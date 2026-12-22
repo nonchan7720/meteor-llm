@@ -83,8 +83,8 @@ var known = []knownDiff{
 		tests: []string{"TestCallParams/secret/extra-body"},
 	},
 	{
-		reason: "the credentials of a call's MCP tools are masked in the log; LiteLLM logs them as they came",
-		paths:  []string{"$.log[*].model_parameters.tools[*].authorization", "$.log[*].model_parameters.tools[*].headers.*"},
+		reason: "a credential in the URL of a call's MCP server is masked in the log, as those of its headers are",
+		paths:  []string{"$.log[*].model_parameters.tools[*].server_url"},
 		tests:  []string{"TestCallParams/secret/tools"},
 	},
 	{
