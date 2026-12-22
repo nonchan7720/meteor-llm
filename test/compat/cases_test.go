@@ -51,6 +51,9 @@ var (
 	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
 )
 
+// checkedCallID is the id of a call in the JSON of it that a logging_only guardrail is asked about.
+var checkedCallID = regexp.MustCompile(`(\\"litellm_call_id\\": \\")[0-9a-f-]+`)
+
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
@@ -104,21 +107,15 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		}
 		header[k] = v
 	}
-	var upstream, guarded []any
+	var upstream []any
 	for _, r := range p.upstream.requests() {
 		upstream = append(upstream, comparedRequest(r))
-	}
-	for _, r := range p.upstream.guardRequests() {
-		guarded = append(guarded, comparedRequest(r))
 	}
 	out := map[string]any{
 		"status":   resp.Status,
 		"header":   header,
 		"body":     body(resp.Header.Get("Content-Type"), resp.Body),
 		"upstream": upstream,
-	}
-	if len(guarded) > 0 {
-		out["guardrail"] = guarded
 	}
 	if os.Getenv("COMPAT_SURVEY") != "" {
 		// every payload logged until none comes for a while, whatever the case expects
@@ -148,6 +145,14 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
 		}
 	}
+	// after the logs: a guardrail on logging_only checks a call that is over
+	var guarded []any
+	for _, r := range p.upstream.guardRequests() {
+		guarded = append(guarded, comparedRequest(r))
+	}
+	if len(guarded) > 0 {
+		out["guardrail"] = guarded
+	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same
 	b, _ := json.Marshal(out)
@@ -155,6 +160,7 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	b = bytes.ReplaceAll(b, []byte(p.logs.srv.URL), []byte("<logs>"))
 	// the Host header a client sent the proxy, which LiteLLM logs with a Chat Completions call
 	b = bytes.ReplaceAll(b, []byte(strings.TrimPrefix(p.url, "http://")), []byte("<proxy>"))
+	b = checkedCallID.ReplaceAll(b, []byte(`$1<id>`))
 	for value, placeholder := range c.placeholders {
 		b = bytes.ReplaceAll(b, []byte(value), []byte(placeholder))
 	}

@@ -9,29 +9,61 @@ import (
 )
 
 // GuardLogged runs the logging_only guardrail g over what the log of the call req holds: the texts of its
-// messages (not its system prompt or attachments), then those of its answer resp, which g may
-// rewrite. The runs are recorded on req; a refusal has no other effect than to skip the answer, as
+// messages and stored prompt (not its system prompt or attachments), then those of its answer resp. The runs are recorded on
+// req, and what g masks is written back to req.Body and resp, which are the log's own; it returns which of
+// them changed. LiteLLM logs the original. A refusal has no other effect than to skip the answer, as
 // LiteLLM's does.
-func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any) {
+func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any) (request, answer bool) {
 	base := g.Base()
 	if base.LoggingOnlyScope != "output" {
-		body := map[string]any{"messages": req.Body["messages"], "input": req.Body["input"]}
+		body := map[string]any{"messages": req.Body["messages"], "input": req.Body["input"], "prompt": req.Body["prompt"]}
 		slots, _ := RequestSlots(req.CallType, body)
 		if len(slots) > 0 {
-			_, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, req, guardrail.InputRequest, guardrail.LoggingOnly)
+			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, req, guardrail.InputRequest, guardrail.LoggingOnly)
 			if err != nil && !base.LoggingOnlyContinue {
-				return
+				return false, false
+			}
+			if err == nil && len(out.Texts) == len(slots) {
+				for i, s := range slots {
+					if out.Texts[i] != s.Text {
+						s.Set(out.Texts[i])
+						request = true
+					}
+				}
+				for _, k := range []string{"input", "prompt"} {
+					if req.Body[k] != nil {
+						req.Body[k] = body[k]
+					}
+				}
 			}
 		}
 	}
 	if base.LoggingOnlyScope == "input" || resp == nil {
-		return
+		return request, false
 	}
+	checked := resp
 	if req.CallType == hook.CallTypeAnthropicMessages {
 		// LiteLLM logs a Messages answer as a chat completion
-		req.CallType, resp = hook.CallTypeCompletion, asLoggedChat(resp)
+		req.CallType, checked = hook.CallTypeCompletion, asLoggedChat(resp)
 	}
-	_ = GuardResponse(ctx, g, req, resp, guardrail.LoggingOnly)
+	req.AnswerMasked = false
+	_ = GuardResponse(ctx, g, req, checked, guardrail.LoggingOnly)
+	if text, ok := loggedText(checked); ok && req.AnswerMasked && resp["content"] != nil {
+		resp["content"] = maskedMessage(resp, text)["content"]
+	}
+	return request, req.AnswerMasked
+}
+
+// loggedText is the text of an answer as asLoggedChat made it.
+func loggedText(resp map[string]any) (string, bool) {
+	choices := asList(resp["choices"])
+	if len(choices) == 0 {
+		return "", false
+	}
+	choice, _ := asMap(choices[0])
+	msg, _ := asMap(choice["message"])
+	text, ok := msg["content"].(string)
+	return text, ok
 }
 
 // asLoggedChat is what a guardrail checks of a Messages answer in the shape of a chat completion: its text
