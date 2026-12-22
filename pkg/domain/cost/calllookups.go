@@ -36,8 +36,7 @@ func (c *Catalog) Ask(model string) bool {
 // AskUncached is get_model_info(model) at the router's startup, under a model cost map version no
 // later lookup has: nothing it answers is kept for them.
 func (c *Catalog) AskUncached(model string) {
-	c.cache.flight.Lock()
-	defer c.cache.flight.Unlock()
+	defer c.cache.flight.Lock(model)()
 	c.lookup(model, false, deploymentJSONDepth)
 }
 

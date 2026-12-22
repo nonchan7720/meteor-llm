@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -26,6 +27,8 @@ type sequence struct {
 	got []string
 	// failing are the models whose server answers 500
 	failing map[string]bool
+	// held are the models whose server answers once their channel is closed
+	held map[string]chan struct{}
 }
 
 func (s *sequence) add(v string) {
@@ -43,6 +46,13 @@ func (s *sequence) take() []string {
 	return out
 }
 
+// peek is what was sent since the last take, which stays.
+func (s *sequence) peek() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.got)
+}
+
 func (s *sequence) Send(_ context.Context, req cost.ServerRequest) (cost.ServerResponse, error) {
 	model := ""
 	if strings.HasSuffix(req.URL, "/api/show") {
@@ -53,6 +63,9 @@ func (s *sequence) Send(_ context.Context, req cost.ServerRequest) (cost.ServerR
 		model = req.URL[strings.LastIndex(req.URL, "/")+1:]
 	}
 	s.add("ask " + model)
+	if held := s.held[model]; held != nil {
+		<-held
+	}
 	if s.failing[model] {
 		return cost.ServerResponse{StatusCode: http.StatusInternalServerError, Body: []byte(`{}`)}, nil
 	}
@@ -176,6 +189,49 @@ func TestCallLookupsStream(t *testing.T) {
 	lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-lp","messages":[],"stream":true}`)
 	if got := seq.take(); !slices.Equal(got, []string{"call /chat/completions", "ask c-lp"}) {
 		t.Errorf("%v", got)
+	}
+}
+
+// A model info server that does not answer holds up the calls of its model, which ask it once between
+// them, and no other's.
+func TestCallLookupsHeld(t *testing.T) {
+	t.Parallel()
+	svc, seq := newLookupEnv(t, router.DefaultSettings())
+	lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-b","messages":[]}`)
+	seq.take()
+	release := make(chan struct{})
+	seq.held = map[string]chan struct{}{"c-mi": release}
+	var held sync.WaitGroup
+	for range 2 {
+		held.Go(func() { lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-mi","messages":[]}`) })
+	}
+	for !slices.Contains(seq.peek(), "ask c-mi") {
+		time.Sleep(time.Millisecond)
+	}
+	others := make(chan struct{})
+	go func() {
+		defer close(others)
+		// a group judged before, one that is not, and one that does not exist
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-b","messages":[]}`)
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-lp","messages":[]}`)
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-a","messages":[]}`)
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"c-none","messages":[]}`)
+	}()
+	select {
+	case <-others:
+	case <-time.After(10 * time.Second):
+		t.Error("calls of other models wait for the lookup of c-mi")
+	}
+	const call = "call /chat/completions"
+	if want := []string{"ask c-mi", call, call, "ask c-lp", "ask c-a", call}; !t.Failed() && !slices.Equal(seq.peek(), want) {
+		t.Errorf("while c-mi is held: %v, want %v", seq.peek(), want)
+	}
+	close(release)
+	held.Wait()
+	<-others
+	got := seq.take()
+	if n := len(slices.DeleteFunc(got, func(v string) bool { return v != "ask c-mi" })); n != 1 {
+		t.Errorf("asked for c-mi %d times", n)
 	}
 }
 

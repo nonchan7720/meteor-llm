@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/shared/keylock"
 )
 
 // The providers whose server get_model_info asks for a model's info at lookup time
@@ -102,10 +104,10 @@ const (
 // failedLookupRetry, the CacheSize latest. A Catalog's rows do not change once it is made, so its
 // cache is the model cost map version's.
 type lookupCache struct {
-	// flight is held through a lookup the cache cannot answer: LiteLLM sends a server lookup
-	// synchronously on its event loop, so no other lookup starts (and none is answered from the
-	// cache) until it ends
-	flight sync.Mutex
+	// flight is held through a lookup of a model, whose answer the next one of that model finds.
+	// LiteLLM sends a server lookup synchronously on its event loop, where every other waits for it;
+	// here those of other models do not, so that a server that does not answer holds up its own only
+	flight keylock.Map
 	mu     sync.Mutex
 	size   int
 	now    func() time.Time
@@ -191,8 +193,7 @@ func (c *Catalog) WithServers(client ServerClient, settings ServerSettings) *Cat
 // cachedLookup is _cached_get_model_info(model): the answer kept for model, else a lookup, whose
 // answer is kept (lookupCache). maxDepth is how deeply a server's answer may nest at the caller.
 func (c *Catalog) cachedLookup(model string, maxDepth int) (ModelInfo, bool) {
-	c.cache.flight.Lock()
-	defer c.cache.flight.Unlock()
+	defer c.cache.flight.Lock(model)()
 	if info, ok := c.cache.get(model); ok {
 		return info, true
 	}

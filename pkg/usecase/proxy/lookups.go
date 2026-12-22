@@ -10,15 +10,19 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/keylock"
 )
 
 // callLookups are what LiteLLM's router keeps of the model info lookups it makes for calls (see
-// cost.Catalog.Ask), so that each is made as often as LiteLLM makes it.
+// cost.Catalog.Ask), so that each is made as often as LiteLLM makes it. LiteLLM sends a lookup
+// synchronously on its event loop, where every call waits for it; here only the calls that would make
+// the same lookup do, so that a server that does not answer holds up those of its models alone.
 type callLookups struct {
-	// mu is held through a judgement of the zero-cost budget waiver, which runs to its end on
-	// LiteLLM's event loop with nothing else running meanwhile
+	// judging and asking are held through the judgement of a group and the lookup of a deployment
+	judging, asking keylock.Map
+	// mu guards the maps, and is never held through a lookup
 	mu sync.Mutex
-	// judged are the models the waiver has judged (the router's _zero_cost_cache, which keeps
+	// judged are the model groups the waiver has judged (the router's _zero_cost_cache, which keeps
 	// every verdict a group's info gave): their group's info is not merged again
 	judged map[string]bool
 	// deployments are the deployments whose model info the router has looked up, by deployment
@@ -27,26 +31,42 @@ type callLookups struct {
 	deployments map[string]bool
 }
 
+// has is whether m, one of the maps, has key.
+func (l *callLookups) has(m map[string]bool, key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return m[key]
+}
+
+func (l *callLookups) keep(m map[string]bool, key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	m[key] = true
+}
+
 // asksServers is whether the proxy asks the model info servers at all (WithModelInfoServers).
 func (s *Proxy) asksServers() bool { return s.modelInfoServers != nil }
 
 // judgeZeroCost is the lookups of is_model_cost_zero(model), which the proxy's auth runs on a
 // client's call's model before the call is sent (request_skips_budget_checks), and the router on
 // the model group of each fallback it sends a call to (allow_fallback): the router merges the
-// group's info (see groupInfoLookups). A model that names no group is judged with no lookup. The
-// verdict only waives budgets of a model whose zero prices are configured, never what a server
-// answers, and this proxy has no waiver: the lookups are all there is of it.
+// group's info (see groupInfoLookups). A model that names no group is judged with no lookup, and
+// nothing is kept of it: a client may name any. The verdict only waives budgets of a model whose zero
+// prices are configured, never what a server answers, and this proxy has no waiver: the lookups are
+// all there is of it.
 func (s *Proxy) judgeZeroCost(model string) {
 	if !s.asksServers() {
 		return
 	}
-	s.calls.mu.Lock()
-	defer s.calls.mu.Unlock()
-	if s.calls.judged[model] {
+	if _, ok := s.deployments.Find(model); !ok || s.calls.has(s.calls.judged, model) {
 		return
 	}
-	s.calls.judged[model] = true
-	s.groupInfoLocked(model)
+	defer s.calls.judging.Lock(model)()
+	if s.calls.has(s.calls.judged, model) {
+		return
+	}
+	s.groupInfoLookups(model)
+	s.calls.keep(s.calls.judged, model)
 }
 
 // groupInfoLookups are the lookups of the router's info of a model group (_set_model_group_info),
@@ -54,20 +74,13 @@ func (s *Proxy) judgeZeroCost(model string) {
 // served it, for the response's rate limit headers), as it does when it judges the group. A
 // client's call reads the group its auth or a fallback judged, whose lookups are kept; an auto
 // router's classifier call and a LocalJev deployment's chat calls are judged by nothing, and read
-// their own.
+// their own. The info is merged from each of the group's deployments', which the router looks up once
+// (_core_cached_deployment_model_info) as get_model_info(model_info.base_model, else
+// litellm_params.model).
 func (s *Proxy) groupInfoLookups(group string) {
 	if !s.asksServers() {
 		return
 	}
-	s.calls.mu.Lock()
-	defer s.calls.mu.Unlock()
-	s.groupInfoLocked(group)
-}
-
-// groupInfoLocked merges the info of group from each of its deployments', which the router looks up
-// once (_core_cached_deployment_model_info) as get_model_info(model_info.base_model, else
-// litellm_params.model). s.calls.mu is held.
-func (s *Proxy) groupInfoLocked(group string) {
 	for _, d := range s.deployments.All() {
 		if d.ModelName != group {
 			continue
@@ -76,19 +89,23 @@ func (s *Proxy) groupInfoLocked(group string) {
 		if name == "" {
 			name = litellmModel(d)
 		}
-		s.askDeploymentLocked(d.ID, name)
+		s.askDeployment(d.ID, name)
 	}
 }
 
-// askDeploymentLocked is the router's lookup of model for the deployment id (none: ""), once while
-// it does not raise. s.calls.mu is held.
-func (s *Proxy) askDeploymentLocked(id, model string) {
+// askDeployment is the router's lookup of model for the deployment id (none: ""), once while it does
+// not raise.
+func (s *Proxy) askDeployment(id, model string) {
 	key := id + "\x00" + model
-	if s.calls.deployments[key] {
+	if s.calls.has(s.calls.deployments, key) {
+		return
+	}
+	defer s.calls.asking.Lock(key)()
+	if s.calls.has(s.calls.deployments, key) {
 		return
 	}
 	if s.catalog().Ask(model) {
-		s.calls.deployments[key] = true
+		s.calls.keep(s.calls.deployments, key)
 	}
 }
 
@@ -103,8 +120,6 @@ func (s *Proxy) savingsLookups(groups []string) {
 	if !s.asksServers() {
 		return
 	}
-	s.calls.mu.Lock()
-	defer s.calls.mu.Unlock()
 	for _, group := range groups {
 		found := false
 		for _, d := range s.deployments.All() {
@@ -114,11 +129,11 @@ func (s *Proxy) savingsLookups(groups []string) {
 			found = true
 			model := cmp.Or(infoBaseModel(d), d.ParamsBaseModel, litellmModel(d))
 			if model = canonicalModel(model, d.ParamsProvider); cost.RuntimeLookup(model) {
-				s.askDeploymentLocked(d.ID, model)
+				s.askDeployment(d.ID, model)
 			}
 		}
 		if model := canonicalModel(group, ""); !found && cost.RuntimeLookup(model) {
-			s.askDeploymentLocked("", model)
+			s.askDeployment("", model)
 		}
 	}
 }
