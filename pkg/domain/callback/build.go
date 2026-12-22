@@ -366,16 +366,23 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 	}
 }
 
-// urlUserinfo is the credentials of a URL, up to its host, and urlSecret a query parameter that carries one.
+// urlUserinfo is the credentials of a URL, up to its host, and urlQuery a query parameter with its value.
 var (
 	urlUserinfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#]*@`)
-	urlSecret   = regexp.MustCompile(`(?i)([?&][^=&#]*(?:key|token|secret|password|signature|sig|credential|auth|code)[^=&#]*=)[^&#]*`)
+	urlQuery    = regexp.MustCompile(`[?&;][^=&;#]*=[^&;#]*`)
 )
 
 // redactedURL is u without the credentials it carries: an api_base may hold some, and the logs never do.
 // LiteLLM masks a key= parameter alone, but for its last four characters (mask_api_base_credentials).
 func redactedURL(u string) string {
-	return urlSecret.ReplaceAllString(urlUserinfo.ReplaceAllString(u, "${1}REDACTED@"), "${1}REDACTED")
+	return urlQuery.ReplaceAllStringFunc(urlUserinfo.ReplaceAllString(u, "${1}REDACTED@"), func(param string) string {
+		// a value may go on with a query of its own
+		if llm.IsSecretQuery(param[1:strings.LastIndexByte(param, '=')]) {
+			name, _, _ := strings.Cut(param, "=")
+			return name + "=REDACTED"
+		}
+		return param
+	})
 }
 
 func seconds(t time.Time) float64 {

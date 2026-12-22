@@ -14,6 +14,9 @@ var sensitiveWords = []string{"password", "secret", "key", "token", "auth", "aut
 const (
 	// maskedEnds is how many characters of a secret stay at either end of it.
 	maskedEnds = 4
+	// minMasked is the length of the shortest secret that keeps its ends: they would tell too much of a
+	// shorter one. LiteLLM masks one of up to twice maskedEnds characters whole.
+	minMasked = 32
 	// maxMaskDepth is DEFAULT_MAX_RECURSE_DEPTH_SENSITIVE_DATA_MASKER.
 	maxMaskDepth = 10
 )
@@ -149,7 +152,8 @@ func sensitive(name string) bool {
 
 func maskedSecret(s string) string {
 	r := []rune(s)
-	if len(r) <= 2*maskedEnds {
+	// the scheme of an Authorization is no part of the secret
+	if len([]rune(s[strings.LastIndex(s, " ")+1:])) < minMasked {
 		return strings.Repeat("*", len(r))
 	}
 	return string(r[:maskedEnds]) + strings.Repeat("*", len(r)-2*maskedEnds) + string(r[len(r)-maskedEnds:])

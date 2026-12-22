@@ -2,6 +2,7 @@ package llm
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -65,23 +66,57 @@ func (d Deployment) secrets() []string {
 		}
 	}
 	for _, base := range []string{d.APIBase, d.AWS.RuntimeEndpoint} {
-		u, err := url.Parse(base)
-		if err != nil {
-			continue
-		}
-		if password, ok := u.User.Password(); ok {
-			out = append(out, password, url.PathEscape(password), url.QueryEscape(password))
-		}
-		out = append(out, u.User.Username())
-		for _, values := range u.Query() {
-			for _, v := range values {
-				out = append(out, v, url.QueryEscape(v))
-			}
-		}
+		out = append(out, urlSecrets(base)...)
 	}
 	// the longest first: one may hold another
 	slices.SortFunc(out, func(a, b string) int { return len(b) - len(a) })
 	return out
+}
+
+// maxUserName is the length of the longest user name taken for one: a longer one is a token.
+const maxUserName = 20
+
+// urlSecrets are the credentials in base, as they are and as they may be written: its password, the
+// values of the query parameters named for a secret (IsSecretQuery), and its user name when that may be
+// a token: with no password to speak of beside it, or too long for a name. All of a base that is no URL
+// may be one.
+func urlSecrets(base string) []string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return []string{base, strings.TrimRight(base, "/")}
+	}
+	var out []string
+	add := func(s string) { out = append(out, s, url.PathEscape(s), url.QueryEscape(s)) }
+	user := u.User.Username()
+	password, _ := u.User.Password()
+	add(password)
+	if len(password) < minSecret || len(user) > maxUserName {
+		add(user)
+	}
+	// url.Values has no part of a query it cannot read
+	for part := range strings.FieldsFuncSeq(u.RawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, raw, _ := strings.Cut(part, "=")
+		if !IsSecretQuery(name) {
+			continue
+		}
+		out = append(out, raw)
+		if v, err := url.QueryUnescape(raw); err == nil {
+			add(v)
+		}
+	}
+	return out
+}
+
+// secretQuery matches the names of query parameters that carry a credential.
+var secretQuery = regexp.MustCompile(`(?i)key|token|secret|pass|pwd|signature|sig|credential|auth|code|jwt|session`)
+
+// IsSecretQuery is whether the query parameter of this name, as it is written in a URL, may carry a
+// credential.
+func IsSecretQuery(name string) bool {
+	if s, err := url.QueryUnescape(name); err == nil {
+		name = s
+	}
+	return secretQuery.MatchString(name)
 }
 
 func isCredentialHeader(name string) bool {

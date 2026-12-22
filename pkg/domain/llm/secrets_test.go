@@ -34,3 +34,23 @@ func TestRedact(t *testing.T) {
 		t.Errorf("%s\nwant %s", got, want)
 	}
 }
+
+// Of an endpoint's URL only what may be a secret is redacted, and in doubt all of it.
+func TestRedactURL(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ base, text, want string }{
+		{"https://host/v1?deployment=production&region=europe-west", "no production model in europe-west", "no production model in europe-west"},
+		{"https://host/v1?subscription-key=0123456789", "key 0123456789", "key REDACTED"},
+		{"https://host/v1?to%6ben=abcdefgh", "abcdefgh", "REDACTED"},
+		{"https://host/v1?sig=a%2bb%2fcdefg", "a%2bb%2fcdefg, a%2Bb%2Fcdefg, a+b/cdefg", "REDACTED, REDACTED, REDACTED"},
+		{"https://production:longpassword@host/v1", "production: longpassword", "production: REDACTED"},
+		{"https://user-token@host/v1", "user-token", "REDACTED"},
+		{"https://user-token:x@host/v1", "user-token", "REDACTED"},
+		{"https://a-token-with-a-long-text:x-oauth-basic@host/v1", "a-token-with-a-long-text", "REDACTED"},
+		{"https://user:pass%word@host/v1/", `parse "https://user:pass%word@host/v1/chat": invalid`, `parse "REDACTEDchat": invalid`},
+	} {
+		if got := (llm.Deployment{APIBase: tt.base}).Redact(tt.text); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.base, got, tt.want)
+		}
+	}
+}
