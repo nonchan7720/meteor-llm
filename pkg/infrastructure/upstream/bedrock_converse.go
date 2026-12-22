@@ -20,7 +20,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -68,8 +67,8 @@ func escapeModelID(id string) string {
 
 // sendConverse sends a Converse request (llm.BedrockConversePath) to the model's converse, or
 // converse-stream whose events are written back as server-sent events named by their type. The
-// body goes as it is, but its model (the URL names it) and stream.
-func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+// body goes as it is, but its model (the URL names it) and stream; the URL is left in sent.
+func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest, sent *llm.Sent) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
 	var body map[string]any
 	dec := json.NewDecoder(bytes.NewReader(req.Body))
@@ -94,17 +93,16 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	// api_base, else the region's
 	base := cmpOr(d.AWS.RuntimeEndpoint, os.Getenv("AWS_BEDROCK_RUNTIME_ENDPOINT"), d.APIBase)
 	if base == "" {
-		ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(conn.cfg.Region)})
-		if err != nil {
-			return nil, fmt.Errorf("bedrock: endpoint of %s: %w", conn.cfg.Region, err)
+		if base, err = runtimeEndpoint(ctx, conn.cfg.Region); err != nil {
+			return nil, err
 		}
-		base = ep.URI.String()
 	}
 	op := "converse"
 	if stream {
 		op = "converse-stream"
 	}
 	u := converseBase(base) + "/model/" + escapeModelID(modelID) + "/" + op
+	sent.URL = u
 
 	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
 	// transport (sock_read) does.

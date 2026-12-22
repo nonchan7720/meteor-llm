@@ -130,6 +130,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if refused >= hook.RefusedBeforeParams {
 		in.APIBase = ""
 	}
+	in.APIBase = redactedURL(in.APIBase)
 	logged := req.Body
 	if in.Sent != nil {
 		logged = in.Sent
@@ -363,6 +364,18 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": output, "video_tokens": nil,
 		},
 	}
+}
+
+// urlUserinfo is the credentials of a URL, up to its host, and urlSecret a query parameter that carries one.
+var (
+	urlUserinfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#]*@`)
+	urlSecret   = regexp.MustCompile(`(?i)([?&][^=&#]*(?:key|token|secret|password|signature|sig|credential|auth|code)[^=&#]*=)[^&#]*`)
+)
+
+// redactedURL is u without the credentials it carries: an api_base may hold some, and the logs never do.
+// LiteLLM masks a key= parameter alone, but for its last four characters (mask_api_base_credentials).
+func redactedURL(u string) string {
+	return urlSecret.ReplaceAllString(urlUserinfo.ReplaceAllString(u, "${1}REDACTED@"), "${1}REDACTED")
 }
 
 func seconds(t time.Time) float64 {

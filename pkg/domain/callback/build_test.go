@@ -559,3 +559,19 @@ func TestNewPayloadSent(t *testing.T) {
 		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
 	}
 }
+
+// The credentials a deployment's URL carries never reach the log.
+func TestNewPayloadRedactsAPIBase(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke": "https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke",
+		"https://user:pw@host/model/m/invoke":                              "https://REDACTED@host/model/m/invoke",
+		"https://host/v1?api-version=preview&api_key=s3cr3t#f":             "https://host/v1?api-version=preview&api_key=REDACTED#f",
+		"https://host/v1?X-Amz-Signature=abc&token=t":                      "https://host/v1?X-Amz-Signature=REDACTED&token=REDACTED",
+		"https://host/a@b": "https://host/a@b",
+	} {
+		if got := callback.NewPayload(callback.PayloadInput{APIBase: in}).APIBase; got != want {
+			t.Errorf("api_base %q, want %q", got, want)
+		}
+	}
+}

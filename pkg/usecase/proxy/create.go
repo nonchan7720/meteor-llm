@@ -751,6 +751,8 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	if err == nil {
 		return resp, nil
 	}
+	// LiteLLM's log names the URL before the provider answers (pre_call)
+	c.endpoint = req.Sent.URL
 	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
 		if hook.ProxyClass(he.Class) {
 			// the proxy's own check, which LiteLLM makes before it routes: no deployment takes it

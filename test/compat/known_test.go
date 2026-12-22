@@ -265,12 +265,6 @@ var known = []knownDiff{
 		paths:  []string{"$.log[*].cache_hit"},
 	},
 	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-"},
-	},
-	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",
 		paths:  []string{"$.log[*].error_information.traceback"},
 	},
