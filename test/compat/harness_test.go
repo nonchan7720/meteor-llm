@@ -784,13 +784,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       id: router-count-none
-  - model_name: router-count-mapped
+  - model_name: router-count-refused
     litellm_params:
-      model: openai/gpt-4o
+      model: openai/gpt-count-refused
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      rpm: 0
     model_info:
-      id: router-count-mapped
+      id: router-count-refused
   - model_name: router-count-tpm
     litellm_params:
       model: openai/gpt-count-tpm

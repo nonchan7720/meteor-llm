@@ -295,7 +295,10 @@ func TestRouterWideUsage(t *testing.T) {
 	}
 	tokens := dep("tokens", "t")
 	tokens.Routing.TokenLimits = true
-	deps := []llm.Deployment{counted(dep("g", "a")), counted(dep("other", "b")), dep("free", "f"), tokens}
+	full, none, refused := dep("full", "x"), dep("none", "y"), dep("refused", "z")
+	full.Routing.MaxParallelRequests = new(1)
+	none.Routing.TPM, refused.Routing.RPM = new(0.0), new(0.0)
+	deps := []llm.Deployment{counted(dep("g", "a")), counted(dep("other", "b")), dep("free", "f"), tokens, full, none, refused}
 	const (
 		opened   = "+0 ttl 1m0s"
 		request  = "+1 ttl 1m0s"
@@ -319,6 +322,8 @@ func TestRouterWideUsage(t *testing.T) {
 		attempts []error
 		opens    []bool
 		fallback bool
+		strategy string
+		chat     bool
 		left     bool
 		end      router.Outcome
 		want     []string
@@ -332,11 +337,21 @@ func TestRouterWideUsage(t *testing.T) {
 		{name: "client left", group: "g", opens: []bool{true}, left: true, end: router.Outcome{}, want: []string{aTPM + opened, aRPM + request}},
 		{name: "failure", group: "g", attempts: []error{fail(500)}, want: []string{aRPM + failed}},
 		{name: "refused before it was sent", group: "g", attempts: []error{router.Unsent(fail(400))}},
+		{name: "stream cut after one refused before it was sent", group: "g", attempts: []error{router.Unsent(fail(400)), nil}, opens: []bool{false, true}, fallback: true, end: cut,
+			want: []string{bTPM + opened, bRPM + request}},
 		{name: "stream that failed, then a fallback", group: "g", attempts: []error{fail(500), nil}, opens: []bool{true, true}, fallback: true, end: answered,
 			want: []string{aTPM + opened, aRPM + request, aRPM + failed, bTPM + opened, bRPM + request, bTPM + "+17 ttl 1m0s", bRPM + opened}},
 		// LiteLLM logs one failure a call, and records no stream's after it
 		{name: "stream cut after a failure", group: "g", attempts: []error{fail(500), nil}, opens: []bool{false, true}, fallback: true, end: cut,
 			want: []string{aRPM + failed, bTPM + opened, bRPM + request}},
+		{name: "stream cut after a full deployment", group: "full", attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
+			want: []string{bTPM + opened, bRPM + request, bRPM + failed}},
+		{name: "stream cut after no deployment", group: "none", strategy: router.UsageBasedV2, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
+			want: []string{bTPM + opened, bRPM + request}},
+		{name: "stream cut after a deployment its rpm refused", group: "refused", strategy: router.UsageBasedV2, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
+			want: []string{bTPM + opened, bRPM + request, bRPM + failed}},
+		{name: "chat stream cut after a deployment its rpm refused", group: "refused", strategy: router.UsageBasedV2, chat: true, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
+			want: []string{bTPM + opened, bRPM + request}},
 		{name: "no limits", group: "free", end: answered},
 		{name: "no limits, failure", group: "free", attempts: []error{fail(500)}, want: []string{"f:openai/f:rpm" + minute + " " + failed}},
 		{name: "limits of input tokens", group: "tokens", end: answered, want: []string{"t:openai/t:tpm" + minute + " +17 ttl 1m0s", "t:openai/t:rpm" + minute + " " + request}},
@@ -350,10 +365,12 @@ func TestRouterWideUsage(t *testing.T) {
 			}
 			ctx, leave := context.WithCancel(t.Context())
 			defer leave()
-			call := router.Call{Group: tc.group, NumRetries: new(0)}
+			call := router.Call{Group: tc.group, NumRetries: new(0), Strategy: tc.strategy, Chat: tc.chat, InputTokens: func() int { return 1 }}
 			if tc.fallback {
 				call.Fallbacks = new(list(t, `["other"]`))
 			}
+			// the only slot of the group full
+			_, _ = r.Run(ctx, router.Call{Group: "full"}, func(context.Context, llm.Deployment, map[string]any) error { return nil })
 			n := 0
 			res, err := r.Run(ctx, call, func(ctx context.Context, _ llm.Deployment, _ map[string]any) error {
 				at, _ := router.AttemptingOf(ctx)

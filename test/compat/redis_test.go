@@ -406,6 +406,10 @@ func usageCases() []usageCase {
 		return reply{Status: http.StatusOK, ContentType: converseStreamType, Body: brokenStream(converseStream, n, "event: stall\ndata: {}")}
 	}
 	cut := func(events string, n int, tail string) reply { return streamReply(cutStream(events, n, tail)) }
+	// nova is the first n events of a Converse stream
+	nova := func(events string, n int) reply {
+		return reply{Status: http.StatusOK, ContentType: converseStreamType, Body: strings.Join(strings.Split(events, "\n\n")[:n], "\n\n") + "\n\n"}
+	}
 	slow := func(r reply) reply { r.Delay = 600 * ms; return r }
 	e500 := errorReply(http.StatusInternalServerError, openAIError500, nil)
 	late, early := cut(openAIStream, 6, openAIStreamError), cut(openAIStream, 2, openAIStreamError)
@@ -468,10 +472,20 @@ func usageCases() []usageCase {
 		one("cut/responses-ended-early", responses("router-count", stream), cut(openAIStream, 6, ": end")),
 		one("cut/chat", chat("router-count", stream), cut(openAIChatStream, 2, "compat:drop")),
 		one("cut/chat-ended-early", chat("router-count", stream), cut(openAIChatStream, 2, ": end")),
+		one("cut/chat-after-its-finish", chat("router-count", stream), cut(openAIChatStream, 4, "compat:drop")),
+		one("cut/chat-nova-ended-early", chat("router-count-nova", stream), nova(converseStream, 2)),
+		one("cut/chat-nova-started-only", chat("router-count-nova", stream), nova(converseStream, 1)),
+		one("cut/chat-nova-no-usage", chat("router-count-nova", stream), nova(converseStream, 5)),
 		one("cut/chat-nothing-came", chat("router-count", stream), cut(openAIChatStream, 0, "compat:drop")),
 		one("cut/messages-dropped", messages("router-count-claude", stream), cut(anthropicStream, 4, "compat:drop")),
 		one("cut/messages-dropped-at-once", messages("router-count-claude", stream), cut(anthropicStream, 0, "compat:drop")),
 		one("cut/messages-nova", messages("router-count-nova", stream), reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}),
+		one("cut/messages-nova-ended-early", messages("router-count-nova", stream), nova(converseStream, 2)),
+		one("cut/messages-nova-no-usage", messages("router-count-nova", stream), nova(converseStream, 5)),
+		one("cut/responses-nova-no-usage", responses("router-count-nova", stream), nova(converseStream, 5)),
+		one("cut/responses-to-claude-after-its-finish", responses("router-count-claude", stream), cut(anthropicStream, 7, "compat:drop")),
+		one("cut/messages-azure-after-its-finish", messages("router-count-azure", stream), cut(azureChatStream, 5, "compat:drop")),
+		one("cut/messages-azure-ended-early", messages("router-count-azure", stream), cut(azureChatStream, 3, ": end")),
 		one("cut/messages-azure", messages("router-count-azure", stream), cut(azureChatStream, 3, "compat:drop")),
 		// the router does not see these fail
 		one("cut/messages-error-event", messages("router-count-claude", stream), cut(anthropicStream, 4, anthropicStreamOverloaded)),
@@ -481,6 +495,7 @@ func usageCases() []usageCase {
 		one("cut/retried", responses("router-count", stream+retry), early, streamReply(openAIStream)),
 		one("cut/messages-retried", messages("router-count-claude", stream+retry), overloaded, streamReply(anthropicStream)),
 		one("cut/after-a-failure", responses("router-count", stream+retry), e500, late),
+		one("cut/after-one-not-sent", chat("router-count-nova", `,"logit_bias":{"1":1}`+stream+fallback), cut(openAIChatStream, 2, "compat:drop")),
 		one("cut/after-a-stream-cut", responses("router-count", stream+fallback), early, late),
 		{
 			name:    "cut/after-a-full-deployment",
@@ -492,6 +507,9 @@ func usageCases() []usageCase {
 			reqs:    []timedRequest{{req: responses("router-usage-rpm", byUsage)}, {at: 200 * ms, req: responses("router-usage-rpm", byUsage)}, {at: 400 * ms, req: responses("router-usage-rpm", byUsage+stream+fallback)}},
 			replies: []reply{jsonReply(openAIText), jsonReply(openAIText), late},
 		},
+		// LiteLLM logs what a deployment's rpm refuses once it was picked only for a chat call
+		one("cut/after-an-rpm-refusal", responses("router-count-refused", byUsage+stream+fallback), late),
+		one("cut/chat-after-an-rpm-refusal", chat("router-count-refused", byUsage+stream+fallback), cut(openAIChatStream, 2, "compat:drop")),
 		// a stream whose client leaves counts no tokens; a plain call counts when its answer comes
 		left("left/responses", responses("router-count", stream), paused(openAIStream, 6)),
 		left("left/chat", chat("router-count", stream), paused(openAIChatStream, 2)),

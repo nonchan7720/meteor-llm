@@ -379,7 +379,9 @@ func (c *call) countedTokens(resp map[string]any) int {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	call := router.Call{Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream}
+	call := router.Call{
+		Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream, Chat: c.in.CallType == hook.CallTypeCompletion,
+	}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body, c.in.Body) }
 	}

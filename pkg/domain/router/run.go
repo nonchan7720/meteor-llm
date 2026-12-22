@@ -37,6 +37,9 @@ type Call struct {
 	// Stream is a streamed call: latency-based routing ranks deployments by their time to first
 	// token for it.
 	Stream bool
+	// Chat is a Chat Completions call: LiteLLM logs one a deployment's rpm refused once it was picked
+	// as the call's failure, and no other.
+	Chat bool
 	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
 	// hold against the deployments' tpm; nil for 0. It is called once at most.
 	InputTokens func() int
@@ -477,6 +480,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	if strategy == UsageBasedV2 {
 		// within the deployment's slot, as LiteLLM's pre-call check runs
 		if err := r.usage.admit(ctx, d, r.now(), r.settings.StrategyArgs); err != nil {
+			w.failureLogged = w.failureLogged || w.call.Chat
 			r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
 			return Result{}, d, err
 		}
@@ -488,7 +492,11 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
-		if !f.unsent && !f.final {
+		switch {
+		case f.unsent:
+			// not counted, though LiteLLM logs it as the call's failure
+			w.failureLogged = true
+		case !f.final:
 			counts.fail(ctx)
 		}
 		if !f.unsent && !f.final && !w.failed {
