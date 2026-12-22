@@ -255,6 +255,15 @@ func TestSystemOneLocalJev(t *testing.T) {
 	if p.CustomLLMProvider != "localjev" || p.Model != "localjev/gpt-mini" || p.PromptTokens != 700 || math.Abs(p.ResponseCost-want) > 1e-12 {
 		t.Errorf("logged %s %s tokens %d cost %v, want %v", p.CustomLLMProvider, p.Model, p.PromptTokens, p.ResponseCost, want)
 	}
+	if b := p.CostBreakdown; b == nil || math.Abs(b.TotalCost-want) > 1e-12 {
+		t.Errorf("logged the breakdown %+v, want a total of %v", b, want)
+	}
+	if u, _ := json.Marshal(p.Metadata.UsageObject); !strings.Contains(string(u), `"prompt_tokens":700`) || !strings.Contains(string(u), `"completion_tokens":30`) {
+		t.Errorf("logged the usage %s", u)
+	}
+	if u, _ := json.Marshal(p); true {
+		t.Logf("ZZ %s", u)
+	}
 }
 
 // A chat call's error is the LocalJev call's, as its deployment answered it; an answer that stays
