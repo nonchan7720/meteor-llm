@@ -1,6 +1,9 @@
 package apiformat
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The Anthropic Messages API (POST /v1/messages).
 
@@ -116,22 +119,35 @@ func anthropicResponseSlots(resp map[string]any) []Slot {
 		case "text":
 			slots = append(slots, nonEmpty(block, "text")...)
 		case "mcp_tool_result":
-			slots = append(slots, nonEmpty(block, "content")...)
-			for _, p := range asList(block["content"]) {
-				if part, _ := asMap(p); part["type"] == "text" {
-					slots = append(slots, nonEmpty(part, "text")...)
-				}
-			}
+			slots = append(slots, mcpResultSlots([]any{b})...)
 		}
 	}
 	return slots
 }
 
-// anthropicStreamSlots: what a stream's web searches found, then what they asked for. LiteLLM reads
-// neither from an MCP tool's result.
+// anthropicStreamSlots: what a stream's web searches found, then what they asked for, and the results of the MCP
+// tools the provider ran, which LiteLLM reads of a whole answer alone.
 func anthropicStreamSlots(resp map[string]any) []Slot {
 	blocks := asList(resp["content"])
-	return append(webSearchSlots(blocks, true, false), webSearchSlots(blocks, false, true)...)
+	return slices.Concat(webSearchSlots(blocks, true, false), webSearchSlots(blocks, false, true), mcpResultSlots(blocks))
+}
+
+// mcpResultSlots are the non-empty texts of the MCP tool results among blocks.
+func mcpResultSlots(blocks []any) []Slot {
+	var slots []Slot
+	for _, b := range blocks {
+		block, _ := asMap(b)
+		if block["type"] != "mcp_tool_result" {
+			continue
+		}
+		slots = append(slots, nonEmpty(block, "content")...)
+		for _, p := range asList(block["content"]) {
+			if part, _ := asMap(p); part["type"] == "text" {
+				slots = append(slots, nonEmpty(part, "text")...)
+			}
+		}
+	}
+	return slots
 }
 
 // webSearchSlots are the strings a client reads off the web searches the provider ran: the title and

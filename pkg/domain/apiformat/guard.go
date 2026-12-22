@@ -55,6 +55,7 @@ func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputT
 	if len(out.Texts) != len(slots) {
 		if event == guardrail.DuringCall {
 			// the call was sent as it is, whatever is masked
+			req.SentUnmasked = true
 			return nil
 		}
 		// the texts cannot be put back where they came from; letting the original through could leak
@@ -69,6 +70,8 @@ func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputT
 	}
 	for i, s := range slots {
 		if out.Texts[i] != s.Text {
+			req.AnswerMasked = req.AnswerMasked || inputType == guardrail.InputResponse
+			req.SentUnmasked = req.SentUnmasked || event == guardrail.DuringCall
 			s.Set(out.Texts[i])
 		}
 	}

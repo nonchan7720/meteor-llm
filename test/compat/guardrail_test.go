@@ -26,6 +26,7 @@ var guardrails = []guardrail{
 	{Name: "guard-during", Mode: "during_call"},
 	{Name: "guard-post", Mode: "post_call"},
 	{Name: "guard-mask", Mode: "post_call", Params: []string{"mask_response_content: true"}},
+	{Name: "guard-log", Mode: "logging_only"},
 	{Name: "guard-soft-pre", Mode: "pre_call", Params: []string{"disable_exception_on_block: true"}},
 	{Name: "guard-soft-post", Mode: "post_call", Params: []string{"disable_exception_on_block: true"}},
 }
