@@ -101,6 +101,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	var logged string
 	if dec.Decode(&body) == nil && body != nil {
 		c.response = body
+		c.giveItems(ctx, body)
 		if id, _ := body["id"].(string); id != "" && in.CallType != hook.CallTypeListInputItems {
 			body["id"], logged = c.advertise(c.responseID(id))
 			if in.CallType == hook.CallTypeDeleteResponses && body["id"] == logged {
@@ -126,6 +127,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) {
 	c.req.Stream = true
 	c.writeHeader(ctx, w, resp.Header, nil, resp.StatusCode)
+	defer c.recordItems(ctx)
 	ids, assembler := &streamIDs{c: c}, apiformat.NewStreamAssembler(hook.CallTypeResponses)
 	reader := sse.NewReader(resp.Body)
 	for {
@@ -141,6 +143,7 @@ func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			c.completionStart = time.Now()
 		}
 		raw, data := ids.rewrite(ev)
+		c.giveEvent(ctx, data)
 		assembler.Add(data)
 		if _, err := w.Write(raw); err != nil {
 			c.log(ctx, &clientGone{err})

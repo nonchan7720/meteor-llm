@@ -83,3 +83,24 @@ LiteLLM との違い:
 - 文字列の `"false"` を、LiteLLM は有効と読みます。meteor-llm は無効と読みます。
 - `user_id`・`team_id` に `;`・`user_id:`・`team_id:` のどれかが入っていると（例: `red;west`）、LiteLLM は途中で切って読むので、本人が使えず、別の人（`red`）が使えることがあります。meteor-llm は本人だけに許します。このような `user_id`・`team_id` と、`key:` で始まる `user_id` のキーが作ったレスポンスの ID は、署名の鍵から作った meteor-llm だけの鍵で暗号化するので、LiteLLM では使えません。
 - `extra_body` の中の `previous_response_id` と、リクエストの `fallbacks` などが上書きする `previous_response_id`・`prompt_cache_options` を、LiteLLM は確かめずにプロバイダへ送ります。meteor-llm は本文の `previous_response_id` と同じように確かめます。`extra_body` の中の `conversation` は持ち主が分からないので、暗号化していない ID と同じ扱いです。`extra_body` の中の `extra_body` は送りません。
+
+### 前の応答の発言などを ID で指定する
+
+Responses API の `input` には、保存されたレスポンスの発言・推論・生成した画像などを、中身を書かずに ID だけで指定できます。meteor-llm は、その ID を返した相手だけに許します。持ち主の決め方と比べ方は上の表と同じで、master key はすべて使えます。
+
+確かめるのは次の項目です（`extra_body` と、リクエストの `fallbacks` などが上書きする `input` の中も確かめます）。
+
+- `type` が `item_reference` のもの。`type` がないか `null` で、`id` だけのもの。
+- 中身がなく `id` だけのもの。OpenAI は `{"type": "image_generation_call", "id": "ig_..."}` だけで元の画像を使います。
+- `encrypted_content` がない `reasoning`。要約（`summary`）だけでは、OpenAI が保存した推論を使います。
+
+中身を付けて送り返す発言・推論・ツール呼び出しは、これまでどおり確かめません。
+
+- 仮想キーの DB（`database_url`）の表 `response_items` に、返した項目の記録を残します。残すのは、署名の鍵から作った鍵による ID のハッシュ（HMAC-SHA256）、持ち主（`user_id` かキーのハッシュ、と `team_id`）、時刻だけです。ID も本文も残しません。
+- 記録するのは OpenAI・Azure の Responses API のデプロイメントの応答（ストリームも）、レスポンスの取得とキャンセル、キャッシュから返した応答です。応答ごとに 1 回、クライアントが応答を受け取り終わる前に書きます。`store: false` の応答は、送り返すと上の「確かめる項目」になるものだけを記録します。
+- `GET /v1/responses/{id}/input_items` が返す項目は記録しません。クライアントが好きな ID を付けて送った項目も含まれるので、記録すると他人の ID を自分のものにできてしまいます。
+- 記録がない ID は 403 です。`allow_unmanaged_response_ids: true` で許せますが、他人の記録がある ID は許しません。`disable_responses_id_security: true` では、記録も確認もしません。
+- 記録は 30 日で使えなくなり、1 時間ごとに消します。この機能がなかった版の meteor-llm や LiteLLM が返した項目、30 日より前の項目は、中身を付けて送ってください。
+- 記録に失敗しても応答は返し、エラーをログに残します。その項目はあとで 403 になります。持ち主を調べられないとき（DB の停止など）は 503 を返し、プロバイダには送りません。
+- ほかの API のデプロイメント（Anthropic など）は項目を保存しないので、確かめません。
+- LiteLLM は、これらの ID を確かめずにプロバイダへ送ります。
