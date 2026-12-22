@@ -135,3 +135,27 @@ func orEmpty(s string) string {
 	}
 	return s
 }
+
+// What the proxy itself remembers is shared through the coordination Redis, never the router's own;
+// LiteLLM does not ask whether one the variables name answers when the responses are cached elsewhere.
+func TestCoordinationRedis(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, config string
+		env          map[string]string
+		want         *config.Redis
+	}{
+		{"the router's own", "router_settings: {redis_host: r, redis_port: 1}\n", nil, nil},
+		{"the router's own and the variables", "router_settings: {redis_host: r, redis_port: 1}\n", map[string]string{"REDIS_HOST": "e"},
+			&config.Redis{Options: redisstore.Options{Addr: "e:6379"}, Inferred: true}},
+		{"the router's own and the cache", "router_settings: {redis_url: 'redis://r:1'}\nlitellm_settings: {cache: true, cache_params: {type: redis, host: c, port: 2}}\n", nil,
+			&config.Redis{Options: redisstore.Options{Addr: "c:2"}}},
+		{"a local cache", "litellm_settings: {cache: true, cache_params: {type: local}}\n", map[string]string{"REDIS_HOST": "e"},
+			&config.Redis{Options: redisstore.Options{Addr: "e:6379"}, Inferred: true, Unchecked: true}},
+	} {
+		got, err := load(t, "model_list: []\n"+tc.config).CoordinationRedis(env(tc.env))
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %+v, %v; want %+v", tc.name, got, err, tc.want)
+		}
+	}
+}

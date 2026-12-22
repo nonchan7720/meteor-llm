@@ -24,6 +24,18 @@ func errorBody(errorType, message, code string) string {
 	return body + "}}"
 }
 
+// notOwned refuses a thread the caller may not continue: another's, or one nobody is known to own (404).
+func notOwned() error {
+	return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "HTTPException", Refused: hook.RefusedByHook, Detail: errorBody("not_found_error",
+		"message thread not found for this key. Send the full conversation to start a new thread", notFoundCode)}
+}
+
+// notComparable refuses a comparison with a message another caller owns (403).
+func notComparable() error {
+	return &hook.HTTPError{StatusCode: http.StatusForbidden, Class: "HTTPException", Refused: hook.RefusedByHook, Detail: errorBody("permission_error",
+		"diagnostics.previous_message_id names a message another key created. Send previous_message_id null to start a new comparison", "")}
+}
+
 // Refuse refuses thread, the thread of a Messages request, on a provider that keeps none (provider as
 // LiteLLM names it), nil without one. A thread to continue cannot be served there (404); a new one is
 // served without the thread only with drop, so Refuse is nil then. LiteLLM's Messages handler refuses
