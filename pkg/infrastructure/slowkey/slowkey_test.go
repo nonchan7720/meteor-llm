@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/crypto/scrypt"
 
-	"github.com/nonchan7720/meteor-llm/pkg/shared/slowkey"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
 )
 
 func derived(t *testing.T, secret, purpose, info string) []byte {
@@ -43,5 +43,12 @@ func TestKey(t *testing.T) {
 		if bytes.Equal(key, other) {
 			t.Error("another secret, purpose or use has the same key")
 		}
+	}
+}
+
+func TestKeyNeedsASecret(t *testing.T) {
+	t.Parallel()
+	if _, err := slowkey.New("", "purpose"); err == nil {
+		t.Error("a key of no secret")
 	}
 }

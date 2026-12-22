@@ -17,6 +17,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/applyguardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
@@ -95,7 +96,11 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		if warning != "" {
 			logger.Warn(warning)
 		}
-		sealer, err := blockedtext.NewSealer(secret)
+		slow, err := slowkey.New(secret, blockedtext.Purpose)
+		if err != nil {
+			return nil, errors.Join(err, a.close(ctx))
+		}
+		sealer, err := blockedtext.NewSealer(slow)
 		if err != nil {
 			return nil, errors.Join(err, a.close(ctx))
 		}
