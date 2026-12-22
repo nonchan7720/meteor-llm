@@ -5,6 +5,7 @@ package compat_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,14 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/chat/completions", chat, 1),
 			cachedAs(keyAlice, "/v1/messages", messages, 1, jsonReply(anthropicText)),
 			cachedAs(keyAlice, "/v1/messages", messages, 1),
+			// a model with no price known: the hit costs nothing all the same
+			cachedAs(keyAlice, "/v1/messages", strings.Replace(messages, "claude-sonnet", "claude-native", 1), 1, jsonReply(anthropicText)),
+			cachedAs(keyAlice, "/v1/messages", strings.Replace(messages, "claude-sonnet", "claude-native", 1), 1),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache hit","cache":{"use-cache":true}}`, 1, jsonReply(anthropicText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache hit","cache":{"use-cache":true}}`, 1),
+			// the reasoning of a bridged answer changes the types LiteLLM reads the stored one back into
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache reasoning","cache":{"use-cache":true}}`, 1, jsonReply(anthropicThinkingText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-native","input":"cache reasoning","cache":{"use-cache":true}}`, 1),
 		}},
 		{name: "messages-azure", steps: []keyStep{
 			alice,
