@@ -127,6 +127,12 @@ func TestLiteLLMParams(t *testing.T) {
 			`"max_output_tokens":10,"extra_body":{"max_tokens":9}`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/extra-body-no-object", "claude-native", `"extra_body":"x"`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText)),
+		// a system is passed on, and logged before the messages; not on OpenAI
+		responses("responses-to-anthropic/system", "claude-native", `"instructions":"i","system":"Be brief"`, jsonReply(anthropicText)),
+		responses("responses-converse/system", "nova-bedrock", `"system":[{"type":"text","text":"Be brief"}]`, jsonReply(converseText)),
+		responses("responses/system", "gpt-native", `"system":"Be brief"`, jsonReply(openAIText)),
+		chat("chat/openai-system", "gpt-mini-chat", `"system":"Be brief"`, jsonReply(openAIChatText)),
+		messages("messages/system-empty", "claude-native", `"system":""`, jsonReply(anthropicText)),
 		// a Responses field the bridge cannot translate is refused, unless the call drops it
 		responses("responses-to-anthropic/untranslatable", "claude-native", `"max_tool_calls":3`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/untranslatable-dropped", "claude-native", `"max_tool_calls":3,"drop_params":true`,

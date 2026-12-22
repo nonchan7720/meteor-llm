@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
@@ -229,4 +230,63 @@ func translatedReply(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstrea
 		return reply(200, "text/event-stream", stream)(ctx, req)
 	}
 	return reply(200, "application/json", body)(ctx, req)
+}
+
+// A Messages call to a deployment with messages_api: responses asks for the encrypted reasoning, as one to
+// OpenAI; one to a model of the responses/ route, which LiteLLM reaches through a chat call, does not.
+func TestAzureResponsesEncryptedReasoning(t *testing.T) {
+	t.Parallel()
+	for _, d := range []llm.Deployment{
+		{UpstreamModel: "gpt-4o", Azure: llm.Azure{MessagesAPI: llm.AzureMessagesResponses}},
+		{UpstreamModel: "responses/gpt-4o"},
+	} {
+		d.ModelName, d.ID, d.Provider = "azure", "azure", llm.ProviderAzure
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{d}))
+		if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"azure","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`); err != nil {
+			t.Fatal(err)
+		}
+		_, sent := e.gw.last(t)
+		if asked := sent["include"] != nil; asked != (d.Azure.MessagesAPI != "") {
+			t.Errorf("%s: include %v", d.UpstreamModel, sent["include"])
+		}
+	}
+}
+
+// The log has the system a Responses or Chat Completions request passes on as the guardrails made it, those
+// that run during the call too, and none where the provider gets none.
+func TestLogsAPassedOnSystem(t *testing.T) {
+	t.Parallel()
+	const system = `[{"content":"SECRET","role":"system"},{"content":"HI","role":"user"}]`
+	for _, tt := range []struct {
+		call        hook.CallType
+		model, want string
+	}{
+		{hook.CallTypeResponses, "claude", system},
+		{hook.CallTypeResponses, "nova", system},
+		{hook.CallTypeResponses, "gpt", `[{"content":"HI","role":"user"}]`},
+		{hook.CallTypeCompletion, "nova", system},
+		{hook.CallTypeCompletion, "gpt", `[{"content":"HI","role":"user"}]`},
+	} {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall} {
+			g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{mode}, DefaultOn: true}, apply: upper}
+			e := newEnvOf(t, translatedDeployments, g)
+			e.gw.reply = reply(500, "application/json", `{}`)
+			input := `"input":"hi"`
+			if tt.call == hook.CallTypeCompletion {
+				input = `"messages":[{"role":"user","content":"hi"}]`
+			}
+			if _, err := e.create(t, tt.call, `{"model":"`+tt.model+`","system":"secret","num_retries":0,`+input+`}`); err == nil {
+				t.Fatal("no error")
+			}
+			e.flush(t)
+			for _, l := range e.rec.failures {
+				if got, _ := json.Marshal(l.Payload.Messages); string(got) != tt.want {
+					t.Errorf("%s %s %s: %s, want %s", tt.call, tt.model, mode, got, tt.want)
+				}
+				if all, _ := json.Marshal(l.Payload); strings.Contains(string(all), "secret") {
+					t.Errorf("%s %s %s: logged %s", tt.call, tt.model, mode, all)
+				}
+			}
+		}
+	}
 }

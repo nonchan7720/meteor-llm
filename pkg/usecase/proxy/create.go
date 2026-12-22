@@ -735,8 +735,9 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			return nil, err
 		}
 		body = mapped
-		if !native && c.deployment.Provider == llm.ProviderAzure {
-			// LiteLLM reaches it through a chat call, which asks for no encrypted reasoning
+		if !native && c.deployment.Provider == llm.ProviderAzure && strings.HasPrefix(c.deployment.UpstreamModel, "responses/") {
+			// LiteLLM reaches it through a chat call, which asks for no encrypted reasoning; a deployment with
+			// messages_api: responses is sent what LiteLLM sends OpenAI
 			delete(body, "include")
 		}
 		c.logsParams(body)

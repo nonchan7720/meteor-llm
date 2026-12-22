@@ -29,11 +29,15 @@ func ToAnthropicRequest(body map[string]any, model string, opts translate.Reques
 }
 
 // ToAnthropicCall is ToAnthropicRequest with the parameters of the Chat Completions call the translation
-// goes through: those of litellm.completion, which LiteLLM logs.
+// goes through: those of litellm.completion, which LiteLLM logs. A request refused once they were mapped has them
+// too.
 func ToAnthropicCall(body map[string]any, model string, opts translate.RequestOptions) (request, chat map[string]any, err error) {
 	built, err := buildRequest(body, model, opts)
 	if err != nil {
-		return nil, nil, err
+		if built != nil {
+			chat = built.chat
+		}
+		return nil, chat, err
 	}
 	return built.body, built.chat, nil
 }
@@ -51,6 +55,7 @@ type builtRequest struct {
 	responseContext
 }
 
+// buildRequest is the request of body; one refused once its parameters were mapped has them alone (chat).
 func buildRequest(body map[string]any, model string, opts translate.RequestOptions) (*builtRequest, error) {
 	req := jsonvalue.CloneObject(body)
 	call, err := mapRequest(req, model, opts)
@@ -59,12 +64,12 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	}
 	built, err := anthropicBody(model, developerAsSystem(call.messages), call.optional)
 	if err != nil {
-		return nil, err
+		return &builtRequest{chat: call.chat}, err
 	}
 	built.chat = call.chat
 	extra, err := admittedExtraBody(req["extra_body"], built.body, opts.DropParams)
 	if err != nil {
-		return nil, err
+		return built, err
 	}
 	maps.Copy(built.body, extra)
 	return built, nil
