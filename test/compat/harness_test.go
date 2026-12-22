@@ -844,6 +844,9 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
   - model_name: router-own-keyless
     litellm_params: {model: openai/gpt-own-keyless, api_base: "{{.Upstream}}/v1"}
     model_info: {id: router-own-keyless, cooldown_time: 0}
+  - model_name: router-own-claude-keyless
+    litellm_params: {model: anthropic/claude-own-keyless, api_base: "{{.Upstream}}"}
+    model_info: {id: router-own-claude-keyless, cooldown_time: 0}
   - model_name: router-own-health
     litellm_params:
       <<: *own
@@ -857,7 +860,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
   - model_name: router-own-pattern
     litellm_params:
       <<: *own
-      configurable_clientside_auth_params: [{api_base: "http://127[.]0[.]0[.]1:"}]
+      configurable_clientside_auth_params: [{api_base: "http://127[.]0[.]0[.]1:[0-9]+"}]
     model_info: {id: router-own-pattern, cooldown_time: 0}
   - model_name: router-own-hop
     litellm_params:

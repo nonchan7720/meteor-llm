@@ -40,7 +40,7 @@ model_list:
 - `tiers` は段階（`SIMPLE`・`MEDIUM`・`COMPLEX`・`REASONING`、`enable_non_reasoning_tier: true` なら `NON_REASONING` も）ごとの送り先のモデルグループです。値には次のどれも書けます。
   - モデルグループの名前
   - その一覧（呼び出しごとにランダムに 1 つ選びます）
-  - `{model_name: ..., litellm_params: {...}}` の一覧（その段階で呼び出しに上書きするパラメーター。`reasoning_effort` など）
+  - `{model_name: ..., litellm_params: {...}}` の一覧（その段階で呼び出しに上書きするパラメーター。`reasoning_effort` など。`api_key`・`api_base`・`extra_headers`・`timeout` などは[デプロイメントの設定を置き換え](router.md#呼び出しごとの接続先と認証情報)、ログでは伏せます）
 - `tier_definitions` と `fallback_tier` で、独自の段階を 2〜8 個定義することもできます。独自の段階の名前は `tier_definitions` に書きます。
 - `tier_labels` で、Jev に見せる組み込みの段階の名前を変えられます。組み込みの段階にだけ使えます。`tier_definitions` と空でない `tier_labels` を両方書くと、LiteLLM と同じく起動時に拒みます。
 - `complexity_router_default_model` は、判定できなかったときの送り先です。省略すると LiteLLM と同じ規則で決まります。

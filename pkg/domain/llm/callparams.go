@@ -291,8 +291,8 @@ func (d Deployment) withCredentials(ct hook.CallType) (Deployment, error) {
 		message := "Missing Anthropic API Key - A call is being made to anthropic but no key is set either in the environment " +
 			"variables or via params. Please set `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in your environment vars"
 		refused := hook.RefusedBeforeProvider
-		if ct == hook.CallTypeCompletion {
-			refused = hook.RefusedBeforeParams
+		if ct != hook.CallTypeAnthropicMessages {
+			refused = hook.RefusedLate
 			message += ", or configure workload identity federation via `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, " +
 				"`ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE` (or `ANTHROPIC_IDENTITY_TOKEN`)"
 		}
