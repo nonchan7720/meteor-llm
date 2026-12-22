@@ -343,7 +343,7 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		if !h.askedCost {
 			// LiteLLM prices the stream as its first chunk comes (see askCostBase)
 			h.askedCost = true
-			c.askCostBase(h.deployment, false)
+			c.askCostBase(ctx, h.deployment, false)
 		}
 		if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))

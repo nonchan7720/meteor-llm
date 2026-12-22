@@ -99,6 +99,11 @@ var lookupDeployments = llm.NewDeployments([]llm.Deployment{
 
 func newLookupEnv(t *testing.T, settings router.Settings) (*proxy.Proxy, *sequence) {
 	t.Helper()
+	return newLookupEnvOf(t, lookupDeployments, settings)
+}
+
+func newLookupEnvOf(t *testing.T, deployments *llm.Deployments, settings router.Settings) (*proxy.Proxy, *sequence) {
+	t.Helper()
 	seq := &sequence{failing: map[string]bool{}}
 	gw := &gateway{reply: func(_ context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 		seq.add("call " + req.Path)
@@ -113,12 +118,12 @@ func newLookupEnv(t *testing.T, settings router.Settings) (*proxy.Proxy, *sequen
 		}
 		return reply(200, "application/json", `{"id":"c1","object":"chat.completion","model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`)(context.Background(), req)
 	}}
-	r, err := router.New(lookupDeployments.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
+	r, err := router.New(deployments.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
-	svc := proxy.New(lookupDeployments, gw, nil, cbs, proxy.WithRouter(r),
+	svc := proxy.New(deployments, gw, nil, cbs, proxy.WithRouter(r),
 		proxy.WithModelInfoServers(seq, cost.ServerSettings{OllamaAPIBase: "http://ollama", LemonadeAPIBase: "http://lemonade/api/v1", CacheSize: cost.DefaultCacheSize}))
 	return svc, seq
 }
@@ -232,6 +237,56 @@ func TestCallLookupsHeld(t *testing.T) {
 	got := seq.take()
 	if n := len(slices.DeleteFunc(got, func(v string) bool { return v != "ask c-mi" })); n != 1 {
 		t.Errorf("asked for c-mi %d times", n)
+	}
+}
+
+// A call that waits for another's lookup gives up when its client goes away; the lookup goes on, and
+// the group is asked no more once it ended.
+func TestCallLookupsClientGone(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		deployments *llm.Deployments
+		body, model string
+	}{
+		"judged group": {lookupDeployments,
+			`{"model":"c-mi","messages":[]}`, "c-mi"},
+		"savings baseline": {autoRouterLookupDeployments(),
+			`{"model":"smart","messages":[{"role":"user","content":"hi"}]}`, "t-hard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, seq := newLookupEnvOf(t, tc.deployments, router.DefaultSettings())
+			seq.take()
+			release := make(chan struct{})
+			seq.held = map[string]chan struct{}{tc.model: release}
+			call := func(ctx context.Context) {
+				_ = svc.Create(ctx, proxy.CallInput{CallType: hook.CallTypeCompletion, Route: "/route", Body: []byte(tc.body), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"}}, httptest.NewRecorder())
+			}
+			var first, waiting sync.WaitGroup
+			first.Go(func() { call(context.Background()) })
+			for !slices.Contains(seq.peek(), "ask "+tc.model) {
+				time.Sleep(time.Millisecond)
+			}
+			ctx, leave := context.WithCancel(t.Context())
+			for range 5 {
+				waiting.Go(func() { call(ctx) })
+			}
+			leave()
+			gone := make(chan struct{})
+			go func() { waiting.Wait(); close(gone) }()
+			select {
+			case <-gone:
+			case <-time.After(10 * time.Second):
+				t.Error("calls whose clients went away wait for the lookup")
+			}
+			close(release)
+			first.Wait()
+			<-gone
+			call(context.Background())
+			if n := len(slices.DeleteFunc(seq.take(), func(v string) bool { return v != "ask "+tc.model })); n != 1 {
+				t.Errorf("asked for %s %d times", tc.model, n)
+			}
+		})
 	}
 }
 

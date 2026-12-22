@@ -194,7 +194,7 @@ func (s *Proxy) classify(ctx context.Context, ar *autoRouter, q complexityrouter
 	}
 	if !ar.direct {
 		// the classifier's router reads the info of the group that answered as the call ends
-		s.groupInfoLookups(c.deployment.ModelName)
+		_ = s.groupInfoLookups(ctx, c.deployment.ModelName)
 	}
 	ans := &complexityrouter.Answer{Body: sink.body, Provider: string(c.deployment.Provider)}
 	if p, ok := c.cost(); ok {

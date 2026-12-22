@@ -1,6 +1,7 @@
 package cost
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"math/big"
@@ -27,16 +28,21 @@ func RuntimeLookup(model string) bool {
 // Ask is get_model_info(model) for a call: the shared cache's answer, else a lookup (a server's,
 // for a model RuntimeLookup says it asks one about) whose answer the cache keeps. It reports
 // whether it answered, which get_model_info's callers keep: a lookup that raises (an unmapped
-// model, a server's answer it cannot read) is asked again by the next.
-func (c *Catalog) Ask(model string) bool {
-	_, ok := c.cachedLookup(model, deploymentJSONDepth)
-	return ok
+// model, a server's answer it cannot read) is asked again by the next. The call waits no longer than
+// ctx for another's lookup of the model: then it asked nothing, and err is ctx's.
+func (c *Catalog) Ask(ctx context.Context, model string) (answered bool, err error) {
+	_, answered, err = c.cachedLookupFor(ctx, model, deploymentJSONDepth)
+	return answered, err
 }
 
 // AskUncached is get_model_info(model) at the router's startup, under a model cost map version no
 // later lookup has: nothing it answers is kept for them.
 func (c *Catalog) AskUncached(model string) {
-	defer c.cache.flight.Lock(model)()
+	unlock, err := c.cache.flight.Lock(context.Background(), model)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	c.lookup(model, false, deploymentJSONDepth)
 }
 

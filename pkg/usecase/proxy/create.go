@@ -168,12 +168,12 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 	c := s.newCall(in)
 	c.refused = true
 	// the body names the model the log is for; a body that does not is logged as it is
-	_ = c.parse()
+	_ = c.parse(ctx)
 	return c.fail(ctx, w, refusal)
 }
 
 func (c *call) run(ctx context.Context, w Sink) error {
-	if err := c.parse(); err != nil {
+	if err := c.parse(ctx); err != nil {
 		return err
 	}
 	if c.sys == nil {
@@ -260,7 +260,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	if d.ModelName != cmp.Or(c.routedGroup, c.req.Model) {
 		// the router judges a fallback's model group before it sends the call there
 		// (allow_fallback); the group an auto router routed the call to is no fallback
-		c.s.judgeZeroCost(d.ModelName)
+		c.s.judgeZeroCost(ctx, d.ModelName)
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
@@ -486,7 +486,7 @@ func wholeNumber(v any) (int, bool) {
 }
 
 // parse reads the body and picks the deployment.
-func (c *call) parse() error {
+func (c *call) parse(ctx context.Context) error {
 	dec := json.NewDecoder(bytes.NewReader(c.in.Body))
 	dec.UseNumber()
 	var body map[string]any
@@ -505,7 +505,7 @@ func (c *call) parse() error {
 		// the proxy's auth judges a client's model before the route reads the body (see
 		// judgeZeroCost); a call the proxy makes itself passes no auth
 		if model := budgetModel(body); model != "" {
-			c.s.judgeZeroCost(model)
+			c.s.judgeZeroCost(ctx, model)
 		}
 	}
 	if c.sys != nil && !c.refused {
@@ -998,7 +998,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
 	c.response, c.whole = body, true
-	c.askCostBase(c.deployment, false)
+	c.askCostBase(ctx, c.deployment, false)
 	changed = c.encodeResponseID(body) || changed
 
 	if c.cache.store {

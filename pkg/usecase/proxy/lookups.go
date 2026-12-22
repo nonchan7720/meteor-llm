@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // callLookups are what LiteLLM's router keeps of the model info lookups it makes for calls (see
 // cost.Catalog.Ask), so that each is made as often as LiteLLM makes it. LiteLLM sends a lookup
 // synchronously on its event loop, where every call waits for it; here only the calls that would make
-// the same lookup do, so that a server that does not answer holds up those of its models alone.
+// the same lookup do, so that a server that does not answer holds up those of its models alone, and
+// they wait no longer than their client does.
 type callLookups struct {
 	// judging and asking are held through the judgement of a group and the lookup of a deployment
 	judging, asking keylock.Map
@@ -54,18 +56,25 @@ func (s *Proxy) asksServers() bool { return s.modelInfoServers != nil }
 // nothing is kept of it: a client may name any. The verdict only waives budgets of a model whose zero
 // prices are configured, never what a server answers, and this proxy has no waiver: the lookups are
 // all there is of it.
-func (s *Proxy) judgeZeroCost(model string) {
+func (s *Proxy) judgeZeroCost(ctx context.Context, model string) {
 	if !s.asksServers() {
 		return
 	}
 	if _, ok := s.deployments.Find(model); !ok || s.calls.has(s.calls.judged, model) {
 		return
 	}
-	defer s.calls.judging.Lock(model)()
+	unlock, err := s.calls.judging.Lock(ctx, model)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	if s.calls.has(s.calls.judged, model) {
 		return
 	}
-	s.groupInfoLookups(model)
+	if s.groupInfoLookups(ctx, model) != nil {
+		// not all were made: the next call judges the group
+		return
+	}
 	s.calls.keep(s.calls.judged, model)
 }
 
@@ -76,10 +85,10 @@ func (s *Proxy) judgeZeroCost(model string) {
 // router's classifier call and a LocalJev deployment's chat calls are judged by nothing, and read
 // their own. The info is merged from each of the group's deployments', which the router looks up once
 // (_core_cached_deployment_model_info) as get_model_info(model_info.base_model, else
-// litellm_params.model).
-func (s *Proxy) groupInfoLookups(group string) {
+// litellm_params.model). The error is ctx's, when it ended while another call made one of them.
+func (s *Proxy) groupInfoLookups(ctx context.Context, group string) error {
 	if !s.asksServers() {
-		return
+		return nil
 	}
 	for _, d := range s.deployments.All() {
 		if d.ModelName != group {
@@ -89,24 +98,33 @@ func (s *Proxy) groupInfoLookups(group string) {
 		if name == "" {
 			name = litellmModel(d)
 		}
-		s.askDeployment(d.ID, name)
+		if err := s.askDeployment(ctx, d.ID, name); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // askDeployment is the router's lookup of model for the deployment id (none: ""), once while it does
-// not raise.
-func (s *Proxy) askDeployment(id, model string) {
+// not raise. The error is ctx's, when it ended while another call made the lookup.
+func (s *Proxy) askDeployment(ctx context.Context, id, model string) error {
 	key := id + "\x00" + model
 	if s.calls.has(s.calls.deployments, key) {
-		return
+		return nil
 	}
-	defer s.calls.asking.Lock(key)()
+	unlock, err := s.calls.asking.Lock(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if s.calls.has(s.calls.deployments, key) {
-		return
+		return nil
 	}
-	if s.catalog().Ask(model) {
+	answered, err := s.catalog().Ask(ctx, model)
+	if answered {
 		s.calls.keep(s.calls.deployments, key)
 	}
+	return err
 }
 
 // savingsLookups are the lookups of an auto router's savings baseline (resolve_baseline), which
@@ -117,6 +135,8 @@ func (s *Proxy) askDeployment(id, model string) {
 // litellm_params.model), and a group that names no deployment under its own name. The baseline is
 // the dearest; a model whose prices a server answers prices nothing and is none.
 func (s *Proxy) savingsLookups(groups []string) {
+	// they are made once, for every call to come: whichever client waits for them
+	ctx := context.Background()
 	if !s.asksServers() {
 		return
 	}
@@ -129,11 +149,11 @@ func (s *Proxy) savingsLookups(groups []string) {
 			found = true
 			model := cmp.Or(infoBaseModel(d), d.ParamsBaseModel, litellmModel(d))
 			if model = canonicalModel(model, d.ParamsProvider); cost.RuntimeLookup(model) {
-				s.askDeployment(d.ID, model)
+				_ = s.askDeployment(ctx, d.ID, model)
 			}
 		}
 		if model := canonicalModel(group, ""); !found && cost.RuntimeLookup(model) {
-			s.askDeployment("", model)
+			_ = s.askDeployment(ctx, "", model)
 		}
 	}
 }
@@ -167,7 +187,7 @@ func litellmModel(d llm.Deployment) string {
 // base model is pricingBase's. A deployment priced with its own prices (custom_pricing) is priced
 // with no base model, as a LocalJev call is (the cost of its chat calls). What the server answers
 // is never priced: its row prices nothing, so the pricing provider stays the deployment's.
-func (c *call) askCostBase(d llm.Deployment, cached bool) {
+func (c *call) askCostBase(ctx context.Context, d llm.Deployment, cached bool) {
 	if !c.s.asksServers() || c.refused || len(d.Prices) > 0 || d.Provider == llm.ProviderLocalJev {
 		return
 	}
@@ -177,7 +197,7 @@ func (c *call) askCostBase(d llm.Deployment, cached bool) {
 		return
 	}
 	if base := c.pricingBase(d, cached); cost.RuntimeLookup(base) {
-		c.s.catalog().Ask(base)
+		_, _ = c.s.catalog().Ask(ctx, base)
 	}
 }
 

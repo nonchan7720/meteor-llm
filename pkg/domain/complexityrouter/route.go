@@ -50,11 +50,13 @@ type Router struct {
 	breaker *breaker
 	// baseline is the derivation of the savings baseline, once for the router's lifetime
 	baseline sync.Once
+	// baselined is closed once it was derived
+	baselined chan struct{}
 }
 
 // New returns the router of the model group name.
 func New(name string, c *Config, env Env) *Router {
-	r := &Router{Name: name, Config: c, env: env}
+	r := &Router{Name: name, Config: c, env: env, baselined: make(chan struct{})}
 	if c.Jev != nil && c.Jev.Breaker {
 		r.breaker = newBreaker(c.Jev.Cooldown)
 	}
@@ -107,7 +109,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	ask := currentAsk(msgs, markers)
 	if ask == "" {
 		params := r.tierParams("", c.DefaultModel, req.Body)
-		d := r.decision(c.DefaultModel, "default_fallback", cont, params)
+		d := r.decision(ctx, c.DefaultModel, "default_fallback", cont, params)
 		return &Decision{Group: c.DefaultModel, Params: params, Cause: "default_fallback", Record: d}
 	}
 	system, hasSystem := systemPrompt(msgs)
@@ -135,7 +137,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	if out.defaultModel {
 		// the default model takes the request as it is: no tier, no escalation
 		params := r.tierParams("", c.DefaultModel, req.Body)
-		rec := r.decision(c.DefaultModel, out.cause, cont, params)
+		rec := r.decision(ctx, c.DefaultModel, out.cause, cont, params)
 		r.addOutcome(rec, out, keyword, false, "")
 		return &Decision{Group: c.DefaultModel, Params: params, Cause: out.cause, ClassifierCost: out.classifierFee, Record: rec}
 	}
@@ -149,7 +151,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	}
 	group := r.pick(tier)
 	params := r.tierParams(tier, group, req.Body)
-	rec := r.decision(group, out.cause, cont, params)
+	rec := r.decision(ctx, group, out.cause, cont, params)
 	matched := ""
 	if out.cause == "housekeeping" {
 		matched = sentinel
@@ -196,10 +198,19 @@ var housekeepingSentinels = []string{
 
 // decision is the routing decision's common fields. The first decision derives the router's
 // savings baseline (savings_baseline, which _build_routing_decision reads, derived on first use
-// and pinned).
-func (r *Router) decision(group, cause string, cont bool, params map[string]any) map[string]any {
+// and pinned): the calls wait for it, each no longer than its client does.
+func (r *Router) decision(ctx context.Context, group, cause string, cont bool, params map[string]any) map[string]any {
 	if r.env.Baseline != nil {
-		r.baseline.Do(func() { r.env.Baseline(r.baselineGroups()) })
+		r.baseline.Do(func() {
+			go func() {
+				defer close(r.baselined)
+				r.env.Baseline(r.baselineGroups())
+			}()
+		})
+		select {
+		case <-r.baselined:
+		case <-ctx.Done():
+		}
 	}
 	d := map[string]any{"router_model_name": r.Name, "router_type": "complexity", "routed_model": group, "cause": cause,
 		"conversation_continuing": cont}

@@ -13,9 +13,9 @@ func TestJudgedModels(t *testing.T) {
 	t.Parallel()
 	deployments := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
 	s := New(deployments, nil, nil, nil, WithModelInfoServers(nil, cost.ServerSettings{CacheSize: cost.DefaultCacheSize}))
-	s.judgeZeroCost("gpt")
+	s.judgeZeroCost(t.Context(), "gpt")
 	for i := range 100 {
-		s.judgeZeroCost("none-" + strconv.Itoa(i))
+		s.judgeZeroCost(t.Context(), "none-"+strconv.Itoa(i))
 	}
 	if len(s.calls.judged) != 1 || !s.calls.judged["gpt"] {
 		t.Errorf("kept %v, want gpt alone", s.calls.judged)
