@@ -103,6 +103,7 @@ func TestLiteLLMParams(t *testing.T) {
 		messages("messages/temperature", "claude-opus", `"temperature":0.5`, jsonReply(anthropicText)),
 		messages("messages/temperature-one", "claude-opus", `"temperature":1`, jsonReply(anthropicText)),
 		messages("messages/top-k", "claude-opus", `"top_k":5`, jsonReply(anthropicText)),
+		messages("messages/sampling-dropped", "claude-opus", `"speed":"fast","temperature":0.5,"top_p":0.9,"top_k":5,"drop_params":true`, jsonReply(anthropicText)),
 		// LiteLLM does not send extra_body on the Messages API
 		messages("messages/extra-body", "claude-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(anthropicText)),
 		messages("messages/metadata", "claude-native", clientMetadata, jsonReply(anthropicText)),

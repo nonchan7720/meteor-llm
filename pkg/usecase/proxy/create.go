@@ -27,6 +27,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicbeta"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -56,8 +57,8 @@ type call struct {
 	deployment llm.Deployment
 	// bridge translates the call for a deployment of the other API; nil when none is needed.
 	bridge *bridge
-	// betas are the beta headers the translated request needs.
-	betas []string
+	// beta is the anthropic-beta header the request is sent with, on a provider that takes one.
+	beta string
 	// completionStart is when the first byte of the response arrived.
 	completionStart time.Time
 	// response is the response as it is logged.
@@ -305,7 +306,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if err := c.useWith(d, params); err != nil {
 		return nil, router.Unsent(err)
 	}
-	c.betas = nil
+	c.beta = ""
 	if d.Provider == llm.ProviderLocalJev {
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
 		// providers bill them whether the client waits or not, so they are read to the end to count
@@ -716,14 +717,20 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	body["model"] = model
 	if c.bridge != nil {
-		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
+		opts := translate.RequestOptions{DropParams: c.dropsParams()}
+		if c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse {
+			opts.Betas = anthropicbeta.Supported(anthropicbeta.BedrockConverse, c.namedBetas())
+			c.beta = anthropicbeta.Join(opts.Betas)
+		}
+		translated, err := c.bridge.request(body, model, opts)
 		if err != nil {
 			return nil, err
 		}
 		body = translated
 		c.translated = translated
 		if c.bridge.betas != nil {
-			c.betas = c.bridge.betas(body)
+			// LiteLLM's chat translation: the betas the Anthropic API is known to take alone
+			c.beta = anthropicbeta.Join(anthropicbeta.Supported(anthropicbeta.Anthropic, append(c.namedBetas(), c.bridge.betas(body)...)))
 		}
 		if c.req.Stream {
 			body["stream"] = true
@@ -748,7 +755,42 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	if native {
 		maps.Copy(body, extra)
 	}
+	if c.bridge == nil && c.in.CallType == hook.CallTypeAnthropicMessages {
+		if c.beta = anthropicbeta.Join(c.namedBetas()); c.deployment.Provider == llm.ProviderAnthropic {
+			c.beta = anthropicbeta.Messages(body, c.namedBetas())
+		}
+	}
 	return json.Marshal(body)
+}
+
+// namedBetas are the betas the client and the deployment's extra_headers name. The Messages API's
+// native call unites them (_merge_messages_header_sources); litellm.completion, which every other
+// call goes through, lays the client's header over the deployment's.
+func (c *call) namedBetas() []string {
+	client := c.in.Header.Values(anthropicbeta.Header)
+	if c.bridge != nil && len(client) > 0 {
+		return anthropicbeta.Split(client...)
+	}
+	return anthropicbeta.Split(append(anthropicbeta.InHeaders(c.deployment.ExtraHeaders), client...)...)
+}
+
+// upstreamHeader is the header the call is sent with, and the deployment it is sent to: the betas of
+// its extra_headers are among the header's (beta) on a provider that takes betas.
+func (c *call) upstreamHeader() (http.Header, llm.Deployment) {
+	d := c.deployment
+	header := forwardHeaders(d.API(c.in.CallType), c.in.Header)
+	if d.Provider != llm.ProviderAnthropic && d.Provider != llm.ProviderBedrock {
+		return header, d
+	}
+	header.Del(anthropicbeta.Header)
+	if c.beta != "" {
+		header.Set(anthropicbeta.Header, c.beta)
+	}
+	if len(anthropicbeta.InHeaders(d.ExtraHeaders)) > 0 {
+		d.ExtraHeaders = maps.Clone(d.ExtraHeaders)
+		maps.DeleteFunc(d.ExtraHeaders, func(k, _ string) bool { return http.CanonicalHeaderKey(k) == anthropicbeta.Header })
+	}
+	return header, d
 }
 
 type upstreamResult struct {
@@ -758,12 +800,12 @@ type upstreamResult struct {
 
 // send calls the provider (see moderated).
 func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, error) {
-	header := withBetas(forwardHeaders(c.deployment.API(c.in.CallType), c.in.Header), c.betas)
+	header, deployment := c.upstreamHeader()
 	if c.sys != nil {
 		header = c.systemOneHeaders()
 	}
 	upstreamReq := llm.UpstreamRequest{
-		Deployment: c.deployment,
+		Deployment: deployment,
 		Method:     http.MethodPost,
 		Path:       c.upstreamPath(),
 		Header:     header,

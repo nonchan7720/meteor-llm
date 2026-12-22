@@ -327,6 +327,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-opus-4-8
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: claude-headers
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers:
+        x-team: compat
+        anthropic-beta: dep-beta, context-1m-2025-08-07
   - model_name: claude-sonnet
     litellm_params:
       model: anthropic/claude-sonnet-4-5-20250929

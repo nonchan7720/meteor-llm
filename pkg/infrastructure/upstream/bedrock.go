@@ -59,22 +59,22 @@ func BedrockModel(model string) (id, region string) {
 }
 
 // invokeHeaders are the headers InvokeModel is sent with besides the SDK's: the deployment's
-// extra_headers, and the client's betas Bedrock serves unless those set anthropic-beta.
+// extra_headers, and the betas Bedrock serves of the call's anthropic-beta header.
 func invokeHeaders(modelID string, d llm.Deployment, client http.Header) map[string]string {
 	betas := bedrockinvoke.HeaderBetas(modelID, client)
 	if betas == "" {
 		return d.ExtraHeaders
 	}
-	for k := range d.ExtraHeaders {
-		if strings.EqualFold(k, "anthropic-beta") {
-			return d.ExtraHeaders
-		}
-	}
-	out := maps.Clone(d.ExtraHeaders)
+	return withBeta(d.ExtraHeaders, betas)
+}
+
+// withBeta is extra, a deployment's extra_headers, with the anthropic-beta header beta.
+func withBeta(extra map[string]string, beta string) map[string]string {
+	out := maps.Clone(extra)
 	if out == nil {
 		out = map[string]string{}
 	}
-	out["anthropic-beta"] = betas
+	out["anthropic-beta"] = beta
 	return out
 }
 
@@ -250,11 +250,13 @@ func (g *Gateway) sendBedrockAPI(ctx context.Context, req llm.UpstreamRequest, s
 		}
 		return apiErrorResponse(err)
 	}
+	extra := invokeHeaders(modelID, d, req.Header)
+	sent.AnthropicBeta = extra["anthropic-beta"]
 	var header http.Header
 	watch := &bodyWatch{idle: idle}
 	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
 	capture := func(o *bedrockruntime.Options) {
-		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(invokeHeaders(modelID, d, req.Header), bearer))
+		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(extra, bearer))
 		o.HTTPClient = watchedClient{inner: o.HTTPClient, watch: watch}
 	}
 	if !stream {

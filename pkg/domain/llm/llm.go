@@ -534,6 +534,8 @@ type Sent struct {
 	// Request is the call's request as it is logged once the gateway translated it: its messages
 	// and system prompt, and its parameters.
 	Request map[string]any
+	// AnthropicBeta is the anthropic-beta header a Messages API request was sent with, "" for none.
+	AnthropicBeta string
 }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.
