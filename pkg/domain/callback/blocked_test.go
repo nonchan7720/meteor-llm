@@ -117,15 +117,36 @@ func TestBlockedCall(t *testing.T) {
 	}
 }
 
-// A text too short to tell from other words is not looked for in the refusal.
-func TestBlockedShortText(t *testing.T) {
+// A refusal may quote a call: what it quotes is not logged, however short, and its other words are.
+func TestBlockedQuote(t *testing.T) {
 	t.Parallel()
-	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "hidden: no"}
-	got := sent(t, refusedEvent("hi", verdict, verdict))
-	if *got.Payload.ErrorStr != verdict.Error() {
-		t.Errorf("error %q", *got.Payload.ErrorStr)
-	}
-	if b, _ := json.Marshal(got.Payload.Messages); strings.Contains(string(b), "hi") {
-		t.Errorf("messages %s", b)
+	const b = callback.Blocked
+	for _, c := range []struct{ text, says, want string }{
+		{"1234", "the PIN 1234 is not allowed", "the PIN " + b + " is not allowed"},
+		{"1234", "PIN=1234, or x1234y", "PIN=" + b + ", or x" + b + "y"},
+		{"my PIN is 0471, keep it", "0471 is a PIN", b + " is a PIN"},
+		{"login bob hunter2", "found: 'hunter2'.", "found: '" + b + "'."},
+		{"swordf", "the password swordf", "the password " + b},
+		{"秘密です", "「秘密です」は使えません", "「" + b + "」は使えません"},
+		{"暗証番号0471", "番号0471は使えません", "番号" + b + "は使えません"},
+		{"hi", "hidden: this is not allowed", "hidden: this is not allowed"},
+		{"は", "これは使えません", "これは使えません"},
+		// a word of the placeholder is not looked for in it
+		{"by", "by 12345678: by", b + " 12345678: " + b},
+		{"no", "no\x00: 12", b + ": 12"},
+	} {
+		verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": c.says, "action": c.text, "guardrail_name": c.text}}
+		got := sent(t, refusedEvent(c.text, verdict, verdict))
+		detail := got.Err.(*hook.HTTPError).Detail.(map[string]any) //nolint:errcheck,forcetypeassert // what the test gave
+		if detail["error"] != c.want {
+			t.Errorf("%q in %q: %q", c.text, c.says, detail["error"])
+		}
+		// the guardrail's own names are not quotes: a text that says one does not hide it
+		if detail["action"] != c.text || detail["guardrail_name"] != c.text {
+			t.Errorf("%q: the guardrail's names are %v", c.text, detail)
+		}
+		if b, _ := json.Marshal(got.Payload.Messages); strings.Contains(string(b), c.text) && c.text != "by" {
+			t.Errorf("messages %s", b)
+		}
 	}
 }
