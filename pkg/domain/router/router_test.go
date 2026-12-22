@@ -246,6 +246,8 @@ func TestCooldown(t *testing.T) {
 	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt); err == nil || len(s.got) != 2 {
 		t.Fatalf("%v %v, want both tried, then the failure (both cooling down)", s.got, err)
 	}
+	// what the client is told is how long the cooldown was set for, not what is left of it
+	c.at = c.at.Add(10 * time.Second)
 	s = &script{}
 	_, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
 	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
