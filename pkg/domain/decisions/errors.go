@@ -73,6 +73,16 @@ func unexpectedResponse(provider, detail string) error {
 		Detail: "Decisions provider '" + provider + "' returned an unexpected response: " + detail}
 }
 
+// notSent is httpx's refusal of a body with the infinity f.
+func notSent(f float64) error {
+	repr := "inf"
+	if f < 0 {
+		repr = "-inf"
+	}
+	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIConnectionError",
+		Detail: "Out of range float values are not JSON compliant: " + repr}
+}
+
 // pyList is a list of names as Python prints it: ['a', 'b'].
 func pyList(names []string) string {
 	quoted := make([]string, len(names))

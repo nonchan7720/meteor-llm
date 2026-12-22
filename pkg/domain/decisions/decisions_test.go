@@ -142,8 +142,8 @@ func TestLocalJevDropsOptIns(t *testing.T) {
 	if q := call.Questions(); len(q) != 1 || q[0].Name != "n" {
 		t.Errorf("questions %+v", q)
 	}
-	if got, want := string(call.UpstreamBody()), `{"model":"gpt","state":"s","questions":{"n":{"type":"noul","instructions":"yes?"}}}`; got != want {
-		t.Errorf("body %s, want %s", got, want)
+	if got, err := call.UpstreamBody(); err != nil || string(got) != `{"model":"gpt","state":"s","questions":{"n":{"type":"noul","instructions":"yes?"}}}` {
+		t.Errorf("body %s, %v", got, err)
 	}
 	resp, err := call.ParseResponse([]byte(`{"answers":{"n":{"type":"noul","noul":0.5},"b":{"type":"box","box":{"top":0,"bottom":1,"left":0,"right":1},"confidence":1}}}`))
 	if err != nil {

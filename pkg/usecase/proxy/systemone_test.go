@@ -139,6 +139,29 @@ func TestSystemOneTypeSafeError(t *testing.T) {
 	}
 }
 
+// A call with a number too large for a float is not sent: it fails as a connection that could not be
+// made, which the router retries, and its log names where it would have gone.
+func TestSystemOneInfinityNotSent(t *testing.T) {
+	t.Parallel()
+	up := &scripted{}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":{"n":1e999},"questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.StatusCode != 500 || svc.Class != "APIConnectionError" || svc.Type != "internal_server_error" {
+		t.Fatalf("error %#v", err)
+	}
+	if n := len(up.requests()); n != 0 {
+		t.Errorf("%d calls", n)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.APIBase != srv.URL+"/v1/systemone" {
+		t.Errorf("failures %+v", e.rec.failures)
+	}
+}
+
 // openAIChat is OpenAI's chat completion answering with content.
 func openAIChat(content string, prompt, completion int) string {
 	c, _ := json.Marshal(content)

@@ -1,11 +1,13 @@
 package decisions
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Body is a client's System One request body, its members in the client's order.
@@ -345,11 +347,21 @@ type Call struct {
 // Headers are the headers the call sends upstream, as Request.Headers.
 func (c *Call) Headers() []Header { return c.req.headers }
 
+// Path is where TypeSafe's System One API is on its base.
+const Path = "/v1/systemone"
+
+// Base is the base of a TypeSafe deployment's api_base, which may end with /v1
+// (TypeSafeDecisionsConfig.get_complete_url): TypeSafe's own when it is empty.
+func Base(apiBase string) string {
+	return strings.TrimSuffix(cmp.Or(strings.TrimRight(apiBase, "/"), "https://api.typesafe.ai"), "/v1")
+}
+
 // UpstreamBody is the body LiteLLM sends the provider (ir_to_systemone_request), as httpx writes
 // it: model, state, audio and videos (when there are), the questions (each with its type,
 // instructions and criteria first, then its other members), and the assets (when there are). The
-// body's other members are not sent.
-func (c *Call) UpstreamBody() []byte {
+// body's other members are not sent. A number too large for a float (1e999) is the infinity Python
+// reads it as, which httpx refuses to send: LiteLLM takes that for an APIConnectionError (500).
+func (c *Call) UpstreamBody() ([]byte, error) {
 	o := object{{"model", c.model}, {"state", c.req.state}}
 	if len(c.audio) > 0 {
 		o = append(o, member{"audio", c.audio})
@@ -365,7 +377,10 @@ func (c *Call) UpstreamBody() []byte {
 	if len(c.assets) > 0 {
 		o = append(o, member{"assets", c.assets})
 	}
-	return httpxJSON.encode(o)
+	if f, ok := infinite(o); ok {
+		return nil, notSent(f)
+	}
+	return httpxJSON.encode(o), nil
 }
 
 // upstream is the question as the body sends it (_systemone_question).
@@ -386,8 +401,8 @@ func (q question) upstream() object {
 }
 
 // State is the client's state as JSON, written as UpstreamBody writes it, save a number too large
-// for a float: UpstreamBody writes Infinity, which no JSON parser reads, and State writes 1e999,
-// which JSON.parse reads as Infinity as it reads the client's own literal.
+// for a float, which UpstreamBody refuses: State writes 1e999, which JSON.parse reads as Infinity as
+// it reads the client's own literal.
 func (c *Call) State() json.RawMessage { return stateJSON.encode(c.req.state) }
 
 // QuestionJSON is one question of a call.

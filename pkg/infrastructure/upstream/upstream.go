@@ -9,14 +9,13 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 const (
 	defaultOpenAIBase    = "https://api.openai.com/v1"
 	defaultAnthropicBase = "https://api.anthropic.com"
-	// defaultTypeSafeBase is TYPESAFE_API_BASE's default (TypeSafeDecisionsConfig).
-	defaultTypeSafeBase = "https://api.typesafe.ai"
 	// DefaultAnthropicVersion is sent when the client does not name a version.
 	DefaultAnthropicVersion = "2023-06-01"
 )
@@ -155,11 +154,7 @@ func URL(d llm.Deployment, path, query string) string {
 		base = strings.TrimSuffix(base, "/v1/messages")
 		base = strings.TrimSuffix(base, "/v1")
 	case llm.ProviderTypeSafe:
-		// get_complete_url: the base with or without /v1, then /v1/systemone
-		if base == "" {
-			base = defaultTypeSafeBase
-		}
-		base = strings.TrimSuffix(base, "/v1")
+		base = decisions.Base(base)
 	default:
 		if base == "" {
 			base = defaultOpenAIBase

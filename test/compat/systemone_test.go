@@ -270,3 +270,25 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 	}
 	pr.runCases(t, cases)
 }
+
+// TestSystemOneNumbers sends numbers JSON holds and LiteLLM cannot write: one too large for a float,
+// which httpx refuses to send.
+func TestSystemOneNumbers(t *testing.T) {
+	pr := mainPair(t)
+	question := func(state, questions string) string {
+		return `{"model":"jev-error","state":` + state + `,"questions":` + questions + `}`
+	}
+	const plain = `{"q":{"type":"noul","instructions":"x"}}`
+	answer := func(rest string) []reply {
+		return []reply{jsonReply(`{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.25}},` + rest + `}`)}
+	}
+	const usage = `"usage":{"input_tokens":42,"output_tokens":1}`
+	pr.runCases(t, []compatCase{
+		{name: "state-too-large", req: clientRequest{Path: "/v1/systemone", Body: question(`{"n":1e999}`, plain)}, logs: 1},
+		{name: "state-too-small", req: clientRequest{Path: "/v1/systemone", Body: question(`{"a":[1,-1e999]}`, plain)}, logs: 1},
+		{name: "question-too-large", req: clientRequest{Path: "/v1/systemone", Body: question(`"x"`, `{"q":{"type":"noul","instructions":"x","n":1e999}}`)}, logs: 1},
+		{name: "retried", req: clientRequest{Path: "/v1/systemone", Body: strings.Replace(question(`{"n":1e999}`, plain), "jev-error", "jev-retry", 1)}, logs: 1},
+		{name: "not-sent", req: clientRequest{Path: "/v1/systemone", Body: strings.TrimSuffix(question(`"x"`, plain), "}") + `,"foo":1e999}`}, replies: answer(usage), logs: 1},
+		{name: "state-long-integer", req: clientRequest{Path: "/v1/systemone", Body: question(`{"n":123456789012345678901234567890}`, plain)}, replies: answer(usage), logs: 1},
+	})
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -275,6 +276,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		})
 	}
 	body, err := c.upstreamBody(params)
+	if err != nil && c.sys != nil {
+		return nil, err // LiteLLM's failure of the deployment, though the call never reached it
+	}
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
@@ -573,7 +577,12 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 // hop's).
 func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	if c.sys != nil {
-		return c.sys.call.UpstreamBody(), nil
+		body, err := c.sys.call.UpstreamBody()
+		if err != nil {
+			// for the router to retry, as LiteLLM's does
+			return nil, c.systemOneFailure(err)
+		}
+		return body, nil
 	}
 	body := maps.Clone(c.req.Body)
 	if c.continued != nil {
@@ -765,7 +774,7 @@ func upstreamPath(ct hook.CallType) string {
 	case hook.CallTypeAnthropicCountTokens:
 		return "/v1/messages/count_tokens"
 	case hook.CallTypeSystemOne:
-		return "/v1/systemone"
+		return decisions.Path
 	default:
 		return "/responses"
 	}

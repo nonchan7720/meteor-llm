@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -158,7 +159,11 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	if err != nil {
 		return unprepared(d.Provider, err)
 	}
-	c.sys.call = call
+	c.sys.call, c.endpoint = call, ""
+	if d.Provider == llm.ProviderTypeSafe {
+		// LiteLLM logs it even when the call never reaches it
+		c.endpoint = decisions.Base(d.APIBase) + decisions.Path
+	}
 	return nil
 }
 
@@ -211,9 +216,7 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 	}
 	parsed, err := c.sys.call.ParseResponse(raw)
 	if err != nil {
-		status, message, _, _ := hook.Describe(err)
-		return nil, &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: status,
-			Class: "InternalServerError", Message: message, Type: exceptionType(status)}
+		return nil, c.systemOneFailure(err)
 	}
 	// the client gets the answer LiteLLM gives (ORJSONResponse), none of the provider's headers
 	return &llm.UpstreamResponse{
@@ -222,6 +225,16 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 		Body:       io.NopCloser(bytes.NewReader(parsed.Body)),
 		URL:        resp.URL,
 	}, nil
+}
+
+// systemOneFailure is err, of the decisions package, as the failure of the deployment's provider.
+func (c *call) systemOneFailure(err error) error {
+	status, message, _, _ := hook.Describe(err)
+	class := ""
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		class = he.Class
+	}
+	return &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: status, Class: class, Message: message, Type: exceptionType(status)}
 }
 
 // systemOneLog makes p the log of a System One call as LiteLLM writes it: the call's fields as its
