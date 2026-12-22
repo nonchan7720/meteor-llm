@@ -118,7 +118,7 @@ func TestRouterNoDeployments(t *testing.T) {
 	if !ok || nd.StatusCode != http.StatusTooManyRequests || nd.Type != "all_deployments_in_cooldown" || w.Header().Get("retry-after") != "20" {
 		t.Fatalf("%#v %v, want 429 all_deployments_in_cooldown with retry-after 20", err, w.Header())
 	}
-	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"messages":[{"role":"user","content":"x"}]}`)
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"system":"s","messages":[{"role":"user","content":"x"}]}`)
 	if _, ok := errors.AsType[*router.NoDeploymentsError](err); !ok || w.Header().Get("retry-after") != "" {
 		t.Errorf("%#v %v, want no retry-after on the Messages API", err, w.Header())
 	}
@@ -126,8 +126,9 @@ func TestRouterNoDeployments(t *testing.T) {
 		t.Errorf("upstream calls %d, want none more", len(e.gw.reqs))
 	}
 	e.flush(t)
-	if p := e.rec.failures[len(e.rec.failures)-1].Payload; len(p.ModelParameters) != 0 {
-		t.Errorf("model_parameters %v of a call no deployment got", p.ModelParameters)
+	p := e.rec.failures[len(e.rec.failures)-1].Payload
+	if msgs, _ := p.Messages.([]any); len(p.ModelParameters) != 0 || len(msgs) != 1 {
+		t.Errorf("model_parameters %v and messages %v of a call no deployment got, want none and the client's", p.ModelParameters, p.Messages)
 	}
 }
 

@@ -48,7 +48,7 @@ router_settings:
 
 ## クールダウン
 
-失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
+失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after`（残り時間ではなくクールダウンの長さ。Messages API では付けません）を返します。
 
 続ける[スレッド](api-translation.md#メッセージのスレッドthread-と-diagnostics)がプロバイダにないという 404（`thread_not_found`）は、デプロイメントの失敗に数えません。
 

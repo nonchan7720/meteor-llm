@@ -696,6 +696,20 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       id: router-cool-b
+  - model_name: router-cool-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-cool-claude-a
+  - model_name: router-cool-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-cool-claude-b
   - model_name: router-weight
     litellm_params:
       model: openai/gpt-light
