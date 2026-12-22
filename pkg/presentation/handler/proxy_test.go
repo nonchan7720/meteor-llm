@@ -227,3 +227,15 @@ func TestProxyRefusesUnsafeBodies(t *testing.T) {
 		t.Error("nothing logged")
 	}
 }
+
+// A call the proxy fails with one of the exceptions of a provider's failure has the type such a failure has.
+func TestProxyTypesItsFailures(t *testing.T) {
+	t.Parallel()
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "jev", ID: "jev", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest"}})
+	mux := http.NewServeMux()
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, &fakeGateway{}, nil, callback.NewManager(slog.New(slog.DiscardHandler)))).Register(mux)
+	w := do(mux, "POST", "/v1/systemone", "sk-1", `{"model":"jev","state":"x","questions":{"q":{"type":"noul","instructions":"yes?"}},"num_retries":0}`)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"type":"authentication_error"`) {
+		t.Errorf("%d %s", w.Code, w.Body.String())
+	}
+}

@@ -57,8 +57,14 @@ func OpenAIBody(err error) (int, map[string]any) {
 		"param":   nil,
 		"code":    strconv.Itoa(status),
 	}
-	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Param != "" {
-		e["param"] = he.Param
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if he.Param != "" {
+			e["param"] = he.Param
+		}
+		if he.Class != "" && !hook.ProxyClass(he.Class) {
+			// one of the exceptions a provider's failure raises too
+			e["type"] = cmp.Or(exceptionType(he.Class), providerType(status))
+		}
 	}
 	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
 		if se.Param != "" {
