@@ -69,7 +69,7 @@ func refuser(mode guardrail.EventHook, soft bool) *guard {
 		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
 			for _, text := range in.Texts {
 				if strings.Contains(text, marker) && soft {
-					return in, &hook.ModifyResponseError{Message: "not allowed", GuardrailName: "g", OriginalResponse: map[string]any{"text": text}}
+					return in, &hook.ModifyResponseError{Message: "not allowed: " + text, GuardrailName: "g", OriginalResponse: map[string]any{"text": text}}
 				} else if strings.Contains(text, marker) {
 					return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed", "outputs": []any{text}}}
 				}
@@ -171,6 +171,42 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 	}
 	if strings.Contains(program.String(), marker) {
 		t.Errorf("the program logged %s", program)
+	}
+}
+
+// A refusal that quotes a short text of the call, or a number out of a longer one, is logged without it.
+func TestBlockedShortTextIsNotLogged(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, text := range []string{"4711", "my PIN is 4711"} {
+			for _, soft := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/soft=%v", ct, text, soft), func(t *testing.T) {
+					t.Parallel()
+					e := newEnv(t, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}},
+						apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+							if soft {
+								return in, &hook.ModifyResponseError{Message: "4711 is not allowed", GuardrailName: "g"}
+							}
+							return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "4711 is not allowed"}
+						}})
+					_, _ = e.create(t, ct, strings.ReplaceAll(markedBodies[ct], marker, text))
+					e.flush(t)
+					events := append(e.rec.successes, e.rec.failures...)
+					if len(events) != 1 {
+						t.Fatalf("%d events", len(events))
+					}
+					p := events[0].Payload
+					b, err := json.Marshal([]any{p.Messages, p.Response, p.GuardrailInfo, p.ErrorStr, p.ErrorInformation, p.ModelParameters, p.RequestTags,
+						p.Metadata, p.EndUser, events[0].Request.Body, events[0].Response})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if logged := string(b) + fmt.Sprint(events[0].Err); strings.Contains(logged, "4711") || !strings.Contains(logged, "is not allowed") {
+						t.Errorf("logged %s", logged)
+					}
+				})
+			}
+		}
 	}
 }
 
