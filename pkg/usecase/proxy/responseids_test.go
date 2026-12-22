@@ -486,3 +486,24 @@ func TestBackgroundStreamCutIsChargedOnce(t *testing.T) {
 		})
 	}
 }
+
+// The id of a response is one segment of the path of the provider's API: one that would be more, and reach another
+// API of the provider's with the deployment's key, is refused, as it was sent or in an id of the router's.
+func TestResponseIDsStayInTheirPath(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"../files/file-abc", "..", ".", "a/b", `a\b`, "a?b=c", "a#b", "a%2Fb", "a\nb", "a\x00b", "a\x7fb"} {
+		for _, sent := range []string{id, llm.EncodeResponseID("openai", "gpt-dep", id)} {
+			for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems} {
+				e := newOwnedEnv(t, nil)
+				_, err := e.op(adminKey, ct, sent)
+				if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || !strings.Contains(err.Error(), "is not the id") || e.sent() != 0 {
+					t.Errorf("%s of %q (%q): err = %v after %d calls", ct, sent, id, err, e.sent())
+				}
+			}
+		}
+	}
+	e := newOwnedEnv(t, nil)
+	if _, err := e.op(adminKey, hook.CallTypeGetResponses, llm.EncodeResponseID("openai", "gpt-dep", "resp_a..b-c==")); err != nil || e.sent() != 1 {
+		t.Errorf("err = %v after %d calls", err, e.sent())
+	}
+}
