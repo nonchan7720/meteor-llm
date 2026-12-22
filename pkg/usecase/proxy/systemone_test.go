@@ -261,9 +261,6 @@ func TestSystemOneLocalJev(t *testing.T) {
 	if u, _ := json.Marshal(p.Metadata.UsageObject); !strings.Contains(string(u), `"prompt_tokens":700`) || !strings.Contains(string(u), `"completion_tokens":30`) {
 		t.Errorf("logged the usage %s", u)
 	}
-	if u, _ := json.Marshal(p); true {
-		t.Logf("ZZ %s", u)
-	}
 }
 
 // A chat call's error is the LocalJev call's, as its deployment answered it; an answer that stays
