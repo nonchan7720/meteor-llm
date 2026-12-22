@@ -128,7 +128,6 @@ type pickInput struct {
 	inputTokens func() int
 }
 
-// candidates are the deployments of the group a call may go to, and the group's cooldowns.
 // PinsResponses is whether a call of the group that continues a previous response stays on the
 // deployment holding it (responses_api_deployment_check, for the group or the router).
 func (r *Router) PinsResponses(group string) bool {
@@ -138,6 +137,7 @@ func (r *Router) PinsResponses(group string) bool {
 	return r.settings.ResponsesAffinity
 }
 
+// candidates are the deployments of the group a call may go to, and the group's cooldowns.
 func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment, map[string]Cooldown) {
 	all := r.groups[in.group]
 	cooling := r.state.Cooldowns(ctx, ids(all), r.now())

@@ -139,6 +139,10 @@ type ModelParams struct {
 	MaxParallelRequests any `yaml:"max_parallel_requests"`
 	// LocalJev are the settings of a localjev/<model group> deployment (meteor-llm's own).
 	LocalJev *LocalJevParams `yaml:"localjev"`
+	// ComplexityRouterConfig and ComplexityRouterDefaultModel set up an
+	// auto_router/complexity_router deployment (LiteLLM's complexity router).
+	ComplexityRouterConfig       map[string]any `yaml:"complexity_router_config"`
+	ComplexityRouterDefaultModel string         `yaml:"complexity_router_default_model"`
 	// Unsupported holds the LiteLLM parameters this proxy does not use.
 	Unsupported map[string]any `yaml:",inline"`
 }
@@ -742,8 +746,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
-		if !ok || !slices.Contains(configuredProviders, p) {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model> and localjev/<model group> are supported", i, m.ModelName, m.LiteLLMParams.Model))
+		if !ok || !slices.Contains(configuredProviders, p) || p == llm.ProviderAutoRouter && !strings.HasPrefix(model, "complexity_router") {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", i, m.ModelName, m.LiteLLMParams.Model))
 			continue
 		}
 		apiBase := m.LiteLLMParams.APIBase
@@ -793,6 +797,12 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
+		if p == llm.ProviderAutoRouter {
+			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			}
+		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
@@ -809,7 +819,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 }
 
 // configuredProviders are the providers a deployment's model may name.
-var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev}
+var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev,
+	llm.ProviderAutoRouter}
 
 // providerKeyEnv is the environment variable a provider's key comes from when the deployment sets
 // none, as LiteLLM's.
