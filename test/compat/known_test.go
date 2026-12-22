@@ -88,6 +88,13 @@ var known = []knownDiff{
 		tests:  []string{"TestCallParams/open/api-base"},
 	},
 	{
+		// the owner's decision: no secret is readable in a log, even in part
+		reason: "a tier's secret of less than 32 characters is masked whole in the log; LiteLLM keeps both ends of one of 9 or more",
+		paths:  []string{"$.log[*].metadata.routing_decision.tier_litellm_params.api_key"},
+		tests:  []string{"TestComplexityRouter/responses/tier-credentials"},
+		meteor: `"**************"`,
+	},
+	{
 		reason: "the values of a tier's headers are masked in the log whatever their names; LiteLLM masks those named for a secret",
 		paths:  []string{"$.log[*].metadata.routing_decision.tier_litellm_params.extra_headers.x-team"},
 		tests:  []string{"TestComplexityRouter/responses/tier-credentials"},
