@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,7 +23,8 @@ type PayloadInput struct {
 	Request *hook.Request
 	// Sent, if set, is the request as it was translated or mapped for the provider: LiteLLM logs its
 	// messages, system prompt and parameters in place of Request's. Without messages and input, it is
-	// logged with Request's, which LiteLLM was called with, and no system prompt.
+	// logged with Request's, which LiteLLM was called with, and with the system prompt of Request's that it
+	// passes on among its parameters.
 	Sent map[string]any
 	// Translated says the provider was sent the call in another API than the client's: LiteLLM logs the
 	// parameters of the call it made, without the defaults of the client's API.
@@ -206,11 +208,6 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if in.Sent != nil {
 		logged = in.Sent
 	}
-	prompt := logged
-	if in.Sent != nil && in.Sent["messages"] == nil && in.Sent["input"] == nil {
-		prompt = maps.Clone(req.Body)
-		delete(prompt, "system")
-	}
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
 		userAgent, requesterIP = "", ""
@@ -253,7 +250,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(prompt),
+		Messages:           messages(promptOf(in, req)),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -514,17 +511,57 @@ func tags(m map[string]any) []string {
 	return out
 }
 
-// messages is the conversation of the request (body) as LiteLLM logs it: Anthropic's messages after the
-// system prompt, or the Responses API's input (a string input is one user message, and an empty input
-// LiteLLM's placeholder).
+// promptOf is the request whose conversation the call of in, made for req, is logged with (see
+// PayloadInput.Sent). It has no system prompt but the one LiteLLM logs: a Messages call's own, and one another
+// API's call passes on to a provider that is not called through the OpenAI SDK, which gets it in extra_body.
+func promptOf(in PayloadInput, req *hook.Request) map[string]any {
+	if in.Sent["messages"] != nil || in.Sent["input"] != nil {
+		return in.Sent
+	}
+	passedOn := in.Sent["system"] != nil
+	switch {
+	case in.Sent != nil:
+	case req.CallType == hook.CallTypeAnthropicMessages:
+		passedOn = true
+	case req.CallType == hook.CallTypeCompletion:
+		passedOn = in.Provider == string(llm.ProviderBedrock) && hook.RefusalOf(in.Err) < hook.RefusedBeforeProvider
+	}
+	if passedOn || req.Body["system"] == nil {
+		return req.Body
+	}
+	prompt := maps.Clone(req.Body)
+	delete(prompt, "system")
+	return prompt
+}
+
+// messages is the conversation of the request (body) as LiteLLM logs it: Anthropic's messages or the
+// Responses API's input (a string input is one user message, and an empty input LiteLLM's placeholder), after
+// the system prompt (append_system_prompt_messages).
 func messages(body map[string]any) any {
-	if m, ok := body["messages"]; ok {
-		list, isList := m.([]any)
-		system, hasSystem := body["system"]
-		if !isList || !hasSystem || system == nil || system == "" {
-			return m
+	conversation := conversationOf(body)
+	list, isList := conversation.([]any)
+	system := body["system"]
+	switch v := system.(type) {
+	case string:
+	case []any:
+		isList = isList && len(v) > 0
+	default:
+		return conversation
+	}
+	if !isList {
+		return conversation
+	}
+	if len(list) > 0 {
+		if first, _ := list[0].(map[string]any); first["role"] == "system" && reflect.DeepEqual(first["content"], system) {
+			return conversation
 		}
-		return append([]any{map[string]any{"role": "system", "content": system}}, list...)
+	}
+	return append([]any{map[string]any{"role": "system", "content": system}}, list...)
+}
+
+func conversationOf(body map[string]any) any {
+	if m, ok := body["messages"]; ok {
+		return m
 	}
 	if s, ok := body["input"].(string); ok {
 		return []any{map[string]any{"role": "user", "content": cmp.Or(s, "default-message-value")}}
