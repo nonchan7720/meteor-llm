@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -227,7 +228,7 @@ func TestNewPayloadRequesterFields(t *testing.T) {
 		"end_user":                          `"u-1"`,
 		"metadata.user_api_key_end_user_id": `"u-1"`,
 		"metadata.requester_metadata":       `{"user_id":"u-1"}`,
-		"model_parameters":                  `{"num_retries":0,"stream":false}`,
+		"model_parameters":                  `{"stream":false}`,
 	} {
 		if g := lookup(got, path); g != w {
 			t.Errorf("%s = %s, want %s", path, g, w)
@@ -339,7 +340,7 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group",
-		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5}}
+		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5, "stream": nil}}
 	for _, tt := range []struct {
 		name string
 		err  error
@@ -356,8 +357,23 @@ func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`,
 			"error_information.llm_provider": `"bedrock"`, "error_information.error_class": `"BadRequestError"`,
 		}},
+		{"before the provider, naming none", &hook.HTTPError{StatusCode: 400, NoProvider: true, Refused: hook.RefusedBeforeProvider, Detail: "no tool"}, map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"BadRequestError"`,
+		}},
+		{"unsent", hook.RefusedAt(hook.RefusedUnsent, &hook.HTTPError{StatusCode: 400, Detail: "no image"}), map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{"max_tokens":10,"stream":false,"top_k":5}`,
+			"error_information.llm_provider": `"bedrock"`, "error_information.error_class": `"BadRequestError"`,
+		}},
+		{"unsupported param of an unsent request", hook.RefusedAt(hook.RefusedUnsent, &hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "top_k"}), map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`, "error_information.llm_provider": `null`,
+		}},
 		{"before the parameters", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedBeforeParams, Detail: "no thread"}, map[string]string{
 			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,
+		}},
+		{"by a hook", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedByHook, Detail: "no thread"}, map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{"stream":null}`,
 			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,
 		}},
 		{"by the proxy's checks", &hook.HTTPError{StatusCode: 400, Class: "ProxyMissingRequiredParamError", Refused: hook.RefusedBeforeDefaults, Detail: "max_tokens"}, map[string]string{
@@ -538,6 +554,152 @@ func TestNewPayloadReportedTotal(t *testing.T) {
 		}
 		if g := lookup(got, "prompt_tokens"); g != "52" {
 			t.Errorf("%s: prompt_tokens = %s, want 52", c.name, g)
+		}
+	}
+}
+
+// The request a gateway translated is logged as it was sent: its messages, system prompt and parameters.
+func TestNewPayloadSent(t *testing.T) {
+	t.Parallel()
+	user := func(text string) []any { return []any{map[string]any{"role": "user", "content": text}} }
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeAnthropicMessages,
+			Body: map[string]any{"messages": user("asked"), "system": "asked", "speed": "fast", "max_tokens": 10}},
+		Sent: map[string]any{"messages": user("sent"), "system": "sent", "max_tokens": 10},
+	})
+	if want := append([]any{map[string]any{"role": "system", "content": "sent"}}, user("sent")...); !reflect.DeepEqual(p.Messages, want) {
+		t.Errorf("messages %v, want %v", p.Messages, want)
+	}
+	if want := map[string]any{"max_tokens": 10, "stream": false}; !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
+	}
+}
+
+// A translated call is logged with the parameters of the translation and the messages of the request as it is
+// when it is logged, without its system prompt.
+func TestNewPayloadTranslated(t *testing.T) {
+	t.Parallel()
+	hi := []any{map[string]any{"role": "user", "content": "hi"}}
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeAnthropicMessages, Body: map[string]any{"messages": hi, "system": "s", "max_tokens": 5, "top_k": 3}},
+		Sent:    map[string]any{"max_output_tokens": 16}, Translated: true,
+	})
+	if want := map[string]any{"max_output_tokens": 16}; !reflect.DeepEqual(p.Messages, any(hi)) || !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("logged %v %v", p.Messages, p.ModelParameters)
+	}
+}
+
+// The credentials of an MCP server never reach the log (LiteLLM's _without_entry_credentials).
+func TestNewPayloadRedactsEntryCredentials(t *testing.T) {
+	t.Parallel()
+	server := map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "secret-1"}
+	tool := map[string]any{"type": "mcp", "server_label": "m", "authorization": "secret-2", "headers": map[string]any{"x-key": "secret-3"}}
+	p := callback.NewPayload(callback.PayloadInput{Request: &hook.Request{Body: map[string]any{"mcp_servers": []any{server}, "tools": []any{tool, "x"}}}})
+	want := map[string]any{
+		"mcp_servers": []any{map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "REDACTED"}},
+		"tools":       []any{map[string]any{"type": "mcp", "server_label": "m", "authorization": "REDACTED", "headers": "REDACTED"}, "x"},
+	}
+	if !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
+	}
+	if server["authorization_token"] != "secret-1" {
+		t.Error("the request was changed")
+	}
+}
+
+// Nor do those LiteLLM logs: deeper in an entry, by another name, in a URL, or in the tools a prompt or an
+// answer lists. A property a schema names so stays.
+func TestNewPayloadRedactsNestedCredentials(t *testing.T) {
+	t.Parallel()
+	schema := func() map[string]any {
+		return map[string]any{"type": "object", "properties": map[string]any{"token": map[string]any{"type": "string"}, "headers": map[string]any{"type": "object"}}}
+	}
+	tools := func(secret, url string) []any {
+		parameters := schema()
+		parameters["headers"] = secret
+		return []any{
+			map[string]any{"type": "mcp", "server_url": url, "x": map[string]any{"api_key": secret, "max_tokens": 3, "Cookie": secret, "none_token": nil}},
+			map[string]any{"type": "function", "function": map[string]any{"name": "f", "description": "see https://a.example/?code=1 there", "parameters": parameters}},
+			map[string]any{"type": "code_interpreter", "container": map[string]any{"domain_secrets": secret}},
+		}
+	}
+	sent := tools("secret-1", "https://u:secret-1@mcp.example/?token=secret-1")
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{
+			"tools": sent, "text": map[string]any{"format": map[string]any{"schema": schema()}},
+			"input": []any{map[string]any{"type": "tool_search_output", "tools": sent}, "x"},
+		}},
+		Response: map[string]any{"tools": sent},
+	})
+	want := tools("REDACTED", "https://REDACTED@mcp.example/?token=REDACTED")
+	if params := map[string]any{"tools": want, "text": map[string]any{"format": map[string]any{"schema": schema()}}}; !reflect.DeepEqual(p.ModelParameters, params) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, params)
+	}
+	if messages := []any{map[string]any{"type": "tool_search_output", "tools": want}, "x"}; !reflect.DeepEqual(p.Messages, any(messages)) {
+		t.Errorf("messages %v, want %v", p.Messages, messages)
+	}
+	if response := map[string]any{"tools": want}; !reflect.DeepEqual(p.Response, any(response)) {
+		t.Errorf("response %v, want %v", p.Response, response)
+	}
+	if !reflect.DeepEqual(sent, tools("secret-1", "https://u:secret-1@mcp.example/?token=secret-1")) {
+		t.Error("the request was changed")
+	}
+}
+
+// The credentials a deployment's URL carries never reach the log.
+func TestNewPayloadRedactsAPIBase(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke": "https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke",
+		"https://user:pw@host/model/m/invoke":                              "https://REDACTED@host/model/m/invoke",
+		"https://host/v1?api-version=preview&api_key=s3cr3t#f":             "https://host/v1?api-version=preview&api_key=REDACTED#f",
+		"https://host/v1?X-Amz-Signature=abc&token=t":                      "https://host/v1?X-Amz-Signature=REDACTED&token=REDACTED",
+		"https://host/a@b": "https://host/a@b",
+	} {
+		if got := callback.NewPayload(callback.PayloadInput{APIBase: in}).APIBase; got != want {
+			t.Errorf("api_base %q, want %q", got, want)
+		}
+	}
+}
+
+// The usage of a Messages answer translated from a Chat Completions one is the provider's.
+func TestNewPayloadChatUsage(t *testing.T) {
+	t.Parallel()
+	nulls := func(set map[string]any, keys ...string) map[string]any {
+		for _, k := range keys {
+			if _, ok := set[k]; !ok {
+				set[k] = nil
+			}
+		}
+		return set
+	}
+	for name, c := range map[string]struct{ usage, want map[string]any }{
+		"no details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0,
+				"prompt_tokens_details": nil, "completion_tokens_details": nil},
+		},
+		"details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details":     map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0},
+				"completion_tokens_details": map[string]any{"reasoning_tokens": 2.0}},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details": nulls(map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0, "cache_creation_tokens": 3.0},
+					"audio_tokens", "image_tokens", "initial_prompt_tokens", "text_tokens", "video_tokens"),
+				"completion_tokens_details": nulls(map[string]any{"reasoning_tokens": 2.0},
+					"accepted_prediction_tokens", "audio_tokens", "image_tokens", "rejected_prediction_tokens", "text_tokens", "video_tokens")},
+		},
+	} {
+		p := callback.NewPayload(callback.PayloadInput{
+			Request:   &hook.Request{CallType: hook.CallTypeAnthropicMessages},
+			Response:  map[string]any{"usage": map[string]any{"input_tokens": 5.0, "output_tokens": 5.0}},
+			ChatUsage: c.usage,
+		})
+		if !reflect.DeepEqual(p.Metadata.UsageObject, c.want) {
+			t.Errorf("%s: usage_object %v, want %v", name, p.Metadata.UsageObject, c.want)
+		}
+		if p.PromptTokens != 12 || float64(p.TotalTokens) != c.want["total_tokens"] {
+			t.Errorf("%s: tokens %d, %d", name, p.PromptTokens, p.TotalTokens)
 		}
 	}
 }

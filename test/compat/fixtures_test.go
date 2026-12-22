@@ -45,11 +45,16 @@ var openAIStreamFunctionCall = sse(
 
 const anthropicText = `{"id":"msg_up_1","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Hello from upstream."}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"service_tier":"standard"}}`
 
+const anthropicThinkingText = `{"id":"msg_up_1","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"thinking","thinking":"Think first.","signature":"sig"},{"type":"text","text":"Hello from upstream."}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"service_tier":"standard"}}`
+
 const anthropicToolUse = `{"id":"msg_up_2","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Let me check."},{"type":"tool_use","id":"toolu_up_1","name":"get_weather","input":{"city":"Tokyo"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":15,"service_tier":"standard"}}`
 
 const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}`
 
 const anthropicError400 = `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 100000 > 64000, which is the maximum allowed number of output tokens for claude-upstream"}}`
+
+// anthropicError404 is Anthropic's answer for a model it does not have.
+const anthropicError404 = `{"type":"error","error":{"type":"not_found_error","message":"model: claude-upstream"}}`
 
 // bedrockError400 is Bedrock's refusal of a field it does not take.
 const bedrockError400 = `{"message":"Malformed input request: #: extraneous key [speed] is not permitted, please reformat your input and try again."}`
@@ -139,6 +144,10 @@ var converseStream = sse(
 	`messageStop`, `{"stopReason":"end_turn","p":"a"}`,
 	`metadata`, `{"usage":{"inputTokens":12,"outputTokens":5,"totalTokens":17},"metrics":{"latencyMs":321},"p":"ab"}`,
 )
+
+// converseStreamTraced is a ConverseStream answer whose metadata has the trace of a guardrail.
+var converseStreamTraced = strings.Replace(converseStream, `"metrics":`,
+	`"trace":{"guardrail":{"modelOutput":["Hello from upstream."],"actionReason":"No action."}},"metrics":`, 1)
 
 // converseStreamToolUse is Bedrock ConverseStream's tool call.
 var converseStreamToolUse = sse(

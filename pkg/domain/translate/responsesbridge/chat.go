@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -17,11 +18,12 @@ import (
 // ToChatRequest is the Chat Completions pivot of a Responses request
 // (transform_responses_api_request_to_chat_completion_request): its messages, and its parameters
 // for the provider's map_openai_params. The fields litellm.responses() does not name go with the
-// parameters as they are (_bridge_kwargs), under the translated ones; a Responses field the bridge
-// cannot translate is refused, naming the provider and model as LiteLLM does.
+// parameters as they are (_bridge_kwargs), under the translated ones, and so does its extra_body, which
+// is one more field to completion(); a Responses field the bridge cannot translate is refused, naming
+// the provider and model as LiteLLM does.
 func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
 	req := jsonvalue.CloneObject(body)
-	kwargs, err := bridgeKwargs(req, provider, model)
+	kwargs, err := bridgedKwargs(req, provider, model, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -31,16 +33,22 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 	if jsonvalue.Truthy(req["context_management"]) {
 		return nil, nil, excluded("context_management", "context_management")
 	}
-	if err := checkMessageRoles(req["input"]); err != nil {
-		return nil, nil, err
+	items, _ := jsonvalue.Array(req["input"])
+	for _, v := range items {
+		item, _ := jsonvalue.Object(v)
+		if _, isStr := item["role"].(string); !isStr && jsonvalue.Truthy(item["role"]) {
+			// the provider's transformation refuses the message; one without a role is the user's
+			return nil, nil, hook.RefusedAt(hook.RefusedUnsent,
+				translate.BadRequest("cannot translate a message with the role "+describe(item["role"])))
+		}
 	}
-	plan, err := planTools(req["tools"])
+	plan, err := planChatTools(req["tools"], "mcp")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unconverted(err)
 	}
 	pivot, err := inputToMessages(req, plan)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unconverted(err)
 	}
 	messages = make([]any, len(pivot))
 	for i, m := range pivot {
@@ -48,13 +56,16 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 	}
 	chat = chatParams(req, plan)
 	maps.Copy(kwargs, chat)
+	if extra := req["extra_body"]; extra != nil {
+		kwargs["extra_body"] = extra
+	}
 	return messages, kwargs, nil
 }
 
-// bridgeKwargs is _bridge_kwargs with no Responses API config for the provider and drop_params off:
-// the fields of req litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the
-// untranslatable Responses fields among them that are not null.
-func bridgeKwargs(req map[string]any, provider, model string) (map[string]any, error) {
+// bridgedKwargs is _bridge_kwargs with no Responses API config for the provider: the fields of req
+// litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the untranslatable
+// Responses fields among them that are not null; with drop, those are left out instead.
+func bridgedKwargs(req map[string]any, provider, model string, drop bool) (map[string]any, error) {
 	kwargs := map[string]any{}
 	var untranslatable []string
 	for k, v := range req {
@@ -68,7 +79,7 @@ func bridgeKwargs(req map[string]any, provider, model string) (map[string]any, e
 			kwargs[k] = v
 		}
 	}
-	if len(untranslatable) == 0 {
+	if len(untranslatable) == 0 || drop {
 		return kwargs, nil
 	}
 	slices.Sort(untranslatable)
@@ -145,6 +156,7 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 // chatChunkOf reads the first choice's delta of a chat chunk (a ModelResponseStream dumped).
 func chatChunkOf(chunk map[string]any) *chatChunk {
 	c := &chatChunk{}
+	c.chunkFields, _ = jsonvalue.Object(chunk["provider_specific_fields"])
 	choices, _ := jsonvalue.Array(chunk["choices"])
 	if len(choices) == 0 {
 		return c

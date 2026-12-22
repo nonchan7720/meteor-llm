@@ -1,24 +1,15 @@
 // Package azureresponses adjusts a Responses API request for Azure OpenAI, as LiteLLM's
 // AzureOpenAIResponsesAPIConfig does before it sends one (litellm/llms/azure/responses/
 // transformation.py, in the release pkg/domain/cost/testdata/gen/litellm.env pins): the rest of the
-// request passes as the client wrote it, as it does to OpenAI.
+// request passes as it does to OpenAI. The parameters Azure does not serve are package responsesparams'.
 //
-//   - context_management (compaction) is not served by Azure: it is refused, or left out when the
-//     call drops unsupported parameters (AZURE_UNSUPPORTED_PARAMS).
 //   - Azure refuses the status of an input message or reasoning item, and, under drop_params, the
 //     content of a reasoning item: they are left out (_AZURE_REJECTED_INPUT_FIELDS).
 //   - A tool written in Chat Completions' shape ({"type": "function", "function": {...}}) is
 //     flattened into the Responses API's (transform_responses_api_request).
 package azureresponses
 
-import (
-	"maps"
-
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-)
-
-// unsupported are the Responses API's parameters Azure does not serve.
-var unsupported = []string{"context_management"}
+import "maps"
 
 // rejected are the fields Azure refuses in an input item, by its type; underDrop, those it refuses
 // when the call drops unsupported parameters.
@@ -27,18 +18,9 @@ var (
 	underDrop = map[string][]string{"message": {"status"}, "reasoning": {"status", "content"}}
 )
 
-// Request is body as Azure takes it; model is the deployment's, for the refusal's message. body is
-// not changed.
-func Request(body map[string]any, model string, dropParams bool) (map[string]any, error) {
+// Request is body as Azure takes it; body is not changed.
+func Request(body map[string]any, dropParams bool) map[string]any {
 	out := maps.Clone(body)
-	for _, p := range unsupported {
-		if v, ok := out[p]; ok && v != nil {
-			if !dropParams {
-				return nil, translate.UnsupportedParams("azure does not support parameters: ['" + p + "'], for model=" + model + ". " + translate.DropParamsHint)
-			}
-			delete(out, p)
-		}
-	}
 	if items, ok := out["input"].([]any); ok {
 		fields := rejected
 		if dropParams {
@@ -57,7 +39,7 @@ func Request(body map[string]any, model string, dropParams bool) (map[string]any
 		}
 		out["tools"] = flat
 	}
-	return out, nil
+	return out
 }
 
 func withoutFields(item any, fields map[string][]string) any {

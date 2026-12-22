@@ -13,14 +13,14 @@ import (
 type knownDiff struct {
 	reason string
 	paths  []string
+	// except are the paths under paths the difference does not cover: the harness compares them.
+	except []string
 	// absent are fields, at any depth, that only LiteLLM has.
 	absent []string
 	// within limits absent to the fields under this path (e.g. "$.log["); empty for anywhere.
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
-	// except are the tests (name prefixes) the difference is not known in, of those tests covers.
-	except []string
 	// meteor is the value meteor-llm has at paths (JSON), when the difference is known only for it.
 	meteor string
 }
@@ -47,7 +47,8 @@ var known = []knownDiff{
 			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
 		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
 			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
-			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*",
+			"$.log[0].response.model"},
 		tests: []string{"TestRouterMidStream/messages/before-content-no-fallback", "TestRouterMidStream/messages/after-content"},
 	},
 	{
@@ -71,23 +72,11 @@ var known = []knownDiff{
 		meteor: `"***REDACTED***"`,
 	},
 	{
-		reason: "the response names the upstream model, LiteLLM the model the client asked for",
-		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
-		// the names a complexity router's answers give are compared
-		except: []string{"TestComplexityRouter/", "TestResponseCache/router", "TestResponseCache/responses-router-stream"},
-	},
-	{
-		reason: "LiteLLM adds the requested model to every event of a Responses stream",
-		paths:  []string{"$.body[*].data.model"},
-		// a Chat Completions chunk's model is compared on a complexity router's stream
-		except: []string{"TestComplexityRouter/chat/", "TestComplexityRouter/raw/chat/", "TestResponseCache/router"},
-	},
-	{
 		reason: "LiteLLM re-serializes responses through its own types: fields the provider left out appear " +
 			"as null in a response, and null fields are dropped from stream events",
 		paths: []string{
 			"$.body.output[*].phase", "$.body.output[*].namespace", "$.body.tools[*].defer_loading",
-			"$.body.tools[*].strict", "$.body.usage.cost", "$.body.usage.input_tokens_details.*",
+			"$.body.usage.cost", "$.body.usage.input_tokens_details.*",
 			"$.body.usage.output_tokens_details.*", "$.body.provider_specific_fields",
 			"$.body[*].data.part.logprobs", "$.body[*].data.response.error",
 			"$.body[*].data.response.incomplete_details", "$.body[*].data.response.instructions",
@@ -102,7 +91,7 @@ var known = []knownDiff{
 		reason: "errors: LiteLLM wraps a provider's error (litellm.<Class>: <Provider>Exception - ..., " +
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
-		paths: []string{"$.body.error.*"},
+		paths: []string{"$.body.error.code", "$.body.error.param", "$.body.error.provider_specific_fields*", "$.body.error.details*", "$.body.error.litellm_error_type"},
 		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{
@@ -171,21 +160,14 @@ var known = []knownDiff{
 		tests: []string{"TestKeys/"},
 	},
 	{
-		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +
-			"(Claude 4.5 and later), and drops it from the messages it logs too (it edits them in place); " +
-			"meteor-llm sends the ttl the client asked for, lets Bedrock answer, and logs it",
-		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl",
-			"$.log[*].messages[*].content[*].cache_control.ttl"},
-		tests: []string{"TestBedrockClaude/"},
-	},
-	{
 		reason: "Bedrock: a chunk with NaN or Infinity, which Python's json reads and JSON cannot hold, is relayed " +
 			"by LiteLLM (as Python writes it back) and the call logged as a success; meteor-llm ends the stream " +
 			"with an error and logs the failure",
 		paths: []string{"$.body[3]*", "$.body[4]*", "$.body[5]*", "$.body[6]*",
 			"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",
 			"$.log[0].error_str", "$.log[0].hidden_params.litellm_overhead_time_ms", "$.log[0].stream",
-			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*"},
+			"$.log[0].completion_tokens", "$.log[0].total_tokens", "$.log[0].metadata.usage_object.*",
+			"$.log[0].response.model"},
 		tests: []string{"TestBedrockClaude/messages/stream-nan-chunk"},
 	},
 	{
@@ -205,24 +187,6 @@ var known = []knownDiff{
 			"TestBedrockConverse/messages-nova/stream-number-event", "TestBedrockConverse/messages-nova/stream-bool-event",
 			"TestBedrockConverse/messages-nova/stream-broken-event",
 		},
-	},
-	{
-		reason: "a thread to continue on a provider that keeps none is refused with LiteLLM's NotFoundError; its " +
-			"proxy logs the HTTPException it raises the 404 again as (with no provider)",
-		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
-		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
-	},
-	{
-		reason: "Bedrock InvokeModel: LiteLLM logs the messages with the output schema it inlined into the last user " +
-			"turn (it edits them in place); meteor-llm logs the messages the client sent",
-		paths: []string{"$.log[*].messages[*].content"},
-		tests: []string{"TestBedrockClaude/messages/deep-output-schema"},
-	},
-	{
-		reason: "a parameter dropped for the client (Claude Code) on a call that is not translated stays in the " +
-			"logged model_parameters, which are the client's; LiteLLM logs the parameters it sent",
-		paths: []string{"$.log[*].model_parameters.speed"},
-		tests: []string{"TestDropParams/messages-bedrock-invoke/speed-claude-code"},
 	},
 	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
@@ -261,8 +225,9 @@ var known = []knownDiff{
 	},
 	{
 		reason: "the response is logged as the client got it; LiteLLM logs it in its own types (a chat " +
-			"completion for the Messages API)",
-		paths: []string{"$.log[*].response.*"},
+			"completion for the Messages API), though with the model meteor-llm's log names",
+		paths:  []string{"$.log[*].response.*"},
+		except: []string{"$.log[*].response.model"},
 	},
 	{
 		reason: "the usage is logged with the counts every provider has; LiteLLM's further fields depend on " +
@@ -281,64 +246,15 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
-			"translated for the provider",
-		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
-		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestAzure/messages/", "TestDropParams/messages-to-openai/",
-			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
-			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
-			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/responses-anthropic",
-			"TestResponseCache/responses-bedrock", "TestResponseCache/messages-azure"},
-	},
-	{
-		reason: "Anthropic thinking through the Responses bridge's stream: the reasoning item opens with the " +
-			"null summary LiteLLM leaves out (responsesbridge's stream approximations), and LiteLLM's " +
-			"completed response carries the thinking blocks of the stream's chunks in provider_specific_fields",
-		paths: []string{"$.body[*].data.item.summary", "$.body[*].data.response.provider_specific_fields"},
-		tests: []string{"TestResponseCache/responses-anthropic-thinking"},
-	},
-	{
-		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
-			"deployment) is logged with the request the client sent; LiteLLM logs the one it translated for the " +
-			"provider. The classifier's row (log[1], after the routed call's by model) is compared",
-		paths: []string{"$.log[0].messages*", "$.log[0].model_parameters.*"},
-		tests: []string{"TestComplexityRouter/messages/", "TestComplexityRouter/raw/messages", "TestComplexityRouter/raw/responses",
-			"TestResponseCache/router-messages"},
-	},
-	{
-		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
-			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
-		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
-			"$.log[*].metadata.usage_object.completion_tokens_details"},
-		tests: []string{"TestAzure/messages/"},
-	},
-	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
 			"the Messages-to-Responses translation LiteLLM has for OpenAI; LiteLLM's completion bridges its chat " +
-			"translation to the Responses API instead, which asks for no encrypted reasoning and ends the " +
-			"stream's message_delta without stop_sequence",
-		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
+			"translation to the Responses API instead, which ends the stream's message_delta without stop_sequence",
+		paths: []string{"$.body[*].data.delta.stop_sequence"},
 		tests: []string{"TestAzure/messages/stream"},
-	},
-	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
-	},
-	{
-		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
-		paths:  []string{"$.log[*].cache_hit"},
 	},
 	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",
 		paths:  []string{"$.log[*].error_information.traceback"},
-	},
-	{
-		reason: "Bedrock: LiteLLM drops cache_control's scope from the logged messages; meteor-llm logs the request as sent",
-		paths:  []string{"$.log[*].messages[*].content[*].cache_control.scope"},
-		tests:  []string{"TestBedrockClaude/"},
 	},
 }
 
@@ -362,6 +278,9 @@ func allowedKnown(test string, diffs []string) []string {
 				knownUsed["absent "+f]++
 				knownMu.Unlock()
 				matched = true
+			}
+			if len(allowed([]string{d}, k.except)) == 0 {
+				continue
 			}
 			if k.meteor != "" && !strings.HasSuffix(d, " meteor="+k.meteor) {
 				continue
@@ -399,11 +318,6 @@ func (k knownDiff) absentField(d string) string {
 }
 
 func (k knownDiff) in(test string) bool {
-	for _, prefix := range k.except {
-		if strings.HasPrefix(test, prefix) {
-			return false
-		}
-	}
 	if len(k.tests) == 0 {
 		return true
 	}

@@ -1,6 +1,6 @@
 name: cost-map
 
-# package cost's model cost map (model_prices_gen.json) and golden cases (golden.json) are generated
+# package cost's model cost map (model_prices_gen.json) and golden cases (golden.json, responses_params.json) are generated
 # from LiteLLM as pkg/domain/cost/testdata/gen/litellm.env pins it (scripts/cost-map.sh):
 #   - a pull request that changes them, or what makes them, is checked against what LiteLLM generates;
 #   - weekly (Mondays), the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
@@ -11,7 +11,7 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - pkg/domain/cost/model_prices_gen.json
-      - pkg/domain/cost/testdata/golden.json
+      - pkg/domain/cost/testdata/*.json
       - pkg/domain/cost/testdata/gen/**
       - scripts/cost-map.sh
       - .github/workflows/cost-map.yml
@@ -92,7 +92,7 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         run: |
           mise install go
-          if "$(mise where go)/bin/go" test -count=1 ./pkg/domain/cost/... >test.log 2>&1; then
+          if "$(mise where go)/bin/go" test -count=1 ./pkg/domain/cost/... ./pkg/domain/translate/responsesparams/ >test.log 2>&1; then
             echo "outcome=passed" >>"$GITHUB_OUTPUT"
           else
             echo "outcome=failed" >>"$GITHUB_OUTPUT"
@@ -115,10 +115,10 @@ jobs:
           git push -f origin "$BRANCH"
           title="chore: update the model cost map to LiteLLM $short"
           body=$(printf '%s\n' \
-            "LiteLLM の main（[\`$short\`](https://github.com/BerriAI/litellm/blob/$REF/model_prices_and_context_window.json)）のモデルコストマップを取り込み、\`model_prices_gen.json\` と \`golden.json\` を作り直しました（\`mise run gen:cost:update\`）。" \
+            "LiteLLM の main（[\`$short\`](https://github.com/BerriAI/litellm/blob/$REF/model_prices_and_context_window.json)）のモデルコストマップを取り込み、\`model_prices_gen.json\` と期待値（\`golden.json\`、\`responses_params.json\`）を作り直しました（\`mise run gen:cost:update\`）。" \
             "" \
             "- 価格の計算は \`pkg/domain/cost/testdata/gen/litellm.env\` の LiteLLM の版のままです。" \
-            "- \`go test ./pkg/domain/cost/...\`: **$OUTCOME**（この workflow の実行で確認）" \
+            "- \`go test ./pkg/domain/cost/... ./pkg/domain/translate/responsesparams/\`: **$OUTCOME**（この workflow の実行で確認）" \
             "" \
             "毎週の workflow（\`.github/workflows/cost-map.yml\`）が作った PR です。")
           number=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open" --jq '.[0].number // empty')

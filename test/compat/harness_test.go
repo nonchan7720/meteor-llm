@@ -321,6 +321,26 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  # a model that takes speed, and none of the sampling parameters
+  - model_name: claude-opus
+    litellm_params:
+      model: anthropic/claude-opus-4-8
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  - model_name: claude-headers
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers:
+        x-team: compat
+        anthropic-beta: dep-beta, context-1m-2025-08-07
+  # a deployment the provider knows no model of (a 404 cools one down for the calls after it)
+  - model_name: router-missing-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
   - model_name: claude-sonnet
     litellm_params:
       model: anthropic/claude-sonnet-4-5-20250929
@@ -355,6 +375,13 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
   - model_name: claude-bedrock
     litellm_params:
       model: bedrock/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+  - model_name: claude-bedrock-ttl
+    litellm_params:
+      model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0
       aws_bedrock_runtime_endpoint: {{.Upstream}}
       aws_region_name: us-east-1
       aws_access_key_id: AKIDCOMPAT
@@ -416,6 +443,43 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       azure_ad_token: ey-upstream-azure
       extra_headers:
         x-team: compat
+  # models whose reasoning effort, temperature and top_p LiteLLM maps for the Responses API, by its cost
+  # map or by the deployment's model_info
+  - model_name: gpt-5
+    litellm_params:
+      model: openai/gpt-5
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-51
+    litellm_params:
+      model: openai/gpt-5.1
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-o3
+    litellm_params:
+      model: openai/o3
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: gpt-levels
+    litellm_params:
+      model: openai/gpt-levels-up
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      supports_reasoning: true
+      reasoning_effort_levels: [low, high]
+  - model_name: gpt-azure-5
+    litellm_params:
+      model: azure/gpt-5
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+  - model_name: gpt-azure-o3
+    litellm_params:
+      model: azure/o3
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
   # TypeSafe's System One (Jev): each group that fails a call has its own, as a cooldown outlives the case
   - model_name: jev
     litellm_params:
@@ -671,6 +735,20 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       id: router-cool-b
+  - model_name: router-cool-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-cool-claude-a
+  - model_name: router-cool-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-cool-claude-b
   - model_name: router-weight
     litellm_params:
       model: openai/gpt-light
@@ -904,6 +982,10 @@ func env(p *proxy) []string {
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
 	}
+	if host, port, err := net.SplitHostPort(p.redis); err == nil {
+		// the Redis the proxy itself shares its state through, which router_settings does not name
+		e = append(e, "REDIS_HOST="+host, "REDIS_PORT="+port)
+	}
 	return e
 }
 
@@ -989,7 +1071,7 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 			out, _ := exec.Command("docker", "logs", name).CombinedOutput()
 			_ = os.WriteFile(keep+"."+p.name, out, 0o644)
 		}
-		_ = exec.Command("docker", "rm", "-f", name).Run()
+		_ = exec.Command("docker", "rm", "-fv", name).Run()
 	}
 	if err := waitReady(p.url, 4*time.Minute); err != nil {
 		out, _ := exec.Command("docker", "logs", name).CombinedOutput()
@@ -1012,7 +1094,7 @@ func startPostgres() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run postgres: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(time.Minute)
 	for {
 		// the image's entrypoint restarts the server once initialised: wait for the final one
@@ -1042,7 +1124,7 @@ func startRedis() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run redis: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		out, err := exec.Command("docker", "exec", name, "redis-cli", "-p", fmt.Sprint(port), "ping").Output()

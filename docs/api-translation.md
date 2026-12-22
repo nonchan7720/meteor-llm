@@ -19,7 +19,7 @@ Chat Completions API（`/v1/chat/completions`）は、LiteLLM と同じく `lite
 
 LiteLLM の proxy と同じく次のように扱います。
 
-- 応答とストリームのチャンクの `model` は、クライアントが指定したモデル名に書き換えます。ストリームは `data: [DONE]` で終わり、途中で失敗したときは `data: {"error": ...}` の後に `[DONE]` を送ります。
+- 応答とストリームのチャンクの `model` は、クライアントが指定したモデル名に書き換えます（フォールバックしたときは[応答のモデル名](usage.md#応答のモデル名)）。ストリームは `data: [DONE]` で終わり、途中で失敗したときは `data: {"error": ...}` の後に `[DONE]` を送ります。
 - ストリームでは上流に `stream_options.include_usage: true` を付けて usage を受け取ります。クライアントが `include_usage` を求めていなければ usage のチャンクは返しません（ログには記録します）。求めていれば、最後にコスト（`usage.cost`）入りの usage のチャンクを返します。各チャンクの `finish_reason` は終わるまで `null`、`role` は最初のチャンクだけです。
 - ボディの `metadata` は LiteLLM と同じくプロキシのメタデータとして扱い、上流には送りません。ログの `requester_metadata` には、リクエストヘッダ（キーのヘッダを除き、認証情報は伏せたもの）と `metadata` の内容を記録します。
 - `messages` のない呼び出しは上流に送らず 400（`ProxyMissingRequiredParamError`）にします。OpenAI・Azure のエラーは、LiteLLM の proxy と同じくステータスを `code` に、上流の `param` と `code`（`provider_specific_fields`）を付けた OpenAI のエラーで返します。
@@ -28,13 +28,36 @@ LiteLLM の proxy と同じく次のように扱います。
 
 Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
 
+## `anthropic-beta` ヘッダ
+
+`anthropic-beta` は、LiteLLM と同じく次のものを 1 つにまとめ、重複を除いて名前順に `,` でつないで送ります。
+
+- Messages API のまま Anthropic に送る呼び出し: クライアントのヘッダ、デプロイメントの `extra_headers`、リクエストが使う機能（`thread`・`compaction`・`context_management`・`output_config.format`・`safeguards`・一部のツールなど）に必要なもの。知らない名前もそのまま送ります。
+- Responses から Anthropic に変換した呼び出し: クライアントのヘッダ（なければ `extra_headers`）と、必要なもの。LiteLLM が Anthropic 用に知らない名前は外します。
+- Bedrock: Bedrock が受け付けるものだけを、Bedrock の名前で送ります（InvokeModel と、Converse の Claude ではボディの `anthropic_beta` にも入れます）。
+- OpenAI・Azure: 送りません（スレッドの続きの場合を除く）。
+
 ## ストリーミングとエラー
 
-ストリーミングもイベントごとに変換します。ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します（変換しない呼び出しでは、上流のエラー応答をステータス・ヘッダ・ボディともそのまま返します）。変換できないリクエストの 400 は、原因の項目が 1 つに決まるとき OpenAI 形式の `param` にその名前を入れます（LiteLLM は `null`）。変換した呼び出しでは次のものを 400 にします。
+ストリーミングもイベントごとに変換します。Chat Completions を経由する Responses API のストリーム（Anthropic・Bedrock Converse）では、LiteLLM と同じく最後の `response.completed` に、ストリームのチャンクが持っていた `provider_specific_fields`（thinking のブロックや Web 検索の結果、Converse のガードレールの `trace` など。キーごとに最後のチャンクの値）を付けます。ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します（変換しない呼び出しでは、上流のエラー応答をステータス・ヘッダ・ボディともそのまま返します）。OpenAI 形式（Responses API・Chat Completions）の `error.type` は、LiteLLM と同じく LiteLLM が上流のエラーから作る例外の型です。429 の `RateLimitError` は `throttling_error`、`InternalServerError` は `internal_server_error` で、変換しない呼び出しでもこの 2 つは上流の型を置き換えます。ほかの例外では、上流が OpenAI か Azure OpenAI なら上流のエラーの型を使います。型がないときと、ほかの上流（Anthropic・Bedrock。例外が上流の型を持たない）では、ステータスで決めます（401 は `authentication_error`、403 は `permission_error`、429 は `rate_limit_error`、ほかの 4xx は `invalid_request_error`、5xx は `internal_server_error`）。変換できないリクエストの 400 は、原因の項目が 1 つに決まるとき OpenAI 形式の `param` にその名前を入れます（LiteLLM は `null`）。変換した呼び出しでは次のものを 400 にします。
 
 - Responses → Anthropic の `previous_response_id`。変換したレスポンスはどこにも保存されないので、`/v1/responses/{id}` への操作も 404 です。
 - Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
 - OpenAI モデルへの `/v1/messages/count_tokens`。
+
+変換した呼び出しのログは、LiteLLM と同じ内容で残します。`messages` はクライアントが送ったもの（Messages API の `system` は含めません）、`model_parameters` は変換後のパラメーターです。Responses API に変換した呼び出しでは上流に送ったパラメーター、Chat Completions の形を経由する呼び出し（Anthropic・Bedrock Converse・Azure の Chat Completions への変換）では、上流の形式にする前の Chat Completions のパラメーター（`max_tokens`・`response_format`・`reasoning_effort` など）になります。`drop_params` で外したパラメーターも、後者では LiteLLM と同じく残ります。
+
+## メッセージのスレッド（`thread` と `diagnostics`）
+
+Anthropic は上流のキーごとにメッセージを覚えるため、そのままでは、同じデプロイメントを使う別の仮想キーのスレッドを続けられます。meteor-llm は LiteLLM の `MessageThreadOwnership` と同じく、メッセージの持ち主を覚えて防ぎます（`pkg/domain/threads`）。
+
+- `thread` か `diagnostics` のある Messages API の呼び出し（`extra_body` の中でも同じ）が返したメッセージ ID を、呼び出したキーのものとして 1 時間覚えます。先に覚えた持ち主が優先です。キーのない呼び出しは、エンドユーザー（`x-litellm-customer-id`・`x-litellm-end-user-id` ヘッダ、`user`、`litellm_metadata.user`、`metadata.user_id`、`safety_identifier`）で見分けます。master key はいくつあっても同じ持ち主です。
+- `thread: {"type": "continue", "previous_message_id": ...}` が自分のものでない（または誰のものか分からない）メッセージなら 404（`error.details.error_code: thread_not_found`）、`diagnostics.previous_message_id` が他人のものなら 403 です。誰のものか分からないメッセージとの比較は、`previous_message_id` を `null` にして送ります。
+- この確認は、モデルの API によらず Messages・Responses・Chat Completions・System One と `/v1/responses/{id}` の操作のすべてで、ガードレールの後、モデル名の確認と応答キャッシュの前にします。`count_tokens` ではしません。
+- スレッドを続ける呼び出しには、続けるメッセージを作ったときの `anthropic-beta` を足します。このとき LiteLLM と同じく、デプロイメントの `extra_headers` は送りません。
+- 持ち主はプロセスごとに 2 万件まで覚えます。`litellm_settings.cache` の Redis か、環境変数 `REDIS_URL`・`REDIS_HOST` の Redis があれば、そこで共有します（LiteLLM のプロセスとも共有できます）。`router_settings` の `redis_*` は使いません。プロセスが複数あるのに Redis がないと、別のプロセスが始めたスレッドは 404 になります。Redis が読めないときも 404 です。
+
+スレッドを持たないプロバイダー（Bedrock・Azure・OpenAI）では、Messages API の新しい `thread` は 400（`thread_unsupported_request`、`drop_params` で外せます）、続きの `thread` は 404 です。
 
 ## 対応しないパラメータ（`drop_params`）
 
@@ -46,6 +69,19 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 4. デプロイメントの `litellm_params.drop_params`。
 
 `drop_params` を有効にしても、続きを要求する `thread`（`type: continue`）は会話が失われるので 404、Messages → OpenAI の `stop_sequences` は外すと応答が変わる（LiteLLM は Chat Completions に回して効かせる）ので 400 のままです。
+
+### OpenAI・Azure の Responses API のパラメータ
+
+Responses API に送る呼び出し（Messages API から変換したものも）は、LiteLLM の `map_openai_params_for_deployment` と同じく、モデルが受け付ける形にそろえてから送り、ログの `model_parameters` にも同じものを残します。モデルが何を受け付けるかは、同梱のコストマップ（`fallback_generalizations` の規則を含む）に、デプロイメントの `model_info` を重ねて判断します。「400」は `UnsupportedParamsError` で、`drop_params` が有効なら外して送ります。
+
+- **`reasoning.effort`（OpenAI）**: 推論すると分かっていないモデルでは 400 です（外すときは `reasoning` ごと）。コストマップにないモデルで使うには、`model_info` に `supports_reasoning: true` を書きます。LiteLLM と同じく、同じモデルのほかのデプロイメントにも効きます。
+- **GPT-5 以降のモデル**（Azure では `gpt5_series/` も）: コストマップで無効になっている `reasoning.effort` は 400 です（外すのは `effort` だけ）。1 以外の `temperature` と `top_p` は、推論しないとき（`effort: none`、または既定が `none` のモデルで `effort` なし）を除いて 400 です。
+- **o シリーズの `temperature`**: OpenAI ではそのまま送り（`drop_params` なら外す）、Azure では 400 です。
+- **`context_management`（Azure）**: 400 です。LiteLLM と同じく、`drop_params` では外さずに送ります。
+- **`max_output_tokens`**: 1〜15 は、OpenAI の下限の 16 にします。
+- **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。
+
+`extra_body` のフィールドは、この処理を通さずにそのまま送り、ログにも残しません。
 
 ## レスポンス ID
 

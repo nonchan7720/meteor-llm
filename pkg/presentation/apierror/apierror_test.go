@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -47,11 +48,25 @@ func TestOpenAIEnvelope(t *testing.T) {
 		{"param", &hook.HTTPError{StatusCode: 400, Detail: "no verbosity", Param: "text.verbosity"}, 400,
 			`{"error":{"code":"400","message":"no verbosity","param":"text.verbosity","type":"invalid_request_error"}}`},
 		{"string detail", &hook.HTTPError{StatusCode: 404, Detail: "Guardrail 'x' not found."}, 404,
-			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"not_found_error"}}`},
+			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"invalid_request_error"}}`},
+		{"forbidden", &hook.HTTPError{StatusCode: 403, Detail: "not yours"}, 403,
+			`{"error":{"code":"403","message":"not yours","param":null,"type":"permission_error"}}`},
 		{"raised", &hook.GuardrailRaisedError{GuardrailName: "g", Message: "no"}, 400,
 			`{"error":{"code":"400","message":"no","param":null,"type":"invalid_request_error"}}`},
+		// a provider's failure is typed as LiteLLM's proxy types it (openai_error_type): by the type its
+		// exception carries, else by its status
 		{"service", &hook.ServiceError{Service: "bedrock", StatusCode: 503, Message: "down"}, 503,
-			`{"error":{"code":"503","message":"down","param":null,"type":"api_error"}}`},
+			`{"error":{"code":"503","message":"down","param":null,"type":"internal_server_error"}}`},
+		{"service 401", &hook.ServiceError{Service: "bedrock", StatusCode: 401, Message: "no"}, 401,
+			`{"error":{"code":"401","message":"no","param":null,"type":"authentication_error"}}`},
+		{"service 404", &hook.ServiceError{Service: "bedrock", StatusCode: 404, Message: "no"}, 404,
+			`{"error":{"code":"404","message":"no","param":null,"type":"invalid_request_error"}}`},
+		{"service typed", &hook.ServiceError{Service: "azure", StatusCode: 400, Message: "no", Type: "invalid_request_error"}, 400,
+			`{"error":{"code":"400","message":"no","param":null,"type":"invalid_request_error"}}`},
+		{"rate limit", &hook.ServiceError{Service: "anthropic", StatusCode: 429, Message: "slow", Class: "RateLimitError", Type: "rate_limit_error"}, 429,
+			`{"error":{"code":"429","message":"slow","param":null,"type":"throttling_error"}}`},
+		{"internal", &hook.ServiceError{Service: "anthropic", StatusCode: 500, Message: "down", Class: "InternalServerError"}, 500,
+			`{"error":{"code":"500","message":"down","param":null,"type":"internal_server_error"}}`},
 		{"other", errors.New("boom"), 500,
 			`{"error":{"code":"500","message":"Internal Server Error","param":null,"type":"api_error"}}`},
 		{"auth", apierror.Unauthorized("bad key"), 401,
@@ -109,6 +124,23 @@ func TestAnthropicEnvelope(t *testing.T) {
 	}
 }
 
+// TestAnthropicErrorText: a failure whose message is an Anthropic error body is answered with that
+// body, and one that quotes such a body keeps its details.
+func TestAnthropicErrorText(t *testing.T) {
+	const quoted = `{"type": "error", "error": {"type": "not_found_error", "message": "gone", "details": {"error_code": "thread_not_found"}}}`
+	for _, tt := range []struct{ detail, want string }{
+		{quoted, `{"error":{"details":{"error_code":"thread_not_found"},"message":"gone","type":"not_found_error"},"type":"error"}`},
+		{"upstream said " + quoted, `{"error":{"details":{"error_code":"thread_not_found"},"message":` +
+			strconv.Quote("upstream said "+quoted) + `,"type":"invalid_request_error"},"type":"error"}`},
+	} {
+		w := httptest.NewRecorder()
+		apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: tt.detail})
+		if w.Body.String() != tt.want+"\n" {
+			t.Errorf("%s: got %s", tt.detail, w.Body.String())
+		}
+	}
+}
+
 func TestProviderErrorPassesThrough(t *testing.T) {
 	err := &hook.ServiceError{Service: "openai", StatusCode: 429, Message: "slow", Body: []byte(`{"error":{"message":"slow"}}`),
 		Header: map[string][]string{"Retry-After": {"3"}}}
@@ -131,5 +163,30 @@ func TestProxyError(t *testing.T) {
 	_, body = apierror.OpenAIBody(&hook.ProxyError{StatusCode: 401, Message: "no"})
 	if e := body["error"].(map[string]any); e["type"] != "auth_error" || e["param"] != nil {
 		t.Errorf("OpenAIBody = %v", body)
+	}
+}
+
+// The provider's own error response is passed on, typed as the exception LiteLLM raises for it when
+// that exception carries its own type.
+func TestOpenAIProviderErrorType(t *testing.T) {
+	tests := []struct {
+		name, class, body, want string
+	}{
+		{"internal", "InternalServerError", `{"error":{"message":"down","type":"server_error","param":null,"code":null}}`,
+			`{"error":{"code":null,"message":"down","param":null,"type":"internal_server_error"}}`},
+		{"rate limit", "RateLimitError", `{"error":{"message":"slow","type":"requests","code":"rate_limit_exceeded"}}`,
+			`{"error":{"code":"rate_limit_exceeded","message":"slow","type":"throttling_error"}}`},
+		{"bad request", "BadRequestError", `{"error":{"message":"no","type":"invalid_request_error"}}`,
+			`{"error":{"message":"no","type":"invalid_request_error"}}`},
+		{"not json", "InternalServerError", `upstream down`, `upstream down`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			apierror.WriteOpenAI(w, &hook.ServiceError{Service: "openai", StatusCode: 500, Class: tt.class, Body: []byte(tt.body)})
+			if w.Body.String() != tt.want {
+				t.Errorf("got %s", w.Body.String())
+			}
+		})
 	}
 }

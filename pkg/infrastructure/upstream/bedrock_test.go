@@ -129,6 +129,9 @@ func TestBedrockInvoke(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" || !bytes.Contains(out, []byte(`"msg_1"`)) {
 		t.Fatalf("response %d %v %s", resp.StatusCode, resp.Header, out)
 	}
+	if want := srv.URL + "/model/us.anthropic.claude-3-haiku-20240307-v1:0/invoke"; resp.URL != want {
+		t.Errorf("URL %s, want %s", resp.URL, want)
+	}
 	r := f.reqs[0]
 	if r.URL.EscapedPath() != "/model/us.anthropic.claude-3-haiku-20240307-v1%3A0/invoke" {
 		t.Errorf("path %s", r.URL.EscapedPath())
@@ -142,11 +145,11 @@ func TestBedrockInvoke(t *testing.T) {
 	}
 	// as LiteLLM's AmazonAnthropicClaudeMessagesConfig (pkg/domain/translate/bedrockinvoke): the version
 	// and the betas Bedrock knows go in the body; model and stream go; metadata keeps user_id alone;
-	// cache_control loses scope. Unlike LiteLLM, ttl is kept on every model: the client asked for it
+	// cache_control loses scope, and its ttl on a model that takes none
 	want := map[string]any{
 		"anthropic_version": "bedrock-2023-05-31", "max_tokens": float64(10), "metadata": map[string]any{"user_id": "u"},
 		"anthropic_beta": []any{"context-1m-2025-08-07"},
-		"system":         []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}}},
+		"system":         []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral"}}},
 		"messages":       []any{map[string]any{"role": "user", "content": "hi"}},
 	}
 	if !reflect.DeepEqual(f.bodies[0], want) {
@@ -162,6 +165,45 @@ func TestBedrockInvoke(t *testing.T) {
 	}
 	if f.bodies[1]["anthropic_version"] != "bedrock-2023-05-31" {
 		t.Errorf("body %v", f.bodies[1])
+	}
+}
+
+// TestBedrockSent: the gateway says what it sends though nothing answers: the URL LiteLLM logs, where an
+// ARN alone is escaped on the invoke route and any model id on the converse route, and the request it logs.
+func TestBedrockSent(t *testing.T) {
+	t.Parallel()
+	arn := "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	escaped := "arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0"
+	for _, c := range []struct {
+		name, base, model, path, want string
+		stream                        bool
+	}{
+		{"region", "", "us-west-2/anthropic.claude-3-haiku-20240307-v1:0", "/v1/messages",
+			"https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-3-haiku-20240307-v1:0/invoke", false},
+		{"stream", "https://bedrock.test/", "invoke/anthropic.claude-3-haiku-20240307-v1:0", "/v1/messages",
+			"https://bedrock.test/model/anthropic.claude-3-haiku-20240307-v1:0/invoke-with-response-stream", true},
+		{"arn", "https://bedrock.test", arn, "/v1/messages", "https://bedrock.test/model/" + escaped + "/invoke", false},
+		{"converse", "https://bedrock.test/", "amazon.nova-lite-v1:0", llm.BedrockConversePath,
+			"https://bedrock.test/model/amazon.nova-lite-v1%3A0/converse", false},
+		{"converse stream", "https://bedrock.test", "amazon.nova-lite-v1:0", llm.BedrockConversePath,
+			"https://bedrock.test/model/amazon.nova-lite-v1%3A0/converse-stream", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("unreachable") })}
+			body, _ := json.Marshal(map[string]any{"max_tokens": 10, "stream": c.stream, "messages": []any{map[string]any{"role": "user", "content": "hi"}}})
+			sent := &llm.Sent{}
+			if _, err := upstream.New(client).Send(context.Background(), llm.UpstreamRequest{
+				Deployment: bedrockDeployment(c.base, c.model), Method: http.MethodPost, Path: c.path, Body: body, Stream: c.stream, Sent: sent,
+			}); err == nil {
+				t.Fatal("no error")
+			}
+			if sent.URL != c.want {
+				t.Errorf("URL %s\nwant %s", sent.URL, c.want)
+			}
+			if logged := sent.Request != nil; logged != (c.path == "/v1/messages") {
+				t.Errorf("logged request %v", sent.Request)
+			}
+		})
 	}
 }
 
@@ -556,13 +598,15 @@ func TestBedrockBrokenStream(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		f       *fakeBedrock
+		timeout time.Duration
 		message string
 		// read is how reading Bedrock's body failed, as the stream's body reports it
 		read llm.ReadKind
 	}{
-		{"slow", &fakeBedrock{events: events, pause: 60 * time.Millisecond}, "", 0},
-		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, "reading the provider's response: nothing came for 150ms", llm.ReadTimeout},
-		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"},
+		// the whole stream takes longer than the timeout, no read of it nearly as long
+		{"slow", &fakeBedrock{events: events, pause: 250 * time.Millisecond}, time.Second, "", 0},
+		{"stalled", &fakeBedrock{events: events, breakAfter: 3, broken: "stall"}, 150 * time.Millisecond, "reading the provider's response: nothing came for 150ms", llm.ReadTimeout},
+		{"dropped", &fakeBedrock{events: events, breakAfter: 3, broken: "drop"}, time.Second,
 			"reading the provider's response: the connection closed before the response was complete", llm.ReadIncomplete},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -570,7 +614,7 @@ func TestBedrockBrokenStream(t *testing.T) {
 			srv := httptest.NewServer(tt.f)
 			defer srv.Close()
 			d := bedrockDeployment(srv.URL, "anthropic.claude-3-haiku-20240307-v1:0")
-			d.Timeout = 150 * time.Millisecond
+			d.Timeout = tt.timeout
 			resp, out := sendBedrock(t, upstream.New(srv.Client()), d, nil, body)
 			checkReadFailure(t, resp, tt.message != "", tt.read)
 			if tt.message == "" {

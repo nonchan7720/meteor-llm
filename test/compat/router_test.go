@@ -62,6 +62,14 @@ func TestRouter(t *testing.T) {
 			logs: 2,
 		},
 		{
+			// the client gets the error typed as LiteLLM's InternalServerError, not as the provider's
+			name: "fallback/all-fail/chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				errorReply(http.StatusInternalServerError, openAIError500, nil)},
+			logs: 1,
+		},
+		{
 			name: "fallback/all-fail",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
@@ -98,11 +106,66 @@ func TestRouter(t *testing.T) {
 			logs: 1,
 		},
 		{
+			// the log names no parameter of a call no deployment got
+			name: "cooldown/no-deployments-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi","stream":true,"temperature":0.5}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages-stream",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":50,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
 			// a deployment of weight 0 is never picked while another has weight
 			name:    "pick/weight",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-weight","input":"hi"}`},
 			replies: []reply{jsonReply(openAIText)},
 			logs:    1,
+		},
+		{
+			name: "cooldown/no-deployments-chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","temperature":0.5,"messages":[{"role":"system","content":"Be brief"},{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-chat-stream",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","temperature":0.5,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
+			// the same on Anthropic's own API
+			name: "cooldown/trip-claude",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "30"}),
+				errorReply(http.StatusTooManyRequests, anthropicError429, map[string]string{"retry-after": "30"})},
+			logs: 1,
+		},
+		{
+			// a system prompt is not among the logged messages of a call no deployment got
+			name: "cooldown/no-deployments-claude/messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"system":"Be brief","messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/messages-stream",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool-claude","max_tokens":50,"system":"Be brief","messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/responses",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool-claude","input":"hi","instructions":"Be brief","max_output_tokens":50}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-claude/responses-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool-claude","input":"hi","max_output_tokens":50,"stream":true}`},
+			logs: 1,
 		},
 		{
 			// least-busy, named by the request, picks the first deployment while none is busy
@@ -148,6 +211,50 @@ func TestRouter(t *testing.T) {
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
 				jsonReply(openAIText)},
 			logs: 2,
+		},
+		{
+			// a stream a fallback served before it opened names the fallback's group on every event
+			name: "fallback/responses-stream",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-solo","input":"hi","stream":true,"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIStreamBackup)},
+			logs: 2,
+		},
+		{
+			// a Messages stream names the model asked for, a fallback's too
+			name: "fallback/messages-stream",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"router-client-fallback","max_tokens":20,"stream":true,` +
+				`"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["router-cut-claude"]}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, anthropicError500, nil), streamReply(anthropicStreamBackup)},
+			logs:    2,
+		},
+		{
+			name: "fallback/chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				jsonReply(openAIChatText)},
+			logs: 2,
+		},
+		{
+			name: "fallback/chat-stream",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-solo","messages":[{"role":"user","content":"hi"}],` +
+				`"stream":true,"num_retries":0}`},
+			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil),
+				streamReply(openAIChatStream)},
+			logs: 2,
+		},
+		{
+			// a request may ask for the provider's model name
+			name:    "model/raw-name",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-order","input":"hi","litellm_metadata":{"_complexity_router_return_raw_model_name":true}}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "model/raw-name-stream",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"router-cut-claude","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"hi"}],"litellm_metadata":{"_complexity_router_return_raw_model_name":true}}`},
+			replies: []reply{streamReply(anthropicStreamBackup)},
+			logs:    1,
 		},
 	})
 }

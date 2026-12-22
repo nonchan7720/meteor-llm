@@ -30,6 +30,14 @@ type RequestOptions struct {
 	// DropParams leaves out what the other API has no equivalent for, instead of failing the
 	// request (LiteLLM's drop_params).
 	DropParams bool
+	// Client, if set, is the body the client sent, which gives the order of the keys of what is
+	// written as text.
+	Client []byte
+	// Betas are the betas the request's anthropic-beta header names, as the provider takes them (Bedrock's
+	// Converse API, which reads them from the body as well).
+	Betas []string
+	// Provider is the deployment's, as LiteLLM names it, for the errors that name it.
+	Provider string
 }
 
 // Failer is a Stream that ends the client's stream with an error when reading the provider's

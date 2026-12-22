@@ -13,8 +13,6 @@ package proxy
 import (
 	"context"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -23,6 +21,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 )
 
@@ -59,6 +58,7 @@ type Proxy struct {
 	// costs prices the calls; spend counts their cost against the scopes their headers name (nil
 	// for none)
 	costs        *cost.Map
+	capabilities *cost.Capabilities // what costs says of the models
 	adjustments  cost.Adjustments
 	spend        *spend.Tracker
 	spendHeaders spend.Headers
@@ -66,6 +66,8 @@ type Proxy struct {
 	background *recentSet
 	// cache is the response cache, nil for none
 	cache *responseCache
+	// threads is whom the messages of the message threads were made for
+	threads *threads.Owners
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
 }
@@ -88,7 +90,7 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
 	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
-		background: newRecentSet(chargedBackground)}
+		background: newRecentSet(chargedBackground), threads: threads.NewOwners()}
 	for _, o := range opts {
 		o(s)
 	}
@@ -96,8 +98,23 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
 	}
+	s.capabilities = capabilities(s.costs, deployments.All())
 	s.buildAutoRouters()
 	return s
+}
+
+// capabilities is what the cost map says of the models of the deployments, which LiteLLM's Router
+// registers in it.
+func capabilities(m *cost.Map, deployments []llm.Deployment) *cost.Capabilities {
+	if m == nil {
+		m = cost.Default()
+	}
+	registered := make([]cost.Registration, len(deployments))
+	for i, d := range deployments {
+		id, _ := d.Info["id"].(string)
+		registered[i] = cost.Registration{Provider: string(d.Provider), Model: d.UpstreamModel, ID: id, Info: d.Info}
+	}
+	return m.Capabilities(registered)
 }
 
 // Models lists the model groups clients can ask for.
@@ -119,28 +136,6 @@ func forwardHeaders(p llm.Provider, from http.Header) http.Header {
 		}
 	}
 	return out
-}
-
-// withBetas adds betas to the anthropic-beta header, after the client's own and each once.
-func withBetas(h http.Header, betas []string) http.Header {
-	if len(betas) == 0 {
-		return h
-	}
-	var all []string
-	for _, v := range h.Values("Anthropic-Beta") {
-		for b := range strings.SplitSeq(v, ",") {
-			if b = strings.TrimSpace(b); b != "" && !slices.Contains(all, b) {
-				all = append(all, b)
-			}
-		}
-	}
-	for _, b := range betas {
-		if !slices.Contains(all, b) {
-			all = append(all, b)
-		}
-	}
-	h.Set("Anthropic-Beta", strings.Join(all, ", "))
-	return h
 }
 
 // guardrailsFor are the guardrails that run on the event of this request.

@@ -11,15 +11,20 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
-// streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
-func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
+// streamTranslator hands the provider's events to pass, translated through the call's bridge if any;
+// model is the model the translated events name ("" for the provider's; see translatedModel).
+func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, model string) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
+		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
+		t.sniff = c.in.CallType == hook.CallTypeAnthropicMessages
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
 			t.answered = func() { c.answeredModel = m.AnsweredModel() }
+		}
+		if u, ok := t.stream.(chatUsager); ok {
+			t.reported = func() { c.chatUsage = u.ChatUsage() }
 		}
 	}
 	return t
@@ -35,6 +40,12 @@ type streamTranslation struct {
 	passErr error
 	// answered, if set, keeps the model the provider's stream named for the call
 	answered func()
+	// reported, if set, keeps the usage the provider's stream reported for the call's log
+	reported func()
+	// sniff is set when providerModel is kept: the model the provider's chunks named last, which
+	// the log of a translated Messages stream names (see loggedModel)
+	sniff         bool
+	providerModel string
 }
 
 func (t *streamTranslation) emit(name string, data []byte) {
@@ -54,9 +65,17 @@ func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {
 		return t.pass(ev)
 	}
+	if t.sniff {
+		if m := eventModel(ev.Data); m != "" {
+			t.providerModel = m
+		}
+	}
 	err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit)
 	if t.answered != nil {
 		t.answered()
+	}
+	if t.reported != nil {
+		t.reported()
 	}
 	if err != nil {
 		return t.failed(err)
@@ -87,6 +106,17 @@ func (t *streamTranslation) fail(status int, message string) {
 	}
 }
 
+// eventModel is the model a chunk of a provider's Chat Completions stream names.
+func eventModel(data string) string {
+	var ev struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal([]byte(data), &ev) != nil {
+		return ""
+	}
+	return ev.Model
+}
+
 // chatCompletion is the chat response the translation assembled, if it is a bridge to Chat
 // Completions that keeps it (nil otherwise).
 func (t *streamTranslation) chatCompletion() map[string]any {
@@ -101,6 +131,9 @@ type chatCompleter interface{ ChatCompletion() map[string]any }
 
 // answeredModeler is a translation that keeps the model the provider's stream named.
 type answeredModeler interface{ AnsweredModel() string }
+
+// chatUsager is a translation of a Chat Completions stream that keeps the usage it reported, nil for none.
+type chatUsager interface{ ChatUsage() map[string]any }
 
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }

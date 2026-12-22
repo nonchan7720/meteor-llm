@@ -126,7 +126,7 @@ func decodeBody(raw []byte) (map[string]any, bool) {
 func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	var body map[string]any
 	if c.in.CallType == hook.CallTypeAnthropicMessages {
-		events, err := cachereplay.Messages(stored, c.replayModel())
+		events, err := cachereplay.Messages(stored, c.replayedModel())
 		if err != nil {
 			return nil, nil, false
 		}
@@ -161,10 +161,10 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if c.in.CallType == hook.CallTypeCompletion {
 		opts, _ := c.req.Body["stream_options"].(map[string]any)
 		events, err = cachereplay.Chat(stored, cachereplay.ChatOptions{
-			Model: c.replayModel(), IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
+			Model: c.replayedModel(), IncludeUsage: opts["include_usage"] == true, Created: time.Now().Unix(), Cost: price,
 		})
 	} else {
-		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.replayModel(), Cost: price})
+		events, err = cachereplay.Responses(stored, cachereplay.ResponsesOptions{Model: c.replayedModel(), Cost: price})
 	}
 	if err != nil {
 		c.response = nil
@@ -191,7 +191,7 @@ func (c *call) replayBridged(stored []byte) ([]sse.Event, map[string]any, bool) 
 			events = append(events, sse.Event{Name: name, Data: string(data), Raw: raw})
 		}
 	}
-	out := responsesbridge.NewChatStream(c.req.Body, c.bridgeModel(nil))
+	out := responsesbridge.NewChatStream(c.req.Body, c.replayedBridgeModel())
 	for _, ev := range chunks {
 		chunk, ok := decodeBody([]byte(ev.Data))
 		if !ok {
@@ -216,6 +216,13 @@ func (c *call) replayBridged(stored []byte) ([]sse.Event, map[string]any, bool) 
 		last := &events[len(events)-1]
 		if data, ok := withEventCost([]byte(last.Data), full); ok {
 			*last = sse.Event{Name: last.Name, Data: string(data), Raw: sse.Encode(last.Name, data)}
+		}
+	}
+	// the proxy stamps every event with the model the stream names, as it does a provider's stream's
+	if model := c.replayedModel(); model != "" {
+		for i, ev := range events {
+			data := cachereplay.RestampResponsesEvent([]byte(ev.Data), model)
+			events[i] = sse.Event{Name: ev.Name, Data: string(data), Raw: sse.Encode(ev.Name, data)}
 		}
 	}
 	c.cache.bridged = true
@@ -244,6 +251,12 @@ func withEventCost(data []byte, cost float64) ([]byte, bool) {
 func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]any, events []sse.Event) error {
 	c.completionStart = time.Now()
 	c.response, c.whole = body, true
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		c.loggedModel = c.replayedModel()
+	case hook.CallTypeAnthropicMessages:
+		c.loggedModel = c.deployment.Model()
+	}
 	cs := c.newClientStream(w)
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
@@ -267,6 +280,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 		if _, err := w.Write(ev.Raw); err != nil {
 			break
 		}
+		c.recordStreamed(ctx, ev.Raw)
 	}
 	w.Flush()
 	c.log(ctx, nil)
@@ -327,19 +341,14 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 // check an answer of the provider's.
 func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw []byte) error {
 	c.completionStart = time.Now()
-	// the stored answer names the model that answered: the client gets the one it asked for, as
-	// the call that stored it did (_override_openai_response_model)
-	changed := false
-	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
-		c.answeredModel, _ = model.(string)
-		body["model"] = c.req.Model
-		changed = true
-	}
 	c.response, c.whole = body, true
-	raw, err := c.postCall(ctx, w, body, raw, changed)
+	// the proxy restamps the cached response in place, the one the hit logs
+	c.loggedModel = c.publicModel()
+	raw, err := c.postCall(ctx, w, body, raw, false)
 	if err != nil {
 		return err
 	}
+	c.recordMessage(ctx, raw)
 	h := w.Header()
 	c.costHeaders(h)
 	h.Set("x-litellm-cache-key", c.cache.key)
@@ -354,7 +363,8 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 }
 
 // postCall runs the post-call guardrails and hooks on the response, and returns what the client
-// gets: raw unless they changed it, or changed is set.
+// gets: raw unless they changed it, or changed is set, with the model the client asked for (see
+// publicModel), which they do not see.
 func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []byte, changed bool) ([]byte, error) {
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
 	for _, g := range postCall {
@@ -367,6 +377,9 @@ func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []
 		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
 			return nil, c.blockOr(ctx, w, err)
 		}
+	}
+	if public := c.withPublicModel(body); public != nil {
+		return json.Marshal(public)
 	}
 	if changed || len(postCall) > 0 || len(hooks) > 0 {
 		return json.Marshal(body)

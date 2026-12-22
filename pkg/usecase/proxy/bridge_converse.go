@@ -2,11 +2,13 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -23,35 +25,29 @@ import (
 var responsesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
-		messages, optional, err := converseCall(body, upstream, opts)
-		if err != nil {
-			return nil, err
-		}
-		return converse.Request(converseModel(upstream), messages, optional, opts)
+	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+		call, err := newConverseCall(body, upstream, opts)
+		return call.request(upstream, opts, err)
 	},
 	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		messages, optional, err := converseCall(req, upstream, answeredRequest)
+		call, err := newConverseCall(req, upstream, answeredRequest)
 		if err != nil {
 			return nil, err
 		}
-		chat, err := converse.Response(converseModel(upstream), resp, messages, optional)
+		chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
 		if err != nil {
 			return nil, err
 		}
-		return responsesbridge.FromChatResponse(chat, req, model), nil
+		return responsesbridge.WithDeclaredTools(responsesbridge.FromChatResponse(chat, req, model)), nil
 	},
 	chat: func(body map[string]any, upstream string) []any {
-		messages, _, _ := converseCall(body, upstream, answeredRequest)
-		return messages
+		call, _ := newConverseCall(body, upstream, answeredRequest)
+		return call.messages
 	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		_, optional, err := converseCall(req, upstream, answeredRequest)
-		if err != nil {
-			optional = map[string]any{}
-		}
+		call, _ := newConverseCall(req, upstream, answeredRequest)
 		return &converseResponsesStream{
-			chunks: converse.NewStream(converseModel(upstream), optional),
+			chunks: converse.NewStream(converseModel(upstream), call.optional),
 			out:    responsesbridge.NewChatStream(req, model),
 		}
 	},
@@ -63,34 +59,97 @@ func converseModel(upstream string) string {
 	return strings.TrimPrefix(upstream, "converse/")
 }
 
-// converseCall is the chat pivot of a Responses request and the Converse optional params of its
-// parameters.
-func converseCall(body map[string]any, upstream string, opts translate.RequestOptions) ([]any, map[string]any, error) {
-	model := converseModel(upstream)
-	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", model)
+// converseCall is the Chat Completions call LiteLLM makes of a request on its way to Converse: its messages
+// and parameters, and those parameters as Converse's optional params. It is the zero value if the request
+// cannot be translated.
+type converseCall struct {
+	messages       []any
+	chat, optional map[string]any
+}
+
+// request is the call as Converse takes it, with the parameters it is logged with; err is the error the call
+// was refused with.
+func (c converseCall) request(upstream string, opts translate.RequestOptions, err error) (body, chat map[string]any, _ error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	optional, err := converseOptional(model, chat, opts)
+	body, err = converse.Request(converseModel(upstream), c.messages, c.optional, opts)
+	return body, c.chat, hook.RefusedAt(hook.RefusedUnsent, err)
+}
+
+// newConverseCall is the call of a Responses request.
+func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
+	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream))
 	if err != nil {
-		return nil, nil, err
+		if hook.RefusalOf(err) == hook.RefusedLate {
+			err = hook.RefusedAt(hook.RefusedBeforeProvider, err)
+		}
+		return converseCall{}, err
 	}
-	return messages, optional, nil
+	return mappedConverseCall(messages, chat, upstream, opts)
+}
+
+func mappedConverseCall(messages []any, chat map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
+	asked := maps.Clone(chat) // the mapping takes out what it drops
+	optional, err := converseOptional(converseModel(upstream), chat, opts)
+	if err != nil {
+		return converseCall{}, err
+	}
+	return converseCall{messages: messages, chat: asked, optional: optional}, nil
 }
 
 // converseOptional is get_optional_params for a Chat Completions call on a Converse model: the
 // parameters the model does not support are refused (or dropped), the others mapped, and the fields
 // that are no OpenAI parameter passed on as they are.
 func converseOptional(model string, chat map[string]any, opts translate.RequestOptions) (map[string]any, error) {
+	if err := responsesbridge.RefuseHostedToolChoice("bedrock", chat, opts.DropParams); err != nil {
+		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
+	}
 	if err := responsesbridge.CheckSupportedParams("bedrock", model, chat, converse.SupportedParams(model), opts); err != nil {
+		return nil, err
+	}
+	if err := withoutHostedMCP(model, chat, opts); err != nil {
 		return nil, err
 	}
 	optional, err := converse.MapParams(model, chat, opts)
 	if err != nil {
-		return nil, err
+		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 	}
 	maps.Copy(optional, chatparams.ProviderSpecific(chat))
 	return optional, nil
+}
+
+// withoutHostedMCP is tool_params_without_hosted_mcp on Bedrock, which runs no MCP server: a call with an mcp
+// tool is refused, or loses the tool with drop_params, and its tool_choice with that if it forced the tool or
+// no tool is left.
+func withoutHostedMCP(model string, chat map[string]any, opts translate.RequestOptions) error {
+	tools, _ := chat["tools"].([]any)
+	isMCP := func(v any) bool { tool, ok := v.(map[string]any); return ok && tool["type"] == "mcp" }
+	kept := slices.DeleteFunc(slices.Clone(tools), isMCP)
+	if len(kept) == len(tools) {
+		return nil
+	}
+	if !opts.DropParams {
+		var servers []string
+		for _, v := range tools {
+			if isMCP(v) {
+				label, _ := v.(map[string]any)["server_label"].(string)
+				servers = append(servers, "`"+cmp.Or(label, "unlabeled")+"`")
+			}
+		}
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "UnsupportedParamsError", NamesProvider: true,
+			Detail: model + " on bedrock cannot run the hosted MCP tool " + strings.Join(servers, ", ") + ". " + translate.DropParamsHint}
+	}
+	chat["tools"] = kept
+	if choice, ok := chat["tool_choice"].(map[string]any); ok && choice["type"] == "mcp" {
+		delete(chat, "tool_choice")
+	}
+	if len(kept) == 0 {
+		delete(chat, "tools")
+		delete(chat, "tool_choice")
+		delete(chat, "parallel_tool_calls")
+	}
+	return nil
 }
 
 // converseResponsesStream translates ConverseStream's events (named by their type; an exception as

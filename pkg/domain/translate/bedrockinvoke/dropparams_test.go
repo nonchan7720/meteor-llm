@@ -40,12 +40,15 @@ func TestInvokeRequestDropParams(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, k := range tt.absent {
-				if _, ok := got[k]; ok {
-					t.Errorf("%s kept: %v", k, got)
+				if _, ok := got.Body[k]; ok {
+					t.Errorf("%s kept: %v", k, got.Body)
+				}
+				if _, ok := got.Logged[k]; ok {
+					t.Errorf("%s logged: %v", k, got.Logged)
 				}
 			}
 			for k, want := range tt.want {
-				if b, _ := json.Marshal(got[k]); string(b) != want {
+				if b, _ := json.Marshal(got.Body[k]); string(b) != want {
 					t.Errorf("%s = %s, want %s", k, b, want)
 				}
 			}

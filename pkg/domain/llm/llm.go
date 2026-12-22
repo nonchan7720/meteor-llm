@@ -113,6 +113,11 @@ type Deployment struct {
 	// ModelInfo are the deployment's model_info flags System One reads (get_model_info's): its
 	// mode and whether it takes box questions, audio and video. Nil for unset.
 	ModelInfo ModelInfo
+	// Info is the deployment's whole model_info, as the config has it (its id only when it names one):
+	// what LiteLLM's Router registers of it in the model cost map (cost.Registration). EffortRounding is
+	// litellm_settings.reasoning_effort_rounding, for a deployment whose model_info sets none.
+	Info           map[string]any
+	EffortRounding string
 	// LocalJev are the settings of a LocalJev deployment, whose UpstreamModel is the model group it
 	// asks.
 	LocalJev LocalJev
@@ -513,6 +518,24 @@ type UpstreamRequest struct {
 	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
 	// where the gateway translates the request itself.
 	DropParams bool
+	// Client is the body the client sent, which gives the order of the keys of what a gateway that
+	// translates the request writes as text.
+	Client []byte
+	// Sent, when set, is filled in with what the gateway sends (see Sent), which the log tells
+	// whether the provider answers or not.
+	Sent *Sent
+}
+
+// Sent is what the gateway made of a request that LiteLLM logs in place of the call's own: only
+// what the gateway itself decides is set.
+type Sent struct {
+	// URL is where the request is sent.
+	URL string
+	// Request is the call's request as it is logged once the gateway translated it: its messages
+	// and system prompt, and its parameters.
+	Request map[string]any
+	// AnthropicBeta is the anthropic-beta header a Messages API request was sent with, "" for none.
+	AnthropicBeta string
 }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.

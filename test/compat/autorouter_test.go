@@ -192,6 +192,33 @@ func TestComplexityRouter(t *testing.T) {
 			logs: 3,
 		},
 		{
+			// a fallback's answer keeps the provider's model name; its Messages stream names the router,
+			// as every Messages stream names the model asked for (max_tokens is the tier's own: these compare
+			// the names)
+			name: "messages/fallback",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"]}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				jsonReply(anthropicText)},
+			logs: 3,
+		},
+		{
+			name: "messages/fallback/stream",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				streamReply(anthropicStream)},
+			logs: 3,
+		},
+		{
+			name: "raw/messages/fallback/stream",
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart-raw","max_tokens":16000,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				streamReply(anthropicStream)},
+			logs: 3,
+		},
+		{
 			// a router that returns the raw model name leaves the routed model's own name on the
 			// answer, translated or not, streamed or not
 			name:    "raw/chat",

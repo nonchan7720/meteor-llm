@@ -32,8 +32,13 @@ type compatCase struct {
 	// allow are the JSON paths (path.Match patterns, or prefixes ending in *) where the two may
 	// differ, each with the reason in a comment.
 	allow []string
+	// raced are the values a field (by its JSON path) has when a race in LiteLLM decides it: whichever
+	// of them LiteLLM took this run, meteor-llm has to have one of them. Any other value of either fails.
+	raced map[string][]string
 	// placeholders replace values that differ by proxy (keys it made, ...) in what is compared.
 	placeholders map[string]string
+	// answered is given what the proxy answered, before what differs by proxy is masked.
+	answered func(clientResponse)
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
@@ -79,6 +84,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	if err != nil {
 		t.Errorf("%s: %v", p.name, err)
 		return nil
+	}
+	if c.answered != nil {
+		c.answered(resp)
 	}
 	header := map[string]any{}
 	for k, vs := range resp.Header {
@@ -198,7 +206,7 @@ func (pr pair) runCases(t *testing.T, cases []compatCase) {
 				g, _ = json.Marshal(got["log"])
 				t.Logf("litellm log %s\nmeteor  log %s", w, g)
 			}
-			diffs := allowed(diffJSON("$", want, got), c.allow)
+			diffs := settled(allowed(diffJSON("$", want, got), c.allow), c.raced)
 			if os.Getenv("COMPAT_LOG_DIFF") != "" {
 				w, _ := json.Marshal(want["log"])
 				g, _ := json.Marshal(got["log"])
@@ -289,6 +297,23 @@ func TestNative(t *testing.T) {
 			name:    "messages/count-tokens",
 			req:     clientRequest{Path: "/v1/messages/count_tokens", Body: `{"model":"claude-native","messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(`{"input_tokens":10}`)},
+		},
+		{
+			// the credentials of an MCP server are not logged
+			name: "messages/mcp-server-credentials",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "mcp-client-2025-04-04"},
+				Body: `{"model":"claude-native","max_tokens":10,"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse","authorization_token":"compat-mcp-token"}],` +
+					`"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "responses/mcp-tool-credentials",
+			logs: 1,
+			req: clientRequest{Path: "/v1/responses",
+				Body: `{"model":"gpt-native","input":"hi","tools":[{"type":"mcp","server_label":"m","server_url":"https://mcp.example/sse","require_approval":"never",` +
+					`"authorization":"compat-mcp-token","headers":{"x-key":"compat-mcp-key"}}]}`},
+			replies: []reply{jsonReply(openAIText)},
 		},
 		{
 			name: "messages/count-tokens-not-json",
@@ -386,6 +411,12 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name:    "responses-to-anthropic/stream-thinking",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","stream":true}`},
+			replies: []reply{streamReply(anthropicStreamThinking)},
+			logs:    1,
+		},
+		{
 			name: "responses-to-anthropic/tool-round-trip",
 			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":[` +
@@ -420,6 +451,12 @@ func TestCrossFormat(t *testing.T) {
 			name:    "messages-to-openai/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+			logs:    1,
+		},
+		{
+			name:    "responses-to-anthropic/upstream-404",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-missing-claude","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusNotFound, anthropicError404, nil)},
 			logs:    1,
 		},
 		{
@@ -511,6 +548,48 @@ func TestBedrockClaude(t *testing.T) {
 			logs: 1,
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":[{"type":"text","text":"Say hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			// a ttl the model takes stays, but not one Bedrock does not know, nor a scope
+			name:    "messages/cache-ttl-kept",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock-ttl")},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name:    "messages/cache-ttl-everywhere",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock")},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name:    "messages/cache-ttl-upstream-400",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock")},
+			replies: []reply{errorReply(http.StatusBadRequest, bedrockError400, bedrockErrorType("ValidationException"))},
+		},
+		{
+			// the schema is inlined with its keys as the client wrote them, in the log too
+			name: "messages/output-schema",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + inlinedSchema + `},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/output-config-schema",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_config":{"format":{"type":"json_schema","schema":` + inlinedSchema + `}},"messages":[` +
+					`{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"assistant","content":"{"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/service-tier",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"service_tier":"auto","messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
 		},
 		{
@@ -736,9 +815,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + deepSchema(1100) + `},"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
-			// the inlined schema has sorted keys (bedrockinvoke's documented deviation); the same
-			// schema, all 1100 levels, as checked by decoding both
-			allow: []string{"$.upstream[0].body.messages[0].content[1].text"},
 		},
 		{
 			name: "messages/no-max-tokens",
@@ -771,6 +847,12 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "responses-nova/stream",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/stream-trace",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTraced}},
 			logs:    1,
 		},
 		{
@@ -1097,4 +1179,18 @@ func TestDropParams(t *testing.T) {
 func text(payload map[string]any, key string) string {
 	s, _ := payload[key].(string)
 	return s
+}
+
+// inlinedSchema is an output schema whose keys are not sorted.
+const inlinedSchema = `{"type":"object","required":["b"],"properties":{"b":{"type":"string","description":"é"},"a":{"minimum":1.5,"enum":[2,1]}}}`
+
+// cacheTTLRequest is a Messages request to model whose system, tools and messages are cached, with a ttl
+// and a scope.
+func cacheTTLRequest(model string) string {
+	control := func(ttl string) string {
+		return `"cache_control":{"type":"ephemeral","ttl":"` + ttl + `","scope":"global"}`
+	}
+	return `{"model":"` + model + `","max_tokens":256,"system":[{"type":"text","text":"Be brief",` + control("1h") + `}],` +
+		`"tools":[{"name":"get_weather","description":"Weather of a city","input_schema":{"type":"object","properties":{"city":{"type":"string"}}},` + control("1h") + `}],` +
+		`"messages":[{"role":"user","content":[{"type":"text","text":"Say hello",` + control("5m") + `},{"type":"text","text":"now",` + control("30m") + `}]}]}`
 }

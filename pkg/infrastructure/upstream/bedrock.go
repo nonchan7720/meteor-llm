@@ -59,28 +59,29 @@ func BedrockModel(model string) (id, region string) {
 }
 
 // invokeHeaders are the headers InvokeModel is sent with besides the SDK's: the deployment's
-// extra_headers, and the client's betas Bedrock serves unless those set anthropic-beta.
+// extra_headers, and the betas Bedrock serves of the call's anthropic-beta header.
 func invokeHeaders(modelID string, d llm.Deployment, client http.Header) map[string]string {
 	betas := bedrockinvoke.HeaderBetas(modelID, client)
 	if betas == "" {
 		return d.ExtraHeaders
 	}
-	for k := range d.ExtraHeaders {
-		if strings.EqualFold(k, "anthropic-beta") {
-			return d.ExtraHeaders
-		}
-	}
-	out := maps.Clone(d.ExtraHeaders)
+	return withBeta(d.ExtraHeaders, betas)
+}
+
+// withBeta is extra, a deployment's extra_headers, with the anthropic-beta header beta.
+func withBeta(extra map[string]string, beta string) map[string]string {
+	out := maps.Clone(extra)
 	if out == nil {
 		out = map[string]string{}
 	}
-	out["anthropic-beta"] = betas
+	out["anthropic-beta"] = beta
 	return out
 }
 
 // bedrockInvokeBody is the InvokeModel body of a Messages request, as LiteLLM makes it for the model,
-// and whether the client asked for a stream. A request LiteLLM refuses is a *hook.HTTPError.
-func bedrockInvokeBody(model string, body []byte, header http.Header, opts translate.RequestOptions) (out []byte, stream bool, err error) {
+// and whether the client asked for a stream; the request as LiteLLM logs it is left in sent. A request
+// LiteLLM refuses is a *hook.HTTPError.
+func bedrockInvokeBody(model string, body []byte, header http.Header, opts translate.RequestOptions, sent *llm.Sent) (out []byte, stream bool, err error) {
 	var req map[string]any
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
@@ -89,10 +90,11 @@ func bedrockInvokeBody(model string, body []byte, header http.Header, opts trans
 	}
 	stream = req["stream"] == true
 	invoke, err := bedrockinvoke.InvokeRequest(model, req, header, opts)
+	sent.Request = invoke.Logged
 	if err != nil {
 		return nil, false, err
 	}
-	out, err = translate.Marshal(invoke)
+	out, err = translate.Marshal(invoke.Body)
 	return out, stream, err
 }
 
@@ -154,6 +156,35 @@ func invokeEndpoint(d llm.Deployment) string {
 	return cmpOr(d.APIBase, d.AWS.RuntimeEndpoint, os.Getenv("AWS_BEDROCK_RUNTIME_ENDPOINT"))
 }
 
+// invokeURL is the URL LiteLLM sends an InvokeModel call to, as it logs it: the model id as it is, but an
+// ARN escaped (get_bedrock_model_id); empty when the region has no endpoint, which the SDK refuses.
+func invokeURL(ctx context.Context, d llm.Deployment, region, modelID string, stream bool) string {
+	base := invokeEndpoint(d)
+	if base == "" {
+		var err error
+		if base, err = runtimeEndpoint(ctx, region); err != nil {
+			return ""
+		}
+	}
+	if strings.HasPrefix(modelID, "arn:") {
+		modelID = escapeModelID(modelID)
+	}
+	op := "invoke"
+	if stream {
+		op = "invoke-with-response-stream"
+	}
+	return strings.TrimRight(base, "/") + "/model/" + modelID + "/" + op
+}
+
+// runtimeEndpoint is the region's Bedrock runtime endpoint.
+func runtimeEndpoint(ctx context.Context, region string) (string, error) {
+	ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(region)})
+	if err != nil {
+		return "", fmt.Errorf("bedrock: endpoint of %s: %w", region, err)
+	}
+	return ep.URI.String(), nil
+}
+
 // bedrockClientKey keys a deployment's client on everything the client is built from, so two
 // deployments that share an id never share credentials, a region or an endpoint.
 func bedrockClientKey(d llm.Deployment, modelRegion string) string {
@@ -175,15 +206,28 @@ func cmpOr(vs ...string) string {
 // sendBedrock sends a Messages request to Bedrock's InvokeModel, or InvokeModelWithResponseStream
 // whose chunks are written back as the Messages API's server-sent events.
 func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	sent := req.Sent
+	if sent == nil {
+		sent = &llm.Sent{}
+	}
+	resp, err := g.sendBedrockAPI(ctx, req, sent)
+	if resp != nil {
+		resp.URL = sent.URL
+	}
+	return resp, err
+}
+
+// sendBedrockAPI is sendBedrock, which says in sent what it sends.
+func (g *Gateway) sendBedrockAPI(ctx context.Context, req llm.UpstreamRequest, sent *llm.Sent) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
 	if req.Method == http.MethodPost && req.Path == llm.BedrockConversePath {
-		return g.sendConverse(ctx, req)
+		return g.sendConverse(ctx, req, sent)
 	}
 	if req.Method != http.MethodPost || req.Path != "/v1/messages" {
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
-	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams})
+	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams, Client: req.Client}, sent)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +235,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if err != nil {
 		return nil, err
 	}
+	sent.URL = invokeURL(ctx, d, conn.cfg.Region, modelID, stream)
 	client := conn.client
 	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
 	// transport (sock_read) does.
@@ -205,11 +250,13 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		}
 		return apiErrorResponse(err)
 	}
+	extra := invokeHeaders(modelID, d, req.Header)
+	sent.AnthropicBeta = extra["anthropic-beta"]
 	var header http.Header
 	watch := &bodyWatch{idle: idle}
 	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
 	capture := func(o *bedrockruntime.Options) {
-		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(invokeHeaders(modelID, d, req.Header), bearer))
+		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(extra, bearer))
 		o.HTTPClient = watchedClient{inner: o.HTTPClient, watch: watch}
 	}
 	if !stream {

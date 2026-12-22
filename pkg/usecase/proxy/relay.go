@@ -60,6 +60,8 @@ type clientStream struct {
 	attempts int
 	// detached is set once the client went away: the rest of the stream is read, not sent
 	detached bool
+	// model is the model the events name, from the stream opened first
+	model *streamModel
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -115,6 +117,7 @@ type hop struct {
 	cs         *clientStream
 	resp       *llm.UpstreamResponse
 	deployment llm.Deployment
+	sent       *llm.Sent
 	reader     *sse.Reader
 	tr         *streamTranslation
 	ids        *streamIDs
@@ -169,11 +172,15 @@ type hop struct {
 func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
 	c := cs.c
 	h := &hop{
-		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
+		cs: cs, resp: resp, deployment: c.deployment, sent: c.sent, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
 	}
-	h.tr = c.streamTranslator(h.pass, cs.ending)
+	if cs.model == nil {
+		cs.model = c.newStreamModel(at.Result)
+	}
+	cs.model.opened(at.Result)
+	h.tr = c.streamTranslator(h.pass, cs.ending, cs.model.translatedModel(c, at.Result))
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
@@ -566,14 +573,20 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	c := cs.c
 	raw := ev.Raw
-	if data, ok := c.asRouter(h.result.Group, []byte(ev.Data)); ok {
-		raw, ev.Data = sse.Encode(ev.Name, data), string(data)
-	}
-	if c.in.CallType == hook.CallTypeResponses {
-		if data := c.stampCost(cs.stitch.Event([]byte(ev.Data))); string(data) != ev.Data {
+	switch c.in.CallType {
+	case hook.CallTypeResponses:
+		data := c.stampCost(cs.stitch.Event([]byte(ev.Data)))
+		if cs.model != nil {
+			data = cs.model.responsesEvent(h, data)
+		}
+		if string(data) != ev.Data {
 			raw, ev.Data = sse.Encode(ev.Name, data), string(data)
 		}
 		cs.ending.see(ev.Data)
+	case hook.CallTypeAnthropicMessages:
+		if cs.model != nil && len(raw) > 0 {
+			raw = []byte(cs.model.messages.Frame(string(raw)))
+		}
 	}
 	if cs.detached {
 		return nil
@@ -586,6 +599,7 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	if _, err := cs.w.Write(raw); err != nil {
 		return &clientGone{err}
 	}
+	c.recordStreamed(context.Background(), raw)
 	cs.w.Flush()
 	return nil
 }
@@ -622,8 +636,8 @@ func (cs *clientStream) routed(h *hop) {
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
+	c.on(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
 		h.held = nil
@@ -732,8 +746,8 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	cs.detached, h.held = true, nil
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
+	c.on(h)
 	c.log(ctx, h.gone)
 	return nil
 }
@@ -824,7 +838,7 @@ func (c *call) countTokens(text string) int {
 // finish ends the client's stream after h, its last stream, ended.
 func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	c := cs.c
-	c.response = h.assembler.Response()
+	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
 	if h.cut != nil {
 		// a failure that is neither retried nor continued
 		return cs.end(ctx, h, h.cut)
@@ -874,6 +888,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	for _, raw := range cs.guarded {
 		_, _ = cs.w.Write(raw)
+		cs.c.recordStreamed(context.Background(), raw)
 	}
 	cs.guarded = nil
 	cs.w.Flush()

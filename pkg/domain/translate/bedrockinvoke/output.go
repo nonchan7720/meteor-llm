@@ -24,8 +24,9 @@ var nativeOutputFormats = []string{"date-time", "time", "date", "duration", "ema
 
 // structuredOutput routes output_format (or output_config.format, which it wins over) to output_config.format
 // on a model that enforces the schema natively, the schema cleaned of what Anthropic's grammar cannot
-// enforce; on another model the schema is appended to the last user turn as text.
-func structuredOutput(c capabilities, req map[string]any) {
+// enforce; on another model the schema is appended to the last user turn as text, its keys in the order of
+// the client's body.
+func structuredOutput(c capabilities, req map[string]any, client []byte) {
 	legacy := jsonvalue.Map(req["output_format"])
 	delete(req, "output_format")
 	var configured map[string]any
@@ -36,9 +37,9 @@ func structuredOutput(c capabilities, req map[string]any) {
 			delete(req, "output_config")
 		}
 	}
-	format := configured
+	format, path := configured, []string{"output_config", "format", "schema"}
 	if legacy != nil {
-		format = legacy
+		format, path = legacy, []string{"output_format", "schema"}
 	}
 	if format == nil {
 		return
@@ -51,7 +52,9 @@ func structuredOutput(c capabilities, req map[string]any) {
 		}
 		return
 	}
-	inlineSchema(req, format["schema"])
+	if schema := format["schema"]; jsonvalue.Truthy(schema) {
+		inlineSchema(req, pytext.DumpsInOrder(schema, client, path...))
+	}
 }
 
 // nativeOutputFormat is the output_config.format of a native structured output, nil when the model does
@@ -83,18 +86,15 @@ func nativeOutputFormat(c capabilities, format map[string]any) map[string]any {
 	return out
 }
 
-// inlineSchema appends the schema, as JSON text, to the last user turn.
-func inlineSchema(req map[string]any, schema any) {
+// inlineSchema appends the schema, JSON text, to the last user turn.
+func inlineSchema(req map[string]any, schema string) {
 	messages, _ := req["messages"].([]any)
-	if !jsonvalue.Truthy(schema) {
-		return
-	}
 	for i := len(messages) - 1; i >= 0; i-- {
 		msg := jsonvalue.Map(messages[i])
 		if msg["role"] != "user" {
 			continue
 		}
-		block := map[string]any{"type": "text", "text": pytext.Dumps(schema)}
+		block := map[string]any{"type": "text", "text": schema}
 		var content []any
 		switch x := jsonvalue.Get(msg, "content", []any{}).(type) {
 		case string:

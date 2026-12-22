@@ -3,6 +3,7 @@ package redisstore_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,5 +191,38 @@ func TestIncrMany(t *testing.T) {
 	}
 	if v, _ := m.Get("ns:b:openai/m:tpm:05-46"); v != "12.5" {
 		t.Errorf("stored %q", v)
+	}
+}
+
+// The first to set a key wins, for its time to live.
+func TestSetNX(t *testing.T) {
+	t.Parallel()
+	s, m, _ := newStore(t, "ns")
+	ctx := context.Background()
+	if _, ok, err := s.Get(ctx, "k"); ok || err != nil {
+		t.Errorf("before: %v, %v", ok, err)
+	}
+	for _, v := range []string{"first", "second"} {
+		if err := s.SetNX(ctx, "k", v, time.Hour); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+	if v, ok, err := s.Get(ctx, "k"); v != "first" || !ok || err != nil || m.TTL("ns:k") != time.Hour {
+		t.Errorf("got %q %v %v for %v", v, ok, err, m.TTL("ns:k"))
+	}
+	m.Close()
+	if err := s.SetNX(ctx, "k", "v", time.Hour); err == nil {
+		t.Error("set with Redis down")
+	}
+}
+
+// The error of a URL that cannot be read, which the proxy logs, does not quote its password.
+func TestURLErrorHidesPassword(t *testing.T) {
+	t.Parallel()
+	for _, url := range []string{"redis://u:hunter2@h:port/0", "redis://:hunter2%zz@h:1/0", "http://u:hunter2@h:1"} {
+		_, err := redisstore.New(redisstore.Options{URL: url})
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%v", err)
+		}
 	}
 }

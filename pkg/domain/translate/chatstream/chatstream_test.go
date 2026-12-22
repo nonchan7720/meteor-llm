@@ -140,3 +140,27 @@ func assertChunks(t *testing.T, got, want []string) {
 		}
 	}
 }
+
+// The details of a stream's completion tokens, as calculate_usage completes them.
+func TestUsageFinal(t *testing.T) {
+	for name, c := range map[string]struct{ usage, want string }{
+		"no details": {`{"prompt_tokens":12,"completion_tokens":5,"total_tokens":99}`,
+			`{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":0,"text_tokens":5},"prompt_tokens":12,"total_tokens":17}`},
+		"empty details": {`{"prompt_tokens":12,"completion_tokens":5,"prompt_tokens_details":{},"completion_tokens_details":{}}`,
+			`{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":0,"text_tokens":5},"prompt_tokens":12,"prompt_tokens_details":{},"total_tokens":17}`},
+		"details without reasoning": {`{"prompt_tokens":12,"completion_tokens":5,"completion_tokens_details":{"audio_tokens":1,"text_tokens":4}}`,
+			`{"completion_tokens":5,"completion_tokens_details":{"audio_tokens":1,"reasoning_tokens":0,"text_tokens":4},"prompt_tokens":12,"total_tokens":17}`},
+		"reasoning": {`{"prompt_tokens":12,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":2}}`,
+			`{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":2},"prompt_tokens":12,"total_tokens":17}`},
+	} {
+		var u Usage
+		if _, ok := u.Final(); ok {
+			t.Fatal("a stream that reported no usage has one")
+		}
+		u.Add(decode(t, c.usage))
+		got, _ := u.Final()
+		if g := encode(t, got); g != c.want {
+			t.Errorf("%s: %s, want %s", name, g, c.want)
+		}
+	}
+}

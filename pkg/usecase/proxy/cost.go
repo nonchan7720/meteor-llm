@@ -75,12 +75,26 @@ func (c *call) costScopes() ([]spend.Scope, error) {
 // marked up, and itemized): false when the response reports no usage, or neither states its cost
 // nor names a model a price is known for.
 func (c *call) cost() (cost.Priced, bool) {
-	return c.priceOf(c.response)
+	return c.price(c.billed())
+}
+
+// billed is the call's response as it is priced: by the usage of the Chat Completions response it was
+// translated from, when the bridge tells it, as the translation leaves out what LiteLLM itemizes (the
+// reasoning tokens).
+func (c *call) billed() (cost.Record, bool) {
+	r, ok := c.record(c.response)
+	if ok && c.chatUsage != nil {
+		r.API, r.Response = cost.ChatAPI, map[string]any{"usage": c.chatUsage}
+	}
+	return r, ok
 }
 
 // priceOf prices resp, a response of the call in the client's format.
 func (c *call) priceOf(resp map[string]any) (cost.Priced, bool) {
-	r, ok := c.record(resp)
+	return c.price(c.record(resp))
+}
+
+func (c *call) price(r cost.Record, ok bool) (cost.Priced, bool) {
 	if !ok {
 		return cost.Priced{}, false
 	}
@@ -142,6 +156,13 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	if c.continued != nil {
 		req = c.continued
 	}
+	if d.Provider == llm.ProviderAnthropic && api == cost.MessagesAPI {
+		sent := req
+		if mapped := c.sentRequest(); mapped != nil {
+			sent = mapped
+		}
+		resp = withRequestedSpeed(resp, sent["speed"])
+	}
 	r := cost.Record{
 		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
 	}
@@ -159,6 +180,21 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	r.Charge = c.hitShare()
 	return r, true
+}
+
+// withRequestedSpeed is resp, a response of Anthropic's Messages API, billed at the speed the client asked
+// for when its usage reports none (_served_with_requested_speed).
+func withRequestedSpeed(resp map[string]any, requested any) map[string]any {
+	usage, ok := resp["usage"].(map[string]any)
+	if _, asked := requested.(string); !asked || !ok {
+		return resp
+	}
+	if _, reported := usage["speed"].(string); reported {
+		return resp
+	}
+	usage, resp = maps.Clone(usage), maps.Clone(resp)
+	usage["speed"], resp["usage"] = requested, usage
+	return resp
 }
 
 // withUsageCost is resp with the cost of its usage replaced by cost (left out when nil).
@@ -235,7 +271,7 @@ func (c *call) charge() {
 	if c.charged || c.s.spend == nil {
 		return
 	}
-	r, ok := c.record(c.response)
+	r, ok := c.billed()
 	if !ok {
 		return
 	}

@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
@@ -16,52 +17,41 @@ var messagesConverse = &bridge{
 	path:          llm.BedrockConversePath,
 	upstreamError: converseUpstreamError,
 	reportedTotal: converse.ReportedTotal,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, error) {
-		messages, optional, err := converseMessagesCall(body, upstream, opts)
-		if err != nil {
-			return nil, err
-		}
-		return converse.Request(converseModel(upstream), messages, optional, opts)
+	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+		call, err := newConverseMessagesCall(body, upstream, opts)
+		return call.request(upstream, opts, err)
 	},
 	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		messages, optional, err := converseMessagesCall(req, upstream, answeredRequest)
+		call, err := newConverseMessagesCall(req, upstream, answeredRequest)
 		if err != nil {
 			return nil, err
 		}
-		chat, err := converse.Response(converseModel(upstream), resp, messages, optional)
+		chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
 		if err != nil {
 			return nil, err
 		}
 		return messageschat.ResponseFromChat(chat, req, model)
 	},
 	chat: func(body map[string]any, upstream string) []any {
-		messages, _, _ := converseMessagesCall(body, upstream, answeredRequest)
-		return messages
+		call, _ := newConverseMessagesCall(body, upstream, answeredRequest)
+		return call.messages
 	},
 	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		_, optional, err := converseMessagesCall(req, upstream, answeredRequest)
-		if err != nil {
-			optional = map[string]any{}
-		}
+		call, _ := newConverseMessagesCall(req, upstream, answeredRequest)
 		return &converseMessagesStream{
-			chunks: converse.NewStream(converseModel(upstream), optional),
+			chunks: converse.NewStream(converseModel(upstream), call.optional),
 			out:    messageschat.NewStreamWrapper(req, model),
 		}
 	},
 }
 
-// converseMessagesCall is the Chat Completions call LiteLLM makes for a Messages request and the
-// Converse optional params of its parameters.
-func converseMessagesCall(body map[string]any, upstream string, opts translate.RequestOptions) ([]any, map[string]any, error) {
+// newConverseMessagesCall is the call of a Messages request.
+func newConverseMessagesCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
 	messages, chat, err := messageschat.RequestToChat(body, "bedrock/"+upstream, opts)
 	if err != nil {
-		return nil, nil, err
+		return converseCall{}, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 	}
-	optional, err := converseOptional(converseModel(upstream), chat, opts)
-	if err != nil {
-		return nil, nil, err
-	}
-	return messages, optional, nil
+	return mappedConverseCall(messages, chat, upstream, opts)
 }
 
 // converseMessagesStream translates ConverseStream's events (named by their type; an exception as

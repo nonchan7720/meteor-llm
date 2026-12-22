@@ -240,6 +240,9 @@ type LiteLLMSettings struct {
 	// DropParams, when true, sends every call without the parameters its provider has no equivalent
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
 	DropParams any `yaml:"drop_params"`
+	// ReasoningEffortRounding is where a reasoning effort a deployment's model_info does not list in its
+	// reasoning_effort_levels is rounded to: up (when unset) or down.
+	ReasoningEffortRounding string `yaml:"reasoning_effort_rounding"`
 	// EnableAzureADTokenRefresh gets the Microsoft Entra ID tokens of the Azure deployments with no
 	// credential of their own from DefaultAzureCredential.
 	EnableAzureADTokenRefresh Flag `yaml:"enable_azure_ad_token_refresh"`
@@ -805,6 +808,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].Info, out[len(out)-1].EffortRounding = m.ModelInfo, c.LiteLLMSettings.ReasoningEffortRounding
 		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {

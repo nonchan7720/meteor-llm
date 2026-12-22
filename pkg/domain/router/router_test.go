@@ -61,6 +61,12 @@ func fail(status int) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Message: http.StatusText(status)}
 }
 
+// noThread is Anthropic's refusal of a thread to continue.
+func noThread(status int) error {
+	return &hook.ServiceError{Service: "anthropic", StatusCode: status, Message: "gone",
+		Body: []byte(`{"type":"error","error":{"type":"not_found_error","message":"gone","details":{"error_code":"thread_not_found"}}}`)}
+}
+
 func failClass(status int, class string) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Class: class, Message: class}
 }
@@ -247,13 +253,14 @@ func TestCooldown(t *testing.T) {
 		t.Fatalf("%v %v, want both tried, then the failure (both cooling down)", s.got, err)
 	}
 	s = &script{}
+	c.at = c.at.Add(10 * time.Second)
 	_, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
 	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
 	if !ok || nd.StatusCode != 429 || nd.Type != "all_deployments_in_cooldown" || nd.RetryAfter != 30 || len(s.got) != 0 {
-		t.Fatalf("%v %#v, want a 429 all_deployments_in_cooldown, retry after 30s", s.got, err)
+		t.Fatalf("%v %#v, want a 429 all_deployments_in_cooldown, retry after the cooldown time of 30s", s.got, err)
 	}
 	// it is over after the cooldown
-	c.at = c.at.Add(31 * time.Second)
+	c.at = c.at.Add(21 * time.Second)
 	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt); err != nil {
 		t.Fatalf("after the cooldown: %v", err)
 	}
@@ -276,6 +283,9 @@ func TestCooldownRule(t *testing.T) {
 		{"no answer never", []llm.Deployment{dep("g", "a"), dep("g", "b")}, failClass(500, "APIConnectionError"), 10, false},
 		{"a lone deployment's 404", []llm.Deployment{dep("g", "a")}, fail(404), 1, true},
 		{"a refusal before the call never", []llm.Deployment{dep("g", "a")}, router.Unsent(fail(404)), 1, false},
+		{"a message thread that is gone never", []llm.Deployment{dep("g", "a")}, noThread(404), 1, false},
+		{"nor said by the message alone", []llm.Deployment{dep("g", "a")}, &hook.ServiceError{StatusCode: 404, Message: "error_code: thread_not_found"}, 1, false},
+		{"another status of a thread", []llm.Deployment{dep("g", "a")}, noThread(401), 1, true},
 		{"refusals do not count to the ratio", []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.Unsent(fail(500)), 10, false},
 	} {
 		r, _ := newRouter(t, tc.group, router.DefaultSettings())

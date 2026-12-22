@@ -19,6 +19,9 @@ type Redis struct {
 	// Inferred is a Redis only the REDIS_* variables name: like LiteLLM, the proxy uses it only if
 	// it answers at start, and keeps its state in the process otherwise.
 	Inferred bool
+	// Unchecked is an inferred Redis next to a response cache kept elsewhere: LiteLLM connects to it
+	// without asking whether it answers at start.
+	Unchecked bool
 	// Unusable is why an inferred Redis is not used (a cluster, a variable that does not parse, a
 	// coordination Redis LiteLLM would take instead): the proxy warns and keeps its state in the
 	// process, as LiteLLM never fails to start for an inferred Redis.
@@ -36,10 +39,23 @@ const defaultRedisPort = "6379"
 // or REDIS_HOST names (LiteLLM's last resort for its coordination Redis). nil when there is none.
 // env looks a variable up.
 func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
-	rs := c.RouterSettings
-	if rs.RedisURL != "" || rs.RedisHost != "" && rs.RedisPort != nil {
-		return explicitRedis(rs, env)
+	if c.RouterHasOwnRedis() {
+		return explicitRedis(c.RouterSettings, env)
 	}
+	return c.CoordinationRedis(env)
+}
+
+// RouterHasOwnRedis is whether router_settings names the router's Redis, which nothing else of the
+// proxy uses.
+func (c *Config) RouterHasOwnRedis() bool {
+	rs := c.RouterSettings
+	return rs.RedisURL != "" || rs.RedisHost != "" && rs.RedisPort != nil
+}
+
+// CoordinationRedis is the Redis the proxy's instances share what the proxy itself remembers through
+// (LiteLLM's redis_usage_cache, the one of its internal usage cache): the response cache's, else the
+// one REDIS_URL or REDIS_HOST names, as Redis finds it. nil when there is none.
+func (c *Config) CoordinationRedis(env func(string) (string, bool)) (*Redis, error) {
 	if c.LiteLLMSettings.Cache && c.GeneralSettings.Unsupported["coordination_redis"] == nil {
 		// LiteLLM coordinates through the Redis of its response cache
 		// (a cache that does not load stops the proxy on its own)
@@ -58,7 +74,7 @@ func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 	if !hasHost && !hasURL {
 		return nil, nil
 	}
-	r := &Redis{Inferred: true}
+	r := &Redis{Inferred: true, Unchecked: bool(c.LiteLLMSettings.Cache)}
 	o := &r.Options
 	if err := redisEnv(o, env); err != nil {
 		r.Unusable = err

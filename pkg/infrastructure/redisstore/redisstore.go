@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -72,6 +73,10 @@ func New(o Options, opts ...Option) (*Store, error) {
 	if o.URL != "" {
 		var err error
 		if ro, err = redis.ParseURL(o.URL); err != nil {
+			if _, ok := errors.AsType[*url.Error](err); ok {
+				// its text quotes the URL, password and all
+				err = errors.New("not a valid URL")
+			}
 			return nil, fmt.Errorf("redis url: %w", err)
 		}
 		if ro.Username == "" {
@@ -134,6 +139,24 @@ func (s *Store) MGet(ctx context.Context, keys []string) (map[string]string, err
 		}
 	}
 	return out, nil
+}
+
+// Get is the value of key, false when there is none.
+func (s *Store) Get(ctx context.Context, key string) (string, bool, error) {
+	values, err := s.MGet(ctx, []string{key})
+	v, ok := values[key]
+	return v, ok, err
+}
+
+// SetNX sets key for ttl unless it has a value (SET NX EX).
+func (s *Store) SetNX(ctx context.Context, key, value string, ttl time.Duration) error {
+	return s.call(func() error {
+		err := s.client.SetArgs(ctx, s.key(key), value, redis.SetArgs{Mode: "NX", TTL: ttl.Truncate(time.Second)}).Err()
+		if errors.Is(err, redis.Nil) { // it has one
+			return nil
+		}
+		return err
+	})
 }
 
 func (s *Store) SetEX(ctx context.Context, key, value string, ttl time.Duration) error {

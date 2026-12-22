@@ -125,7 +125,7 @@ model_list:
 
 - 応答の `model` は、クライアントが指定した名前（`smart`）です。ストリームのチャンクも同じです。応答キャッシュから返すときも同じです。
   - `return_raw_model_name: true` なら、応答はプロバイダーが答えたモデルの名前（`gpt-4o-2024-08-06` など）、ストリームのチャンクはデプロイメントのモデルの名前（プレフィックスなし）のままにします。
-  - 送り先のモデルグループのフォールバック（[ルーター](router.md)）が応答したときは、`return_raw_model_name: false` でも `smart` に戻しません。応答はプロバイダーが答えたモデルの名前、ストリームのチャンクはフォールバック先のモデルグループの名前です。LiteLLM と同じです。応答の `model` を見るクライアントは、この場合を考えに入れてください。
+  - 送り先のモデルグループのフォールバック（[ルーター](router.md)）が応答したときは、`return_raw_model_name: false` でも `smart` に戻しません。応答はプロバイダーが答えたモデルの名前、ストリームのチャンクはフォールバック先のモデルグループの名前です。Messages API のストリームだけは、フォールバックが応答しても `smart` のままです。LiteLLM と同じです。応答の `model` を見るクライアントは、この場合を考えに入れてください。
 - 次のヘッダーを付けます。フォールバックが応答したとき（リトライの余地が残っていて、ルーターが応答を返す前にストリームが始まったときも含みます）と、呼び出しが失敗したときは、`x-litellm-classifier-cost` だけを付けます。LiteLLM と同じです。
   - フォールバック先も自動ルーターなら、そのルーターの判定のヘッダーを付けます。`x-litellm-classifier-cost` は、最初のルーターの Jev の呼び出しのコストだけです。
   - 始まったストリームが失敗してフォールバックが応答したときは、最初の判定のヘッダーを付けたままにします。どのフォールバックも応答せず、Messages API がエラーを返すときも同じです。
@@ -176,5 +176,4 @@ model_list:
 
 - 会話を読み取れないリクエスト（`input` も `messages` もないものなど）は、400 で返します。LiteLLM はこのリクエストを振り分けません。
 - 段階のパラメーターのうち送り先のプロバイダーが受け付けないものを、LiteLLM は送る前に外します。meteor-llm は外しません（`drop_params` で扱ってください）。
-- 段階のパラメーターの `reasoning_effort` を、Messages API と Responses API の呼び出しでは変換しません。LiteLLM は、Anthropic へ送るときは `thinking`、OpenAI の Responses API へ送るときは `reasoning.effort` に変えます。meteor-llm では、Chat Completions の呼び出しだけで使ってください。
-- Messages API から OpenAI の段階に送った呼び出しのログは、ほかの変換される呼び出しと同じく、クライアントが送ったパラメーターで残します（[API 形式の相互変換](api-translation.md)）。
+- 段階のパラメーターの `reasoning_effort` を、Messages API の呼び出しでは変換しません。LiteLLM は、Anthropic へ送るときに `thinking` に変えます。

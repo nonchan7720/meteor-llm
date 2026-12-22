@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -161,11 +163,19 @@ func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardr
 // noWait makes a router retry at once: a test waits for no backoff.
 var noWait = router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil })
 
-// flush waits for the callbacks.
+// flush waits for the callbacks and puts the events in the order their calls ended: the callbacks
+// of two calls run at once, so the events are recorded in any order.
 func (e *env) flush(t *testing.T) {
 	t.Helper()
 	if err := e.cbs.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	e.rec.mu.Lock()
+	defer e.rec.mu.Unlock()
+	for _, events := range [][]*callback.LogEvent{e.rec.successes, e.rec.failures} {
+		slices.SortStableFunc(events, func(a, b *callback.LogEvent) int {
+			return cmp.Compare(a.Payload.EndTime, b.Payload.EndTime)
+		})
 	}
 }
 
@@ -474,6 +484,10 @@ var anthropicStream = sseBody(
 	`{"type":"message_stop"}`,
 )
 
+// anthropicStreamOut is anthropicStream as a client that asked for model "claude" gets it: its
+// message_start names that model (AnthropicStreamModelRestamper).
+var anthropicStreamOut = strings.Replace(anthropicStream, `"output_tokens":1}}}`, `"output_tokens":1},"model":"claude"}}`, 1)
+
 func TestStreamPassthrough(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -482,12 +496,12 @@ func TestStreamPassthrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Body.String() != anthropicStream || w.Header().Get("Content-Type") != "text/event-stream" || !w.Flushed {
+	if w.Body.String() != anthropicStreamOut || w.Header().Get("Content-Type") != "text/event-stream" || !w.Flushed {
 		t.Errorf("stream %v %q", w.Header(), w.Body.String())
 	}
 	e.flush(t)
 	p := e.rec.successes[0].Payload
-	if !p.Stream || p.PromptTokens != 4 || p.CompletionTokens != 6 || p.CompletionStartTime == 0 {
+	if !bool(p.Stream) || p.PromptTokens != 4 || p.CompletionTokens != 6 || p.CompletionStartTime == 0 || p.CacheHit == nil || *p.CacheHit {
 		t.Errorf("payload %+v", p)
 	}
 }
@@ -509,7 +523,8 @@ func TestResponsesStreamRewritesID(t *testing.T) {
 		t.Errorf("stream %s", w.Body.String())
 	}
 	e.flush(t)
-	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.Response.(map[string]any)["id"] != encoded {
+	// LiteLLM's Responses stream logs no cache_hit, unlike its other streams
+	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.Response.(map[string]any)["id"] != encoded || p.CacheHit != nil {
 		t.Errorf("payload %+v", p)
 	}
 }
@@ -545,7 +560,7 @@ func TestStreamPostCallBlock(t *testing.T) {
 	// a clean verdict releases the stream as it came; masks are dropped on streams (block only)
 	g.apply = upper
 	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
-	if err != nil || w.Body.String() != anthropicStream {
+	if err != nil || w.Body.String() != anthropicStreamOut {
 		t.Errorf("released stream %v %q", err, w.Body.String())
 	}
 }
