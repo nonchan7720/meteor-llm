@@ -93,9 +93,8 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	defer res.Done(router.Outcome{Answered: true})
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
-	c.completionStart = time.Now()
 	if err != nil {
-		return unreachable(ctx, res.Deployment.Provider, err)
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -148,6 +147,9 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 		failed := resp // the deferred close runs once resp, the result, is nil
 		defer func() { _ = failed.Body.Close() }()
 		return nil, providerError(d.Provider, failed)
+	}
+	if err := c.readAnswer(ctx, resp); err != nil {
+		return nil, err
 	}
 	return resp, nil
 }

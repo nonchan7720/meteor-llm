@@ -290,6 +290,65 @@ func TestProviderCredentialHeaders(t *testing.T) {
 	}
 }
 
+// TestAnswerBrokenOff: a failure reading an answer that is not a stream is the attempt's, as LiteLLM
+// reads it: it is retried, answered with the timeout of the attempt and without the router's headers,
+// and of the class LiteLLM's handler of the API gives a broken connection.
+func TestAnswerBrokenOff(t *testing.T) {
+	t.Parallel()
+	dep := func(name string, p llm.Provider, model string) llm.Deployment {
+		return llm.Deployment{ModelName: name, ID: name, Provider: p, UpstreamModel: model, Timeout: 30 * time.Second}
+	}
+	deployments := llm.NewDeployments([]llm.Deployment{
+		dep("openai", llm.ProviderOpenAI, "gpt-4o"), dep("azure", llm.ProviderAzure, "gpt"), dep("anthropic", llm.ProviderAnthropic, "claude"),
+		dep("invoke", llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0"), dep("converse", llm.ProviderBedrock, "amazon.nova-pro-v1:0"),
+	})
+	for _, tt := range []struct {
+		model  string
+		ct     hook.CallType
+		err    error
+		status int
+		class  string
+		by     string
+	}{
+		{"openai", hook.CallTypeResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeCompletion, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeGetResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeResponses, timedOut, 408, "", "openai"},
+		{"azure", hook.CallTypeResponses, incomplete, 500, "APIError", "azure"},
+		{"azure", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "azure"},
+		{"anthropic", hook.CallTypeAnthropicMessages, incomplete, 500, "InternalServerError", "anthropic"},
+		{"invoke", hook.CallTypeAnthropicMessages, incomplete, 503, "ServiceUnavailableError", "bedrock"},
+		{"converse", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "bedrock"},
+		{"converse", hook.CallTypeResponses, timedOut, 408, "", "litellm-httpx-handler"},
+	} {
+		name := fmt.Sprintf("%s %s %v", tt.model, tt.ct, tt.err)
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(io.MultiReader(strings.NewReader(`{"id":`), failReader{tt.err}))}, nil
+		}
+		w := httptest.NewRecorder()
+		var err error
+		switch tt.ct {
+		case hook.CallTypeGetResponses:
+			err = e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: tt.ct, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", tt.model, "resp_up")}, w)
+		default:
+			w, err = e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":2,"messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+		}
+		svc, ok := errors.AsType[*hook.ServiceError](err)
+		if !ok || svc.StatusCode != tt.status || svc.Class != tt.class || svc.Service != tt.by {
+			t.Errorf("%s: %#v", name, err)
+		}
+		if tt.ct != hook.CallTypeGetResponses && len(e.gw.reqs) != 3 {
+			t.Errorf("%s: %d calls upstream, want 3", name, len(e.gw.reqs))
+		}
+		h := w.Header()
+		if h.Get("x-litellm-timeout") != "30.0" || h.Get("x-litellm-attempted-retries") != "" {
+			t.Errorf("%s: headers %v", name, h)
+		}
+	}
+}
+
 func TestPreCallGuardrailMasks(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}

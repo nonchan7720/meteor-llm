@@ -290,6 +290,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 			_ = resp.Body.Close()
 			return &notStreamed{d.Provider}
 		}
+		if err := c.readAnswer(ctx, resp); err != nil {
+			return err
+		}
 		c.plain = resp
 		return nil
 	}
@@ -820,7 +823,21 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 		// refused before it was sent: no failure of the deployment
 		return nil, router.Unsent(err)
 	}
-	return nil, unreachable(ctx, c.deployment.Provider, err)
+	if _, ok := errors.AsType[*llm.ReadError](err); ok {
+		// an answer the gateway reads itself (Bedrock's InvokeModel)
+		return nil, c.unread(ctx, err)
+	}
+	return nil, c.timedOut(unreachable(ctx, c.deployment.Provider, err))
+}
+
+// timedOut names whom LiteLLM says timed out, when err is a timeout: the HTTP client of its Converse
+// handler, else the provider.
+func (c *call) timedOut(err error) error {
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if ok && svc.StatusCode == http.StatusRequestTimeout && c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse {
+		svc.Service = "litellm-httpx-handler"
+	}
+	return err
 }
 
 // unreachable is the error of a provider that did not answer; a request the gateway refused to send
@@ -841,6 +858,44 @@ func unreachable(ctx context.Context, p llm.Provider, err error) error {
 	default:
 		return &hook.ServiceError{Service: string(p), StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Message: "Connection error: " + err.Error()}
 	}
+}
+
+// readAnswer reads the whole body of an answer that is not a stream. It is part of the attempt, as in
+// LiteLLM: a failure reading it is the deployment's, for the router to retry.
+func (c *call) readAnswer(ctx context.Context, resp *llm.UpstreamResponse) error {
+	start := time.Now()
+	raw, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	c.completionStart = time.Now()
+	c.providerTime += c.completionStart.Sub(start)
+	if err != nil {
+		return c.unread(ctx, err)
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(raw))
+	return nil
+}
+
+// unread is the error of an answer whose body could not be read, of the class LiteLLM's handler of the
+// provider's API gives a broken connection.
+func (c *call) unread(ctx context.Context, err error) error {
+	err = unreachable(ctx, c.deployment.Provider, err)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.Class != "APIConnectionError" {
+		return c.timedOut(err)
+	}
+	switch c.deployment.API(c.in.CallType) {
+	case llm.ProviderOpenAI, llm.ProviderOpenAIChat:
+		svc.Class = "InternalServerError"
+		if c.deployment.Provider == llm.ProviderAzure {
+			svc.Class = "APIError"
+		}
+	case llm.ProviderAnthropic:
+		svc.Class = "InternalServerError"
+		if c.deployment.Provider == llm.ProviderBedrock {
+			svc.Class, svc.StatusCode = "ServiceUnavailableError", http.StatusServiceUnavailable
+		}
+	}
+	return svc
 }
 
 // upstreamPath is the path of the API the deployment serves.
@@ -959,13 +1014,9 @@ func errorMessage(body []byte) string {
 
 // complete handles a response that is not streamed.
 func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse, a answer) error {
-	start := time.Now()
 	raw, err := io.ReadAll(resp.Body)
-	c.completionStart = time.Now()
-	c.providerTime += c.completionStart.Sub(start)
 	if err != nil {
-		c.failures = append(c.failures, attemptFailure{err, a.deployment.ReadTimeout(false)})
-		return unreachable(ctx, c.deployment.Provider, err)
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()

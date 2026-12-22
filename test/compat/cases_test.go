@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -490,11 +491,41 @@ var refusedLog = []string{
 	"$.log[*].metadata.requester_custom_headers",
 }
 
+// brokenOff are the answers of every attempt of a call, whose connection closes before the body its
+// Content-Length announced is complete.
+func brokenOff(body string) []reply {
+	r := jsonReply(body)
+	r.Header = map[string]string{"Content-Length": strconv.Itoa(len(body) + 1)}
+	return slices.Repeat([]reply{r}, 3)
+}
+
+// late are the answers of every attempt of a call, which come after the timeout of a second.
+func late(body string) []reply {
+	r := jsonReply(body)
+	r.Delay = 2500 * time.Millisecond
+	return slices.Repeat([]reply{r}, 3)
+}
+
 func TestProxyEdges(t *testing.T) {
 	pr := mainPair(t)
 	pr.runCases(t, []compatCase{
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		// an answer whose body breaks off, or stops for longer than the timeout, fails the attempt
+		{name: "broken-off/responses-openai", logs: 1, replies: brokenOff(openAIText),
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":"hi"}`}},
+		{name: "broken-off/responses-azure", logs: 1, replies: brokenOff(openAIText),
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-azure","input":"hi"}`}},
+		{name: "broken-off/messages-anthropic", logs: 1, replies: brokenOff(anthropicText),
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/messages-bedrock-claude", logs: 1, replies: brokenOff(anthropicText),
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-bedrock-timeout","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/chat-openai", logs: 1, replies: brokenOff(openAIChatText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/chat-bedrock-nova", logs: 1, replies: brokenOff(converseText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock-timeout","messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "late/chat-bedrock-nova", logs: 1, replies: late(converseText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock-timeout","messages":[{"role":"user","content":"hi"}]}`}},
 		// a credential is masked in the logged headers, LiteLLM's list's and a header named for one, which
 		// LiteLLM logs as it came (known_test.go); a count of tokens is logged
 		{name: "headers/credentials", logs: 1, req: clientRequest{Path: "/v1/responses", Header: map[string]string{

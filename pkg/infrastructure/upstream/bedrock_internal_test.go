@@ -36,6 +36,14 @@ func TestAPIErrorResponse(t *testing.T) {
 	if resp, err := apiErrorResponse(sts); resp != nil || err == nil {
 		t.Errorf("STS's error as Bedrock's: %v", resp)
 	}
+	// the SDK gives an answer whose body broke off as an error of status 200
+	broken := &smithy.OperationError{ServiceID: "Bedrock Runtime", OperationName: "InvokeModel", Err: &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}},
+		Err:      &smithy.DeserializationError{Err: &llm.ReadError{Kind: llm.ReadIncomplete, Err: io.ErrUnexpectedEOF}},
+	}}}
+	if resp, err := apiErrorResponse(broken); resp != nil || err == nil {
+		t.Errorf("an answer that broke off as Bedrock's error: %v", resp)
+	}
 }
 
 // TestBedrockExceptionPayload: an exception of the event stream is answered with every field of its
