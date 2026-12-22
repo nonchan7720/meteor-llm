@@ -18,6 +18,78 @@ const (
 	maxMaskDepth = 10
 )
 
+// headerParams are the parameters that hold headers to send: the value of each is masked, whatever its
+// name, as it may be a secret. LiteLLM masks those whose name is one of a secret.
+var headerParams = []string{"headers", "extra_headers", "default_headers"}
+
+// toolSchemas are the fields of a tool that describe it to the model: a parameter named for a secret is
+// none.
+var toolSchemas = []string{"parameters", "input_schema", "function", "custom", "format", "output_schema"}
+
+// maskedParameter is the model parameter k, set to v, as it is logged: the tools and the MCP servers of a
+// call carry the credentials the provider is to call them with, which LiteLLM logs.
+func maskedParameter(k string, v any) any {
+	if k == "tools" || k == "mcp_servers" || k == "container" {
+		return maskedTool(k, v)
+	}
+	return v
+}
+
+func maskedTool(name string, v any) any {
+	switch v := v.(type) {
+	case string:
+		switch {
+		case sensitive(name):
+			return maskedSecret(v)
+		case name == "url" || strings.HasSuffix(name, "_url"):
+			return redactedURL(v)
+		}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			switch {
+			case slices.Contains(toolSchemas, k):
+				out[k] = item
+			case slices.Contains(headerParams, k):
+				out[k] = maskedHeaders(item)
+			case name == "domain_secrets" && k == "value":
+				out[k] = maskedHeaders(item)
+			default:
+				out[k] = maskedTool(k, item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskedTool(name, item)
+		}
+		return out
+	}
+	return v
+}
+
+// maskedHeaders is v, headers, with every string in it masked.
+func maskedHeaders(v any) any {
+	switch v := v.(type) {
+	case string:
+		return maskedSecret(v)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = maskedHeaders(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskedHeaders(item)
+		}
+		return out
+	}
+	return v
+}
+
 // maskedDecision is the routing decision d as it is logged: with the parameters of its tier, which
 // may hold a deployment's credentials, masked as LiteLLM's mask_credentials_in_payload does.
 func maskedDecision(d map[string]any) map[string]any {
@@ -30,8 +102,8 @@ func maskedDecision(d map[string]any) map[string]any {
 	return d
 }
 
-// masked is v, the value of a parameter name, with the secrets in it masked. The credentials of an
-// endpoint's URL are taken out too, which LiteLLM logs (see redactedURL).
+// masked is v, the value of a parameter name, with the secrets in it masked. The headers' (see
+// headerParams) and the credentials of an endpoint's URL (see redactedURL) are too, which LiteLLM logs.
 func masked(name string, v any, depth int) any {
 	switch v := v.(type) {
 	case string:
@@ -47,6 +119,10 @@ func masked(name string, v any, depth int) any {
 		}
 		out := make(map[string]any, len(v))
 		for k, item := range v {
+			if slices.Contains(headerParams, k) {
+				out[k] = maskedHeaders(item)
+				continue
+			}
 			out[k] = masked(k, item, depth+1)
 		}
 		return out
