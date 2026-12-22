@@ -58,7 +58,14 @@ Responses API に送る呼び出し（Messages API から変換したものも�
 - **`max_output_tokens`**: 1〜15 は、OpenAI の下限の 16 にします。
 - **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。
 
-`extra_body` のフィールドは、この処理を通さずにそのまま送り、ログにも残しません。
+`extra_body` の項目は、この処理を通さずに送り、ログにも残しません（次の節）。
+
+## `extra_body`
+
+Responses API の `extra_body` の項目は、LiteLLM と同じく、上流へのリクエストに最後に重ねます。ただし次の項目は重ねません。
+
+- OpenAI・Azure OpenAI: `model` と `stream`（書いても無視します）。キーが使えるモデルかどうかは、リクエストの `model` だけで確かめているためです。LiteLLM はそのまま送ります。
+- Anthropic: `model`・`messages`・`system`・`tools`・`stream`。LiteLLM と同じく 400 にします。リクエストの上限を超える `max_tokens` と、オブジェクトでない `extra_body` も 400 です。`drop_params` を有効にすると、これらの項目を外し、`max_tokens` はリクエストの上限まで下げて送ります（オブジェクトでない `extra_body` は 400 のままです）。
 
 ## レスポンス ID
 

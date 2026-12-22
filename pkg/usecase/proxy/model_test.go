@@ -250,3 +250,40 @@ func TestLogNamesTheModelLiteLLMLogs(t *testing.T) {
 		t.Errorf("failures %v", e.rec.failures)
 	}
 }
+
+// A Chat Completions stream of Azure's that is not restamped names the models Azure names, and the
+// deployment's in the chunks LiteLLM makes itself and those Azure names none in.
+func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
+	t.Parallel()
+	const (
+		filter   = `{"id":"c","created":1,"model":"","choices":[],"prompt_filter_results":[{"prompt_index":0}]}`
+		text     = `{"id":"c","created":1,"model":"served-1","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":null}]}`
+		unnamed  = `{"id":"c","created":1,"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}`
+		stop     = `{"id":"c","created":1,"model":"served-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`
+		usage    = `"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+		counted  = `{"id":"c","created":1,"model":"served-1","choices":[],` + usage
+		stopUsed = `{"id":"c","created":1,"model":"served-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],` + usage
+	)
+	raw := `,"metadata":{"_complexity_router_return_raw_model_name":true}`
+	for _, tt := range []struct {
+		name, fields, upstream string
+		chunks                 []string
+		want                   []any
+	}{
+		{"raw model name", raw, "dep", []string{filter, text, stop, counted}, []any{"", "served-1", "served-1", "dep"}},
+		{"fastest_response", `,"fastest_response":true`, "dep", []string{text, unnamed, stop, counted}, []any{"served-1", "dep", "served-1", "dep"}},
+		{"usage with the last choice", raw, "gpt5_series/dep", []string{text, stopUsed}, []any{"served-1", "gpt5_series/dep", "gpt5_series/dep"}},
+		{"asked", "", "dep", []string{filter, text, unnamed, stopUsed}, all("azure", 5)},
+	} {
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{{ModelName: "azure", ID: "az", Provider: llm.ProviderAzure, UpstreamModel: tt.upstream}}))
+		e.gw.reply = reply(200, "text/event-stream", "data: "+strings.Join(tt.chunks, "\n\ndata: ")+"\n\ndata: [DONE]\n\n")
+		w, err := e.create(t, hook.CallTypeCompletion, `{"model":"azure","messages":[{"role":"user","content":"hi"}],"stream":true,"stream_options":{"include_usage":true}`+tt.fields+`}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs, _ := modelsOf(t, strings.TrimSuffix(w.Body.String(), "data: [DONE]\n\n"))
+		if !sameAs(evs, tt.want) {
+			t.Errorf("%s: chunks name %v, want %v\n%s", tt.name, evs, tt.want, w.Body.String())
+		}
+	}
+}
