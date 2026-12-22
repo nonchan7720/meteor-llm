@@ -1,0 +1,210 @@
+package responseid_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+)
+
+type memItems struct {
+	items []responseid.Item
+	reads int
+	err   error
+}
+
+func (m *memItems) AddItems(_ context.Context, items []responseid.Item) error {
+	m.items = append(m.items, items...)
+	return m.err
+}
+
+func (m *memItems) Items(_ context.Context, hashes []string, since time.Time) ([]responseid.Item, error) {
+	m.reads++
+	var out []responseid.Item
+	for _, i := range m.items {
+		if slices.Contains(hashes, i.Hash) && !i.At.Before(since) {
+			out = append(out, i)
+		}
+	}
+	return out, m.err
+}
+
+const (
+	noRecord    = "Forbidden. The input references an item this proxy has no record of"
+	noItemOwner = "Forbidden. An item the input references has no associated owner"
+	itemOfUser  = "Forbidden. An item the input references is not associated with the user"
+	itemOfTeam  = "Forbidden. An item the input references is not associated with the team"
+)
+
+func TestAuthorizeItems(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name         string
+		maker, asker hook.UserAPIKeyAuth
+		want         string
+	}{
+		{"its user", user("u1", "red"), user("u1", "red"), ""},
+		{"another user", user("u1", "red"), user("u2", "red"), itemOfUser},
+		{"the user in another team", user("u1", "red"), user("u1", "blue"), itemOfTeam},
+		{"the user in no team", user("u1", "red"), user("u1", ""), itemOfTeam},
+		{"another of the team", user("", "red"), user("u2", "red"), ""},
+		{"another team", user("", "red"), user("", "blue"), itemOfTeam},
+		{"its key", alice, alice, ""},
+		{"another key", alice, bob, itemOfUser},
+		{"a user named as the key", alice, user("key:"+alice.APIKeyHash, ""), itemOfUser},
+		{"the key a user is named as", user("key:"+alice.APIKeyHash, ""), alice, itemOfUser},
+		{"nobody's", hook.UserAPIKeyAuth{}, alice, noItemOwner},
+		{"the admin's", admin, alice, itemOfUser},
+		{"the admin", alice, admin, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := &memItems{}
+			s := security(responseid.Settings{Items: store})
+			ids := []string{"msg_1", "rs_1", "msg_1"}
+			if err := s.RecordItems(t.Context(), ids, tt.maker); err != nil || len(store.items) != 2 {
+				t.Fatalf("%v, stored %+v", err, store.items)
+			}
+			for _, i := range store.items {
+				if len(i.Hash) != 64 || strings.Contains(i.Hash, "msg_1") {
+					t.Errorf("stored %+v", i)
+				}
+			}
+			refused(t, s.AuthorizeItems(t.Context(), ids, tt.asker), tt.want)
+			// one item too many
+			want := tt.want
+			if want == "" && tt.asker.UserRole != hook.RoleProxyAdmin {
+				want = noRecord
+			}
+			refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1", "msg_2"}, tt.asker), want)
+			// what is recorded for another is not without a record
+			lenient := security(responseid.Settings{Items: store, AllowUnmanaged: true})
+			refused(t, lenient.AuthorizeItems(t.Context(), []string{"msg_2", "msg_1"}, tt.asker), tt.want)
+			refused(t, security(responseid.Settings{Items: store, Disabled: true}).AuthorizeItems(t.Context(), ids, tt.asker), "")
+		})
+	}
+}
+
+// Whoever else was given an item, each may reference it.
+func TestItemOfSeveral(t *testing.T) {
+	t.Parallel()
+	for _, first := range []hook.UserAPIKeyAuth{alice, bob} {
+		s := security(responseid.Settings{Items: &memItems{}})
+		for _, who := range []hook.UserAPIKeyAuth{first, alice, bob} {
+			if err := s.RecordItems(t.Context(), []string{"msg_1"}, who); err != nil {
+				t.Fatal(err)
+			}
+		}
+		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
+		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, bob), "")
+		refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, user("u1", "")), itemOfUser)
+	}
+}
+
+func TestItemsAcrossKeysAndTime(t *testing.T) {
+	t.Parallel()
+	store := &memItems{}
+	if err := security(responseid.Settings{Items: store}).RecordItems(t.Context(), []string{"msg_1"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	rotated := security(responseid.Settings{Items: store, SigningKeys: []string{"new", masterKey}})
+	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
+	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, bob), itemOfUser)
+	refused(t, security(responseid.Settings{Items: store, SigningKeys: []string{"new"}}).AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
+	store.items[0].At = time.Now().Add(-responseid.ItemRetention - time.Minute)
+	refused(t, rotated.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
+}
+
+func TestItemsWithoutStore(t *testing.T) {
+	t.Parallel()
+	s := security(responseid.Settings{})
+	if s.RecordsItems() || s.RecordItems(t.Context(), []string{"msg_1"}, alice) != nil {
+		t.Error("recorded nowhere")
+	}
+	refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice), noRecord)
+	refused(t, s.AuthorizeItems(t.Context(), []string{"msg_1"}, admin), "")
+	refused(t, security(responseid.Settings{AllowUnmanaged: true}).AuthorizeItems(t.Context(), []string{"msg_1"}, alice), "")
+
+	down := &memItems{err: errors.New("down")}
+	s = security(responseid.Settings{Items: down, AllowUnmanaged: true})
+	if err := s.AuthorizeItems(t.Context(), []string{"msg_1"}, alice); !errors.Is(err, down.err) {
+		t.Errorf("err = %v, with a store that is down", err)
+	}
+	if err := s.AuthorizeItems(t.Context(), nil, alice); err != nil || down.reads != 1 {
+		t.Errorf("%v after %d reads", err, down.reads)
+	}
+}
+
+func TestItemReferences(t *testing.T) {
+	t.Parallel()
+	for item, want := range map[string]bool{
+		`{"type":"item_reference","id":"x"}`:                             true,
+		`{"type":"item_reference","id":"x","content":"c","role":"user"}`: true,
+		`{"id":"x"}`:                                   true,
+		`{"type":null,"id":"x"}`:                       true,
+		`{"id":"x","role":"assistant"}`:                true,
+		`{"id":"x","role":"assistant","content":"hi"}`: false,
+		`{"id":"x","role":"assistant","content":[{"type":"output_text","text":"a"}]}`: false,
+		`{"type":"message","id":"x","role":"assistant","content":[{"text":"a"}]}`:     false,
+		`{"type":"message","id":"x","role":"assistant","content":[]}`:                 true,
+		`{"type":"message","id":"x"}`:                                                 true,
+		`{"type":"reasoning","id":"x","summary":[],"encrypted_content":"e"}`:          false,
+		`{"type":"reasoning","id":"x","summary":[{"text":"s"}]}`:                      true,
+		`{"type":"reasoning","id":"x","summary":[],"encrypted_content":null}`:         true,
+		`{"type":"image_generation_call","id":"x"}`:                                   true,
+		`{"type":"image_generation_call","id":"x","status":"completed","size":"a"}`:   true,
+		`{"type":"image_generation_call","id":"x","result":"aGk="}`:                   false,
+		`{"type":"function_call","id":"x","call_id":"c","name":"n","arguments":"{}"}`: false,
+		`{"type":"function_call_output","id":"x","call_id":"c","output":""}`:          false,
+		`{"type":"function_call","id":"x"}`:                                           true,
+		`{"type":"web_search_call","id":"x","status":"completed","agent":{"a":1}}`:    true,
+		`{"type":"web_search_call","id":"x","action":{"type":"search"}}`:              false,
+		`{"type":"compaction","id":"x"}`:                                              true,
+		`{"type":"compaction","id":"x","encrypted_content":"e"}`:                      false,
+		`{"type":"compaction_trigger","id":"x"}`:                                      false,
+		`{"type":"item_reference"}`:                                                   false,
+		`{"type":"item_reference","id":1}`:                                            false,
+		`{"role":"user","content":"hi"}`:                                              false,
+		`"x"`:                                                                         false,
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(item), &v); err != nil {
+			t.Fatal(item, err)
+		}
+		if got := responseid.ItemReferences([]any{v, map[string]any{"id": ""}}); (len(got) == 1 && got[0] == "x") != want || len(got) > 1 {
+			t.Errorf("%s: %q, want a reference: %v", item, got, want)
+		}
+	}
+	for _, input := range []any{nil, "msg_1", map[string]any{"id": "x"}} {
+		if got := responseid.ItemReferences(input); got != nil {
+			t.Errorf("%v: %q", input, got)
+		}
+	}
+}
+
+func TestOutputItems(t *testing.T) {
+	t.Parallel()
+	o := &responseid.OutputItems{}
+	message := map[string]any{"type": "message", "id": "msg_1", "content": "hi"}
+	reasoning := map[string]any{"type": "reasoning", "id": "rs_1"}
+	add := func() {
+		for _, v := range []any{message, reasoning, map[string]any{"type": "message"}, message, nil} {
+			o.Add(v)
+		}
+	}
+	add()
+	if got := o.Take(); len(got) != 2 || o.Take() != nil {
+		t.Errorf("took %q", got)
+	}
+	o.Unstored = true
+	add()
+	if got := o.Take(); !slices.Equal(got, []string{"rs_1"}) {
+		t.Errorf("took %q of an answer the provider does not store", got)
+	}
+}
