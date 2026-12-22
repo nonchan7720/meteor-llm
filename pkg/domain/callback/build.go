@@ -215,7 +215,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	default:
 		for k, v := range req.Body {
 			if loggedParam(k, v) {
-				p.ModelParameters[k] = v
+				p.ModelParameters[k] = maskedParameter(k, v)
 			}
 		}
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
@@ -235,6 +235,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 
 	if in.Response != nil {
 		p.Response = in.Response
+		if tools, ok := in.Response["tools"]; ok {
+			// the Responses API answers with the tools it was sent
+			masked := maps.Clone(in.Response)
+			masked["tools"] = maskedTool("tools", tools)
+			p.Response = masked
+		}
 		if req.CallType == hook.CallTypeCompletion {
 			p.Response = chatLoggedResponse(in.Response)
 		}

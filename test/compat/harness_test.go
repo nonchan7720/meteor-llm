@@ -834,6 +834,9 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-anthropic
       extra_headers: {x-team: compat}
     model_info: {id: router-own-claude, cooldown_time: 0}
+  - model_name: router-own-azure-token
+    litellm_params: *own
+    model_info: {id: router-own-azure-token, cooldown_time: 0}
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}
@@ -846,7 +849,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"router-own-azure-token": [{"model": "router-own", "azure_ad_token": "azure-secret-token"}]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}
