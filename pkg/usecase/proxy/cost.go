@@ -307,21 +307,16 @@ func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 	return priced.Breakdown()
 }
 
-// chargeCut counts against the call's scopes what u, the usage of h's stream, which a fallback took over
+// chargeCut counts against the call's scopes what u, the usage of a stream which a fallback took over
 // after it sent text, cost on the deployment that streamed it: the provider billed it as the
-// fallback's answer is billed. A background response is charged with that, not again once it is read.
-func (c *call) chargeCut(h *hop, u *callback.CountedUsage) {
+// fallback's answer is billed.
+func (c *call) chargeCut(u *callback.CountedUsage) {
 	if c.s.spend == nil {
 		return
 	}
-	r, ok := c.record(countedResponse(c.in.CallType, u))
-	if !ok {
-		return
+	if r, ok := c.record(countedResponse(c.in.CallType, u)); ok {
+		c.hand(r)
 	}
-	if id, ok := backgroundID(h.assembler.Response(), h.ids.encoded); ok && !c.s.background.add(id) {
-		return
-	}
-	c.hand(r)
 }
 
 // priceCounted prices u, the usage the proxy counted of a stream of the call, on the call's

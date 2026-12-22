@@ -464,8 +464,12 @@ func (h *hop) logged(err error) error {
 // tokens its start reported and the output tokens its last message_delta did, else the tokens of
 // what it generated; without that start, LiteLLM's
 // estimate of a stream that generated something, from the request it answers: a chat stream's chat
-// messages, else a Responses stream's request (translated or not); nil else.
+// messages, else a Responses stream's request (translated or not); nil else, and for a background response,
+// which goes on at the provider and is charged whole once a read finds it finished.
 func (h *hop) counted() *callback.CountedUsage {
+	if _, background := backgroundID(h.assembler.Response(), h.ids.encoded); background {
+		return nil
+	}
 	c := h.cs.c
 	generated := h.progress.Generated()
 	if h.started != nil {
@@ -789,7 +793,7 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 	// the router logs the cut as it falls back, whatever the fallbacks do
 	in, p := c.streamFailure(h, cut)
 	c.logFailure(ctx, in, p, failedStream)
-	c.chargeCut(h, in.Counted)
+	c.chargeCut(in.Counted)
 	partial := h.partial
 	if h.bridged() {
 		n := int64(c.countTokens(text))
