@@ -26,7 +26,7 @@ type toolCallDelta struct {
 // chatChunk is one streamed chat chunk's first choice (ModelResponseStream).
 type chatChunk struct {
 	content          string
-	toolCall         *toolCallDelta
+	toolCalls        []*toolCallDelta
 	thinkingBlocks   []map[string]any
 	reasoningContent *string
 	// fields are the delta's provider_specific_fields; nil when there are none.
@@ -38,7 +38,7 @@ type chatChunk struct {
 // carries is CustomStreamWrapper.is_chunk_non_empty: a chunk without any of these is dropped
 // before the finish reason.
 func (c *chatChunk) carries() bool {
-	return c.content != "" || c.toolCall != nil || c.reasoningContent != nil || c.fields != nil ||
+	return c.content != "" || len(c.toolCalls) > 0 || c.reasoningContent != nil || c.fields != nil ||
 		len(c.thinkingBlocks) > 0 || c.refusal != ""
 }
 
@@ -123,7 +123,11 @@ func (p *chunkParser) parse(chunk map[string]any) (*chatChunk, error) {
 	case "error":
 		return nil, p.anthropicError(chunk)
 	}
-	c.content, c.toolCall = p.handleJSONModeChunk(text+p.settleHeldProse(tool), tool)
+	var call *toolCallDelta
+	c.content, call = p.handleJSONModeChunk(text+p.settleHeldProse(tool), tool)
+	if call != nil {
+		c.toolCalls = []*toolCallDelta{call}
+	}
 	if len(fields) > 0 {
 		c.fields = fields
 		c.refusal = refusalOf(fields)

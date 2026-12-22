@@ -437,3 +437,47 @@ func TestRouterProxyRefusalIsFinal(t *testing.T) {
 		t.Errorf("tried %d deployments, want 1", len(e.gw.reqs))
 	}
 }
+
+// A request num_retries is read as LiteLLM's retry loop reads it: a value that is no count is
+// accepted, and raises only once a failure would be retried.
+func TestRouterRetryCounts(t *testing.T) {
+	t.Parallel()
+	const (
+		str   = "'>' not supported between instances of 'str' and 'int'"
+		float = "'float' object cannot be interpreted as an integer"
+	)
+	for _, tc := range []struct {
+		n      string
+		calls  int
+		raised string // empty: the provider's failure, when the call failed
+		ok     bool
+	}{
+		{`2`, 2, "", true}, {`true`, 2, "", true}, {`99999999999999999999`, 2, "", true},
+		{`0`, 1, "", false}, {`false`, 1, "", false}, {`0.0`, 1, "", false}, {`-1`, 1, "", false},
+		{`-1.5`, 1, "", false}, {`-1e400`, 1, "", false},
+		{`"x"`, 1, str, false}, {`"2"`, 1, str, false}, {`1.0`, 1, float, false}, {`1.5`, 1, float, false},
+		{`1e400`, 1, float, false}, {`[]`, 1, "'>' not supported between instances of 'list' and 'int'", false},
+		{`{}`, 1, "'>' not supported between instances of 'dict' and 'int'", false},
+	} {
+		e := routedEnv(t, router.DefaultSettings())
+		e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"resp_1"}`))
+		_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":`+tc.n+`}`)
+		if (err == nil) != tc.ok || len(e.gw.reqs) != tc.calls {
+			t.Errorf("%s: %v after %d calls, want ok=%v after %d", tc.n, err, len(e.gw.reqs), tc.ok, tc.calls)
+			continue
+		}
+		pe, isProxy := errors.AsType[*hook.ProxyError](err)
+		if tc.raised != "" && (!isProxy || pe.Message != tc.raised || pe.StatusCode != http.StatusInternalServerError) {
+			t.Errorf("%s: %v, want %q", tc.n, err, tc.raised)
+		}
+		if tc.raised == "" && !tc.ok && isProxy {
+			t.Errorf("%s: %v, want the provider's failure", tc.n, err)
+		}
+	}
+	// answered at once, the value is never read
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(reply(200, "application/json", `{"id":"resp_1"}`))
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":"x"}`); err != nil {
+		t.Errorf("answered: %v", err)
+	}
+}
