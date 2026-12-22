@@ -7,8 +7,11 @@ import (
 	"compress/gzip"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // providerHeaders are headers of every kind a provider's answer has: rate limits (OpenAI's names and
@@ -154,4 +157,33 @@ func (pr pair) compareHeaders(t *testing.T, cases []compatCase) {
 			}
 		})
 	}
+}
+
+// TestStoredResponses: the calls on a stored response, which are neither billed nor logged as the
+// call that made it was.
+func TestStoredResponses(t *testing.T) {
+	pr := mainPair(t)
+	const items = `{"object":"list","data":[{"id":"msg_1","type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"first_id":"msg_1","last_id":"msg_1","has_more":false}`
+	var cases []compatCase
+	for _, p := range []struct{ provider, id string }{{"openai", "gpt-pair-b"}, {"openai", "gpt-native"}, {"azure", "gpt-azure"}} {
+		path := "/v1/responses/" + llm.EncodeResponseID(p.provider, p.id, "resp_up_1")
+		cases = append(cases,
+			compatCase{name: p.id + "/get", req: clientRequest{Method: http.MethodGet, Path: path}, replies: []reply{withHeaders(jsonReply(openAIText), nil)}},
+			compatCase{name: p.id + "/delete", req: clientRequest{Method: http.MethodDelete, Path: path},
+				replies: []reply{withHeaders(jsonReply(`{"id":"resp_up_1","object":"response","deleted":true}`), nil)}},
+			compatCase{name: p.id + "/cancel", req: clientRequest{Path: path + "/cancel"}, replies: []reply{withHeaders(jsonReply(openAIText), nil)}},
+			compatCase{name: p.id + "/input-items", req: clientRequest{Method: http.MethodGet, Path: path + "/input_items"}, replies: []reply{withHeaders(jsonReply(items), nil)}},
+			compatCase{name: p.id + "/get-retried", req: clientRequest{Method: http.MethodGet, Path: path},
+				replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), withHeaders(jsonReply(openAIText), nil)}},
+			compatCase{name: p.id + "/get-500", req: clientRequest{Method: http.MethodGet, Path: path},
+				replies: slices.Repeat([]reply{errorReply(http.StatusInternalServerError, openAIError500, nil)}, 6)},
+			compatCase{name: p.id + "/get-background", req: clientRequest{Method: http.MethodGet, Path: path},
+				replies: []reply{jsonReply(strings.Replace(openAIText, `"background":false`, `"background":true`, 1))}},
+			compatCase{name: p.id + "/get-404", req: clientRequest{Method: http.MethodGet, Path: path},
+				replies: []reply{withHeaders(errorReply(http.StatusNotFound, `{"error":{"message":"Response not found","type":"invalid_request_error","param":"id","code":null}}`, nil), nil)}},
+			// a response the provider does not know cools no deployment down
+			compatCase{name: p.id + "/get-after-404", req: clientRequest{Method: http.MethodGet, Path: path}, replies: []reply{jsonReply(openAIText)}},
+		)
+	}
+	pr.compareHeaders(t, cases)
 }

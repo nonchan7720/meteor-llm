@@ -744,6 +744,51 @@ func TestPreviousResponseIDRoutes(t *testing.T) {
 	}
 }
 
+// TestResponsesOpFailures: a call on a stored response is not retried on the deployment its id names, and
+// is, as any call of the group, when the id names a model group.
+func TestResponsesOpFailures(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		id    string
+		calls int
+	}{{"gpt-b-dep", 1}, {"gpt-b", 3}} {
+		e := newEnv(t)
+		e.gw.reply = reply(500, "application/json", `{"error":{"message":"down"}}`)
+		w := httptest.NewRecorder()
+		err := e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet,
+			ResponseID: llm.EncodeResponseID("openai", tt.id, "resp_up")}, w)
+		if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != http.StatusInternalServerError {
+			t.Errorf("%s: %v", tt.id, err)
+		}
+		if len(e.gw.reqs) != tt.calls {
+			t.Errorf("%s: %d calls upstream, want %d", tt.id, len(e.gw.reqs), tt.calls)
+		}
+		if h := w.Header(); h.Get("x-litellm-model-id") != "gpt-b-dep" || h.Get("x-litellm-model-name") != "openai/gpt-4o-mini" {
+			t.Errorf("%s: headers %v", tt.id, h)
+		}
+	}
+}
+
+// TestUnknownResponseKeepsDeployment: the 404 of a stored response, whose id names a model group or a
+// deployment, does not cool the deployment down, and is answered as the provider's error.
+func TestUnknownResponseKeepsDeployment(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"gpt-b", "gpt-b-dep"} {
+		e := newEnv(t)
+		in := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", id, "resp_up")}
+		e.gw.reply = reply(http.StatusNotFound, "application/json", `{"error":{"message":"no such response"}}`)
+		w := httptest.NewRecorder()
+		err := e.svc.ResponsesOp(t.Context(), in, w)
+		if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != http.StatusNotFound || w.Header().Get("x-litellm-timeout") == "" {
+			t.Fatalf("%s: the unknown response: %v, headers %v", id, err, w.Header())
+		}
+		e.gw.reply = reply(http.StatusOK, "application/json", `{"id":"resp_up"}`)
+		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
+			t.Errorf("%s: the next call: %v", id, err)
+		}
+	}
+}
+
 func TestResponsesOps(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

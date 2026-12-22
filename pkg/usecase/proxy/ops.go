@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -50,75 +54,135 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 	return nil
 }
 
+// op sends the call to the deployment its response id names. An id that names a model group instead is
+// routed as any call to the group, retries and fallbacks included, as LiteLLM's router takes the id's
+// model_id for the call's model.
 func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
-	original := llm.OriginalResponseID(in.ResponseID)
-	dep, err := c.s.responseDeployment(in.ResponseID)
+	target, err := c.s.responseTarget(in.ResponseID)
 	if err != nil {
 		return err
 	}
-	c.deployment, c.last = dep, &dep
-	c.req.Model = dep.ModelName
-	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
-		Deployment: dep,
-		Method:     in.Method,
-		Path:       "/responses/" + original + in.Suffix,
-		Query:      in.Query,
-		Header:     forwardHeaders(dep.API(in.CallType), in.Header),
-	})
+	var resp *llm.UpstreamResponse
+	attempt := func(ctx context.Context, d llm.Deployment, _ map[string]any) (err error) {
+		resp, err = c.sendOp(ctx, in, d)
+		return err
+	}
+	res := router.Result{Group: target.group}
+	if target.deployment != nil {
+		res.Deployment = *target.deployment
+		err = attempt(ctx, res.Deployment, nil)
+	} else {
+		c.deployment, _ = c.s.deployments.Find(target.group)
+		res, err = c.s.router.Run(ctx, router.Call{Group: target.group}, func(ctx context.Context, d llm.Deployment, params map[string]any) error {
+			err := attempt(ctx, d, params)
+			if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.StatusCode == http.StatusNotFound {
+				// the response is unknown, which says nothing of the deployment's health
+				// (is_response_lookup_not_found): it must not cool the group down for other callers
+				return router.Unsent(err)
+			}
+			return err
+		})
+		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+			c.last = nil
+			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
+		}
+	}
 	if err != nil {
 		return err
 	}
+	defer res.Done(router.Outcome{Answered: true})
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(dep.Provider, resp)
-	}
 	raw, err := io.ReadAll(resp.Body)
 	c.completionStart = time.Now()
 	if err != nil {
-		return unreachable(ctx, dep.Provider, err)
+		return unreachable(ctx, res.Deployment.Provider, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var body map[string]any
 	if dec.Decode(&body) == nil && body != nil {
 		c.response = body
-		if id, _ := body["id"].(string); id == original && id != "" {
+		if id, _ := body["id"].(string); id != "" && id == llm.OriginalResponseID(in.ResponseID) {
 			body["id"] = c.responseID(id)
 			if raw, err = json.Marshal(body); err != nil {
 				return err
 			}
 		}
 	}
-	c.answerHeaders(w.Header(), answerOf(dep, dep.ModelName, resp), false)
-	w.Header()["Content-Type"] = resp.Header.Values("Content-Type")
+	h := w.Header()
+	c.routed(w, res)
+	if c.unbilled() {
+		// LiteLLM prices reading or managing a stored response at zero
+		h.Set("x-litellm-response-cost", "0.0")
+		setHeaders(h, cost.StreamHeaders())
+	} else {
+		c.costHeaders(h)
+	}
+	c.answerHeaders(h, answerOf(res.Deployment, res.Group, resp), false)
+	h["Content-Type"] = resp.Header.Values("Content-Type")
 	c.writeHeader(ctx, w, body, resp.StatusCode)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil
 }
 
-// responseDeployment is the deployment that holds a response: the one its id names, or of the model group
-// it names, else the only OpenAI deployment.
-func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
+// sendOp sends the call to d. The provider's error response is an error, for the router to retry.
+func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *llm.UpstreamResponse, err error) {
+	c.deployment, c.last, c.req.Model = d, &d, d.ModelName
+	defer func() {
+		if err != nil && !router.IsFinal(err) {
+			c.failures = append(c.failures, attemptFailure{err, d.ReadTimeout(false)})
+		}
+	}()
+	resp, err = c.gatewaySend(ctx, llm.UpstreamRequest{
+		Deployment: d,
+		Method:     in.Method,
+		Path:       "/responses/" + llm.OriginalResponseID(in.ResponseID) + in.Suffix,
+		Query:      in.Query,
+		Header:     forwardHeaders(d.API(in.CallType), in.Header),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		failed := resp // the deferred close runs once resp, the result, is nil
+		defer func() { _ = failed.Body.Close() }()
+		return nil, providerError(d.Provider, failed)
+	}
+	return resp, nil
+}
+
+// responseTarget is where the calls on a stored response go: to a deployment, or to a model group.
+type responseTarget struct {
+	deployment *llm.Deployment
+	// group is the model group, as the response headers name it: the id of a deployment named by it
+	group string
+}
+
+// responseTarget is what the id of a response names: the deployment that made it, else a model group;
+// an id that is the provider's, the only OpenAI deployment.
+func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
-		dep, ok := s.deployments.FindByID(d.ModelID)
-		if !ok {
-			dep, ok = s.deployments.Find(d.ModelID)
-		}
-		if ok {
-			if !dep.StoresResponses() {
-				// a response translated from another API: nothing stores it
-				return llm.Deployment{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
-					Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}
+		dep, byID := s.deployments.FindByID(d.ModelID)
+		if !byID {
+			if dep, ok = s.deployments.Find(d.ModelID); !ok {
+				return responseTarget{}, badRequest(fmt.Sprintf("the deployment of response %s (model_id=%s) is not configured", responseID, d.ModelID))
 			}
-			return dep, nil
 		}
-		return llm.Deployment{}, badRequest(fmt.Sprintf("the deployment of response %s (model_id=%s) is not configured", responseID, d.ModelID))
+		if !dep.StoresResponses() {
+			// a response translated from another API: nothing stores it
+			return responseTarget{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
+				Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}
+		}
+		if byID {
+			return responseTarget{deployment: &dep, group: dep.ID}, nil
+		}
+		return responseTarget{group: dep.ModelName}, nil
 	}
 	if deps := s.deployments.OfProvider(llm.ProviderOpenAI); len(deps) == 1 {
-		return deps[0], nil
+		return responseTarget{deployment: &deps[0], group: deps[0].ModelName}, nil
 	}
-	return llm.Deployment{}, badRequest(fmt.Sprintf("response %s was not created through this proxy, and several deployments could hold it", responseID))
+	return responseTarget{}, badRequest(fmt.Sprintf("response %s was not created through this proxy, and several deployments could hold it", responseID))
 }
 
 // CountTokens forwards POST /v1/messages/count_tokens to the model's deployment. No guardrail runs
