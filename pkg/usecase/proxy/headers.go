@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -240,12 +241,17 @@ func (c *call) failureHeaders(h http.Header, err error) {
 
 // providerHeaders adds the provider's response headers to h as LiteLLM passes them on: every one as
 // llm_provider-<name>, those pass names as they are, and the request id as request-id. The others are
-// not: a provider sets none of the proxy's own headers (its cookies, security headers, x-litellm-*).
+// not: a provider sets none of the proxy's own headers (its security headers, x-litellm-*). Unlike
+// LiteLLM, it leaves out the provider's cookies and other credentials: they are the proxy's, not the
+// client's.
 func providerHeaders(h, provider http.Header, pass passed) {
 	if provider == nil {
 		return
 	}
 	for k, vs := range provider {
+		if callback.IsCredentialResponseHeader(k) {
+			continue
+		}
 		// httpx joins the values of a header sent more than once
 		setHeader(h, "llm_provider-"+k, strings.Join(vs, ", "))
 	}

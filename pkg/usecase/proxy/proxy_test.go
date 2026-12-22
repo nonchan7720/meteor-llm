@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -232,6 +233,60 @@ func TestResponsesForward(t *testing.T) {
 	p := e.rec.successes[0].Payload
 	if p.TotalTokens != 5 || p.Model != "openai/gpt-4o" || p.ModelGroup != "gpt" || p.CustomLLMProvider != "openai" || len(p.RequestTags) != 1 || p.ModelID != "gpt-dep" {
 		t.Errorf("payload %+v", p)
+	}
+}
+
+// TestProviderCredentialHeaders: a provider's cookies and credentials reach neither the client nor the
+// logs, of an answer, a stream or an error.
+func TestProviderCredentialHeaders(t *testing.T) {
+	t.Parallel()
+	secrets := []string{"Set-Cookie", "Set-Cookie2", "Cookie", "Authorization", "Proxy-Authorization", "Www-Authenticate",
+		"Proxy-Authenticate", "X-Auth-Token", "X-Api-Key", "X-Amz-Security-Token", "X-Client-Secret"}
+	const input = `{"model":"gpt","input":"hi"`
+	for name, tt := range map[string]struct {
+		status            int
+		contentType, body string
+		request           string
+	}{
+		"answer": {200, "application/json", `{"id":"resp_up","object":"response","output":[]}`, input + `}`},
+		"stream": {200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_up\"}}\n\n", input + `,"stream":true}`},
+		"error":  {400, "application/json", `{"error":{"message":"no"}}`, input + `}`},
+	} {
+		e := newEnv(t)
+		answer := reply(tt.status, tt.contentType, tt.body)
+		e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			resp, err := answer(ctx, req)
+			for _, k := range secrets {
+				resp.Header.Set(k, "sekret")
+			}
+			resp.Header.Set("X-Ratelimit-Remaining-Tokens", "9")
+			return resp, err
+		}
+		w, err := e.create(t, hook.CallTypeResponses, tt.request)
+		h := w.Header().Clone()
+		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+			maps.Copy(h, svc.Header)
+		}
+		if h.Get("llm_provider-x-ratelimit-remaining-tokens") != "9" || h.Get("llm_provider-x-request-id") != "up-1" {
+			t.Errorf("%s: the provider's other headers are missing: %v", name, h)
+		}
+		e.flush(t)
+		logs := e.rec.successes
+		if err != nil {
+			logs = e.rec.failures
+		}
+		if len(logs) != 1 {
+			t.Fatalf("%s: %d logs", name, len(logs))
+		}
+		logged, err := json.Marshal(logs[0].Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, got := range map[string]string{"the client's headers": fmt.Sprint(h), "the log": string(logged)} {
+			if strings.Contains(got, "sekret") {
+				t.Errorf("%s: a credential is in %s: %s", name, what, got)
+			}
+		}
 	}
 }
 
