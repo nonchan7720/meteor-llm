@@ -73,6 +73,9 @@ type Proxy struct {
 	// for none)
 	modelInfoClient  cost.ServerClient
 	modelInfoServers *cost.ServerSettings
+	// listing makes one listing at a time, as LiteLLM's /v1/models builds its rows (and asks the
+	// servers for them) on its event loop, which nothing else runs on meanwhile
+	listing sync.Mutex
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -140,6 +143,8 @@ func (s *Proxy) ListedModels() []ListedModel {
 		groups[d.ModelName] = append(groups[d.ModelName], d)
 	}
 	catalog := s.catalog()
+	s.listing.Lock()
+	defer s.listing.Unlock()
 	var out []ListedModel
 	for _, name := range s.deployments.Names() {
 		out = append(out, ListedModel{Name: name, Listing: catalog.Listing(name, groups[name])})
