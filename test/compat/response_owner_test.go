@@ -254,10 +254,6 @@ func TestResponseOwners(t *testing.T) {
 		s.name = who + " creates with " + fields
 		return s
 	}
-	// logged with the id the router made; this LiteLLM logs no parameters, though the same version run
-	// outside its container logs these: not explained yet
-	comparesOwn := comparing("alice", keyAlice, fmt.Sprintf(compare, `"$ALICES"`), jsonReply(openAIText))
-	comparesOwn.allow = []string{"$.log[0].model_parameters.prompt_cache_options"}
 	cached := func(who, key, fields string, replies ...reply) keyStep {
 		s := creates(who, key, "gpt-mini-chat", fields+`,"cache":{"use-cache":true}`, replies...)
 		s.name = who + " creates cached" + fields
@@ -306,7 +302,7 @@ func TestResponseOwners(t *testing.T) {
 		}),
 		scenario("comparisons", both, []keyStep{
 			made,
-			comparesOwn,
+			comparing("alice", keyAlice, fmt.Sprintf(compare, `"$ALICES"`), jsonReply(openAIText)),
 			comparing("bob", keyBob, fmt.Sprintf(compare, `"$ALICES"`)),
 			comparing("bob", keyBob, fmt.Sprintf(compareExtra, `"$ALICES"`)),
 			comparing("bob", keyBob, fmt.Sprintf(compare, `"resp_up_1"`)),
@@ -315,6 +311,10 @@ func TestResponseOwners(t *testing.T) {
 		scenario("cache", []keyStep{alice,
 			cached("alice", keyAlice, "", jsonReply(openAIText)), cached("alice", keyAlice, ""),
 			cached("alice", keyAlice, `,"stream":true`, openAIStreamReply), cached("alice", keyAlice, `,"stream":true`),
+		}),
+		// answered with the provider's id of the one it continues, whose id alice is given again
+		scenario("another-deployment", []keyStep{alice, made,
+			continuesResponse("alice", keyAlice, "router-shared-latency-b", "$ALICES", jsonReply(openAIText)),
 		}),
 		scenario("unknown-model", both, []keyStep{made, continuesResponse("bob", keyBob, "nope", "$ALICES")}),
 		scenario("azure", both, []keyStep{captured("ALICES", creates("alice", keyAlice, "gpt-azure", "", jsonReply(openAIText))),

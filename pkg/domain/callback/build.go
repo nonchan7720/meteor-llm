@@ -111,6 +111,12 @@ var contentKeys = map[string]bool{
 	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
 }
 
+// unloggedParams are parameters the provider is sent but the log leaves out: LiteLLM logs those that the
+// openai package names (ModelParamHelper), and the one of its image, 2.33.0, does not name these yet.
+var unloggedParams = map[string]bool{
+	"background_options": true, "moderation": true, "partial_images": true, "prompt_cache_options": true,
+}
+
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
 const masterKeyHash = "litellm_proxy_master_key"
@@ -216,7 +222,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
 		for k, v := range req.Body {
-			if !contentKeys[k] {
+			if !contentKeys[k] && !unloggedParams[k] {
 				p.ModelParameters[k] = v
 			}
 		}
