@@ -10,7 +10,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
-// The bounds of a Writer: how many calls wait to be stored, how much text they hold in all, how often one is
+// The bounds of a Writer: how many calls wait to be stored, how many bytes they hold in all, how often one is
 // tried, how long a try takes, and how long the first wait between two is, which doubles.
 const (
 	maxPending      = 1000
@@ -21,14 +21,15 @@ const (
 )
 
 // Writer stores refused calls in the background: Add never waits. What cannot be stored is lost, and
-// logged without its text.
+// logged without its text. What waits is encrypted already, so that it holds its own bytes and nothing else:
+// a text, even a short one, may be a part of a body of many megabytes.
 type Writer struct {
 	repo   Repository
 	sealer *Sealer
 	logger *slog.Logger
 
 	mu      sync.Mutex
-	pending []pending
+	pending []Row
 	bytes   int
 	closed  bool
 	// wake tells the worker of a call added, or of the end
@@ -39,10 +40,10 @@ type Writer struct {
 	cancel context.CancelFunc
 }
 
-type pending struct {
-	call  Call
-	texts Texts
-	bytes int
+// size is how many bytes r holds, in about.
+func (r Row) size() int {
+	return len(r.Sealed) + len(r.ID) + len(r.Call.ID) + len(r.KeyHash) + len(r.KeyAlias) + len(r.UserID) + len(r.TeamID) +
+		len(r.GuardrailName) + len(r.Mode) + len(r.CallType) + len(r.Model)
 }
 
 // NewWriter returns a Writer to repo of calls encrypted by sealer. Close it.
@@ -53,34 +54,48 @@ func NewWriter(repo Repository, sealer *Sealer, logger *slog.Logger) *Writer {
 	return w
 }
 
-// Add stores the refused call c with its texts, within MaxBytes, in the background. Nothing of texts may
-// change afterwards. A nil Writer stores nothing.
+// Add encrypts the texts of the refused call c, within MaxBytes, and stores them in the background. It keeps
+// nothing it is given. A nil Writer stores nothing.
 func (w *Writer) Add(c Call, texts Texts) {
 	if w == nil {
 		return
 	}
-	texts, size := texts.Bounded()
-	p := pending{call: c, texts: texts, bytes: size}
-	w.mu.Lock()
-	why := ""
-	switch {
-	case w.closed:
-		why = "the proxy is stopping"
-	case len(w.pending) >= maxPending || w.bytes+p.bytes > maxPendingBytes:
-		why = "too many wait to be stored"
-	default:
-		w.pending = append(w.pending, p)
-		w.bytes += p.bytes
+	// a queue that is full costs no encryption
+	if err := w.add(Row{}, true); err != nil {
+		w.lost(c, err)
+		return
 	}
-	w.mu.Unlock()
-	if why != "" {
-		w.lost(c, errors.New(why))
+	texts, _ = texts.Bounded()
+	row, err := w.sealer.Seal(ids.UUID(), c, texts)
+	if err == nil {
+		err = w.add(row, false)
+	}
+	if err != nil {
+		w.lost(c, err)
 		return
 	}
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// add makes row wait to be stored, or says why it cannot; with probe it only says so.
+func (w *Writer) add(row Row, probe bool) error {
+	size := row.size()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case w.closed:
+		return errors.New("the proxy is stopping")
+	case len(w.pending) >= maxPending || w.bytes+size > maxPendingBytes:
+		return errors.New("too many wait to be stored")
+	case probe:
+		return nil
+	}
+	w.pending = append(w.pending, row)
+	w.bytes += size
+	return nil
 }
 
 // lost logs that the texts of c are not stored.
@@ -91,11 +106,11 @@ func (w *Writer) lost(c Call, err error) {
 func (w *Writer) run() {
 	defer close(w.done)
 	for {
-		p, ok, closed := w.next()
+		row, ok, closed := w.next()
 		switch {
 		case ok:
-			if err := w.store(p); err != nil {
-				w.lost(p.call, err)
+			if err := w.store(row); err != nil {
+				w.lost(row.Call, err)
 			}
 		case closed:
 			return
@@ -105,27 +120,24 @@ func (w *Writer) run() {
 	}
 }
 
-func (w *Writer) next() (p pending, ok, closed bool) {
+func (w *Writer) next() (row Row, ok, closed bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if len(w.pending) == 0 {
 		w.pending = nil
-		return pending{}, false, w.closed
+		return Row{}, false, w.closed
 	}
-	p = w.pending[0]
-	// the text is not kept by the slice
-	w.pending[0] = pending{}
+	row = w.pending[0]
+	// the row is not kept by the slice
+	w.pending[0] = Row{}
 	w.pending = w.pending[1:]
-	w.bytes -= p.bytes
-	return p, true, false
+	w.bytes -= row.size()
+	return row, true, false
 }
 
-// store encrypts and writes p. No error of it says the text: the repository is given what is encrypted.
-func (w *Writer) store(p pending) error {
-	row, err := w.sealer.Seal(ids.UUID(), p.call, p.texts)
-	if err != nil {
-		return err
-	}
+// store writes row. No error of it says the text: the repository is given what is encrypted.
+func (w *Writer) store(row Row) error {
+	var err error
 	for try := range writeTries {
 		if try > 0 {
 			select {
