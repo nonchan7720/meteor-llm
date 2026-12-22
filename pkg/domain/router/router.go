@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -211,13 +212,20 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if err != nil || !sharing || strategy != LeastBusy {
 		return d, fl, err
 	}
-	// like LiteLLM, only the calls least-busy picked are shared: counted now, and out of flight in
-	// the background when the call ends
-	shared.AddInFlight(ctx, in.group, d.ID, 1)
+	// like LiteLLM, only the calls least-busy picked are shared: counted once sent to the deployment
+	// (log_pre_api_call), and out of flight in the background when the call ends
+	var sent atomic.Bool
+	fl.sending = func() {
+		if !sent.Swap(true) {
+			shared.AddInFlight(ctx, in.group, d.ID, 1)
+		}
+	}
 	end := fl.end
 	fl.end = sync.OnceFunc(func() {
 		end()
-		shared.EndInFlight(in.group, d.ID)
+		if sent.Load() {
+			shared.EndInFlight(in.group, d.ID)
+		}
 	})
 	return d, fl, nil
 }

@@ -72,7 +72,9 @@ type script struct {
 	got  []string
 }
 
-func (s *script) attempt(_ context.Context, d llm.Deployment, _ map[string]any) error {
+func (s *script) attempt(ctx context.Context, d llm.Deployment, _ map[string]any) error {
+	at, _ := router.AttemptingOf(ctx)
+	at.Result.Sending()
 	s.got = append(s.got, d.ID)
 	if len(s.errs) == 0 {
 		return nil
@@ -299,6 +301,32 @@ func TestUnknownStrategy(t *testing.T) {
 		set.Strategy = s
 		if _, err := router.New(nil, set); err == nil {
 			t.Errorf("%s: no error", s)
+		}
+	}
+}
+
+// Only a retry takes over where no fallback of any kind could, a context window chain's included.
+func TestAttemptingRetryOnly(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		set     func(*router.Settings)
+		retries int
+		want    bool
+	}{
+		"a retry":                {func(*router.Settings) {}, 1, true},
+		"nothing":                {func(*router.Settings) {}, 0, false},
+		"a fallback":             {func(s *router.Settings) { s.Fallbacks = list(t, `[{"a": ["b"]}]`) }, 1, false},
+		"a context window chain": {func(s *router.Settings) { s.ContextWindowFallbacks = list(t, `[{"a": ["b"]}]`) }, 1, false},
+	} {
+		s := router.DefaultSettings()
+		tc.set(&s)
+		r, _ := newRouter(t, []llm.Deployment{dep("a", "a1"), dep("b", "b1")}, s)
+		a := &attempting{}
+		if _, err := r.Run(context.Background(), router.Call{Group: "a", NumRetries: &tc.retries}, a.attempt()); err != nil {
+			t.Fatal(err)
+		}
+		if a.seen[0].RetryOnly != tc.want {
+			t.Errorf("%s: RetryOnly %v, want %v", name, a.seen[0].RetryOnly, tc.want)
 		}
 	}
 }

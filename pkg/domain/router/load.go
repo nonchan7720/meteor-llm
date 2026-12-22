@@ -27,8 +27,9 @@ func newLoad() *load {
 }
 
 // flight is a call in flight on a deployment: end ends it, freeSlot gives back only the deployment's
-// slot. Each acts once.
-type flight struct{ end, freeSlot func() }
+// slot. Each acts once. sending counts the call for the proxy's other instances; nil for one that is
+// not shared.
+type flight struct{ end, freeSlot, sending func() }
 
 // start picks a deployment of the candidates with choose and counts a call to it in flight, at
 // once, so concurrent picks see each other. It returns the deployment and the call's flight; a deployment whose slots are all in use refuses the call with LiteLLM's 429, and the

@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -107,5 +108,23 @@ func TestUsageSharesRequests(t *testing.T) {
 	}
 	if err := u.admit(ctx, d, now, StrategyArgs{}); FailureOf(err).Status != 429 {
 		t.Errorf("a fifth call in the minute: %v, want a 429", err)
+	}
+}
+
+// The writes run in the order they were added, also where the background runs them at once.
+func TestInOrder(t *testing.T) {
+	t.Parallel()
+	var q inOrder
+	var got []int
+	for i := range 3 {
+		q.add(func(f func()) { f() }, func() {
+			got = append(got, i)
+			if i == 0 {
+				q.add(func(func()) { t.Error("a second run started") }, func() { got = append(got, 10) })
+			}
+		})
+	}
+	if !slices.Equal(got, []int{0, 10, 1, 2}) {
+		t.Errorf("ran %v", got)
 	}
 }
