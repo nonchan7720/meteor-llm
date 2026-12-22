@@ -70,7 +70,13 @@ type Request struct {
 	Host string
 	// CallID is the litellm_call_id of this request.
 	CallID string
-	Auth   UserAPIKeyAuth
+	// TraceID is the trace the request is part of (litellm_trace_id): its own call id, unless it was
+	// made for another (an auto router's classifier call is its parent's).
+	TraceID string
+	// RoutingDecision is how an auto router routed the request (metadata.routing_decision), nil when
+	// none did.
+	RoutingDecision map[string]any
+	Auth            UserAPIKeyAuth
 	// Model is the model name the client asked for (the model group).
 	Model  string
 	Stream bool

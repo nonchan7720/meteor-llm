@@ -7,6 +7,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -26,15 +27,21 @@ import (
 //     asked for, unless the request asks for the raw model name.
 //
 // The model the client asked for is the request's: LiteLLM's is the one before its
-// model_group_alias, which this proxy does not have.
+// model_group_alias, which this proxy does not have. On an auto router's call it is the router's
+// name, and a fallback one of the group it routed to: LiteLLM's proxy restamps it as any other call.
 
 // returnRawModelName is the metadata key of a request that asks for the provider's model name
 // (RETURN_RAW_MODEL_NAME_METADATA_KEY), read from its metadata and litellm_metadata
-// (should_return_raw_model_name).
+// (should_return_raw_model_name). An auto router set to (return_raw_model_name) puts it there for
+// the calls it routes.
 const returnRawModelName = "_complexity_router_return_raw_model_name"
 
-// rawModelName is whether the request asks for the provider's model name.
+// rawModelName is whether the request, or the auto router that routed it, asks for the provider's
+// model name.
 func (c *call) rawModelName() bool {
+	if c.returnsRaw {
+		return true
+	}
 	for _, k := range []string{"metadata", "litellm_metadata"} {
 		if m, ok := c.req.Body[k].(map[string]any); ok && m[returnRawModelName] == true {
 			return true
@@ -126,6 +133,32 @@ func (m *streamModel) servedBy(res router.Result) {
 	m.fellBack, m.model = true, m.group
 }
 
+// translatedModel is the model the events of a translated stream of the attempt res name: on a Chat
+// Completions stream, the model its chunks name (see chunkModel); on a Responses API stream, the
+// model asked for. A stream the proxy does not restamp (a request for the raw model name,
+// fastest_response) names the model LiteLLM's translation names, which is the one it called the
+// provider with (see calledModel), but on Azure's Chat Completions, the one its chunks name. A
+// Messages API stream names the model asked for, which the proxy restamps its message_start to, or
+// for the raw model name the deployment's, route and all (local_model_name).
+func (m *streamModel) translatedModel(c *call, res router.Result) string {
+	var model string
+	switch c.in.CallType {
+	case hook.CallTypeAnthropicMessages:
+		if m.model == "" {
+			return c.deployment.UpstreamModel
+		}
+		return c.req.Model
+	case hook.CallTypeCompletion:
+		model = m.chunkModel(res)
+	default:
+		model = m.named()
+	}
+	if model != "" || c.deployment.Provider == llm.ProviderAzure {
+		return model
+	}
+	return calledModel(c.deployment, c.in.CallType)
+}
+
 // named is the model the stream names, "" for the provider's.
 func (m *streamModel) named() string {
 	if m.exempt && !m.fellBack {
@@ -165,5 +198,22 @@ func (m *streamModel) chunkModel(res router.Result) string {
 // replayedModel is the model the events of a stream replayed from the cache name, "" for the
 // provider's.
 func (c *call) replayedModel() string {
-	return c.newStreamModel(router.Result{}).named()
+	m := c.newStreamModel(router.Result{})
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		return m.model
+	}
+	return m.named()
+}
+
+// calledModel is the model LiteLLM calls d's provider with for a call of ct, without the provider:
+// the one its stream wrapper names (CustomStreamWrapper.model), the Converse model id, Azure's
+// deployment name.
+func calledModel(d llm.Deployment, ct hook.CallType) string {
+	switch {
+	case d.API(ct) == llm.ProviderBedrockConverse:
+		return converseModel(d.UpstreamModel)
+	case d.Provider == llm.ProviderAzure:
+		return llm.AzureDeploymentName(d.UpstreamModel)
+	}
+	return d.UpstreamModel
 }
