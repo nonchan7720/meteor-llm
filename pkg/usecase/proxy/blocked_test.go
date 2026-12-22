@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,6 +171,53 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 	}
 	if strings.Contains(program.String(), marker) {
 		t.Errorf("the program logged %s", program)
+	}
+}
+
+// The Host header and the names of guardrails there are not are the client's words too.
+func TestBlockedCallNamesNoGuardrailOfTheClient(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.PostCall} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, mode, stream), func(t *testing.T) {
+					t.Parallel()
+					e := newEnv(t, refuser(mode, false), &guard{base: guardrail.Base{Name: "idle", Mode: guardrail.Mode{guardrail.LoggingOnly}}})
+					body, answer := markedCall(ct, stream)
+					e.gw.reply = answer
+					body = strings.TrimSuffix(body, "}") + `,"guardrails":["NAMED-9z9z secret words","g","idle","NAMED-9z9z"]}`
+					err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Host: marker,
+						Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"}}, httptest.NewRecorder())
+					if err == nil && !stream {
+						t.Fatal("not refused")
+					}
+					e.flush(t)
+					events := append(e.rec.successes, e.rec.failures...)
+					if len(events) == 0 {
+						t.Fatal("nothing logged")
+					}
+					if logged := everything(t, events...); strings.Contains(logged, "9z9z") || strings.Contains(logged, marker) {
+						t.Errorf("logged %s", logged)
+					}
+					for _, ev := range events {
+						names := slices.Sorted(slices.Values(ev.Request.AppliedGuardrails))
+						if !slices.Equal(names, []string{"g", "idle"}) {
+							t.Errorf("applied %q, want the two of the config", names)
+						}
+						// the payload of a Chat Completions call refused before it is sent lists none
+						if ct == hook.CallTypeCompletion && mode == guardrail.PreCall {
+							names = nil
+						}
+						if logged := slices.Sorted(slices.Values(ev.Payload.Metadata.AppliedGuardrails)); !slices.Equal(logged, names) {
+							t.Errorf("logged as applied %q, want %q", logged, names)
+						}
+						if ev.Request.Host != callback.Blocked {
+							t.Errorf("host %q", ev.Request.Host)
+						}
+					}
+				})
+			}
+		}
 	}
 }
 

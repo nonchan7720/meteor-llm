@@ -117,6 +117,44 @@ func TestBlockedCall(t *testing.T) {
 	}
 }
 
+// The statements that Bedrock's automated reasoning makes of a text say it in other words, or quote parts of it:
+// they are in no log, of the refusal nor of a run before it.
+func TestBlockedStatements(t *testing.T) {
+	t.Parallel()
+	const text = "I was hired in spring and I want nine weeks of leave"
+	statement := map[string]any{"logic": "(= weeks nine)", "naturalLanguage": "nine weeks of leave are asked for"}
+	translation := map[string]any{"premises": []any{statement}, "claims": []any{statement}, "confidence": 0.9,
+		"untranslatedPremises": []any{map[string]any{"text": "hired in spring"}}, "untranslatedClaims": []any{map[string]any{"text": "I want nine weeks"}}}
+	assessments := []any{map[string]any{"automatedReasoningPolicy": map[string]any{"findings": []any{
+		map[string]any{"invalid": map[string]any{"translation": translation, "contradictingRules": []any{map[string]any{"identifier": "RULE1"}},
+			"logicWarning": map[string]any{"type": "ALWAYS_FALSE", "premises": []any{statement}, "claims": []any{statement}}}},
+		map[string]any{"satisfiable": map[string]any{"claimsTrueScenario": map[string]any{"statements": []any{statement}}}},
+		map[string]any{"translationAmbiguous": map[string]any{"options": []any{map[string]any{"translations": []any{translation}}},
+			"differenceScenarios": []any{map[string]any{"statements": []any{statement}}}}},
+	}}}}
+	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "Violated guardrail policy", "assessments": assessments}}
+	ev := refusedEvent(text, verdict, verdict)
+	for i := range ev.Payload.GuardrailInfo {
+		ev.Payload.GuardrailInfo[i].GuardrailResponse = map[string]any{"assessments": assessments}
+	}
+	got := sent(t, ev)
+	b, err := json.Marshal([]any{got.Payload, got.Request, got.Response})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := fmt.Sprintf("%s %v %v", b, got.Err, got.Err.(*hook.HTTPError).Detail) //nolint:errcheck,forcetypeassert // what the test gave
+	for _, said := range []string{"weeks", "spring", "leave"} {
+		if strings.Contains(logged, said) {
+			t.Errorf("%q is logged: %s", said, logged)
+		}
+	}
+	for _, kept := range []string{"Violated guardrail policy", "RULE1", "ALWAYS_FALSE", "0.9"} {
+		if !strings.Contains(logged, kept) {
+			t.Errorf("%q is not logged: %s", kept, logged)
+		}
+	}
+}
+
 // A refusal may quote a call: what it quotes is not logged, however short, and its other words are.
 func TestBlockedQuote(t *testing.T) {
 	t.Parallel()
