@@ -21,12 +21,21 @@ type knownDiff struct {
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
+	// meteor is the value meteor-llm has at paths (JSON), when the difference is known only for it.
+	meteor string
 }
 
 // proxyTests are the tests of the LLM routes.
 var proxyTests = []string{"TestNative/", "TestCrossFormat/", "TestProxyEdges/", "TestBedrockClaude/", "TestBedrockConverse/", "TestAzure/"}
 
 var known = []knownDiff{
+	{
+		reason: "a complexity router's decision does not name its deployment's config (router_config_id, " +
+			"router_config_fingerprint): LiteLLM's id is its own hash of the deployment, and its fingerprint " +
+			"a hash of its stored definition",
+		paths: []string{"$.log[*].metadata.routing_decision.router_config_id", "$.log[*].metadata.routing_decision.router_config_fingerprint"},
+		tests: []string{"TestComplexityRouter/", "TestResponseCache/router", "TestResponseCache/responses-router-stream"},
+	},
 	{
 		reason: "a cached response is the virtual key's that made the call: another key's call is a miss, which " +
 			"calls the provider; LiteLLM serves one key's response to every key",
@@ -56,6 +65,13 @@ var known = []knownDiff{
 		tests: []string{"TestRouterLoad/max-parallel/stream"},
 	},
 	{
+		reason: "meteor-llm masks a header named for a token, a secret or a key (X-Auth-Token, X-Access-Token) " +
+			"in the logged headers; LiteLLM logs it as it came",
+		paths:  []string{"$.log[*].metadata.requester_custom_headers.*"},
+		tests:  []string{"TestProxyEdges/headers/credentials"},
+		meteor: `"***REDACTED***"`,
+	},
+	{
 		reason: "LiteLLM re-serializes responses through its own types: fields the provider left out appear " +
 			"as null in a response, and null fields are dropped from stream events",
 		paths: []string{
@@ -76,7 +92,7 @@ var known = []knownDiff{
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
 		paths: []string{"$.body.error.*"},
-		tests: append(slices.Clone(proxyTests), "TestRouter/"),
+		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestComplexityRouter/chat/routed/"),
 	},
 	{
 		reason: "LiteLLM sends stream=false upstream for a Messages call that does not stream",
@@ -188,7 +204,7 @@ var known = []knownDiff{
 			"error_budget_spend", "error_cooldown_deployments", "error_provider_request_id",
 			"error_rate_limit_category", "error_rate_limit_type", "additional_headers", "batch_failed_requests",
 			"batch_models", "batch_successful_requests", "claude_subscription_usage", "cold_storage_object_key",
-			"kubernetes_pod_routing", "mcp_tool_call_metadata", "prompt_management_metadata", "routing_decision",
+			"kubernetes_pod_routing", "mcp_tool_call_metadata", "prompt_management_metadata",
 			"spend_logs_metadata", "team_alias", "team_id", "cost", "used_client_oauth_token",
 			"user_api_key_auth_metadata", "user_api_key_budget_reset_at", "user_api_key_customer_budget_scopes",
 			"user_api_key_customer_hierarchy", "user_api_key_customer_member_alias",
@@ -243,7 +259,15 @@ var known = []knownDiff{
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text"},
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/messages-azure"},
+	},
+	{
+		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
+			"deployment) is logged with the request the client sent; LiteLLM logs the one it translated for the " +
+			"provider. The classifier's row (log[1], after the routed call's by model) is compared",
+		paths: []string{"$.log[0].messages*", "$.log[0].model_parameters.*"},
+		tests: []string{"TestComplexityRouter/messages/", "TestComplexityRouter/raw/messages", "TestComplexityRouter/raw/responses",
+			"TestResponseCache/router-messages"},
 	},
 	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
@@ -298,6 +322,9 @@ func allowedKnown(test string, diffs []string) []string {
 				matched = true
 			}
 			if len(allowed([]string{d}, k.except)) == 0 {
+				continue
+			}
+			if k.meteor != "" && !strings.HasSuffix(d, " meteor="+k.meteor) {
 				continue
 			}
 			for _, p := range k.paths {
