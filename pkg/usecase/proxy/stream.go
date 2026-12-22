@@ -139,16 +139,19 @@ func (e *translationError) Error() string {
 
 func (e *translationError) Unwrap() error { return e.err }
 
-// streamIDs rewrites the provider's response id in the events of a Responses stream.
+// streamIDs rewrites the provider's response id in the events of a Responses stream, to the one id the
+// client gets for it.
 type streamIDs struct {
 	c        *call
 	original []byte
-	encoded  []byte
+	sent     []byte
+	// logged is the id the response is logged with
+	logged string
 }
 
 func (s *streamIDs) rewrite(ev sse.Event) (raw, data []byte) {
 	raw, data = ev.Raw, []byte(ev.Data)
-	if s.c.in.CallType != hook.CallTypeResponses {
+	if s.c.in.CallType != hook.CallTypeResponses && s.c.in.CallType != hook.CallTypeGetResponses {
 		return raw, data
 	}
 	if s.original == nil {
@@ -161,9 +164,11 @@ func (s *streamIDs) rewrite(ev sse.Event) (raw, data []byte) {
 			return raw, data
 		}
 		s.original = quoted(e.Response.ID)
-		s.encoded = quoted(s.c.responseID(e.Response.ID))
+		var sent string
+		sent, s.logged = s.c.advertise(s.c.responseID(e.Response.ID))
+		s.sent = quoted(sent)
 	}
-	return bytes.ReplaceAll(raw, s.original, s.encoded), bytes.ReplaceAll(data, s.original, s.encoded)
+	return bytes.ReplaceAll(raw, s.original, s.sent), bytes.ReplaceAll(data, s.original, s.sent)
 }
 
 func quoted(s string) []byte {

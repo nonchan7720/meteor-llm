@@ -38,7 +38,7 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | メソッドとパス | 内容 |
 | --- | --- |
 | `POST /v1/responses`（`/responses` も可） | OpenAI Responses API。ストリーミング対応 |
-| `GET` / `DELETE /v1/responses/{id}`、`POST /v1/responses/{id}/cancel`、`GET /v1/responses/{id}/input_items` | レスポンス ID を作ったデプロイメントへ転送 |
+| `GET` / `DELETE /v1/responses/{id}`、`POST /v1/responses/{id}/cancel`、`GET /v1/responses/{id}/input_items` | レスポンス ID を作ったデプロイメントへ転送。使えるのはレスポンスの持ち主だけです（[レスポンス ID](api-translation.md#レスポンス-id)） |
 | `GET /v1/models` | 設定したモデル名の一覧 |
 | `POST /v1/messages` | Anthropic Messages API。ストリーミング対応 |
 | `POST /v1/chat/completions`（`/chat/completions` も可） | OpenAI Chat Completions API。ストリーミング対応。OpenAI・Azure OpenAI・Bedrock（Converse で呼ぶモデル）のデプロイメントへ送ります（[API 形式の相互変換](api-translation.md#chat-completions-api)） |

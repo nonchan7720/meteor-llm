@@ -34,6 +34,10 @@ type compatCase struct {
 	allow []string
 	// placeholders replace values that differ by proxy (keys it made, ...) in what is compared.
 	placeholders map[string]string
+	// answered is given what the proxy answered, before what differs by proxy is masked.
+	answered func(clientResponse)
+	// owners compares what is sealed in the response ids answered and logged (sealedIDs).
+	owners bool
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
@@ -79,6 +83,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	if err != nil {
 		t.Errorf("%s: %v", p.name, err)
 		return nil
+	}
+	if c.answered != nil {
+		c.answered(resp)
 	}
 	header := map[string]any{}
 	for k, vs := range resp.Header {
@@ -154,6 +161,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		if got := len(p.logs.wait(c.logs+n, 15*time.Second)); got != c.logs+n {
 			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
 		}
+	}
+	if c.owners {
+		out["owners"] = sealedIDs(c.req, resp.Body, out["log"])
 	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same

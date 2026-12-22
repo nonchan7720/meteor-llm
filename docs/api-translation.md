@@ -49,4 +49,35 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 ## レスポンス ID
 
-レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、元のデプロイメントが要求されたモデルグループにあればそこへ送り、なければ要求されたグループのデプロイメントへ送ります。LiteLLM では `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたときの動きで、meteor-llm は常にこうします（LiteLLM の既定はグループ内でランダムに選ぶため、前のレスポンスを持たないデプロイメントに当たることがあります）。
+レスポンス ID には、作ったデプロイメントと持ち主を入れ、LiteLLM と同じ形式で暗号化して返します。`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、元のデプロイメントが要求されたモデルグループにあればそこへ送り、なければ要求されたグループのデプロイメントへ送ります。LiteLLM では `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたときの動きで、meteor-llm は常にこうします（LiteLLM の既定はグループ内でランダムに選ぶため、前のレスポンスを持たないデプロイメントに当たることがあります）。
+
+### 持ち主の確認
+
+保存されたレスポンスを使えるのは、その持ち主だけです（LiteLLM の `ResponsesIDSecurity`）。取得・削除・キャンセル・入力項目の一覧・`previous_response_id` での継続・`prompt_cache_options.comparison_response_id` での比較のどれも、他人の ID なら上流へ送らずに 403 を返します。
+
+| 作ったキー | 使えるキー |
+| --- | --- |
+| `user_id` だけがある | 同じ `user_id` のキー |
+| `user_id` と `team_id` がある | 両方が同じキー |
+| `team_id` だけがある | 同じ `team_id` のキー（`user_id` は問わない） |
+| どちらもない | そのキーだけ |
+
+- master key はすべてのレスポンスを使えます。
+- ID は返すたびに暗号化し直すので、同じレスポンスでも呼び出しごとに違う文字列になります。ただし、レスポンスを取得・キャンセル・削除した応答には、送られてきた ID をそのまま返します。1 つのストリームの中では同じ ID です。ログには、呼び出したキーのために暗号化した ID を残します。
+- このプロキシが暗号化していない ID（プロバイダの ID、改ざんした ID、この機能がなかった版の meteor-llm が返した ID）は、持ち主が分からないので、master key 以外には 403 を返します。
+- 暗号化には環境変数 `LITELLM_SALT_KEY`、なければ `master_key` を使います。同じ鍵とデプロイメントの ID を使う LiteLLM とは、互いの ID を読めます。鍵を変えると、それまでの ID は使えなくなります。`master_key` を複数書いたときは、先頭の鍵で暗号化し、どの鍵の ID も読みます。先頭に新しい鍵を足せば、古い ID を使えるまま鍵を替えられます。
+- `LITELLM_SALT_KEY` も `master_key` もないとき（ローカルでの開発用の設定）は、暗号化も確認もしません。
+
+`general_settings` の設定（どれも LiteLLM と同じ名前）:
+
+| 設定 | 既定 | 内容 |
+| --- | --- | --- |
+| `disable_responses_id_security` | `false` | `true` で ID を暗号化せず、持ち主も確かめません。**どのキーでも他人のレスポンスを読み、消せるようになります** |
+| `allow_unmanaged_response_ids` | `false` | `true` で、このプロキシが暗号化していない ID を誰にでも許します。**プロバイダの ID を知っていれば他人のレスポンスも使えます**。暗号化した ID の持ち主は確かめます |
+| `encryption_algorithm` | `xsalsa20-poly1305` | 新しい ID の暗号方式。`aes-256-gcm` も使えます。どちらの ID も読めます |
+
+LiteLLM との違い:
+
+- LiteLLM は、復号できない ID をそのままの文字列として読むので、持ち主を自分にした平文の ID を書けば他人のレスポンスに届きます。meteor-llm は復号できた ID の持ち主だけを信じ、それ以外は暗号化していない ID として扱います。
+- `LITELLM_SALT_KEY` が空のとき、LiteLLM は空の鍵で暗号化します。meteor-llm は起動時に警告し、`master_key` を使います。
+- 文字列の `"false"` を、LiteLLM は有効と読みます。meteor-llm は無効と読みます。

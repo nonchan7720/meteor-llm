@@ -24,6 +24,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -65,6 +66,10 @@ type call struct {
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
+	// addressed is the stored response the call addresses, and encodedID the id the router made for the
+	// response it is answered with, which the id c.response has is encrypted from (see advertise)
+	addressed responseid.Addressed
+	encodedID string
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
 	// router's call stays on it when it is routed to that group
 	holder *llm.Deployment
@@ -174,7 +179,11 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 
 func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.parse(); err != nil {
-		return err
+		if c.unreadable {
+			return err
+		}
+		// LiteLLM's hooks run before it looks the model up and what the call misses
+		return cmp.Or(c.authorizeResponses(), err)
 	}
 	if c.sys == nil {
 		// a System One call names its deployment once it is prepared for it
@@ -186,7 +195,13 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		if err := c.preCall(ctx); err != nil {
+			if hook.RefusalOf(err) == hook.RefusedByHook {
+				w.Header().Del("x-litellm-model-id")
+			}
 			return c.blockOr(ctx, w, err)
+		}
+		if c.pinned != "" {
+			w.Header().Set("x-litellm-model-id", c.deployment.ID)
 		}
 		if err := c.autoRoute(ctx, w); err != nil {
 			return err
@@ -534,20 +549,6 @@ func (c *call) parse() error {
 		}
 		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError", Detail: detail}
 	}
-	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
-		// the response id names the deployment that holds the conversation: the call stays on it
-		// when it is in the model group asked for, as LiteLLM's router pins it
-		if d, ok := llm.DecodeResponseID(prev); ok {
-			if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
-				c.holder = &pinned
-				if pinned.ModelName == model {
-					dep = pinned
-					c.pinned = pinned.ID
-				}
-			}
-			body["previous_response_id"] = d.ResponseID
-		}
-	}
 	// the deployment the router will pick from, until it does (a refused call is logged with it)
 	c.deployment = dep
 	return nil
@@ -620,7 +621,8 @@ func (c *call) runPreCall(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	// LiteLLM's own hooks run after those of the config
+	return c.authorizeResponses()
 }
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
@@ -659,6 +661,9 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	maps.Copy(body, params)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
+	}
+	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
+		c.comparesUpstream(body)
 	}
 	model := c.deployment.UpstreamModel
 	if c.deployment.Provider == llm.ProviderAzure {

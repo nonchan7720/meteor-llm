@@ -1,0 +1,338 @@
+package proxy_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+var (
+	aliceKey = hook.UserAPIKeyAuth{APIKeyHash: "alice"}
+	bobKey   = hook.UserAPIKeyAuth{APIKeyHash: "bob"}
+	adminKey = hook.UserAPIKeyAuth{APIKeyHash: "admin", UserID: "default_user_id", UserRole: hook.RoleProxyAdmin}
+	ids      = responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}})
+	routedID = llm.EncodeResponseID("openai", "gpt-dep", "resp_up")
+)
+
+const storedReply = `{"id":"resp_up","object":"response","model":"gpt-4o","previous_response_id":"resp_before","output":[{"type":"message","content":[{"type":"output_text","text":"a"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+
+type ownedEnv struct{ *env }
+
+func newOwnedEnv(t *testing.T, gs []guardrail.Guardrail, opts ...proxy.Option) *ownedEnv {
+	t.Helper()
+	e := newEnv(t)
+	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = proxy.New(deployments, e.gw, gs, e.cbs, append([]proxy.Option{proxy.WithRouter(r), proxy.WithResponseIDSecurity(ids)}, opts...)...)
+	e.gw.reply = reply(200, "application/json", storedReply)
+	return &ownedEnv{e}
+}
+
+func (e *ownedEnv) as(auth hook.UserAPIKeyAuth, body string) (*httptest.ResponseRecorder, error) {
+	w := httptest.NewRecorder()
+	return w, e.svc.Create(context.Background(), proxy.CallInput{CallType: hook.CallTypeResponses, Route: "/v1/responses", Body: []byte(body), Header: http.Header{}, Auth: auth}, w)
+}
+
+func (e *ownedEnv) op(auth hook.UserAPIKeyAuth, ct hook.CallType, id string) (*httptest.ResponseRecorder, error) {
+	in := map[hook.CallType]proxy.OpInput{
+		hook.CallTypeGetResponses:    {Method: http.MethodGet},
+		hook.CallTypeDeleteResponses: {Method: http.MethodDelete},
+		hook.CallTypeCancelResponses: {Method: http.MethodPost, Suffix: "/cancel"},
+		hook.CallTypeListInputItems:  {Method: http.MethodGet, Suffix: "/input_items"},
+	}[ct]
+	in.CallType, in.ResponseID, in.Header, in.Auth = ct, id, http.Header{}, auth
+	w := httptest.NewRecorder()
+	return w, e.svc.ResponsesOp(context.Background(), in, w)
+}
+
+func (e *ownedEnv) sent() int {
+	e.gw.mu.Lock()
+	defer e.gw.mu.Unlock()
+	return len(e.gw.reqs)
+}
+
+// made is the id auth gets for a response it makes.
+func (e *ownedEnv) made(t *testing.T, auth hook.UserAPIKeyAuth) string {
+	t.Helper()
+	w, err := e.as(auth, `{"model":"gpt","input":"hi"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := decode(t, w.Body.Bytes())["id"].(string)
+	ownedBy(t, id, auth)
+	return id
+}
+
+// ownedBy checks id is one of auth's for the response of routedID.
+func ownedBy(t *testing.T, id string, auth hook.UserAPIKeyAuth) {
+	t.Helper()
+	got, err := ids.Authorize(id, auth)
+	if err != nil || got.ID != routedID || got.Held == "" {
+		t.Errorf("id %q: %+v, %v", id, got, err)
+	}
+	if auth.UserRole != hook.RoleProxyAdmin {
+		if _, err := ids.Authorize(id, hook.UserAPIKeyAuth{APIKeyHash: "eve"}); err == nil {
+			t.Errorf("id %q is anyone's", id)
+		}
+	}
+}
+
+func forbidden(t *testing.T, w *httptest.ResponseRecorder, err error) {
+	t.Helper()
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusForbidden {
+		t.Errorf("err = %v, want a 403", err)
+	}
+	if w.Body.Len() != 0 || w.Header().Get("x-litellm-model-id") != "" || w.Header().Get("x-litellm-call-id") == "" {
+		t.Errorf("refusal %q %v", w.Body, w.Header())
+	}
+}
+
+func logged(p *callback.StandardLoggingPayload) string {
+	id, _ := p.Response.(map[string]any)["id"].(string)
+	return id
+}
+
+// The two keys of the report: what one made, the other can neither read, delete, cancel, list nor
+// continue, and nothing of it is sent to the provider.
+func TestAnotherKeysResponse(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	id := e.made(t, aliceKey)
+	before := e.sent()
+	for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems} {
+		for _, id := range []string{id, routedID, "resp_up"} {
+			w, err := e.op(bobKey, ct, id)
+			forbidden(t, w, err)
+		}
+	}
+	for _, body := range []string{
+		`{"model":"gpt","input":"x","previous_response_id":"` + id + `"}`,
+		`{"model":"gpt","input":"x","stream":true,"previous_response_id":"` + routedID + `"}`,
+		`{"model":"gpt","input":"x","previous_response_id":"resp_up"}`,
+		`{"model":"nope","input":"x","previous_response_id":"` + id + `"}`,
+		`{"model":"claude","input":"x","previous_response_id":"` + id + `"}`,
+		`{"model":"gpt","input":"x","prompt_cache_options":{"comparison_response_id":"` + id + `"}}`,
+		`{"model":"gpt","input":"x","extra_body":{"prompt_cache_options":{"comparison_response_id":"` + id + `"}}}`,
+	} {
+		w, err := e.as(bobKey, body)
+		forbidden(t, w, err)
+	}
+	if n := e.sent(); n != before {
+		t.Errorf("%d refused calls were sent", n-before)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 19 {
+		t.Errorf("%d refusals logged", len(e.rec.failures))
+	}
+	for _, l := range e.rec.failures {
+		if p := l.Payload; p.APIBase != "" || p.ModelParameters["previous_response_id"] != nil {
+			t.Errorf("logged %q %v", p.APIBase, p.ModelParameters)
+		}
+	}
+}
+
+func TestOwnResponse(t *testing.T) {
+	t.Parallel()
+	for _, who := range []hook.UserAPIKeyAuth{aliceKey, adminKey} {
+		e := newOwnedEnv(t, nil)
+		id := e.made(t, aliceKey)
+		for ct, path := range map[hook.CallType]string{
+			hook.CallTypeGetResponses: "/responses/resp_up", hook.CallTypeCancelResponses: "/responses/resp_up/cancel",
+			hook.CallTypeDeleteResponses: "/responses/resp_up", hook.CallTypeListInputItems: "/responses/resp_up/input_items",
+		} {
+			w, err := e.op(who, ct, id)
+			if err != nil {
+				t.Fatal(ct, err)
+			}
+			if req, _ := e.gw.last(t); req.Path != path {
+				t.Errorf("%s sent to %s", ct, req.Path)
+			}
+			// the client keeps the id it has; a list is not a response
+			want := id
+			if ct == hook.CallTypeListInputItems {
+				want = "resp_up"
+			}
+			if body := decode(t, w.Body.Bytes()); body["id"] != want || body["previous_response_id"] != "resp_before" {
+				t.Errorf("%s answered %v", ct, body)
+			}
+		}
+		w, err := e.as(who, `{"model":"gpt","input":"x","previous_response_id":"`+id+`","prompt_cache_options":{"ttl":"1h","comparison_response_id":"`+id+`"}}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, sent := e.gw.last(t)
+		if o, _ := sent["prompt_cache_options"].(map[string]any); sent["previous_response_id"] != "resp_up" || o["comparison_response_id"] != "resp_up" || o["ttl"] != "1h" {
+			t.Errorf("sent %v", sent)
+		}
+		next, _ := decode(t, w.Body.Bytes())["id"].(string)
+		ownedBy(t, next, who)
+		e.flush(t)
+		continued := false
+		for _, l := range e.rec.successes {
+			p := l.Payload
+			if p.ModelParameters["previous_response_id"] == "resp_up" {
+				// the fake provider answers with the id continued, which the client is given as it holds it
+				continued = next == id && logged(p) != id
+				ownedBy(t, logged(p), who)
+			}
+			if p.CallType == string(hook.CallTypeGetResponses) {
+				// logged with an id made for the caller, not the one it sent
+				ownedBy(t, logged(p), who)
+				if logged(p) == id {
+					t.Errorf("the read is logged with the client's id")
+				}
+			}
+		}
+		if !continued {
+			t.Error("the continuation is not logged with an id of its own")
+		}
+	}
+}
+
+// A deletion addressed by an id that is not encrypted is answered with the provider's.
+func TestDeletedID(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	w, err := e.op(adminKey, hook.CallTypeDeleteResponses, routedID)
+	if err != nil || decode(t, w.Body.Bytes())["id"] != "resp_up" {
+		t.Errorf("%v %s", err, w.Body)
+	}
+	if w, err = e.op(adminKey, hook.CallTypeGetResponses, routedID); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := decode(t, w.Body.Bytes())["id"].(string)
+	ownedBy(t, id, adminKey)
+}
+
+// The comparison extra_body names is the one authorized, so it is the one sent.
+func TestComparisonOfExtraBody(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	id := e.made(t, aliceKey)
+	if _, err := e.as(aliceKey, `{"model":"gpt","input":"x","prompt_cache_options":{"comparison_response_id":"resp_bobs"},`+
+		`"extra_body":{"a":1,"prompt_cache_options":{"comparison_response_id":"`+id+`"}}}`); err != nil {
+		t.Fatal(err)
+	}
+	_, sent := e.gw.last(t)
+	o, _ := sent["prompt_cache_options"].(map[string]any)
+	extra, _ := sent["extra_body"].(map[string]any)
+	if o["comparison_response_id"] != "resp_up" || len(extra) != 1 {
+		t.Errorf("sent %v", sent)
+	}
+}
+
+var idInEvent = regexp.MustCompile(`"response":\{"id":"([^"]+)"`)
+
+func TestStreamsCarryOneID(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	stream := reply(200, "text/event-stream", sseBody(
+		`{"type":"response.created","response":{"id":"resp_up","status":"in_progress","output":[]}}`,
+		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"hi"}`,
+		`{"type":"response.completed","response":{"id":"resp_up","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
+	))
+	one := func(w *httptest.ResponseRecorder, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := idInEvent.FindAllStringSubmatch(w.Body.String(), -1)
+		if len(found) != 2 || found[0][1] != found[1][1] || !strings.Contains(w.Body.String(), "output_text.delta") {
+			t.Fatalf("stream %s", w.Body)
+		}
+		ownedBy(t, found[0][1], aliceKey)
+		return found[0][1]
+	}
+	e.gw.reply = stream
+	id := one(e.as(aliceKey, `{"model":"gpt","input":"x","stream":true}`))
+	if read := one(e.op(aliceKey, hook.CallTypeGetResponses, id)); read != id {
+		t.Errorf("read as %q, not the id addressed", read)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 2 {
+		t.Fatalf("%d calls logged", len(e.rec.successes))
+	}
+	for _, l := range e.rec.successes {
+		ownedBy(t, logged(l.Payload), aliceKey)
+		// the read is logged without the usage, which is the create's
+		made := l.Payload.CallType == string(hook.CallTypeResponses)
+		if want := map[bool]int{true: 2}[made]; l.Payload.TotalTokens != want {
+			t.Errorf("%s logged %d tokens", l.Payload.CallType, l.Payload.TotalTokens)
+		}
+		if made != (logged(l.Payload) == id) {
+			t.Errorf("%s is logged with %q", l.Payload.CallType, logged(l.Payload))
+		}
+	}
+}
+
+// A cached answer is anyone's whose call it answers, with an id of the caller's own.
+func TestCacheHitsAreTheCallers(t *testing.T) {
+	t.Parallel()
+	store := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+	settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes,
+		MaxMessages: responsecache.DefaultMaxMessages, TTL: 30 * time.Second}
+	e := newOwnedEnv(t, nil, proxy.WithResponseCache(settings, store, 0))
+	first := e.made(t, aliceKey)
+	store.wait(t, 1)
+	for _, v := range store.m {
+		if s := string(v); !strings.Contains(s, routedID) || strings.Contains(s, first) {
+			t.Errorf("stored %s", s)
+		}
+	}
+	if id := e.made(t, aliceKey); id == first || e.sent() != 1 {
+		t.Errorf("hit with id %q after %d calls", id, e.sent())
+	}
+	// the entry continues nothing for another key
+	w, err := e.as(bobKey, `{"model":"gpt","input":"hi","previous_response_id":"`+first+`"}`)
+	forbidden(t, w, err)
+}
+
+// Guardrails see the id the client sent, and one that blocks the call answers before the check.
+func TestResponseIDsAreCheckedAfterGuardrails(t *testing.T) {
+	t.Parallel()
+	block := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "blocked"}
+	g := &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}},
+		apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+			return guardrail.Inputs{}, block
+		}}
+	e := newOwnedEnv(t, []guardrail.Guardrail{g})
+	if _, err := e.as(bobKey, `{"model":"gpt","input":"x","previous_response_id":"resp_up"}`); !errors.Is(err, block) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A background response's reads are charged once, whichever id each is answered with.
+func TestBackgroundReadsWithOwnersAreChargedOnce(t *testing.T) {
+	t.Parallel()
+	e := newCostEnvPricing(t, nil, cost.DefaultPricer(), proxy.WithResponseIDSecurity(ids))
+	body, _ := json.Marshal(map[string]any{"id": "resp_up", "object": "response", "model": "gpt-4o", "status": "completed", "background": true,
+		"output": []any{}, "usage": map[string]any{"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100}})
+	e.gw.reply = reply(200, "application/json", string(body))
+	for range 2 {
+		in := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: routedID, Header: costHeader(), Auth: adminKey}
+		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.spent(t, projectA); !near(got, 0.0035) {
+		t.Errorf("spent %v, want 0.0035 once", got)
+	}
+}

@@ -166,6 +166,7 @@ type hop struct {
 // open starts the stream of resp, the attempt at.
 func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
 	c := cs.c
+	c.encodedID = ""
 	h := &hop{
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
