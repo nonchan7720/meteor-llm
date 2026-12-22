@@ -36,8 +36,8 @@ func (g *fakeGateway) Send(_ context.Context, req llm.UpstreamRequest) (*llm.Ups
 func newProxy(t *testing.T, gw *fakeGateway) http.Handler {
 	t.Helper()
 	deps := llm.NewDeployments([]llm.Deployment{
-		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
-		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"},
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIKey: "key"},
 	})
 	// a failure is retried at once: the test waits for no backoff
 	r, err := router.New(deps.All(), router.DefaultSettings(),
@@ -153,7 +153,7 @@ func (f *failures) LogFailureEvent(_ context.Context, ev *callback.LogEvent) err
 // A key that does not authenticate is answered 401 and logged as a failure of that key.
 func TestProxyLogsAuthFailures(t *testing.T) {
 	t.Parallel()
-	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"}})
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	f := &failures{}
 	cbs.Add(f, callback.EventFailure)
@@ -188,7 +188,7 @@ func TestProxyLogsAuthFailures(t *testing.T) {
 // A body that sets what only the administrator may is refused before the key is looked at, and logged.
 func TestProxyRefusesUnsafeBodies(t *testing.T) {
 	t.Parallel()
-	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"}})
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	f, gw := &failures{}, &fakeGateway{}
 	cbs.Add(f, callback.EventFailure)
