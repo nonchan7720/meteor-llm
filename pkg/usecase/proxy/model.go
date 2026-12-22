@@ -201,8 +201,8 @@ func (c *call) replayedModel() string {
 //   - a translated response: LiteLLM's own type of it (a chat completion, a Responses API
 //     response), which names the provider's model (or, from Converse, the model id it was given),
 //     not the one the client's translation names;
-//   - a Responses API stream: the response its events carry, which the proxy restamps in place
-//     (_restamp_nested_response_model), so the model the client's events name;
+//   - a Responses API stream: the model the proxy stamped the client's events with last, which it
+//     leaves with the call's logging object (client_facing_stream_model);
 //   - a Messages API stream: the model LiteLLM called (see calledModel), not the one the
 //     provider's message_start names; translated to Azure's Chat Completions, the model its chunks
 //     name, as LiteLLM's stream wrapper keeps it;
