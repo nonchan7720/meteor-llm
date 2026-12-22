@@ -252,7 +252,7 @@ func TestLogNamesTheModelLiteLLMLogs(t *testing.T) {
 }
 
 // A Chat Completions stream of Azure's that is not restamped names the models Azure names, and the
-// deployment's in the chunks LiteLLM makes itself and those Azure names none in.
+// deployment's in the chunks LiteLLM makes itself and those before Azure names one.
 func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
 	t.Parallel()
 	const (
@@ -271,7 +271,8 @@ func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
 		want                   []any
 	}{
 		{"raw model name", raw, "dep", []string{filter, text, stop, counted}, []any{"", "served-1", "served-1", "dep"}},
-		{"fastest_response", `,"fastest_response":true`, "dep", []string{text, unnamed, stop, counted}, []any{"served-1", "dep", "served-1", "dep"}},
+		{"fastest_response", `,"fastest_response":true`, "dep", []string{text, unnamed, stop, counted}, []any{"served-1", "served-1", "served-1", "dep"}},
+		{"named late", raw, "dep", []string{unnamed, stop, counted}, []any{"dep", "served-1", "dep"}},
 		{"usage with the last choice", raw, "gpt5_series/dep", []string{text, stopUsed}, []any{"served-1", "gpt5_series/dep", "gpt5_series/dep"}},
 		{"asked", "", "dep", []string{filter, text, unnamed, stopUsed}, all("azure", 5)},
 	} {
