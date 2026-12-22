@@ -1,6 +1,9 @@
 package llm
 
-import "slices"
+import (
+	"regexp"
+	"slices"
+)
 
 // credentialParams are the parameters that make a call one on the caller's own deployment
 // (is_clientside_credential), whatever their value.
@@ -24,4 +27,31 @@ func WithoutCallParams(body map[string]any, api Provider) {
 		}
 		delete(body, k)
 	}
+}
+
+// ClientParam is a parameter clients may set for a deployment (an entry of
+// configurable_clientside_auth_params).
+type ClientParam struct {
+	Name string
+	// Pattern, when set, is the regular expression a value must start with a match of (LiteLLM's
+	// re.match), or be equal to as it is written.
+	Pattern *regexp.Regexp
+}
+
+// AllowsClientParam is whether clients may set param to value for the deployment.
+func (d Deployment) AllowsClientParam(param string, value any) bool {
+	return slices.ContainsFunc(d.ClientParams, func(p ClientParam) bool {
+		if p.Name != param {
+			return false
+		}
+		if p.Pattern == nil {
+			return true
+		}
+		s, ok := value.(string)
+		if !ok {
+			return false
+		}
+		at := p.Pattern.FindStringIndex(s)
+		return at != nil && at[0] == 0 || s == p.Pattern.String()
+	})
 }

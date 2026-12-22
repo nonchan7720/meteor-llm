@@ -3,6 +3,7 @@ package llm_test
 import (
 	"maps"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -22,6 +23,23 @@ func TestWithoutCallParams(t *testing.T) {
 		body["temperature"] = 1
 		if llm.WithoutCallParams(body, api); !reflect.DeepEqual(body, left) {
 			t.Errorf("%s: %v left, want %v", api, body, left)
+		}
+	}
+}
+
+func TestAllowsClientParam(t *testing.T) {
+	t.Parallel()
+	d := llm.Deployment{ClientParams: []llm.ClientParam{{Name: "base_url"}, {Name: "api_base", Pattern: regexp.MustCompile(`https://ok\.`)}}}
+	for _, tc := range []struct {
+		param string
+		value any
+		want  bool
+	}{
+		{"base_url", 1, true}, {"api_base", "https://ok.example", true}, {"api_base", "x https://ok.example", false},
+		{"api_base", `https://ok\.`, true}, {"api_base", nil, false}, {"langfuse_host", "x", false},
+	} {
+		if got := d.AllowsClientParam(tc.param, tc.value); got != tc.want {
+			t.Errorf("%s %v: %t, want %t", tc.param, tc.value, got, tc.want)
 		}
 	}
 }

@@ -828,6 +828,16 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-anthropic
       extra_headers: {x-team: compat}
     model_info: {id: router-own-claude, cooldown_time: 0}
+  - model_name: router-own-open
+    litellm_params:
+      <<: *own
+      configurable_clientside_auth_params: [api_base]
+    model_info: {id: router-own-open, cooldown_time: 0}
+  - model_name: router-own-pattern
+    litellm_params:
+      <<: *own
+      configurable_clientside_auth_params: [{api_base: "http://127[.]0[.]0[.]1:"}]
+    model_info: {id: router-own-pattern, cooldown_time: 0}
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}

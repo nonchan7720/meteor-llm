@@ -12,3 +12,11 @@
 - 上流がストリームの中でエラーを返したとき（Messages API の `error` イベント、Responses API の `response.failed` / `error`）は、クライアントの形式で流したうえで、コールバックには失敗として記録します。LiteLLM は Anthropic のストリームをそのまま流すときだけ成功として記録しますが、meteor-llm はどの経路でも失敗にそろえます。
 - `litellm_settings.cache` と `cache_params` で応答キャッシュを有効にします（[応答キャッシュ](cache.md)）。
 - `api_key` のないデプロイメントは、LiteLLM と同じく環境変数 `OPENAI_API_KEY`（`openai/...`）/ `ANTHROPIC_API_KEY`（`anthropic/...`）/ `AZURE_OPENAI_API_KEY`・`AZURE_API_KEY`（`azure/...`）/ `TYPESAFE_API_KEY`（`typesafe/...`）のキーを使います。空白だけのキーは未設定として扱います。
+
+## クライアントが書けるパラメータ
+
+LiteLLM と同じく、接続先や認証情報の出どころを変えるパラメータ（`api_base`・`base_url`・`aws_bedrock_runtime_endpoint`・`user_config`・`langfuse_host` など）をリクエストのボディに書いた呼び出しは、キーを確かめる前に 401（`Authentication Error, Rejected Request: ...`）で断ります。`fallbacks` の中に書いたもの、`os.environ/` などのシークレットの参照も同じです。`api_key`・`extra_headers`・`timeout` などは書けます。
+
+- `litellm_params.configurable_clientside_auth_params`: そのデプロイメントでクライアントが書けるパラメータの一覧です。`[api_base]` か、値を正規表現で絞る `[{api_base: "https://.*[.]example[.]com"}]` と書きます。呼び出しが届きうるすべてのグループ（設定とリクエストのフォールバック先を含む）のデプロイメントが許している必要があります。
+- `general_settings.allow_client_side_credentials: true`: すべてのデプロイメントで許します。クライアントが指定した接続先にプロキシのキーを送ることになるので、信頼できるクライアントだけが使う環境に限ってください。
+- `general_settings.allowed_client_side_s3_buckets`・`allowed_client_side_s3_endpoint_urls`: クライアントが指定できる S3 のバケットとエンドポイントです。
