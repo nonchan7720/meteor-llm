@@ -99,7 +99,7 @@ func validatedAllowedCallers(v any) ([]any, error) {
 		}
 	}
 	if !ok {
-		return nil, invalidRequest("allowed_callers must be a list of strings", "")
+		return nil, invalidRequest("allowed_callers must be a list of strings")
 	}
 	return list, nil
 }
@@ -110,7 +110,7 @@ func validatedDeferLoading(v any) (bool, error) {
 	}
 	b, ok := v.(bool)
 	if !ok {
-		return false, invalidRequest("defer_loading must be a boolean", "")
+		return false, invalidRequest("defer_loading must be a boolean")
 	}
 	return b, nil
 }
@@ -335,9 +335,9 @@ func planTools(raw any) (*toolPlan, error) {
 		case "computer_use", "image_generation", "local_shell", "shell":
 			// No Chat Completions form: LiteLLM drops them.
 		case "mcp":
-			return nil, excluded("The mcp tool", "tools")
+			return nil, excluded("The mcp tool")
 		case "tool_search":
-			return nil, excluded("The tool_search tool", "tools")
+			return nil, excluded("The tool_search tool")
 		default:
 			plan.chatTools = append(plan.chatTools, jsonvalue.CloneObject(tool))
 		}
@@ -371,8 +371,8 @@ func validateNamespaceCollisions(tools []map[string]any, memberChatNames map[str
 	}
 	if len(conflicting) > 0 {
 		slices.Sort(conflicting)
-		return invalidRequest("Top-level function names conflict with flattened namespace tools: "+
-			strings.Join(conflicting, ", "), "tools")
+		return invalidRequest("Top-level function names conflict with flattened namespace tools: " +
+			strings.Join(conflicting, ", "))
 	}
 	var shared []string
 	for chat, n := range counts {
@@ -382,7 +382,7 @@ func validateNamespaceCollisions(tools []map[string]any, memberChatNames map[str
 	}
 	if len(shared) > 0 {
 		slices.Sort(shared)
-		return invalidRequest("Flattened namespace tools share a name: "+strings.Join(shared, ", "), "tools")
+		return invalidRequest("Flattened namespace tools share a name: " + strings.Join(shared, ", "))
 	}
 	return nil
 }

@@ -60,8 +60,8 @@ func imageSource(url string, format string) (mediaType, data string, err error) 
 			return mediaType, data, nil
 		}
 	}
-	return "", "", invalidRequest(`image_url must be a data URL such as "data:image/jpeg;base64,<data>", `+
-		"of an image/jpeg, image/png, image/gif or image/webp image", "input")
+	return "", "", invalidRequest(`image_url must be a data URL such as "data:image/jpeg;base64,<data>", ` +
+		"of an image/jpeg, image/png, image/gif or image/webp image")
 }
 
 // base64Block is anthropic_content_element_factory.
@@ -104,7 +104,7 @@ func imageBlock(imageURL any) (map[string]any, error) {
 func fileBlock(part map[string]any) (map[string]any, error) {
 	file, ok := jsonvalue.Object(part["file"])
 	if !ok {
-		return nil, invalidRequest("a content part of type file has no file field", "input")
+		return nil, invalidRequest("a content part of type file has no file field")
 	}
 	format, _ := jsonvalue.Text(file["format"])
 	if data, ok := jsonvalue.Text(file["file_data"]); ok && data != "" {
@@ -121,7 +121,7 @@ func fileBlock(part map[string]any) (map[string]any, error) {
 	}
 	fileID, _ := jsonvalue.Text(file["file_id"])
 	if fileID == "" {
-		return nil, invalidRequest("a file content part needs file_data or file_id", "input")
+		return nil, invalidRequest("a file content part needs file_data or file_id")
 	}
 	switch {
 	case format == "application/pdf" || format == "text/plain":
@@ -350,7 +350,7 @@ func parseToolArguments(arguments any, toolName string) (any, error) {
 		repaired, ok := repairJSON(s)
 		if !ok {
 			return nil, invalidRequest(fmt.Sprintf("the arguments of the call to tool %q are not valid JSON (%v): %s",
-				toolName, err, s), "input")
+				toolName, err, s))
 		}
 		parsed = repaired
 	}
@@ -620,7 +620,7 @@ func anthropicMessages(messages []map[string]any) ([]any, error) {
 	}
 	messages = sanitized
 	if len(messages) == 0 {
-		return nil, invalidRequest(noMessagesError, "input")
+		return nil, invalidRequest(noMessagesError)
 	}
 	// inTurnFromHere[j]: message j is in a user turn that holds a tool result at j or later.
 	inTurnFromHere := make([]bool, len(messages)+1)
@@ -678,7 +678,7 @@ func anthropicMessages(messages []map[string]any) ([]any, error) {
 		}
 		if i == start {
 			return nil, invalidRequest(fmt.Sprintf("message %d has the role %s, which Anthropic has no equivalent for",
-				i, describe(messages[i]["role"])), "input")
+				i, describe(messages[i]["role"])))
 		}
 	}
 	if len(out) == 0 {

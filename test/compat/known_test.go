@@ -102,7 +102,8 @@ var known = []knownDiff{
 		reason: "errors: LiteLLM wraps a provider's error (litellm.<Class>: <Provider>Exception - ..., " +
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
-		paths: []string{"$.body.error.*"},
+		paths: []string{"$.body.error.type", "$.body.error.code", "$.body.error.provider_specific_fields*",
+			"$.body.error.details", "$.body.error.litellm_error_type"},
 		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{

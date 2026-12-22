@@ -417,6 +417,12 @@ func TestCrossFormat(t *testing.T) {
 			logs: 1,
 		},
 		{
+			// a value the translation refuses: the error's param is null, whatever its cause
+			name: "responses-to-anthropic/refused-effort",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi","reasoning":{"effort":"bogus"}}`},
+			logs: 1,
+		},
+		{
 			name:    "messages-to-openai/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
