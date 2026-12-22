@@ -34,6 +34,8 @@ type chatResult struct {
 	// providerFields are a stream's provider_specific_fields, each key as the last chunk that
 	// carried it sent it (_accumulated_provider_specific_fields); nil for a whole response.
 	providerFields map[string]any
+	// citations are the citations of a stream, one of a chunk.
+	citations []any
 }
 
 // responseContext is what the response conversion needs to know about the request.

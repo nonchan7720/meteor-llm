@@ -388,7 +388,7 @@ func TestCrossFormat(t *testing.T) {
 		{
 			name:    "responses-to-anthropic/stream-thinking",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","stream":true}`},
-			replies: []reply{streamReply(anthropicStreamThought)},
+			replies: []reply{streamReply(anthropicStreamThinking)},
 			logs:    1,
 		},
 		{

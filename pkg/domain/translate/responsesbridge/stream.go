@@ -813,6 +813,7 @@ func (s *responsesStream) chatResult() *chatResult {
 	var content, reasoning, refusal strings.Builder
 	hasReasoning := false
 	fields := map[string]any{}
+	var citations []any
 	finish := ""
 	calls := map[int]*combinedToolCall{}
 	var thinking []any
@@ -832,6 +833,9 @@ func (s *responsesStream) chatResult() *chatResult {
 		}
 		refusal.WriteString(c.refusal)
 		maps.Copy(fields, c.fields)
+		if citation := c.fields["citation"]; citation != nil {
+			citations = append(citations, citation)
+		}
 		if c.finishReason != "" {
 			finish = c.finishReason
 		}
@@ -899,6 +903,7 @@ func (s *responsesStream) chatResult() *chatResult {
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
 	if len(fields) > 0 {
 		result.providerFields = fields
+		result.citations = citations
 	}
 	return result
 }

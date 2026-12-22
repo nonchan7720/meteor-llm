@@ -1,6 +1,8 @@
 package responsesbridge
 
 import (
+	"slices"
+
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -40,17 +42,7 @@ func (r *chatResult) modelResponse(model string, created int64) map[string]any {
 	if r.refusal != "" {
 		message["refusal"] = r.refusal
 	}
-	fields := map[string]any{}
-	if len(r.serverToolCalls) > 0 {
-		fields["server_tool_calls"] = r.serverToolCalls
-	}
-	if len(r.webSearchCalls) > 0 {
-		fields["web_search_calls"] = r.webSearchCalls
-	}
-	if r.stopReason != "" {
-		fields["stop_reason"] = r.stopReason
-	}
-	if len(fields) > 0 {
+	if fields := r.storedFields(); len(fields) > 0 {
 		message["provider_specific_fields"] = fields
 	}
 	var finish any
@@ -65,6 +57,25 @@ func (r *chatResult) modelResponse(model string, created int64) map[string]any {
 		resp["usage"] = r.usage.dump()
 	}
 	return resp
+}
+
+// storedFields are the provider_specific_fields of the message stream_chunk_builder builds: each key
+// as the last chunk that carried it sent it, but the citations of all of them.
+func (r *chatResult) storedFields() map[string]any {
+	fields := map[string]any{}
+	if len(r.citations) > 0 {
+		// _joined_streamed_citations
+		fields["citations"] = []any{r.citations}
+		if !slices.ContainsFunc(r.citations, func(c any) bool { _, list := jsonvalue.Array(c); return !list }) {
+			fields["citations"] = r.citations
+		}
+	}
+	for k, v := range r.providerFields {
+		if k != "citation" {
+			fields[k] = v
+		}
+	}
+	return fields
 }
 
 // dump is the usage as a chat response's Usage, which chatUsageOf reads back.
