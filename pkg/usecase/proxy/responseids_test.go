@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -240,6 +241,84 @@ func TestComparisonOfExtraBody(t *testing.T) {
 	if o["comparison_response_id"] != "resp_up" || len(extra) != 1 {
 		t.Errorf("sent %v", sent)
 	}
+}
+
+// An id in extra_body, or in what a fallback of the client's overrides, is checked as the request's own is, and
+// what could hide one is not sent.
+func TestIDsLaidOverTheRequest(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	mine, theirs := e.made(t, bobKey), e.made(t, aliceKey)
+	before := e.sent()
+	for _, id := range []string{theirs, routedID, "resp_up"} {
+		for _, body := range []string{
+			`{"model":"gpt","input":"x","extra_body":{"previous_response_id":"%"}}`,
+			`{"model":"gpt","input":"x","stream":true,"previous_response_id":"` + mine + `","extra_body":{"previous_response_id":"%"}}`,
+			`{"model":"gpt","input":"x","previous_response_id":"%","extra_body":{"previous_response_id":"` + mine + `"}}`,
+			`{"model":"gpt","input":"x","fallbacks":[{"model":"claude","previous_response_id":"%"}]}`,
+			`{"model":"gpt","input":"x","fallbacks":[{"gpt":["claude",{"model":"claude","previous_response_id":"%"}]}]}`,
+			`{"model":"gpt","input":"x","fallbacks":[{"other":[{"previous_response_id":"%"}]}]}`,
+			`{"model":"gpt","input":"x","context_window_fallbacks":[{"*":[{"extra_body":{"previous_response_id":"%"}}]}]}`,
+			`{"model":"gpt","input":"x","content_policy_fallbacks":[{"model":"gpt","prompt_cache_options":{"comparison_response_id":"%"}}]}`,
+			`{"model":"gpt","input":"x","fallbacks":[{"model":"gpt","extra_body":{"prompt_cache_options":{"comparison_response_id":"%"}}}]}`,
+			`{"model":"gpt","input":"x","extra_body":{"conversation":"%"}}`,
+			`{"model":"gpt","input":"x","extra_body":{"conversation":{"id":"%"}}}`,
+		} {
+			_, err := e.as(bobKey, strings.ReplaceAll(body, "%", id))
+			if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusForbidden {
+				t.Errorf("%s: %v, want a 403", body, err)
+			}
+		}
+	}
+	if n := e.sent(); n != before {
+		t.Errorf("%d refused calls were sent", n-before)
+	}
+
+	for body, want := range map[string]string{
+		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"extra_body":{"previous_response_id":"resp_up","a":1}}`,
+		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":"resp_up","extra_body":{"previous_response_id":null}}`,
+		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"extra_body":{"a":1}}`,
+		`{"extra_body":{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}}`:                             `{}`,
+		`{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}`:                                            `{}`,
+		`{"extra_body":[["previous_response_id","resp_up"]]}`:                                                `{}`,
+		`{"conversation":"conv_1"}`:                                                                          `{}`,
+		`{"prompt_cache_options":{"comparison_response_id":"x"},"extra_body":{"prompt_cache_options":null}}`: `{"prompt_cache_options":null}`,
+	} {
+		if _, err := e.as(bobKey, `{"model":"gpt","input":"x",`+strings.ReplaceAll(body, "%", mine)[1:]); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		_, sent := e.gw.last(t)
+		delete(sent, "model")
+		delete(sent, "input")
+		if got, _ := json.Marshal(sent); !sameJSON(t, string(got), want) {
+			t.Errorf("%s sent as %s", body, got)
+		}
+	}
+	if _, err := e.as(adminKey, `{"model":"gpt","input":"x","extra_body":{"conversation":"conv_1","previous_response_id":"resp_any"}}`); err != nil {
+		t.Errorf("the admin: %v", err)
+	}
+}
+
+// A fallback goes with the response it names, and brings back nothing extra_body kept from being checked.
+func TestFallbackContinuesOwnResponse(t *testing.T) {
+	t.Parallel()
+	e := newOwnedEnv(t, nil)
+	mine := e.made(t, bobKey)
+	e.gw.reply = reply(500, "application/json", `{"error":{"message":"down"}}`)
+	_, err := e.as(bobKey, `{"model":"gpt","input":"x","num_retries":0,"prompt_cache_options":{"comparison_response_id":"resp_theirs"},`+
+		`"extra_body":{"prompt_cache_options":{"ttl":"1h"}},"fallbacks":[{"model":"gpt","previous_response_id":"`+mine+`","extra_body":{"a":1}}]}`)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	_, sent := e.gw.last(t)
+	if sent["previous_response_id"] != "resp_up" || sent["prompt_cache_options"] != nil {
+		t.Errorf("the fallback sent %v", sent)
+	}
+}
+
+func sameJSON(t *testing.T, a, b string) bool {
+	t.Helper()
+	return reflect.DeepEqual(decode(t, []byte(a)), decode(t, []byte(b)))
 }
 
 var idInEvent = regexp.MustCompile(`"response":\{"id":"([^"]+)"`)

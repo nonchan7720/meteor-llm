@@ -16,7 +16,8 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 }
 
 // authorizeResponses refuses a Responses call that continues, or compares with, a response its caller may
-// not address (see responseid.Security), and keeps one that continues a response on its deployment.
+// not address (see responseid.Security), and keeps one that continues a response on its deployment. What
+// extra_body names is checked as well: a provider, or the gateway it is, lays it over the request.
 func (c *call) authorizeResponses() (err error) {
 	if c.in.CallType != hook.CallTypeResponses {
 		return nil
@@ -25,24 +26,78 @@ func (c *call) authorizeResponses() (err error) {
 	if err := c.s.responseIDs.AuthorizeComparison(body, c.req.Auth); err != nil {
 		return err
 	}
-	prev, _ := body["previous_response_id"].(string)
-	if prev == "" {
-		return nil
-	}
-	if c.addressed, err = c.s.responseIDs.Authorize(prev, c.req.Auth); err != nil {
+	c.addressed, err = c.authorizeFields(body)
+	if err != nil || c.addressed.ID == "" {
 		return err
 	}
 	c.continues(c.addressed.ID)
 	return nil
 }
 
-// continues sends the call after the response prev. Its id names the deployment that holds the
-// conversation: the call stays on it when it is in the model group asked for, as LiteLLM's router pins
+// authorizeFields authorizes the response the fields of a Responses request continue, names it in them as
+// its provider does, and returns it: the one of their extra_body when that names one. It leaves nothing in
+// extra_body that could hide an id from the check: neither an extra_body of its own nor one that is no object,
+// which LiteLLM sends nowhere.
+func (c *call) authorizeFields(fields map[string]any) (addressed responseid.Addressed, err error) {
+	if addressed, err = c.authorizePrevious(fields); err != nil {
+		return addressed, err
+	}
+	extra, ok := fields["extra_body"].(map[string]any)
+	if !ok {
+		delete(fields, "extra_body")
+		return addressed, nil
+	}
+	extra = maps.Clone(extra)
+	delete(extra, "extra_body")
+	if fields["extra_body"] = extra; len(extra) == 0 {
+		delete(fields, "extra_body")
+	}
+	if conversation := extra["conversation"]; conversation != nil {
+		// the proxy makes no conversations: whose one is, it cannot tell
+		if _, err := c.s.responseIDs.Authorize("", c.req.Auth); err != nil {
+			return addressed, err
+		}
+	}
+	if _, overrides := extra["prompt_cache_options"]; overrides {
+		// not authorized, as it is not sent: a fallback's extra_body must not bring it back
+		delete(fields, "prompt_cache_options")
+	}
+	if _, overrides := extra["previous_response_id"]; overrides {
+		return c.authorizePrevious(extra)
+	}
+	return addressed, nil
+}
+
+func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, error) {
+	prev, _ := fields["previous_response_id"].(string)
+	if prev == "" {
+		return responseid.Addressed{}, nil
+	}
+	addressed, err := c.s.responseIDs.Authorize(prev, c.req.Auth)
+	if err == nil {
+		fields["previous_response_id"] = llm.OriginalResponseID(addressed.ID)
+	}
+	return addressed, err
+}
+
+// authorizeHop is authorizeResponses for the parameters a fallback of the client's overrides.
+func (c *call) authorizeHop(params map[string]any) error {
+	if c.in.CallType != hook.CallTypeResponses {
+		return nil
+	}
+	if err := c.s.responseIDs.AuthorizeComparison(params, c.req.Auth); err != nil {
+		return err
+	}
+	_, err := c.authorizeFields(params)
+	return err
+}
+
+// continues keeps the call that continues the response prev on the deployment that holds the
+// conversation, which its id names, when that is in the model group asked for, as LiteLLM's router pins
 // it.
 func (c *call) continues(prev string) {
 	d, ok := llm.DecodeResponseID(prev)
 	if !ok {
-		c.req.Body["previous_response_id"] = prev
 		return
 	}
 	if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
@@ -51,7 +106,6 @@ func (c *call) continues(prev string) {
 			c.deployment, c.pinned = pinned, pinned.ID
 		}
 	}
-	c.req.Body["previous_response_id"] = d.ResponseID
 }
 
 // comparesUpstream names the response body compares with as its provider does, where LiteLLM does so: on

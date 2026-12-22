@@ -82,3 +82,4 @@ LiteLLM との違い:
 - `LITELLM_SALT_KEY` が空のとき、LiteLLM は空の鍵で暗号化します。meteor-llm は起動時に警告し、`master_key` を使います。
 - 文字列の `"false"` を、LiteLLM は有効と読みます。meteor-llm は無効と読みます。
 - `user_id`・`team_id` に `;`・`user_id:`・`team_id:` のどれかが入っていると（例: `red;west`）、LiteLLM は途中で切って読むので、本人が使えず、別の人（`red`）が使えることがあります。meteor-llm は本人だけに許します。このような `user_id`・`team_id` と、`key:` で始まる `user_id` のキーが作ったレスポンスの ID は、署名の鍵から作った meteor-llm だけの鍵で暗号化するので、LiteLLM では使えません。
+- `extra_body` の中の `previous_response_id` と、リクエストの `fallbacks` などが上書きする `previous_response_id`・`prompt_cache_options` を、LiteLLM は確かめずにプロバイダへ送ります。meteor-llm は本文の `previous_response_id` と同じように確かめます。`extra_body` の中の `conversation` は持ち主が分からないので、暗号化していない ID と同じ扱いです。`extra_body` の中の `extra_body` は送りません。
