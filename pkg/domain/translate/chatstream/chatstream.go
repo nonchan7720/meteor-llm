@@ -18,8 +18,10 @@ type Wrapper struct {
 	// (_restamp_streaming_chunk_model)
 	model string
 	// Called is the model LiteLLM calls the provider with (CustomStreamWrapper.model): what a stream
-	// that is not restamped names where LiteLLM makes the chunk itself, or the provider names none
+	// that is not restamped names where LiteLLM makes the chunk itself, or the provider named none yet
 	Called string
+	// named is the model the provider's chunks named last, nil for none, which those without one name too
+	named any
 	// usage is whether the client asked for the stream's usage (stream_options.include_usage)
 	usage bool
 	// roles are the choices whose role was given
@@ -35,6 +37,10 @@ type Wrapper struct {
 	// system_fingerprint and service_tier, which it is given when they are set
 	id, created       any
 	fingerprint, tier any
+	// first is the model the provider named in the first chunk LiteLLM keeps, nil before it; other is the
+	// first model another chunk named (see Answered)
+	first *string
+	other string
 }
 
 // New is a Wrapper of a stream of the model the client asked for, "" for one that is not restamped; usage is whether it asked for the
@@ -65,10 +71,47 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
 	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
 	usage, hadUsage := jsonvalue.Object(chunk["usage"])
+	if m := chunk["model"]; m != nil {
+		w.named = m
+	}
+	out, ok := w.chunk(chunk, usage, hadUsage)
+	if ok || hadUsage {
+		named, isNamed := w.named.(string)
+		if !isNamed {
+			named = w.Called
+		}
+		w.keep(named)
+	}
+	return out, ok
+}
+
+// keep notes the model of a chunk LiteLLM keeps to assemble the response from: one the client gets, or one
+// with a usage, whose model it keeps apart from what the client gets.
+func (w *Wrapper) keep(model string) {
+	switch {
+	case w.first == nil:
+		w.first = &model
+	case w.other == "" && model != *w.first:
+		w.other = model
+	}
+}
+
+// Answered is the model the response LiteLLM assembles of a stream that is not restamped names
+// (_get_model_from_chunks): the first that differs from the first chunk's, else that one.
+func (w *Wrapper) Answered() string {
+	if w.model != "" || w.first == nil {
+		return ""
+	}
+	return cmp.Or(w.other, *w.first)
+}
+
+func (w *Wrapper) chunk(chunk, usage map[string]any, hadUsage bool) (map[string]any, bool) {
 	switch {
 	case w.model != "":
 		chunk["model"] = w.model
-	case hadUsage, chunk["model"] == nil:
+	case !hadUsage && w.named != nil:
+		chunk["model"] = w.named
+	default:
 		// _record_and_strip_usage_chunk makes a chunk with a usage anew, without the provider's model
 		chunk["model"] = w.Called
 	}
