@@ -31,12 +31,17 @@ type Wrapper struct {
 	// system_fingerprint and service_tier, which it is given when they are set
 	id, created       any
 	fingerprint, tier any
+	// called is whether a delta called a tool; reasoning is the reasoning content of each choice
+	called    bool
+	reasoning map[int]string
+	// Count counts the tokens of a text; nil counts none.
+	Count func(text string) int
 }
 
 // New is a Wrapper of a stream of the model the client asked for; usage is whether it asked for the
 // stream's usage.
 func New(model string, usage bool) *Wrapper {
-	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}}
+	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}, reasoning: map[int]string{}}
 }
 
 // AskedUsage is whether a Chat Completions body asks its stream for its usage.
@@ -112,6 +117,10 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 			continue
 		}
 		index := indexOf(choice["index"])
+		w.called = w.called || delta["tool_calls"] != nil || delta["function_call"] != nil
+		if s, _ := delta["reasoning_content"].(string); s != "" {
+			w.reasoning[index] += s
+		}
 		if w.roles[index] {
 			delete(delta, "role")
 		} else if delta["role"] != nil {
@@ -181,17 +190,29 @@ func (w *Wrapper) report(u map[string]any) {
 }
 
 // final is the usage of the stream (calculate_usage): the counts reported, their total, and the
-// completion's details, which give its text tokens when the provider gave none.
+// completion's details, which give its text tokens when the provider gave none and the stream was not
+// of tool calls without reasoning.
 func (w *Wrapper) final() map[string]any {
 	u := maps.Clone(w.reported)
 	prompt, completion := number(u["prompt_tokens"]), number(u["completion_tokens"])
 	u["prompt_tokens"], u["completion_tokens"] = json.Number(itoa(prompt)), json.Number(itoa(completion))
 	u["total_tokens"] = json.Number(itoa(prompt + completion))
-	if _, ok := u["completion_tokens_details"]; !ok {
-		// the stream's reasoning counts no tokens, as there is no reasoning content
-		u["completion_tokens_details"] = map[string]any{"reasoning_tokens": json.Number("0"), "text_tokens": json.Number(itoa(completion))}
+	if _, ok := u["completion_tokens_details"]; !ok && (len(w.reasoning) > 0 || !w.called) {
+		reasoning := min(w.reasoningTokens(), completion)
+		u["completion_tokens_details"] = map[string]any{"reasoning_tokens": json.Number(itoa(reasoning)), "text_tokens": json.Number(itoa(completion - reasoning))}
 	}
 	return u
+}
+
+// reasoningTokens is how many tokens the stream's reasoning content has (count_reasoning_tokens).
+func (w *Wrapper) reasoningTokens() int64 {
+	n := 0
+	if w.Count != nil {
+		for _, text := range w.reasoning {
+			n += w.Count(text)
+		}
+	}
+	return int64(n)
 }
 
 func cmpOr(v, old any) any {

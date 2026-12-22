@@ -2,7 +2,10 @@ package cost
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -30,8 +33,8 @@ type Breakdown struct {
 	MarginTotalAmount float64  `json:"margin_total_amount"`
 	// GuardrailCost is what the call's guardrails cost, within TotalCost.
 	GuardrailCost *float64 `json:"guardrail_cost,omitempty"`
-	// guardrailsAlone is a breakdown of nothing but them: the call was refused before it cost anything.
-	guardrailsAlone bool
+	// lines are the names of the breakdown's lines, with spaces between, when it has not all of them.
+	lines string
 	// Unadjusted leaves the discount and the margin out, as LiteLLM logs a breakdown its
 	// adjustments did not run on (a Responses API stream served from the cache).
 	Unadjusted bool `json:"-"`
@@ -40,11 +43,8 @@ type Breakdown struct {
 // MarshalJSON writes the breakdown, without the discount and the margin when it is Unadjusted.
 func (b Breakdown) MarshalJSON() ([]byte, error) {
 	type plain Breakdown
-	if b.guardrailsAlone {
-		return json.Marshal(struct {
-			GuardrailCost *float64 `json:"guardrail_cost"`
-			TotalCost     float64  `json:"total_cost"`
-		}{b.GuardrailCost, b.TotalCost})
+	if b.lines != "" {
+		return b.marshalLines()
 	}
 	if !b.Unadjusted {
 		return json.Marshal(plain(b))
@@ -66,13 +66,36 @@ func (b Breakdown) MarshalJSON() ([]byte, error) {
 		b.CacheReadCost, b.CacheCreationCost, b.ReasoningCost, b.OriginalCost, b.GuardrailCost})
 }
 
+// Only is the breakdown with only the named lines, the total and what the guardrails cost.
+func (b *Breakdown) Only(lines ...string) *Breakdown {
+	only := *b
+	only.lines = "total_cost guardrail_cost " + strings.Join(lines, " ")
+	return &only
+}
+
+func (b Breakdown) marshalLines() ([]byte, error) {
+	lines := strings.Fields(b.lines)
+	b.lines = ""
+	data, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(all, func(line string, _ json.RawMessage) bool { return !slices.Contains(lines, line) })
+	return json.Marshal(all)
+}
+
 // Guarded is b with what the call's guardrails cost; that alone when b is nil.
 func (b *Breakdown) Guarded(guardrails float64) *Breakdown {
 	if guardrails <= 0 {
 		return b
 	}
 	if b == nil {
-		return &Breakdown{TotalCost: guardrails, GuardrailCost: &guardrails, guardrailsAlone: true}
+		// the call was refused before it cost anything
+		return (&Breakdown{TotalCost: guardrails, GuardrailCost: &guardrails}).Only()
 	}
 	guarded := *b
 	guarded.TotalCost += guardrails

@@ -109,6 +109,12 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventSuccess)
 }
 
+// Go runs f, which logs nothing itself, without blocking the caller. Close waits for it.
+func (m *Manager) Go(ctx context.Context, f func(context.Context)) {
+	ctx = context.WithoutCancel(ctx)
+	m.wg.Go(func() { m.run("log event", func() error { f(ctx); return nil }) })
+}
+
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
 	ctx = context.WithoutCancel(ctx)
