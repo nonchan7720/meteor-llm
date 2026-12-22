@@ -76,6 +76,8 @@ type Proxy struct {
 	// listing makes one listing at a time, as LiteLLM's /v1/models builds its rows (and asks the
 	// servers for them) on its event loop, which nothing else runs on meanwhile
 	listing sync.Mutex
+	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
+	autoRouters map[string]*autoRouter
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -118,6 +120,7 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
 	}
+	s.buildAutoRouters()
 	return s
 }
 

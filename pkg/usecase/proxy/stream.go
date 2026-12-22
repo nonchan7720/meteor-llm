@@ -15,7 +15,7 @@ import (
 func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.req.Model, c.deployment.UpstreamModel)
+		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
