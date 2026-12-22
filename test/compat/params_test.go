@@ -66,8 +66,9 @@ func TestLiteLLMParams(t *testing.T) {
 		// fields of other APIs, and those the Responses API has that LiteLLM does not name
 		responses("responses/other-fields", "gpt-native", `"conversation":"conv_1","max_tokens":100,"stop":["x"],"n":1`, jsonReply(openAIText)),
 		responses("responses/extra-body", "gpt-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(openAIText)),
-		// a chat reasoning_effort is the reasoning of a request without one (on Azure: LiteLLM refuses any
-		// reasoning on gpt-native's model, which its cost map does not know)
+		// a chat reasoning_effort is the reasoning of a request without one (on Azure: LiteLLM's router puts
+		// gpt-native's model in the cost map without supports_reasoning, so it refuses an effort there,
+		// which meteor-llm does not: OpenAIResponsesAPIConfig.supports_reasoning_param)
 		responses("responses/reasoning-effort", "gpt-azure", `"reasoning_effort":"low"`, jsonReply(openAIText)),
 		responses("responses/reasoning-effort-stream", "gpt-azure", `"stream":true,"reasoning":null,"reasoning_effort":"low"`, streamReply(openAIStream)),
 		responses("responses/reasoning-effort-object", "gpt-azure", `"reasoning_effort":{"effort":"low","summary":"auto"}`, jsonReply(openAIText)),
