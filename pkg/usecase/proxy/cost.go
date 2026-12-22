@@ -120,11 +120,12 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	api := c.api()
 	d := c.deployment
-	// the model the deployment serves, else the one the provider says answered (a translated
-	// response names the model asked for), else the one it was sent
+	// the model the deployment serves (the call's base model: see pricingBase), else the one the
+	// provider says answered (a translated response names the model asked for), else the one it
+	// was sent
 	var models []string
-	if d.BaseModel != "" {
-		models = append(models, d.BaseModel)
+	if base := c.pricingBase(d, cached); base != "" {
+		models = append(models, base)
 	}
 	switch model, _ := resp["model"].(string); {
 	case c.answeredModel != "":
