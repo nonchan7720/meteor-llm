@@ -49,6 +49,9 @@ type PayloadInput struct {
 	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
 	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
 	ReportedTotal int
+	// CountTokens counts the tokens of a text, for the thinking of a Messages answer whose usage does
+	// not say its tokens; nil counts none.
+	CountTokens func(text string) int
 }
 
 // CountedUsage is the usage the proxy counted of a stream cut short.
@@ -147,8 +150,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
 	// metadata.user_id, then safety_identifier
 	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
-	if req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne {
+	switch req.CallType {
+	case hook.CallTypeCompletion, hook.CallTypeSystemOne:
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
+	case hook.CallTypePassThrough:
+		// the client's own metadata is for the guardrail alone
+		requesterMetadata = chatRequesterMetadata(req, map[string]any{"route": "/apply_guardrail"})
 	}
 	p := &StandardLoggingPayload{
 		ID:                 req.CallID,
@@ -168,7 +175,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(req),
+		Messages:           shortened(messages(req)),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -238,6 +245,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
+			if req.CallType == hook.CallTypeAnthropicMessages {
+				u["completion_tokens_details"] = thinkingDetails(in, usage)
+			}
 			p.PromptTokens = intOf(u["prompt_tokens"])
 			p.CompletionTokens = intOf(u["completion_tokens"])
 			if in.ReportedTotal != 0 {
@@ -351,11 +361,43 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 			"cached_tokens": cacheRead, "image_tokens": nil, "initial_prompt_tokens": nil,
 			"text_tokens": input, "video_tokens": nil,
 		},
-		"completion_tokens_details": map[string]any{
-			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
-			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": output, "video_tokens": nil,
-		},
 	}
+}
+
+// thinkingDetails are the completion_tokens_details of in's Messages answer (_build_completion_token_details):
+// the thinking tokens its usage reports, else those of its thinking; neither is known of an answer whose
+// thinking is redacted.
+func thinkingDetails(in PayloadInput, usage map[string]any) map[string]any {
+	output := intOf(usage["output_tokens"])
+	details := map[string]any{
+		"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+		"reasoning_tokens": nil, "rejected_prediction_tokens": nil, "text_tokens": nil, "video_tokens": nil,
+	}
+	var text strings.Builder
+	thought := false
+	content, _ := in.Response["content"].([]any)
+	for _, b := range content {
+		block, _ := b.(map[string]any)
+		if t := block["type"]; t == "thinking" || t == "redacted_thinking" {
+			thought = true
+			text.WriteString(str(block["thinking"]))
+		}
+	}
+	reasoning := 0
+	reported, _ := usage["output_tokens_details"].(map[string]any)
+	switch {
+	case reported["thinking_tokens"] != nil:
+		reasoning = intOf(reported["thinking_tokens"])
+	case text.Len() > 0:
+		if in.CountTokens != nil {
+			reasoning = in.CountTokens(text.String())
+		}
+	case thought:
+		return details
+	}
+	reasoning = min(max(0, reasoning), output)
+	details["reasoning_tokens"], details["text_tokens"] = reasoning, output-reasoning
+	return details
 }
 
 func seconds(t time.Time) float64 {
