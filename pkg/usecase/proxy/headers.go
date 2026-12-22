@@ -153,7 +153,8 @@ func milliseconds(d time.Duration) float64 { return float64(d.Microseconds()) / 
 
 // reportedAPIBase is the api base LiteLLM names (get_api_base, _reported_api_base): the deployment's as
 // the config gives it, without its query, else OpenAI's; not one an environment variable gives. A
-// Bedrock call that went to another host than the configured one names that host.
+// Bedrock call that went to another host than the configured one names that host. Unlike LiteLLM, it
+// leaves out a user name and password written into the URL: the client must not get the provider's.
 func reportedAPIBase(a answer) string {
 	d := a.deployment
 	base := d.ConfiguredAPIBase
@@ -166,7 +167,25 @@ func reportedAPIBase(a answer) string {
 		}
 	}
 	base, _, _ = strings.Cut(base, "?")
-	return base
+	return withoutUserinfo(base)
+}
+
+// withoutUserinfo is a URL as it is written, less its user name and password.
+func withoutUserinfo(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		scheme, rest = "", raw
+	} else {
+		scheme += "://"
+	}
+	end := strings.IndexAny(rest, "/#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
+		rest = rest[at+1:]
+	}
+	return scheme + rest
 }
 
 // origin is the scheme and host of a URL, without its credentials.

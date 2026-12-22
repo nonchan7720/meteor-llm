@@ -34,6 +34,8 @@ func TestReportedAPIBase(t *testing.T) {
 		url, want string
 	}{
 		"configured":              {llm.Deployment{Provider: llm.ProviderAnthropic, ConfiguredAPIBase: "https://a.example/v1?k=1"}, "https://a.example/v1/messages", "https://a.example/v1"},
+		"with a password":         {llm.Deployment{Provider: llm.ProviderAnthropic, ConfiguredAPIBase: "https://user:p@ss@a.example:8443/v1/@x?k=1"}, "https://a.example/v1/messages", "https://a.example:8443/v1/@x"},
+		"a password, no scheme":   {llm.Deployment{Provider: llm.ProviderAnthropic, ConfiguredAPIBase: "user:pass@a.example"}, "", "a.example"},
 		"openai's own":            {llm.Deployment{Provider: llm.ProviderOpenAI}, "https://api.openai.com/v1/responses", "https://api.openai.com"},
 		"from the environment":    {llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: "https://env.example"}, "https://env.example/v1/messages", ""},
 		"bedrock, not configured": {llm.Deployment{Provider: llm.ProviderBedrock}, runtime + "/model/m/converse", ""},
