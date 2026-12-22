@@ -15,6 +15,7 @@ import (
 var toolOutputItemTypes = map[string]bool{
 	"function_call_output":    true,
 	"custom_tool_call_output": true,
+	"computer_call_output":    true,
 	"local_shell_call_output": true,
 	"mcp_call_output":         true,
 	"tool_result":             true,
@@ -31,18 +32,23 @@ func partTextField(part map[string]any) string {
 	return "text"
 }
 
-// responsesRequestSlots: `instructions`, then `input` (a string, or each item's string content, the
-// texts of its content parts, and the text of a tool output).
+// responsesRequestSlots: `instructions`, then `input`: a string, or each item's content (see contentSlots) and
+// what a tool put out or found.
 func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
 	var images []string
-	if s, ok := fieldSlot(body, "instructions"); ok && s.Text != "" {
-		slots = append(slots, s)
+	if s, ok := fieldSlot(body, "instructions"); !ok || s.Text != "" {
+		slots, _ = contentSlots(body, "instructions")
 	}
 	if s, ok := fieldSlot(body, "input"); ok {
 		return append(slots, s), nil
 	}
-	for _, it := range asList(body["input"]) {
+	input := asList(body["input"])
+	for i, it := range input {
+		if text, ok := it.(string); ok {
+			slots = append(slots, elementSlot(input, i, text))
+			continue
+		}
 		item, ok := asMap(it)
 		if !ok {
 			continue
@@ -56,23 +62,22 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 			images = append(images, partImages(asList(item["output"]))...)
 			continue
 		}
-		if s, ok := fieldSlot(item, "content"); ok {
-			slots = append(slots, s)
-			continue
+		texts, _ := contentSlots(item, "content")
+		slots = append(slots, texts...)
+		images = append(images, partImages(blocksOf(item["content"]))...)
+		for _, k := range toolFields {
+			slots = append(slots, fieldSlots(item, k)...)
 		}
-		for _, p := range asList(item["content"]) {
-			part, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			if s, ok := fieldSlot(part, partTextField(part)); ok {
-				slots = append(slots, s)
-			}
+		if item["type"] == "web_search_call" {
+			slots = append(slots, stringSlots(item["action"])...)
 		}
-		images = append(images, partImages(asList(item["content"]))...)
 	}
 	return slots, images
 }
+
+// toolFields are where the other items of tools hold what they put out or found: a command's output, a file
+// search's results, the logs of an interpreter, an MCP tool's error, why a call was not approved.
+var toolFields = []string{"output", "outputs", "results", "error", "reason"}
 
 // partImages are the image URLs of the input_image parts among parts.
 func partImages(parts []any) []string {
@@ -90,7 +95,8 @@ func partImages(parts []any) []string {
 }
 
 // toolOutputSlots are the texts of a tool's output: a string, or the texts of its parts. An output
-// that is neither, and has no attachment, reaches the model as its JSON, so that is its text.
+// that is neither, and has no attachment, reaches the model as its JSON, so that is its text. Any other text
+// beside those, or beside an attachment, is read too.
 func toolOutputSlots(item map[string]any) []Slot {
 	output := item["output"]
 	if s, ok := fieldSlot(item, "output"); ok {
@@ -100,17 +106,24 @@ func toolOutputSlots(item map[string]any) []Slot {
 		return []Slot{s}
 	}
 	parts, isList := output.([]any)
-	var slots []Slot
+	var slots, others []Slot
 	asJSON := !isList && output != nil
-	for _, p := range parts {
+	if one, ok := asMap(output); ok {
+		others = nonEmpty(one, "text")
+	}
+	for i, p := range parts {
 		part, ok := asMap(p)
 		if !ok {
 			asJSON = true
+			if text, ok := p.(string); ok {
+				others = append(others, elementSlot(parts, i, text))
+			}
 			continue
 		}
 		t, _ := part["type"].(string)
 		if !toolOutputTextPartTypes[t] {
 			asJSON = true
+			others = append(others, nonEmpty(part, "text")...)
 			continue
 		}
 		if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
@@ -118,7 +131,7 @@ func toolOutputSlots(item map[string]any) []Slot {
 		}
 	}
 	if len(slots) > 0 || !asJSON || len(RequestAttachments(hook.CallTypeResponses, map[string]any{"input": []any{item}})) > 0 {
-		return slots
+		return append(slots, others...)
 	}
 	return []Slot{{Text: pytext.Dumps(output), Set: func(v string) { item["output"] = v }}}
 }

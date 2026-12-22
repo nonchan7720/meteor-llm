@@ -631,7 +631,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	switch {
 	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
 		// the bridge's own failure event, or a Messages stream's error frame
-		_ = cs.send(h, *h.cutEvent)
+		_ = cs.send(h, c.maskedEvent(*h.cutEvent))
 	case h.cutEvent == nil && read:
 		// a failure reading the rest ends the stream with an error event (response.failed on the
 		// Responses API), as LiteLLM's does
@@ -643,7 +643,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		if h.cutEvent != nil {
 			code = inBandCode([]byte(h.cutEvent.Data))
 		}
-		_ = cs.send(h, cs.ending.failure(status, message, code))
+		_ = cs.send(h, cs.ending.failure(status, c.masked().Text(message), code))
 	}
 	err = h.tr.classify(err)
 	cs.res.Done(router.Outcome{Err: err})
@@ -653,6 +653,14 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	cs.writeGuarded()
 	c.logStream(ctx, h, err)
 	return nil
+}
+
+// maskedEvent is ev without what the guardrails masked of the call.
+func (c *call) maskedEvent(ev sse.Event) sse.Event {
+	if data := string(c.masked().JSON([]byte(ev.Data))); data != ev.Data {
+		ev.Data, ev.Raw = data, sse.Encode(ev.Name, []byte(data))
+	}
+	return ev
 }
 
 // failureOf is the status and message of the failure event that ends a stream with err.
@@ -669,7 +677,7 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 	c := cs.c
 	status, message := failureOf(err)
 	h := cs.last
-	_ = cs.send(h, cs.ending.failure(status, message, ""))
+	_ = cs.send(h, cs.ending.failure(status, c.masked().Text(message), ""))
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)
 }

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
@@ -32,14 +33,15 @@ func (c *call) hold(ev *callback.LogEvent, send func()) {
 	of.held = append(of.held, heldLog{ev, send})
 }
 
-// release sends the logs held, which know by now whether a guardrail refused the call, and stores the texts
-// of one that was.
+// release sends the logs held, which know by now whether a guardrail refused the call, and what one masked of
+// it, and stores the texts of one that was refused.
 func (c *call) release() {
 	held := c.held
 	c.holding, c.held = false, nil
 	for _, l := range held {
 		if l.ev.Request != nil {
 			l.ev.Request.Block = c.req.Block
+			l.ev.Request.Masked = slices.Concat(l.ev.Request.Masked, c.req.Masked)
 		}
 		l.send()
 	}
