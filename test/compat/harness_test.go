@@ -510,6 +510,29 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       complexity_router_config:
         context_compaction: false
         tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  # routers whose tiers pin parameters, and one's fallback: smart-next, which routes the call again
+  # and keeps the client's output limit when it is the lower one
+  - model_name: smart-pinned
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers:
+          SIMPLE: [{model_name: tier-pinned, litellm_params: {temperature: 0.3}}]
+          MEDIUM: [{model_name: tier-pinned, litellm_params: {temperature: 0.3, reasoning_effort: low}}]
+          COMPLEX: [{model_name: tier-pinned, litellm_params: {temperature: 0.3, reasoning_effort: low}}]
+          REASONING: [{model_name: tier-pinned, litellm_params: {temperature: 0.3, reasoning_effort: low}}]
+  - model_name: smart-next
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        max_tokens_from_tier_model: clamp
+        tiers:
+          SIMPLE: [{model_name: tier-next, litellm_params: {top_p: 0.5}}]
+          MEDIUM: [{model_name: tier-next, litellm_params: {top_p: 0.5}}]
+          COMPLEX: [{model_name: tier-next, litellm_params: {top_p: 0.5}}]
+          REASONING: [{model_name: tier-next, litellm_params: {top_p: 0.5}}]
   - model_name: jev-classifier
     litellm_params:
       model: typesafe/jev-latest
@@ -536,6 +559,22 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       max_output_tokens: 4096
+  - model_name: tier-pinned
+    litellm_params:
+      model: openai/gpt-pinned
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 8000
+      cooldown_time: 0
+  - model_name: tier-next
+    litellm_params:
+      model: openai/gpt-next
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 3000
+      cooldown_time: 0
   - model_name: tier-reasoning
     litellm_params:
       model: anthropic/claude-reasoning
@@ -641,6 +680,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       order: 1
     model_info:
       id: tier-order-1
+      max_output_tokens: 6000
       cooldown_time: 0
   - model_name: tier-order
     litellm_params:
@@ -650,6 +690,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       order: 2
     model_info:
       id: tier-order-2
+      max_output_tokens: 6000
       cooldown_time: 0
   - model_name: router-nest-a
     litellm_params:
@@ -801,7 +842,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"tier-pinned": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}
