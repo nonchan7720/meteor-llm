@@ -20,6 +20,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -960,8 +961,13 @@ func (h *hop) total() int {
 		u := h.counted()
 		return u.Prompt + u.Completion + h.continues
 	}
-	if h.chat != nil && h.chunked && !h.metered && c.s.tokens != nil {
-		return c.s.tokens.ChatPrompt(h.chat) + c.countTokens(h.progress.Generated()) + h.continues
+	if h.chunked && !h.metered && c.s.tokens != nil {
+		prompt := h.chat
+		if prompt == nil {
+			// a Responses request LiteLLM sends Claude through its bridge to Chat Completions
+			prompt, _, _ = responsesbridge.ToChatRequest(c.req.Body, string(h.deployment.Provider), h.deployment.UpstreamModel)
+		}
+		return c.s.tokens.ChatPrompt(prompt) + c.countTokens(h.progress.Generated()) + h.continues
 	}
 	return c.countedTokens(c.response) + h.continues
 }
