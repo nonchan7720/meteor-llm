@@ -55,8 +55,8 @@ const MaxBytes = 1 << 20
 // maxDepth is how deep a request is stored.
 const maxDepth = 64
 
-// Bounded are the texts within MaxBytes. The strings are shared, not copied.
-func (t Texts) Bounded() Texts {
+// Bounded are the texts within MaxBytes, and how many bytes they are. The strings are shared, not copied.
+func (t Texts) Bounded() (Texts, int) {
 	b := bounds{left: MaxBytes}
 	out := Texts{Refused: make([]string, 0, len(t.Refused))}
 	for _, text := range t.Refused {
@@ -70,7 +70,7 @@ func (t Texts) Bounded() Texts {
 		out.Request = b.value(t.Request, 0)
 	}
 	out.Truncated = t.Truncated || b.cut
-	return out
+	return out, MaxBytes - b.left
 }
 
 // bounds counts what may still be stored.
@@ -162,6 +162,12 @@ func (c Call) stored() Call {
 		}
 	}
 	return c
+}
+
+// Store takes the refused calls to store (see Writer). It never waits, and nothing of the texts it is given
+// may change afterwards.
+type Store interface {
+	Add(c Call, texts Texts)
 }
 
 // Repository stores the rows.

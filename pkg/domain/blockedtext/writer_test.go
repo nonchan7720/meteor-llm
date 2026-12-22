@@ -1,0 +1,165 @@
+package blockedtext
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// rows keeps the rows it is given, after fails failures; block holds each write until it is closed or the
+// write is given up.
+type rows struct {
+	mu    sync.Mutex
+	rows  []Row
+	tries int
+	fails int
+	block chan struct{}
+}
+
+func (r *rows) AddBlockedText(ctx context.Context, row Row) error {
+	if r.block != nil {
+		select {
+		case <-r.block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tries++
+	if r.fails > 0 {
+		r.fails--
+		return errors.New("the database is down")
+	}
+	r.rows = append(r.rows, row)
+	return nil
+}
+
+// logged is a log that is read once the writer is closed.
+func logged() (*slog.Logger, *bytes.Buffer) {
+	var out bytes.Buffer
+	return slog.New(slog.NewTextHandler(&out, nil)), &out
+}
+
+const secretText = "MARKER-7f3a"
+
+func TestWriter(t *testing.T) {
+	t.Parallel()
+	repo, s := &rows{}, sealer(t, "sk-1")
+	logger, out := logged()
+	w := NewWriter(repo, s, logger)
+	for i := range 10 {
+		c := call()
+		c.ID = fmt.Sprint(i)
+		w.Add(c, Texts{Refused: []string{secretText}})
+	}
+	if err := w.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.rows) != 10 || out.Len() != 0 {
+		t.Fatalf("%d rows; %s", len(repo.rows), out)
+	}
+	seen := map[string]bool{}
+	for i, row := range repo.rows {
+		if got, err := s.open(row); err != nil || got.Refused[0] != secretText || row.Call.ID != fmt.Sprint(i) || seen[row.ID] {
+			t.Errorf("row %d: %+v %v", i, got, err)
+		}
+		seen[row.ID] = true
+	}
+	w.Add(call(), Texts{Refused: []string{secretText}})
+	if len(repo.rows) != 10 || !strings.Contains(out.String(), "stopping") || strings.Contains(out.String(), secretText) {
+		t.Errorf("added once closed: %s", out)
+	}
+}
+
+// A write that fails is tried again; a text that cannot be stored is lost, which the log says without it.
+func TestWriterFails(t *testing.T) {
+	t.Parallel()
+	for fails, stored := range map[int]int{1: 1, writeTries: 0} {
+		synctest.Test(t, func(t *testing.T) {
+			repo := &rows{fails: fails}
+			logger, out := logged()
+			w := NewWriter(repo, sealer(t, "sk-1"), logger)
+			w.Add(call(), Texts{Refused: []string{secretText}})
+			if err := w.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(repo.rows) != stored {
+				t.Errorf("%d failures: %d rows", fails, len(repo.rows))
+			}
+			if lost := strings.Contains(out.String(), "call_id=call-1"); lost != (stored == 0) || strings.Contains(out.String(), secretText) {
+				t.Errorf("%d failures: logged %q", fails, out)
+			}
+		})
+	}
+}
+
+// Add waits for nothing while the database does not answer, what waits is bounded, and so is the end.
+func TestWriterStuck(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		repo := &rows{block: make(chan struct{})}
+		logger, out := logged()
+		w := NewWriter(repo, sealer(t, "sk-1"), logger)
+		start := time.Now()
+		big := strings.Repeat("a", MaxBytes)
+		const added = maxPendingBytes/MaxBytes + 10
+		for range added {
+			w.Add(call(), Texts{Refused: []string{big}})
+		}
+		if time.Since(start) != 0 {
+			t.Errorf("Add waited %v", time.Since(start))
+		}
+		w.mu.Lock()
+		pendingBytes := w.bytes
+		w.mu.Unlock()
+		if pendingBytes > maxPendingBytes {
+			t.Errorf("%d bytes wait", pendingBytes)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := w.Close(ctx); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
+			t.Errorf("closed with %v after %v", err, time.Since(start))
+		}
+		if n := strings.Count(out.String(), "is not stored"); n != added {
+			t.Errorf("%d of %d said to be lost", n, added)
+		}
+	})
+}
+
+func TestWriterBoundsTheirNumber(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		repo := &rows{block: make(chan struct{})}
+		logger, out := logged()
+		w := NewWriter(repo, sealer(t, "sk-1"), logger)
+		w.Add(call(), Texts{})
+		synctest.Wait()
+		for range maxPending + 5 {
+			w.Add(call(), Texts{})
+		}
+		if n := strings.Count(out.String(), "too many"); n != 5 {
+			t.Errorf("%d dropped", n)
+		}
+		close(repo.block)
+		if err := w.Close(t.Context()); err != nil || len(repo.rows) != maxPending+1 {
+			t.Errorf("%d rows, %v", len(repo.rows), err)
+		}
+	})
+}
+
+func TestNoWriter(t *testing.T) {
+	t.Parallel()
+	var w *Writer
+	w.Add(call(), Texts{})
+	if err := w.Close(t.Context()); err != nil {
+		t.Error(err)
+	}
+}

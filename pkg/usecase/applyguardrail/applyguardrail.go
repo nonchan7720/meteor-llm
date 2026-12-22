@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -53,6 +54,7 @@ type Applier struct {
 	prices     *cost.Map
 	spend      *spend.Tracker
 	scopes     spend.Headers
+	blocked    blockedtext.Store
 }
 
 // Option configures an Applier.
@@ -63,6 +65,9 @@ type Option func(*Applier)
 func WithSpend(tracker *spend.Tracker, headers spend.Headers) Option {
 	return func(s *Applier) { s.spend, s.scopes = tracker, headers }
 }
+
+// WithBlockedTexts stores the texts the guardrails refuse, which are in no log, with w.
+func WithBlockedTexts(w blockedtext.Store) Option { return func(s *Applier) { s.blocked = w } }
 
 // New returns an Applier of the guardrails; each call is logged to callbacks, with what its
 // guardrail cost at prices (nil: calls are not priced).
@@ -110,6 +115,9 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		if len(req.Block.Texts) == 0 && in.Text != "" {
 			// refused for its images
 			req.Block.Texts = []string{in.Text}
+		}
+		if s.blocked != nil {
+			s.blocked.Add(blockedtext.Of(req, start))
 		}
 	}
 	end := time.Now()

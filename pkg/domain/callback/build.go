@@ -114,9 +114,9 @@ var contentKeys = map[string]bool{
 	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
 }
 
-// masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
+// MasterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
-const masterKeyHash = "litellm_proxy_master_key"
+const MasterKeyHash = "litellm_proxy_master_key"
 
 // NewPayload builds the StandardLoggingPayload of a call (LiteLLM's get_standard_logging_object_payload).
 func NewPayload(in PayloadInput) *StandardLoggingPayload {
@@ -142,7 +142,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	keyHash := req.Auth.APIKeyHash
 	if req.Auth.UserRole == hook.RoleProxyAdmin {
-		keyHash = masterKeyHash
+		keyHash = MasterKeyHash
 	}
 	// the metadata the client sent with the request (Anthropic's user_id, the Responses API's
 	// key-value pairs)
@@ -175,7 +175,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           shortened(messages(req)),
+		Messages:           LoggedMessages(req),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -450,6 +450,9 @@ func tags(m map[string]any) []string {
 	}
 	return out
 }
+
+// LoggedMessages is the conversation of the request as it is logged, without long base64.
+func LoggedMessages(req *hook.Request) any { return shortened(messages(req)) }
 
 // messages is the conversation of the request as LiteLLM logs it: Anthropic's messages after the
 // system prompt, or the Responses API's input (a string input is one user message).

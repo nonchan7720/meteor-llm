@@ -75,6 +75,64 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 - ブロックより前に失敗した試行（リトライ・フォールバックの前）と、オートルーターの分類の呼び出しのログも同じ扱いです。`during_call` か `post_call` のガードレールが付く呼び出しでは、これらのログを呼び出しが終わるまで待ってから送ります。
 - 伏せ字にした（マスクした）だけの呼び出しは対象外で、伏せ字にした後の文章を載せます。`logging_only` のガードレールは呼び出しを止めないので、その検出もブロックには数えません。
 
+### ブロックした文章の保存
+
+DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログに載せなかった文章を暗号化して DB のテーブル `blocked_texts` に保存します。保存するだけで、読み出す API もコマンドもありません。DB がなければ、ログに載せないだけで、どこにも残りません。LiteLLM にはない機能です。
+
+ブロックした呼び出し 1 件が 1 行です。`sealed_text` 以外の列は平文で、呼び出しの文章は入りません。
+
+| 列 | 内容 |
+|---|---|
+| `id` | 行の ID（UUID） |
+| `call_id` | 呼び出しの ID（`x-litellm-call-id`。ログの `litellm_call_id` と同じ） |
+| `created_at` | ブロックした時刻（UTC、マイクロ秒まで） |
+| `key_hash`・`key_alias`・`user_id`・`team_id` | 仮想キーのハッシュ・別名と、その持ち主。master key のハッシュは保存せず、`litellm_proxy_master_key` と書きます |
+| `guardrail_name`・`guardrail_mode` | 止めたガードレールと、そのとき（`pre_call` / `during_call` / `post_call`） |
+| `direction` | 入力を止めたら `input`、応答を止めたら `output` |
+| `call_type`・`model` | 呼び出しの種類と、クライアントが指定したモデル |
+| `sealed_text` | 暗号化した文章 |
+
+暗号化した中身は JSON です。`texts` はガードレールが止めた文章、`request` はリクエストの会話です（長い base64 は大きさに置き換えます）。前のガードレールが伏せ字にした部分は、伏せ字のまま入ります。1 件で保存する文章は 1 MiB までで、超えた分は切り捨てて `"truncated": true` を付けます。
+
+書き込みはバックグラウンドで行い、応答を待たせません。失敗すると 3 回まで試し、それでも書けなければ文章を含まないエラーをログに出して捨てます。書き込みを待てるのは 1000 件・64 MiB までで、超えた分も同じように捨てます。書けなくても、ブロックした呼び出しを通すことはありません。停止時は、待っている分を書いてから終わります。
+
+#### 鍵
+
+鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空なら、master key（複数あるときは先頭のもの）から作ります。
+
+**鍵を変えると、それまでの行は新しい鍵では読めません。** 古い行を読む必要があるなら、古い `LITELLM_SALT_KEY`（または master key）を保管してください。`sealed_text` の 2 番目の部分（鍵 ID）で、どの鍵の行かを見分けられます。master key を入れ替える運用なら、`LITELLM_SALT_KEY` を設定しておくと影響を受けません。
+
+#### 暗号の形式
+
+`sealed_text` は `v1.<鍵 ID>.<本体>` です。
+
+- 方式は AES-256-GCM です。本体は nonce（12 バイトの乱数）、暗号文、認証タグ（16 バイト）をこの順につなぎ、パディングなしの base64url にしたものです。
+- 鍵は HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。鍵 ID は info を `meteor-llm/blocked-texts/v1/key-id` にした 8 バイトの hex です。
+- 追加認証データ（AAD）は、`v1`、鍵 ID、`id`、`call_id`、`created_at`（1970 年からのマイクロ秒）、`key_hash`、`key_alias`、`user_id`、`team_id`、`guardrail_name`、`guardrail_mode`、`direction`、`call_type`、`model` を、それぞれ `<UTF-8 のバイト数>:<値>,` の形でつないだものです。そのため、列を 1 つでも書き換えたり、別の行の `sealed_text` と入れ替えたりすると復号に失敗します。
+
+DB と鍵があれば、次の Python で復号できます（`cryptography` が必要です）。
+
+```python
+import base64
+from datetime import datetime, timedelta, timezone
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+
+def decrypt(secret: str, row: dict) -> str:
+    """row は blocked_texts の 1 行（列名: 値）。created_at はタイムゾーン付きの datetime。"""
+    version, key_id, body = row["sealed_text"].split(".")
+    key = HKDF(SHA256(), 32, None, b"meteor-llm/blocked-texts/v1/aes-256-gcm").derive(secret.encode())
+    at = (row["created_at"] - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
+    columns = ["key_hash", "key_alias", "user_id", "team_id", "guardrail_name", "guardrail_mode", "direction", "call_type", "model"]
+    values = [version, key_id, row["id"], row["call_id"], str(at)] + [row[c] for c in columns]
+    aad = "".join(f"{len(v.encode())}:{v}," for v in values).encode()
+    data = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    return AESGCM(key).decrypt(data[:12], data[12:], aad).decode()
+```
+
 ## Bedrock Guardrails
 
 Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。

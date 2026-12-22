@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -36,7 +37,9 @@ type app struct {
 	queue spend.Queue
 	// stopConsuming ends the writing of the queue's spends, if this process writes them
 	stopConsuming func(context.Context) error
-	mux           *http.ServeMux
+	// blocked stores the texts guardrails refuse, nil without a database
+	blocked *blockedtext.Writer
+	mux     *http.ServeMux
 }
 
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
@@ -87,14 +90,26 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		logger.Info("spends go through a queue", "type", q.Type, "consumed here", q.Consumes())
 	}
 	a.spend = spend.NewTracker(spends, trackerOpts...)
+	if a.keys != nil {
+		secret, warning := cfg.BlockedTextsKey()
+		if warning != "" {
+			logger.Warn(warning)
+		}
+		sealer, err := blockedtext.NewSealer(secret)
+		if err != nil {
+			return nil, errors.Join(err, a.close(ctx))
+		}
+		a.blocked = blockedtext.NewWriter(a.keys, sealer, logger)
+	}
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
-	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks, p.Map, applyguardrail.WithSpend(a.spend, cfg.SpendHeaders()))).Register(a.mux)
+	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks, p.Map, applyguardrail.WithSpend(a.spend, cfg.SpendHeaders()),
+		applyguardrail.WithBlockedTexts(a.blocked))).Register(a.mux)
 	handler.Health(a.mux)
 	return a, nil
 }
 
-// close flushes and closes the callbacks, writes the spends not written yet, and closes the key
-// store.
+// close flushes and closes the callbacks, writes the spends and the blocked texts not written yet, and
+// closes the key store.
 func (a *app) close(ctx context.Context) error {
 	err := a.callbacks.Close(ctx)
 	// the last spends are published (or written) before the queue's consumption stops: what it has
@@ -106,6 +121,7 @@ func (a *app) close(ctx context.Context) error {
 	if a.queue != nil {
 		err = errors.Join(err, a.queue.Close())
 	}
+	err = errors.Join(err, a.blocked.Close(ctx))
 	if a.keys != nil {
 		err = errors.Join(err, a.keys.Close())
 	}
