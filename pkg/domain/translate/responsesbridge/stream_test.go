@@ -1304,3 +1304,31 @@ func TestResponsesBridgeStreamJSONAnswerBesideAClientTool(t *testing.T) {
 		t.Errorf("finish_reason = %q", last.finishReason)
 	}
 }
+
+// Converse puts a guardrail's trace on the chunk itself, not on its delta: response.completed carries it
+// (the delta's fields win), while the message of the stored chat response keeps the deltas' alone.
+func TestChatStreamKeepsChunkProviderFields(t *testing.T) {
+	stream := NewChatStream(testDecode(t, `{"input":"hi","stream":true}`), testModel)
+	var events []testStreamEvent
+	emit := testCollector(t, &events)
+	for _, chunk := range []string{
+		`{"choices":[{"delta":{"content":"Hi","provider_specific_fields":{"a":"delta"}}}],"provider_specific_fields":{"a":"chunk"}}`,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}],"provider_specific_fields":{}}`,
+		`{"choices":[{"delta":{}}],"provider_specific_fields":{"trace":{"guardrail":"ok"}}}`,
+	} {
+		stream.Chunk(testDecode(t, chunk), emit)
+	}
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	last := events[len(events)-1]
+	if last.name != "response.completed" {
+		t.Fatalf("last event = %s", last.name)
+	}
+	response, _ := jsonvalue.Object(last.data["response"])
+	testEqualJSON(t, response["provider_specific_fields"], `{"a":"delta","trace":{"guardrail":"ok"}}`)
+	choices, _ := jsonvalue.Array(stream.s.completion["choices"])
+	choice, _ := jsonvalue.Object(choices[0])
+	message, _ := jsonvalue.Object(choice["message"])
+	testEqualJSON(t, message["provider_specific_fields"], `{"a":"delta"}`)
+}

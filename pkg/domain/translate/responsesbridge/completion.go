@@ -70,7 +70,7 @@ func (r *chatResult) storedFields() map[string]any {
 			fields["citations"] = r.citations
 		}
 	}
-	for k, v := range r.providerFields {
+	for k, v := range r.messageFields {
 		if k != "citation" {
 			fields[k] = v
 		}

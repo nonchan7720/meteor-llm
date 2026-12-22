@@ -812,7 +812,7 @@ type combinedToolCall struct {
 func (s *responsesStream) chatResult() *chatResult {
 	var content, reasoning, refusal strings.Builder
 	hasReasoning := false
-	fields := map[string]any{}
+	fields, shown := map[string]any{}, map[string]any{}
 	var citations []any
 	finish := ""
 	calls := map[int]*combinedToolCall{}
@@ -833,6 +833,8 @@ func (s *responsesStream) chatResult() *chatResult {
 		}
 		refusal.WriteString(c.refusal)
 		maps.Copy(fields, c.fields)
+		maps.Copy(shown, c.chunkFields)
+		maps.Copy(shown, c.fields)
 		if citation := c.fields["citation"]; citation != nil {
 			citations = append(citations, citation)
 		}
@@ -901,10 +903,10 @@ func (s *responsesStream) chatResult() *chatResult {
 	result.serverToolCalls = objectList(fields["server_tool_calls"])
 	result.webSearchCalls = objectList(fields["web_search_calls"])
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
-	if len(fields) > 0 {
-		result.providerFields = fields
-		result.citations = citations
+	if len(shown) > 0 {
+		result.providerFields = shown
 	}
+	result.messageFields, result.citations = fields, citations
 	return result
 }
 

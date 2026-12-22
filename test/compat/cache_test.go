@@ -78,6 +78,7 @@ func TestResponseCache(t *testing.T) {
 	translatedTools := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache two tools","stream":true,"cache":{"use-cache":true}}`
 	translatedThinking := `{"model":"claude-sonnet","input":"cache thinking","stream":true,"cache":{"use-cache":true}}`
 	translatedCited := `{"model":"claude-sonnet","input":"cache cited","stream":true,"cache":{"use-cache":true}}`
+	converseTraced := `{"model":"claude-bedrock","input":"cache converse trace","stream":true,"cache":{"use-cache":true}}`
 	converseBody := `{"model":"claude-bedrock","input":"cache converse stream","stream":true,"cache":{"use-cache":true}}`
 	converseTool := `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"input":"cache converse tool","stream":true,"cache":{"use-cache":true}}`
 	alice := keyOf(keyAlice, "alice")
@@ -136,6 +137,8 @@ func TestResponseCache(t *testing.T) {
 			alice,
 			cachedAs(keyAlice, "/v1/responses", converseBody, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}),
 			cachedAs(keyAlice, "/v1/responses", converseBody, 1),
+			cachedAs(keyAlice, "/v1/responses", converseTraced, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTraced}),
+			cachedAs(keyAlice, "/v1/responses", converseTraced, 1),
 			cachedAs(keyAlice, "/v1/responses", converseTool, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}),
 			cachedAs(keyAlice, "/v1/responses", converseTool, 1),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-bedrock","input":"cache converse","cache":{"use-cache":true}}`, 1, jsonReply(converseText)),
