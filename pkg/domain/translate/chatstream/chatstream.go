@@ -18,8 +18,10 @@ type Wrapper struct {
 	// (_restamp_streaming_chunk_model)
 	model string
 	// Called is the model LiteLLM calls the provider with (CustomStreamWrapper.model): what a stream
-	// that is not restamped names where LiteLLM makes the chunk itself, or the provider names none
+	// that is not restamped names where LiteLLM makes the chunk itself, or the provider named none yet
 	Called string
+	// named is the model the provider's chunks named last, nil for none, which those without one name too
+	named any
 	// usage is whether the client asked for the stream's usage (stream_options.include_usage)
 	usage bool
 	// roles are the choices whose role was given
@@ -65,10 +67,15 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
 	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
 	usage, hadUsage := jsonvalue.Object(chunk["usage"])
+	if m := chunk["model"]; m != nil {
+		w.named = m
+	}
 	switch {
 	case w.model != "":
 		chunk["model"] = w.model
-	case hadUsage, chunk["model"] == nil:
+	case !hadUsage && w.named != nil:
+		chunk["model"] = w.named
+	default:
 		// _record_and_strip_usage_chunk makes a chunk with a usage anew, without the provider's model
 		chunk["model"] = w.Called
 	}
