@@ -130,7 +130,8 @@ func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
 }
 
 // CountTokens forwards POST /v1/messages/count_tokens to the model's deployment. No guardrail runs
-// and nothing is logged: no model answers.
+// and nothing is logged: no model answers. The thread it names must be the caller's, though LiteLLM does not
+// check: its count would tell how long another key's conversation is.
 func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, CallID: ids.UUID()}}
 	// the call has an id as any other, but a body that is no JSON object (see fail)
@@ -139,6 +140,9 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 		if c.unreadable {
 			w.Header().Del("x-litellm-call-id")
 		}
+		return err
+	}
+	if err := c.checkThread(ctx); err != nil {
 		return err
 	}
 	if err := c.use(c.deployment); err != nil {
