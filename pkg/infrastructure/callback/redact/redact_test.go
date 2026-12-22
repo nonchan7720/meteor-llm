@@ -72,3 +72,28 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("%d: %s", len(got), got[1000:])
 	}
 }
+
+// A gRPC target may name its resolver, with an authority or without: a user info before its host is a
+// credential too, also where an error quotes the address alone.
+func TestResolverTargets(t *testing.T) {
+	t.Parallel()
+	for target, shown := range map[string]string{
+		"passthrough:///url-user:url-pass@h:4317":          "passthrough:///REDACTED@h:4317",
+		"passthrough:url-user:url-pass@h:4317":             "passthrough:REDACTED@h:4317",
+		"dns://10.0.0.1/url-user:url-pass@h:4317":          "dns://10.0.0.1/REDACTED@h:4317",
+		"dns:///url-user:url-pass@h:4317?token=url-token1": "dns:///REDACTED@h:4317?token=REDACTED",
+		"unix://url-user:url-pass@h/x":                     "unix://REDACTED@h/x",
+		"url-user:url-pass@h:4317":                         "REDACTED@h:4317",
+		"passthrough:///h:4317":                            "passthrough:///h:4317",
+		"http://h/a@b":                                     "http://h/a@b",
+	} {
+		e := redact.New(target)
+		if e.URL() != shown {
+			t.Errorf("%s is shown as %s, want %s", target, e.URL(), shown)
+		}
+		if got := e.Text("dial tcp: address url-user:url-pass@h:4317, user url-user, password url-pass"); strings.Contains(target, "url-pass") &&
+			(strings.Contains(got, "url-user") || strings.Contains(got, "url-pass")) {
+			t.Errorf("%s: %s", target, got)
+		}
+	}
+}

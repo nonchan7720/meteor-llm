@@ -123,8 +123,10 @@ func (e Endpoint) Answer(body io.Reader) string {
 }
 
 var (
-	// userinfo is the start of a URL up to its host; the scheme may be missing (a gRPC target).
-	userinfo = regexp.MustCompile(`^((?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//)?([^/?#]*)@`)
+	// userinfo is the start of a URL up to its host. A gRPC target may have no scheme, or its resolver's
+	// with an authority before the address (dns://10.0.0.1/user:password@host).
+	userinfo = regexp.MustCompile(`^((?i:passthrough|dns|unix|unix-abstract|vsock|xds|ipv4|ipv6):(?://(?:[^/?#@]*/)?)?/*|` +
+		`(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//)?([^/?#]*)@`)
 
 	quotedURL = regexp.MustCompile(`"[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^"\\]|\\.)*"`)
 	plainURL  = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://(?:[^\s"<>\\]|\\.)+`)
