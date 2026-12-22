@@ -18,7 +18,7 @@ import (
 // matched (see Redact), since it ends up in the logs of every callback.
 func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, inputType InputType, event EventHook) (Inputs, error) {
 	var out Inputs
-	err := record(ctx, g, req, event, func(ctx context.Context) (string, error) {
+	err := record(ctx, g, req, inputType, event, func(ctx context.Context) (string, error) {
 		var err error
 		out, err = g.ApplyGuardrail(ctx, inputs, req, inputType)
 		if slices.Equal(out.Texts, inputs.Texts) {
@@ -32,7 +32,7 @@ func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, i
 // ScanImages runs s.ScanImages and records the run on req as Apply does. An image the guardrail
 // could not check is recorded as not run.
 func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.Request, inputType InputType, event EventHook) error {
-	return record(ctx, s, req, event, func(ctx context.Context) (string, error) {
+	return record(ctx, s, req, inputType, event, func(ctx context.Context) (string, error) {
 		return "allow", s.ScanImages(ctx, images, req, inputType)
 	})
 }
@@ -40,7 +40,7 @@ func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.
 // record runs check, which returns its verdict when it passes, and records the run on req: an entry
 // for each of the findings the guardrail recorded (see Record), else one for the run. Its error says
 // which guardrail raised it, as LiteLLM's enrich_http_exception_with_guardrail_context has it say.
-func record(ctx context.Context, g Guardrail, req *hook.Request, event EventHook, check func(context.Context) (string, error)) error {
+func record(ctx context.Context, g Guardrail, req *hook.Request, inputType InputType, event EventHook, check func(context.Context) (string, error)) error {
 	start := time.Now()
 	native := &recorder{}
 	verdict, err := check(context.WithValue(ctx, recorderKey{}, native))
@@ -48,9 +48,15 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, event EventHook
 
 	base := g.Base()
 	status, summary := outcome(verdict, err)
-	findings := native.findings
-	if len(findings) == 0 {
+	findings, mode := native.findings, event
+	switch {
+	case len(findings) == 0:
 		findings = []Finding{{Response: summary, Start: start, end: end}}
+	case event == LoggingOnly && inputType == InputRequest:
+		// the provider's findings are logged as those of the event that checks the same
+		mode = PreCall
+	case event == LoggingOnly:
+		mode = PostCall
 	}
 	if req != nil {
 		for _, f := range findings {
@@ -60,7 +66,7 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, event EventHook
 			req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
 				GuardrailName:     base.Name,
 				GuardrailProvider: base.Provider,
-				GuardrailMode:     string(event),
+				GuardrailMode:     string(mode),
 				GuardrailResponse: forLog(f.Response),
 				GuardrailStatus:   cmp.Or(f.Status, status),
 				StartTime:         epochSeconds(f.Start),

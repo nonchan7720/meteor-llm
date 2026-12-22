@@ -613,6 +613,12 @@ func (c *call) preCall(ctx context.Context) error {
 }
 
 func (c *call) runPreCall(ctx context.Context) error {
+	defer func() {
+		// LiteLLM reports every guardrail the request names, once those of pre_call ran
+		for _, name := range guardrail.Named(c.req) {
+			c.req.AddAppliedGuardrail(name)
+		}
+	}()
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.PreCall) {
 		if err := apiformat.GuardRequest(ctx, g, c.req, guardrail.PreCall); err != nil {
 			return err
@@ -1394,6 +1400,10 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
 		c.s.callbacks.LogFailure(ctx, ev)
+		return
+	}
+	if scan := c.scanLogged(ev); scan != nil {
+		c.s.callbacks.LogSuccessAfter(ctx, ev, scan)
 		return
 	}
 	c.s.callbacks.LogSuccess(ctx, ev)

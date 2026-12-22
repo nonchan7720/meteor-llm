@@ -2,6 +2,7 @@ package apiformat_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -112,5 +113,73 @@ func TestGuardMisalignedTexts(t *testing.T) {
 	}
 	if req.Body["input"] != "hi" {
 		t.Errorf("body changed: %v", req.Body)
+	}
+}
+
+// During the call, a Messages request's messages are checked first, then its system prompt, then its
+// tool results; before the call in the order of the request.
+func TestGuardRequestOrder(t *testing.T) {
+	t.Parallel()
+	body := `{"system":"sys","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"res"},{"type":"text","text":"hi"}]}]}`
+	for event, want := range map[guardrail.EventHook]string{guardrail.PreCall: "sys|res|hi", guardrail.DuringCall: "hi|sys|res"} {
+		g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
+		req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, Body: jsonMap(t, body)}
+		if err := apiformat.GuardRequest(context.Background(), g, req, event); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(g.seen[0].Texts, "|"); got != want {
+			t.Errorf("%s: %s, want %s", event, got, want)
+		}
+		if got := strings.Join(apiformat.Texts(mustSlots(apiformat.RequestSlots(req.CallType, req.Body))), "|"); got != "SYS|RES|HI" {
+			t.Errorf("%s: written back %s", event, got)
+		}
+	}
+}
+
+// A Messages answer's web searches (queries, titles and addresses) are checked before its text and the
+// results of its MCP tools.
+func TestGuardWebSearch(t *testing.T) {
+	t.Parallel()
+	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
+	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages}
+	resp := jsonMap(t, `{"content":[{"type":"text","text":"a"},{"type":"mcp_tool_result","content":[{"type":"text","text":"m"}]},`+
+		`{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"q"}},`+
+		`{"type":"web_search_tool_result","content":[{"type":"web_search_result","title":"t","url":"u","encrypted_content":"e"}]},`+
+		`{"type":"tool_use","id":"toolu_1","name":"f","input":{"query":"arg"}}]}`)
+	if err := apiformat.GuardResponse(context.Background(), g, req, resp, guardrail.PostCall); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(g.seen[0].Texts, "|"); got != "q|t|u|a|m" {
+		t.Errorf("checked %s", got)
+	}
+	out, _ := json.Marshal(resp)
+	for _, want := range []string{`"query":"Q"`, `"title":"T","type":"web_search_result","url":"U"`, `"text":"A"`, `"text":"M"`, `"query":"arg"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %s in %s", want, out)
+		}
+	}
+}
+
+// An answer that only calls tools has nothing to check, but the run is recorded; an empty one has none.
+func TestGuardToolCalls(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		ct   hook.CallType
+		resp string
+		runs int
+	}{
+		{hook.CallTypeCompletion, `{"choices":[{"message":{"content":null,"tool_calls":[{"id":"c"}]}}]}`, 1},
+		{hook.CallTypeResponses, `{"output":[{"type":"function_call","name":"f"}]}`, 1},
+		{hook.CallTypeAnthropicMessages, `{"content":[{"type":"tool_use","id":"toolu_1","input":{}}]}`, 1},
+		{hook.CallTypeAnthropicMessages, `{"content":[]}`, 0},
+	} {
+		g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: upperAll}
+		req := &hook.Request{CallType: c.ct}
+		if err := apiformat.GuardResponse(context.Background(), g, req, jsonMap(t, c.resp), guardrail.PostCall); err != nil {
+			t.Fatal(err)
+		}
+		if len(req.GuardrailInformation) != c.runs || len(req.AppliedGuardrails) != 1 {
+			t.Errorf("%s: %d runs, applied %v", c.resp, len(req.GuardrailInformation), req.AppliedGuardrails)
+		}
 	}
 }
