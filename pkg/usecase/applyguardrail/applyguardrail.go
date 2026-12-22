@@ -122,6 +122,7 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		Request: req, Response: logged, Err: err, StartTime: start, EndTime: end, RequesterIP: in.RequesterIP,
 	})
 	ev.Payload.HiddenParams.LiteLLMOverheadTimeMs = nil
+	ev.Payload.CacheHit = new(false)
 	if err == nil && ev.Payload.Metadata.UsageObject == nil {
 		ev.Payload.Metadata.UsageObject = map[string]any{}
 	}
