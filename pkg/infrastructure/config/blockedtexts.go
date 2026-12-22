@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
@@ -34,6 +35,22 @@ func (c *Config) SealingKey() (secret, warning string) {
 // UnsealingKeys are the secrets that SealingKey is or was, as far as the config and the environment say.
 func (c *Config) UnsealingKeys() []string {
 	return append([]string{os.Getenv(saltKeyVariable)}, c.MasterKeys()...)
+}
+
+// KnowsModel reports whether name is a model of the config, a group's name or a deployment's, or of the cost map,
+// with or without its provider: a name that nobody but them chose.
+func (c *Config) KnowsModel(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, m := range c.ModelList {
+		_, model, _ := strings.Cut(m.LiteLLMParams.Model, "/")
+		if name == m.ModelName || name == m.LiteLLMParams.Model || name == model {
+			return true
+		}
+	}
+	_, model, _ := strings.Cut(name, "/")
+	return c.CostMap().Row(name) != nil || c.CostMap().Row(model) != nil
 }
 
 // How long the blocked texts are kept, and how often the older ones are deleted, when the config does not say.

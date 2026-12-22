@@ -76,3 +76,19 @@ func TestBlockedTextsRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestKnowsModel(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte("model_list:\n  - {model_name: mine, litellm_params: {model: openai/own-model}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		"mine": true, "openai/own-model": true, "own-model": true, "gpt-4o-2024-08-06": true, "openai/gpt-4o": true,
+		"": false, "/": false, "openai/": false, "mine2": false, "sk-1234567890abcdef": false, "openai/sk-1234567890abcdef": false, "c2VjcmV0IHBsYW4=": false,
+	} {
+		if cfg.KnowsModel(name) != want {
+			t.Errorf("%q: %v", name, !want)
+		}
+	}
+}

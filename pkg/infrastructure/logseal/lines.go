@@ -9,6 +9,7 @@ import (
 	"io"
 	"regexp"
 	"unicode"
+	"unicode/utf16"
 )
 
 // sealedValue is an encrypted value with the backslashes and the quote that open the JSON string it is, if any.
@@ -58,23 +59,31 @@ func quoted(open []byte, text string) []byte {
 	return append(bytes.Clone(open), s...)
 }
 
-// escaped is s as a JSON string, readable: without the escapes HTML would need, and with every control
-// character escaped (JSON lets those from U+007F to U+009F stand, which some terminals obey).
+// unseen reports whether r changes how a line is shown, or ends it, rather than being shown: a control character
+// (JSON lets those from U+007F to U+009F stand, which some terminals obey), one of format, as those that turn the
+// direction of the text, or a separator of lines.
+func unseen(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// escaped is s as a JSON string, readable: without the escapes HTML would need, and with what is unseen escaped.
 func escaped(s string) []byte {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(s) // a string is always JSON
 	out := bytes.TrimSuffix(b.Bytes(), []byte("\n"))
-	if !bytes.ContainsFunc(out, unicode.IsControl) {
+	if !bytes.ContainsFunc(out, unseen) {
 		return out
 	}
 	b = bytes.Buffer{}
 	for _, r := range string(out) {
-		if unicode.IsControl(r) {
-			fmt.Fprintf(&b, `\u%04x`, r)
-		} else {
+		if !unseen(r) {
 			b.WriteRune(r)
+			continue
+		}
+		for _, unit := range utf16.Encode([]rune{r}) {
+			fmt.Fprintf(&b, `\u%04x`, unit)
 		}
 	}
 	return b.Bytes()

@@ -62,11 +62,11 @@ type OpenTelemetry struct {
 	logger         *slog.Logger
 }
 
-// New returns what builds the callback with the exporter the environment selects. seal encrypts a value: the
-// console's spans go to standard output, where no text of a call is printed as it is (see sealedExporter).
-func New(seal func(string) string) func(callback.Settings, *slog.Logger) (*OpenTelemetry, error) {
+// New returns what builds the callback with the exporter the environment selects; console is how spans are printed
+// when that is standard output.
+func New(console Console) func(callback.Settings, *slog.Logger) (*OpenTelemetry, error) {
 	return func(s callback.Settings, logger *slog.Logger) (*OpenTelemetry, error) {
-		exp, err := exporterFromEnv(context.Background(), seal)
+		exp, err := exporterFromEnv(context.Background(), console)
 		if err != nil {
 			return nil, fmt.Errorf("otel: %w", err)
 		}
@@ -126,7 +126,7 @@ func exporterName(exporter, endpoint string) string {
 	return exporter
 }
 
-func exporterFromEnv(ctx context.Context, seal func(string) string) (sdktrace.SpanExporter, error) {
+func exporterFromEnv(ctx context.Context, console Console) (sdktrace.SpanExporter, error) {
 	endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), os.Getenv("OTEL_ENDPOINT"))
 	exporter := exporterName(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER")), endpoint)
 	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
@@ -144,7 +144,7 @@ func exporterFromEnv(ctx context.Context, seal func(string) string) (sdktrace.Sp
 		}
 		return otlptracegrpc.New(ctx, opts...)
 	default:
-		return consoleExporter(os.Stdout, seal)
+		return console.exporter(os.Stdout)
 	}
 }
 

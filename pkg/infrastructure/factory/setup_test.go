@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 type recorder struct {
@@ -55,7 +55,7 @@ callback_settings:
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := factory.CallbackTypes(logseal.New("k"))
+	reg := factory.CallbackTypes(otel.Console{})
 	var built []*recorder
 	reg.Register(func(s callback.Settings, _ *slog.Logger) (any, error) {
 		r := &recorder{settings: s}
@@ -89,7 +89,7 @@ callback_settings:
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := factory.CallbackTypes(logseal.New("k"))
+	reg := factory.CallbackTypes(otel.Console{})
 	got := map[string][]callback.Settings{}
 	rec := func(name string) callback.Factory {
 		return func(s callback.Settings, _ *slog.Logger) (any, error) {
@@ -140,7 +140,7 @@ callback_settings:
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := factory.Callbacks(cfg, factory.CallbackTypes(logseal.New("k")), slog.Default())
+	m, err := factory.Callbacks(cfg, factory.CallbackTypes(otel.Console{}), slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}

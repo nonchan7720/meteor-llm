@@ -71,7 +71,7 @@ func filled(s string) *callback.LogEvent {
 func printed(t *testing.T, ev *callback.LogEvent) (string, []map[string]any) {
 	t.Helper()
 	var out bytes.Buffer
-	exp, err := consoleExporter(&out, logseal.New("k").Seal)
+	exp, err := Console{Seal: logseal.New("k").Seal, KnownModel: func(name string) bool { return name == "gpt-4o" }}.exporter(&out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +112,7 @@ func TestConsoleIsEncrypted(t *testing.T) {
 	const text = "MARKER the secret plan"
 	ev := filled(text)
 	ev.Payload.GuardrailInfo[0].GuardrailName, ev.Payload.GuardrailInfo[0].GuardrailMode = "my guard", "pre_call"
+	ev.Payload.HiddenParams.ModelID = "my deployment"
 	out, spans := printed(t, ev)
 	if strings.Contains(out, "MARKER") {
 		t.Errorf("printed: %s", out)
@@ -144,38 +145,58 @@ func TestConsoleIsEncrypted(t *testing.T) {
 	}
 }
 
-// A single word is printed only where a name of the config, of the code or of the provider stands.
+// A single word, which a key or a text in base64 is too, is printed only where a name of the config, of the
+// code or of a virtual key's admin stands: not where the client or the provider chose it.
 func TestConsolePlainAttributes(t *testing.T) {
 	t.Parallel()
 	const word = "MARKER"
-	plainIn := func(ev *callback.LogEvent) []string {
-		_, spans := printed(t, ev)
-		found := []string{}
-		for _, span := range spans {
-			for key, v := range printedAttributes(span) {
-				if s, ok := v.(string); ok && strings.Contains(s, word) {
-					found = append(found, key)
-				}
-			}
-			delete(span, "Attributes")
-			if rest, _ := json.Marshal(span); strings.Contains(string(rest), word) {
-				t.Errorf("printed beside the attributes: %s", rest)
+	_, spans := printed(t, filled(word))
+	found := []string{}
+	for _, span := range spans {
+		for key, v := range printedAttributes(span) {
+			if s, ok := v.(string); ok && strings.Contains(s, word) {
+				found = append(found, key)
 			}
 		}
-		slices.Sort(found)
-		return found
+		delete(span, "Attributes")
+		if rest, _ := json.Marshal(span); strings.Contains(string(rest), word) {
+			t.Errorf("printed beside the attributes: %s", rest)
+		}
 	}
-	want := []string{"error.llm_provider", "error.type", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.response.finish_reasons",
-		"gen_ai.response.model", "gen_ai.system", "guardrail_mode", "guardrail_name", "guardrail_status", "hidden_params", "llm.request.type",
+	slices.Sort(found)
+	want := []string{"error.llm_provider", "gen_ai.operation.name", "gen_ai.system", "guardrail_mode", "guardrail_name",
+		"guardrail_status", "hidden_params", "llm.request.type",
 		"metadata.user_api_key_alias", "metadata.user_api_key_hash", "metadata.user_api_key_team_id", "metadata.user_api_key_user_id"}
-	if got := plainIn(filled(word)); !slices.Equal(got, want) {
-		t.Errorf("in plain %q\nwant     %q", got, want)
+	if !slices.Equal(found, want) {
+		t.Errorf("in plain %q\nwant     %q", found, want)
 	}
-	// the model a client asked for, when it is none of the config, is its word
-	ev := filled(word)
-	ev.Payload.HiddenParams.ModelID = ""
-	if got := plainIn(ev); slices.Contains(got, "gen_ai.request.model") || slices.Contains(got, "gen_ai.response.model") {
-		t.Errorf("in plain without a deployment %q", got)
+}
+
+// What the provider chooses of an answer is printed only as what it is to be.
+func TestConsoleOfTheProvider(t *testing.T) {
+	t.Parallel()
+	const sealed = "enc:v1:"
+	for _, c := range []struct {
+		key, field, value string
+		plain             bool
+	}{
+		{"gen_ai.response.id", "id", "resp_67ccd2bed1ec8190b14f964abc0542670bb6a6b452d3795b", true},
+		{"gen_ai.response.id", "id", "msg_01XFDUDYJgAACzvnptvVoYEL", true},
+		{"gen_ai.response.id", "id", "chatcmpl-0af76519-16cd-43dd-8448-eb211c80319c", true},
+		{"gen_ai.response.id", "id", "resp_VGhlIHNlY3JldCBwbGFu", false},
+		{"gen_ai.response.id", "id", "msg_the-secret-plan", false},
+		{"gen_ai.response.model", "model", "gpt-4o", true},
+		{"gen_ai.response.model", "model", "sk-1234567890abcdef", false},
+		{"gen_ai.response.finish_reasons", "status", "completed", true},
+		{"gen_ai.response.finish_reasons", "status", "VGhlIHNlY3JldCBwbGFu", false},
+	} {
+		ev := filled("MARKER")
+		ev.Payload.Response = map[string]any{c.field: c.value}
+		_, spans := printed(t, ev)
+		got := str(printedAttributes(spans[1])[c.key])
+		if c.plain != strings.Contains(got, c.value) || !c.plain && !strings.HasPrefix(got, sealed) {
+			t.Errorf("%s %q is printed as %q", c.key, c.value, got)
+		}
 	}
 }
 
@@ -183,13 +204,13 @@ func TestConsoleKeepsCounts(t *testing.T) {
 	t.Parallel()
 	ev := filled("MARKER")
 	p := ev.Payload
-	p.LiteLLMCallID, p.ErrorInformation.ErrorCode = "0af76519-16cd-43dd-8448-eb211c80319c", "429"
-	p.Response = map[string]any{"id": "resp_0a", "model": "gpt-4o"}
-	p.Metadata.UsageObject = map[string]any{"prompt_tokens": 3, "service_tier": "MARKER", "details": map[string]any{"cached": 1, "x": nil}}
-	p.GuardrailInfo[0].MaskedEntityCount = map[string]int{"NAME": 2}
-	_, spans := printed(t, ev)
+	p.LiteLLMCallID, p.ErrorInformation.ErrorCode, p.Model = "0af76519-16cd-43dd-8448-eb211c80319c", "429", "gpt-4o"
+	p.ErrorInformation.ErrorClass = "RateLimitError"
+	p.Metadata.UsageObject = map[string]any{"prompt_tokens": 3, "total_tokens": "MARKER", "service_tier": "MARKER", "MARKER": 1,
+		"prompt_tokens_details": map[string]any{"cached_tokens": 1, "text_tokens": nil, "MARKER": map[string]any{"x": 2}}}
+	out, spans := printed(t, ev)
 	a := printedAttributes(spans[1])
-	for key, want := range map[string]any{"litellm.call_id": "0af76519-16cd-43dd-8448-eb211c80319c", "gen_ai.response.id": "resp_0a", "error.code": "429",
+	for key, want := range map[string]any{"litellm.call_id": "0af76519-16cd-43dd-8448-eb211c80319c", "error.code": "429", "error.type": "RateLimitError", "gen_ai.request.model": "gpt-4o",
 		"http.response.status_code": 429.0, "server.address": "api.example.com", "gen_ai.usage.total_tokens": 7.0, "gen_ai.request.temperature": 0.5} {
 		if a[key] != want {
 			t.Errorf("%s: %v, want %v", key, a[key], want)
@@ -198,13 +219,21 @@ func TestConsoleKeepsCounts(t *testing.T) {
 	var usage, hidden map[string]any
 	_ = json.Unmarshal([]byte(str(a["metadata.usage_object"])), &usage)
 	_ = json.Unmarshal([]byte(str(a["hidden_params"])), &hidden)
-	if usage["prompt_tokens"] != 3.0 || !reflect.DeepEqual(usage["details"], map[string]any{"cached": 1.0, "x": nil}) || !strings.HasPrefix(str(usage["service_tier"]), "enc:v1:") {
+	details, _ := usage["prompt_tokens_details"].(map[string]any)
+	if len(usage) != 3 || usage["prompt_tokens"] != 3.0 || len(details) != 3 || details["cached_tokens"] != 1.0 ||
+		!strings.HasPrefix(str(usage["other"]), "enc:v1:") || !strings.HasPrefix(str(details["other"]), "enc:v1:") {
 		t.Errorf("usage %v", usage)
 	}
-	if hidden["response_cost"] != 7.0 || hidden["model_id"] != "MARKER" || !strings.HasPrefix(str(hidden["cache_key"]), "enc:v1:") {
+	if hidden["response_cost"] != 7.0 || hidden["model_id"] != "MARKER" || !strings.HasPrefix(str(hidden["cache_key"]), "enc:v1:") ||
+		!strings.HasPrefix(str(hidden["litellm_model_name"]), "enc:v1:") {
 		t.Errorf("hidden params %v", hidden)
 	}
-	if got := printedAttributes(spans[0])["masked_entity_count"]; got != `{"NAME":2}` {
-		t.Errorf("masked entities %v", got)
+	o, err := logseal.NewOpener("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened bytes.Buffer
+	if _, err := o.Lines(&opened, strings.NewReader(out)); err != nil || !strings.Contains(opened.String(), "service_tier") {
+		t.Errorf("the rest of the usage is lost: %v %s", err, opened.String())
 	}
 }

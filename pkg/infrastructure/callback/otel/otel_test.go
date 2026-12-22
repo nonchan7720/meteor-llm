@@ -179,7 +179,7 @@ func TestNewFromEnv(t *testing.T) {
 		t.Setenv("OTEL_EXPORTER", e)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 		t.Setenv("OTEL_ENDPOINT", "http://localhost:4318")
-		l, err := otel.New(logseal.New("k").Seal)(nil, slog.Default())
+		l, err := otel.New(otel.Console{Seal: logseal.New("k").Seal})(nil, slog.Default())
 		if err != nil {
 			t.Fatalf("%s: %v", e, err)
 		}

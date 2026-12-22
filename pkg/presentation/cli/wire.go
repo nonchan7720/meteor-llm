@@ -14,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
@@ -54,7 +55,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		return nil, err
 	}
 	secret, _ := cfg.SealingKey()
-	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(logseal.New(secret)), logger)
+	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(otel.Console{Seal: logseal.New(secret).Seal, KnownModel: cfg.KnowsModel}), logger)
 	if err != nil {
 		return nil, err
 	}

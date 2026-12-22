@@ -18,7 +18,6 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/s3"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/guardrail/bedrock"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 // GuardrailRegistry maps the `guardrail` value of a config entry (e.g. "bedrock") to its factory
@@ -29,14 +28,14 @@ type GuardrailRegistry = registry.Registry[guardrail.Factory]
 // CustomLoggerRegistry).
 type CallbackRegistry = registry.Registry[callback.Factory]
 
-// CallbackTypes returns the callbacks this build supports. What one prints to standard output is encrypted with
-// sealer.
-func CallbackTypes(sealer *logseal.Sealer) *CallbackRegistry {
+// CallbackTypes returns the callbacks this build supports. console is how the spans of
+// otel are printed to standard output.
+func CallbackTypes(console otel.Console) *CallbackRegistry {
 	r := registry.New[callback.Factory]("callback")
 	r.Register(factoryOf(genericapi.New), genericapi.Name)
 	r.Register(factoryOf(datadog.New), datadog.Name)
 	r.Register(factoryOf(s3.New), s3.Names...)
-	r.Register(factoryOf(otel.New(sealer.Seal)), otel.Name)
+	r.Register(factoryOf(otel.New(console)), otel.Name)
 	return r
 }
 
