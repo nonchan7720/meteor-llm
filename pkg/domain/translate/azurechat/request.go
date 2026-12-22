@@ -34,6 +34,9 @@ type Options struct {
 	BaseModel string
 	// DropParams leaves out what the deployment does not take, instead of refusing the call.
 	DropParams bool
+	// CacheBreakpoints is whether the deployment's model_info says that it reads
+	// prompt_cache_breakpoint (supports_openai_prompt_cache_breakpoint), nil when it does not say.
+	CacheBreakpoints *bool
 }
 
 // Call is what LiteLLM sends an Azure deployment for a Chat Completions call.
@@ -94,11 +97,11 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 	var body map[string]any
 	switch family {
 	case oSeries:
-		body = oSeriesBody(strings.ReplaceAll(deployment, "o_series/", ""), messages, optional)
+		body = oSeriesBody(strings.ReplaceAll(deployment, "o_series/", ""), messages, optional, opts)
 	case gpt5:
-		body = gptBody(strings.ReplaceAll(deployment, "gpt5_series/", ""), messages, optional)
+		body = gptBody(strings.ReplaceAll(deployment, "gpt5_series/", ""), messages, optional, opts)
 	default:
-		body = gptBody(deployment, messages, optional)
+		body = gptBody(deployment, messages, optional, opts)
 	}
 	maps.Copy(body, extra)
 	return Call{Body: body, JSONMode: jsonMode}, nil

@@ -79,6 +79,81 @@ for d in ALL:
         _case(f"params/{d}/reasoning_effort_summary", d, {"reasoning_effort": {"effort": "low", "summary": "auto"}})
     )
 
+# The marks of the prompt cache (prompt_cache_breakpoint, cache_control), kept as they are or, with drop_params, cut
+# down to what the model of the deployment (its name, its base_model or its model_info says which) takes.
+MARKS = [
+    {"role": "system", "content": "be brief", "prompt_cache_breakpoint": {"mode": "explicit"}, "cache_control": {"type": "ephemeral"}},
+    {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "plain"},
+            {"type": "text", "text": "a", "prompt_cache_breakpoint": {"mode": "explicit"}},
+            {"type": "text", "text": "b", "prompt_cache_breakpoint": {"mode": "explicit", "ttl": "12h"}},
+            {"type": "text", "text": "c", "prompt_cache_breakpoint": {"mode": "explicit", "ttl": "5h", "foo": 1}},
+            {"type": "text", "text": "d", "prompt_cache_breakpoint": {"mode": "implicit"}},
+            {"type": "text", "text": "e", "prompt_cache_breakpoint": "explicit"},
+            {"type": "text", "text": "f", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+        ],
+    },
+    {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "c1",
+                "type": "function",
+                "function": {"name": "get_weather", "arguments": "{}", "prompt_cache_breakpoint": {"mode": "explicit"}},
+                "prompt_cache_breakpoint": {"mode": "explicit"},
+            }
+        ],
+    },
+    {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": [
+            {"type": "text", "text": "sunny", "prompt_cache_breakpoint": {"mode": "explicit", "ttl": "30m"}},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}, "prompt_cache_breakpoint": {"mode": "x"}},
+        ],
+    },
+    {"role": "user", "content": "hi", "cache_control": {"type": "ephemeral"}},
+]
+MARKED_TOOL = dict(
+    WEATHER,
+    prompt_cache_breakpoint={"mode": "explicit"},
+    function=dict(WEATHER["function"], prompt_cache_breakpoint={"mode": "explicit"}),
+)
+for d, extra in (
+    ("gpt-4.1", {}),
+    ("gpt-5", {}),
+    ("gpt-5.6", {}),
+    ("gpt-6-astra", {}),
+    ("o3-mini", {}),
+    ("my-deployment", {}),
+    # names the cost map does not have
+    ("gpt-4.1-ours", {}),
+    ("gpt-4-32k-ours", {}),
+    ("gpt-5-5-ours", {}),
+    ("gpt-5-6-ours", {}),
+    ("gpt-5-60a", {}),
+    ("gpt-7-ours", {}),
+    ("GPT-4.1-ours", {}),
+    ("ft:gpt-4.1:org::id", {}),
+    ("ft:gpt-5.6:org::id", {}),
+    ("my-deployment", {"base_model": "azure/gpt-4.1"}),
+    ("my-deployment", {"base_model": "azure/gpt-5.6"}),
+    ("gpt-4.1", {"base_model": "azure/gpt-5.6"}),
+    ("gpt-4.1", {"base_model": "azure/ours"}),
+    ("gpt-4.1", {"model_info": {"supports_openai_prompt_cache_breakpoint": True}}),
+    ("gpt-5.6", {"model_info": {"supports_prompt_cache_breakpoint": False}}),
+    ("o3-mini", {"model_info": {"supports_openai_prompt_cache_breakpoint": True}}),
+    ("o3-mini", {"model_info": {"supports_openai_prompt_cache_breakpoint": False}}),
+):
+    label = "/".join([d, *(str(v) for v in extra.values())])
+    # LiteLLM sends a call with tools for these models to the Responses API
+    params = {} if d in ("gpt-5.6", "gpt-6-astra") else {"tools": [MARKED_TOOL]}
+    for suffix, drop in (("", {}), ("_drop", {"drop_params": True})):
+        PARAM_CASES.append(_case(f"cache_marks/{label}{suffix}", d, params, MARKS, **extra, **drop))
+
 # tool_choice and response_format by api-version
 for version in (
     "2023-07-01-preview",

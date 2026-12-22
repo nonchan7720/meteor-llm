@@ -119,6 +119,10 @@ def _kwargs(case):
         kwargs["api_version"] = case["api_version"]
     if case.get("drop_params"):
         kwargs["drop_params"] = True
+    if case.get("base_model"):
+        kwargs["base_model"] = case["base_model"]
+    if "model_info" in case:
+        kwargs["model_info"] = dict(MODEL_INFO, **case["model_info"])
     return kwargs
 
 

@@ -585,6 +585,31 @@ func TestTypeSafeDeployment(t *testing.T) {
 	}
 }
 
+// supports_openai_prompt_cache_breakpoint says whether a deployment reads prompt_cache_breakpoint, else
+// supports_prompt_cache_breakpoint does; one that is no boolean says nothing, as in LiteLLM.
+func TestCacheBreakpointsModelInfo(t *testing.T) {
+	for info, want := range map[string]*bool{
+		"{}": nil,
+		"{supports_prompt_cache_breakpoint: true}":                                                 new(true),
+		"{supports_openai_prompt_cache_breakpoint: false}":                                         new(false),
+		"{supports_openai_prompt_cache_breakpoint: false, supports_prompt_cache_breakpoint: true}": new(false),
+		"{supports_openai_prompt_cache_breakpoint: null, supports_prompt_cache_breakpoint: true}":  new(true),
+		"{supports_openai_prompt_cache_breakpoint: \"yes\"}":                                       nil,
+	} {
+		cfg, err := config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: azure/dep, api_key: k, api_base: \"http://h\"}, model_info: " + info + "}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ds, err := cfg.Deployments()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ds[0].ModelInfo.CacheBreakpoints; (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%s: %v", info, got)
+		}
+	}
+}
+
 // A LocalJev deployment names a model group of chat deployments, and takes LocalJev's settings.
 func TestLocalJevDeployment(t *testing.T) {
 	cfg, err := config.Parse([]byte(`model_list:

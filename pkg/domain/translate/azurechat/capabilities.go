@@ -1,6 +1,10 @@
 package azurechat
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+)
 
 // Model capabilities. LiteLLM answers each capability question from its cost map; the answers for
 // every Azure and OpenAI chat model name in the pinned image are snapshotted in capabilities_gen.go
@@ -29,6 +33,34 @@ func cmLookup(model string) cmRow {
 // has reports whether the deployment name has the capability.
 func has(model string, flag cmFlag) bool {
 	return cmLookup(model).flags&flag != 0
+}
+
+// breakpointSupport is deployment_prompt_cache_breakpoint_support: whether the deployment reads
+// prompt_cache_breakpoint by its model_info, else its base model, else its own name; nil for none of
+// them saying it.
+func breakpointSupport(deployment string, opts Options) *bool {
+	if opts.CacheBreakpoints != nil {
+		return opts.CacheBreakpoints
+	}
+	for _, model := range []string{opts.BaseModel, deployment} {
+		if model == "" {
+			continue
+		}
+		row, listed := cmRows[model]
+		var known *bool
+		switch {
+		case row.flags&capCacheBreakpoints != 0:
+			known = new(true)
+		case row.flags&capNoCacheBreakpoints != 0:
+			known = new(false)
+		case !listed:
+			known = chatparams.NamedBreakpointSupport(model)
+		}
+		if known != nil {
+			return known
+		}
+	}
+	return nil
 }
 
 // efforts are the reasoning effort levels, in the order of the per-level capability bits.

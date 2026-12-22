@@ -893,6 +893,13 @@ func (m ModelEntry) modelInfo() llm.ModelInfo {
 			*dst = &v
 		}
 	}
+	breakpoints := m.ModelInfo["supports_openai_prompt_cache_breakpoint"]
+	if breakpoints == nil {
+		breakpoints = m.ModelInfo["supports_prompt_cache_breakpoint"]
+	}
+	if v, ok := breakpoints.(bool); ok {
+		info.CacheBreakpoints = &v
+	}
 	return info
 }
 
