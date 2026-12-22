@@ -5,8 +5,8 @@
 package redisstore
 
 import (
+	"cmp"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,15 +30,47 @@ type Options struct {
 	TLS bool
 	// Namespace prefixes every key with "namespace:".
 	Namespace string
-	// Timeout bounds each call (LiteLLM's socket_timeout, 5 seconds by default).
-	Timeout time.Duration
+	// Timeout bounds each read and write (redis-py's socket_timeout), 5 seconds by default, and
+	// ConnectTimeout the connecting (socket_connect_timeout), as long by default.
+	Timeout        time.Duration
+	ConnectTimeout time.Duration
+	// MaxConnections is the size of the pool: 50, LiteLLM's, by default, and no limit when negative. A
+	// call waits PoolTimeout for a free connection.
+	MaxConnections int
+	PoolTimeout    time.Duration
+	// ClientName names the connections (CLIENT SETNAME). LibName and LibVersion replace what they say
+	// of the library (CLIENT SETINFO); an empty one is not sent.
+	ClientName string
+	LibName    *string
+	LibVersion *string
+	// Protocol is the RESP version, 2 by default.
+	Protocol int
+	// HealthCheck sends a PING before a command on a connection idle for longer; 0 is never.
+	HealthCheck time.Duration
+	// Retry repeats a call once, at once, when it times out (retry_on_timeout).
+	Retry bool
+	// KeepAlive turns TCP keep-alive on, with the system's times.
+	KeepAlive bool
+	// TLSOptions are how a TLS connection is made; nil is the default.
+	TLSOptions *TLSOptions
+	// Fail is what every call fails with, if anything: a setting LiteLLM starts with but redis-py
+	// connects with none.
+	Fail error
 }
+
+// DefaultTimeout is LiteLLM's REDIS_SOCKET_TIMEOUT, and how long it waits for a free connection.
+const DefaultTimeout = 5 * time.Second
+
+// LiteLLM's pool of 50 connections, and one with more than a host has ports to call Redis from.
+const (
+	defaultConnections   = 50
+	unlimitedConnections = 1 << 16
+)
 
 // The breaker's thresholds, LiteLLM's REDIS_CIRCUIT_BREAKER_* defaults.
 const (
 	breakerFailures = 5
 	breakerOpen     = 60 * time.Second
-	defaultTimeout  = 5 * time.Second
 )
 
 // ErrOpen is a call the breaker refused: Redis failed too often lately.
@@ -48,6 +80,7 @@ var ErrOpen = errors.New("redis: circuit breaker open")
 type Store struct {
 	client    *redis.Client
 	namespace string
+	fail      error
 	log       *slog.Logger
 	now       func() time.Time
 
@@ -80,19 +113,28 @@ func New(o Options, opts ...Option) (*Store, error) {
 	} else {
 		ro = &redis.Options{Addr: o.Addr, Username: o.Username, Password: o.Password, DB: o.DB}
 	}
-	if o.TLS && ro.TLSConfig == nil {
-		ro.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	ro.ReadTimeout = cmp.Or(o.Timeout, DefaultTimeout)
+	ro.WriteTimeout = ro.ReadTimeout
+	ro.DialTimeout = cmp.Or(o.ConnectTimeout, ro.ReadTimeout)
+	ro.PoolSize = cmp.Or(o.MaxConnections, defaultConnections)
+	if ro.PoolSize < 0 {
+		ro.PoolSize = unlimitedConnections
 	}
-	timeout := o.Timeout
-	if timeout <= 0 {
-		timeout = defaultTimeout
-	}
-	ro.DialTimeout, ro.ReadTimeout, ro.WriteTimeout = timeout, timeout, timeout
-	// like redis-py, a failed call or dial is not retried: the breaker counts it
+	ro.PoolTimeout = cmp.Or(o.PoolTimeout, DefaultTimeout)
+	ro.MaxActiveConns = ro.PoolSize
+	ro.PipelinePoolSize = -1 // pipelines take their connection from the same pool, as redis-py's do
+	ro.ClientName, ro.Protocol = o.ClientName, cmp.Or(o.Protocol, 2)
+	ro.AuthEmptyPassword = true // redis-py logs a username in without a password too
+	identify(ro, o)
+	dial(ro, o)
+	// a failed call or dial is not retried (the breaker counts it), but by the hook of o.Retry
 	ro.MaxRetries, ro.DialerRetries = -1, 1
 	// a caller's deadline (the 2 s ping at start) bounds the call, not only the timeouts above
 	ro.ContextTimeoutEnabled = true
-	s := &Store{client: redis.NewClient(ro), namespace: o.Namespace, log: slog.New(slog.DiscardHandler), now: time.Now}
+	s := &Store{client: redis.NewClient(ro), namespace: o.Namespace, fail: o.Fail, log: slog.New(slog.DiscardHandler), now: time.Now}
+	if o.Retry {
+		s.client.AddHook(retryHook{})
+	}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -103,7 +145,12 @@ func New(o Options, opts ...Option) (*Store, error) {
 func (s *Store) Close() error { return s.client.Close() }
 
 // Ping checks that Redis answers.
-func (s *Store) Ping(ctx context.Context) error { return s.client.Ping(ctx).Err() }
+func (s *Store) Ping(ctx context.Context) error {
+	if s.fail != nil {
+		return s.fail
+	}
+	return s.client.Ping(ctx).Err()
+}
 
 // key is the key under the namespace, unless it already is (LiteLLM's check_and_fix_namespace).
 func (s *Store) key(k string) string {
@@ -214,7 +261,10 @@ func (s *Store) call(f func() error) error {
 	if !s.allow() {
 		return ErrOpen
 	}
-	err := f()
+	err := s.fail
+	if err == nil {
+		err = f()
+	}
 	s.done(err)
 	return err
 }

@@ -31,9 +31,9 @@ litellm_settings:
   - `type`、`mode`、`ttl`、`namespace`、`max_messages`
   - `supported_call_types` / `excluded_call_types`
   - `default_in_memory_ttl` / `default_in_redis_ttl` / `default_redis_ttl`
-  - Redis の接続: `host`・`port`・`password`・`url`・`username`・`db`・`ssl`・`socket_timeout`
+  - Redis の接続: `host`・`port`・`password`・`url` と、ルーターの `cache_kwargs` と同じ redis-py の引数（[ルーター](router.md#接続の設定)）
 - `max_messages`（既定 4）を超えるメッセージを持つリクエストは、LiteLLM と同じくキャッシュしません。`null` なら上限なしです。
-- `redis_startup_nodes`（クラスタ）は起動時のエラーです。そのほかの知らないキーは、警告して使いません。
+- `redis_startup_nodes`（クラスタ）は起動時のエラーです。`type: redis` のときの知らないキーも、LiteLLM と同じく起動時のエラーです。ほかの種類のキャッシュのためのキー（`s3_bucket_name` など）は、警告して使いません。
 - `router_settings` にも `general_settings.coordination_redis` にも Redis がないときは、LiteLLM と同じく、キャッシュの Redis をルーターの状態の共有にも使います（[ルーター](router.md#redis-での状態の共有)）。
 
 ## リクエストごとの制御

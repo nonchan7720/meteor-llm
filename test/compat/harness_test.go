@@ -708,6 +708,10 @@ litellm_settings:
     type: redis
     host: {{.Redis.Host}}
     port: {{.Redis.Port}}
+    client_name: cache-{{.Name}}
+    lib_name: compat-cache
+    max_connections: "7"
+    retry_on_timeout: true
 {{- else}}
     type: local
 {{- end}}
@@ -721,6 +725,14 @@ router_settings:
 {{- with .Redis}}
   redis_host: {{.Host}}
   redis_port: {{.Port}}
+  cache_kwargs:
+    client_name: router-{{$.Name}}
+    lib_name: compat-router
+    lib_version: 9
+    protocol: 3
+    max_connections: 5
+    health_check_interval: 1
+    socket_connect_timeout: 3
 {{- end}}
 general_settings:
   master_key: {{.MasterKey}}
@@ -734,7 +746,7 @@ var keyModels = map[string]string{
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "KeyModels": keyModels}
+	data := map[string]any{"Name": p.name, "Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "KeyModels": keyModels}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {

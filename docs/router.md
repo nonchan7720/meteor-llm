@@ -61,7 +61,26 @@ router_settings:
 
 ### 接続の設定
 
-`redis_password`・`redis_db`、`cache_kwargs` の `namespace`・`username`・`password`・`db`・`ssl`・`socket_timeout` が使えます。それ以外の `cache_kwargs`（`max_connections` などの接続の調整）は、警告して使いません。`REDIS_PASSWORD`・`REDIS_USERNAME`・`REDIS_DB`・`REDIS_SSL` は、LiteLLM と同じく設定に書いていない分を埋めます。`redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。
+`redis_password`・`redis_db` と、`cache_kwargs` に書いた redis-py（LiteLLM のイメージに入っている 5.3.1）の引数が使えます。値の読み方（数や真偽値を文字列で書いた場合、`null` の場合など）も LiteLLM と同じです。
+
+| `cache_kwargs` | 意味 |
+| --- | --- |
+| `host`・`port`・`url`・`db`・`username`・`password` | 接続先。`redis_host` などより優先 |
+| `namespace` | キーの接頭辞 |
+| `max_connections` | 接続の上限（既定 50、`0` で無制限）。空きがなければ `REDIS_CONNECTION_POOL_TIMEOUT` 秒（既定 5）まで待つ |
+| `socket_timeout`・`socket_connect_timeout` | 読み書きと接続のタイムアウト（秒）。`socket_timeout` の既定は 5、`socket_connect_timeout` の既定は `socket_timeout` と同じ |
+| `socket_keepalive` | TCP keep-alive（既定は無効。間隔は OS の設定） |
+| `health_check_interval` | この秒数より長く使っていない接続では、コマンドの前に `PING` を送り、返事がなければその呼び出しは失敗 |
+| `retry_on_timeout` | タイムアウトのときと、`health_check_interval` の `PING` が失敗したとき、1 回だけすぐにやり直す |
+| `protocol` | RESP のバージョン（`2` か `3`。既定 2） |
+| `client_name`・`lib_name`・`lib_version` | `CLIENT LIST` に出る名前 |
+| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書は確かめるが、ホスト名は `ssl_check_hostname: true` のときだけ確かめる（redis-py 5.3.1 の既定） |
+
+- どの引数も、設定に書いていなければ `REDIS_` と大文字の名前の環境変数（`REDIS_PASSWORD`、`REDIS_MAX_CONNECTIONS` など）が埋めます。`REDIS_SOCKET_TIMEOUT` だけは、`socket_timeout: null` と書いたときに限ります。
+- `redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。`cache_kwargs` の `ssl_*` や知らない引数は使いません。URL のクエリ（`?ssl_cert_reqs=none&max_connections=3` など）に書いた引数は使い、`cache_kwargs` より優先します。
+- LiteLLM が起動できない設定（知らない引数、負の `max_connections` など）は、起動時のエラーです。
+- LiteLLM が起動はしても Redis の呼び出しがすべて失敗する設定（`protocol: 4`、`unix_socket_path`、`single_connection_client`、`ssl_ca_path` など）は、警告して、同じように呼び出しをすべて失敗させます（状態はプロセスごとになります）。
+- 次は対応していません。警告して使いません: クラウドの ID での認証（`gcp_service_account`・`azure_redis_ad_token`・`aws_iam_auth`）、`ssl_ciphers`、UTF-8 以外の `encoding`。
 
 ### 環境変数だけの場合
 
