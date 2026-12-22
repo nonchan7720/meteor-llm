@@ -9,22 +9,32 @@ import (
 )
 
 // A native Responses provider gets model, input and the Responses API's own fields that are not
-// null, the metadata OpenAI takes, and extra_body's fields last; LiteLLM's own fields never.
+// null, the metadata OpenAI takes and the stream options it has; LiteLLM's own fields never. The fields
+// of extra_body are apart.
 func TestResponses(t *testing.T) {
 	t.Parallel()
 	body := map[string]any{
 		"model": "gpt", "input": "hi", "temperature": 0.5, "top_p": nil, "fastest_response": true,
 		"num_retries": 2, "stop": []any{"x"}, "unknown": 1,
-		"metadata":   map[string]any{"b": "2", "a": "1", "num": 1, "hidden_params": "h"},
-		"extra_body": map[string]any{"foo": 1, "temperature": 0.3},
+		"metadata":       map[string]any{"b": "2", "a": "1", "num": 1, "hidden_params": "h"},
+		"extra_body":     map[string]any{"foo": 1, "temperature": 0.3},
+		"stream_options": map[string]any{"include_usage": true, "include_obfuscation": false},
 	}
 	got := nativeparams.Responses(body, []string{"b", "a"})
 	want := map[string]any{
-		"model": "gpt", "input": "hi", "temperature": 0.3, "foo": 1,
-		"metadata": map[string]any{"b": "2", "a": "1"},
+		"model": "gpt", "input": "hi", "temperature": 0.5,
+		"metadata":       map[string]any{"b": "2", "a": "1"},
+		"stream_options": map[string]any{"include_obfuscation": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+	if extra := nativeparams.ExtraBody(body); !reflect.DeepEqual(extra, map[string]any{"foo": 1, "temperature": 0.3}) {
+		t.Errorf("extra body %v", extra)
+	}
+	// stream options the Responses API has not are not sent
+	if got := nativeparams.Responses(map[string]any{"stream_options": map[string]any{"include_usage": true}}, nil); len(got) != 0 {
+		t.Errorf("stream options %v", got)
 	}
 	// a metadata that is no object is not sent
 	if got := nativeparams.Responses(map[string]any{"model": "gpt", "metadata": "x"}, nil); got["metadata"] != nil {

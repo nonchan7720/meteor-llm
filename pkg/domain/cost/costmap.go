@@ -12,8 +12,8 @@ import (
 )
 
 // modelPrices is LiteLLM's model cost map (model_prices_and_context_window.json of the commit
-// testdata/gen/litellm.env pins), cut down to the rows of the providers the proxy calls and the
-// fields priced here. scripts/cost-map.sh (mise run gen:cost) writes it.
+// testdata/gen/litellm.env pins), cut down to the rows of the providers the proxy calls, the fields
+// priced here and those Capabilities reads. scripts/cost-map.sh (mise run gen:cost) writes it.
 //
 //go:embed model_prices_gen.json
 var modelPrices []byte
@@ -23,6 +23,8 @@ type Map struct {
 	rows map[string]*Row
 	// fields are the rows' fields as read, by key
 	fields map[string]map[string]any
+	// rules are its fallback_generalizations
+	rules []generalization
 }
 
 // ParseMap reads a model cost map in LiteLLM's format: an object of rows by key.
@@ -31,7 +33,9 @@ func ParseMap(data []byte) (*Map, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Map{rows: make(map[string]*Row, len(raw)), fields: raw}
+	m := &Map{rows: make(map[string]*Row, len(raw)), rules: parseRules(raw[generalizations])}
+	delete(raw, generalizations)
+	m.fields = raw
 	for k, fields := range raw {
 		m.rows[k] = NewRow(k, fields)
 	}
@@ -54,7 +58,7 @@ func ParseRows(data []byte) (map[string]map[string]any, error) {
 // fields of a row replace those of m's row of the same key, whose other fields are kept, and a row of
 // a key m has none of is added. m is not changed.
 func (m *Map) With(rows map[string]map[string]any) *Map {
-	out := &Map{rows: maps.Clone(m.rows), fields: maps.Clone(m.fields)}
+	out := &Map{rows: maps.Clone(m.rows), fields: maps.Clone(m.fields), rules: m.rules}
 	for key, fields := range rows {
 		merged := maps.Clone(m.fields[key])
 		if merged == nil {

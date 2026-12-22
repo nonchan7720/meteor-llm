@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesparams"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -64,6 +65,9 @@ type call struct {
 	endpoint string
 	// sent is what the gateway made of the request last sent, where it translates it itself
 	sent *llm.Sent
+	// mapped is a Responses call as LiteLLM logs it once its parameters are those its deployment takes;
+	// nil for any other call
+	mapped map[string]any
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
@@ -569,7 +573,7 @@ func (c *call) useWith(d llm.Deployment, params map[string]any) error {
 	}
 	c.bridge = b
 	c.deployment = d
-	c.endpoint, c.sent, c.chatUsage = "", nil, nil
+	c.endpoint, c.sent, c.mapped, c.chatUsage = "", nil, nil, nil
 	c.answeredModel, c.billStamped, c.upstreamCost, c.loggedModel = "", false, nil, ""
 	return nil
 }
@@ -642,6 +646,8 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			body[k] = router.WithoutStamps(m)
 		}
 	}
+	extra := nativeparams.ExtraBody(body)
+	native := c.bridge == nil && c.in.CallType == hook.CallTypeResponses
 	if c.bridge == nil {
 		// a provider of the call's own API gets the fields that API names alone
 		switch c.in.CallType {
@@ -670,13 +676,24 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			body["stream"] = true
 		}
 	}
-	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
-		// what Azure's Responses API refuses, as LiteLLM leaves it out
-		azure, err := azureresponses.Request(body, model, c.dropsParams())
+	if c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
+		// a Responses API request, translated or not: with the parameters its model takes
+		mapped, err := responsesparams.Map(body, c.deployment, responsesparams.Options{Capabilities: c.s.capabilities, DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
 		}
-		body = azure
+		body = mapped
+		if native {
+			// LiteLLM logs the client's input, with the parameters as they are mapped
+			c.mapped = maps.Clone(body)
+			c.mapped["input"] = c.req.Body["input"]
+		}
+		if c.deployment.Provider == llm.ProviderAzure {
+			body = azureresponses.Request(body, c.dropsParams())
+		}
+	}
+	if native {
+		maps.Copy(body, extra)
 	}
 	return json.Marshal(body)
 }
@@ -781,7 +798,7 @@ func (c *call) moderations() []func(context.Context) error {
 }
 
 func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
-	req.Sent = &llm.Sent{}
+	req.Sent = &llm.Sent{Request: c.mapped}
 	resp, err := c.s.gateway.Send(ctx, req)
 	c.sent = req.Sent
 	if err == nil {
@@ -1399,7 +1416,8 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	c.s.callbacks.LogSuccess(ctx, ev)
 }
 
-// sentRequest is the request to log in place of the client's, when the gateway translated it: LiteLLM logs
+// sentRequest is the request to log in place of the client's, when the gateway translated it or its
+// parameters were mapped: LiteLLM logs
 // the messages and system prompt it sent a provider of the call's own API, and the parameters it did not
 // drop. A call translated into another API is logged as the client sent it.
 func (c *call) sentRequest() map[string]any {
