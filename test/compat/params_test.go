@@ -97,6 +97,12 @@ func TestLiteLLMParams(t *testing.T) {
 		messages("messages/owned-stream", "claude-native", `"stream":true,`+ownedStreamParams, streamReply(anthropicStream)),
 		messages("messages/null", "claude-native", `"temperature":null,"top_p":0.5`, jsonReply(anthropicText)),
 		messages("messages/other-fields", "claude-native", `"stop":["x"],"n":1`, jsonReply(anthropicText)),
+		// what an Anthropic model does not take is refused, or left out with drop_params
+		messages("messages/speed", "claude-native", `"speed":"fast"`, jsonReply(anthropicText)),
+		messages("messages/speed-dropped", "claude-native", `"speed":"fast","top_k":5,"drop_params":true`, jsonReply(anthropicText)),
+		messages("messages/temperature", "claude-opus", `"temperature":0.5`, jsonReply(anthropicText)),
+		messages("messages/temperature-one", "claude-opus", `"temperature":1`, jsonReply(anthropicText)),
+		messages("messages/top-k", "claude-opus", `"top_k":5`, jsonReply(anthropicText)),
 		// LiteLLM does not send extra_body on the Messages API
 		messages("messages/extra-body", "claude-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(anthropicText)),
 		messages("messages/metadata", "claude-native", clientMetadata, jsonReply(anthropicText)),
@@ -116,6 +122,10 @@ func TestLiteLLMParams(t *testing.T) {
 		translated(responses("responses-to-anthropic/chat-params", "claude-native", `"stop":["x"],"max_tokens":100`,
 			jsonReply(anthropicText))),
 		translated(responses("responses-to-anthropic/extra-body", "claude-native", `"extra_body":{"foo":1}`, jsonReply(anthropicText))),
+		// to Converse it is one more field of the model's
+		translated(responses("responses-to-converse/extra-body", "nova-bedrock", `"extra_body":{"foo":1}`, jsonReply(converseText))),
+		translated(responses("responses-to-converse/extra-body-empty", "nova-bedrock", `"extra_body":{}`, jsonReply(converseText))),
+		translated(responses("responses-to-converse/extra-body-null", "nova-bedrock", `"extra_body":null`, jsonReply(converseText))),
 		translated(responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText))),
 		// a Responses field the bridge cannot translate is refused, unless the call drops it
 		responses("responses-to-anthropic/untranslatable", "claude-native", `"max_tool_calls":3`, jsonReply(anthropicText)),

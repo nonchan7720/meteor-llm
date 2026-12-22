@@ -118,6 +118,17 @@ func loggedParam(k string, v any) bool {
 	return v != nil && k != "model" && loggedParams[k]
 }
 
+// LoggedParameters are the fields of a request that model_parameters logs of it.
+func LoggedParameters(request map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range request {
+		if loggedParam(k, v) {
+			out[k] = LoggedValue(k, v)
+		}
+	}
+	return out
+}
+
 // entryCredentials are the fields of an entry of tools or mcp_servers that carry credentials.
 var entryCredentials = map[string]bool{"authorization": true, "authorization_token": true, "headers": true}
 
@@ -252,11 +263,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
-		for k, v := range logged {
-			if loggedParam(k, v) {
-				p.ModelParameters[k] = LoggedValue(k, v)
-			}
-		}
+		p.ModelParameters = LoggedParameters(logged)
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
