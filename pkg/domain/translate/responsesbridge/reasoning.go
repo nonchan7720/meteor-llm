@@ -1,89 +1,16 @@
 package responsesbridge
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
-// Reasoning items (LiteLLM's reasoning_items.py): Claude's signed thinking blocks travel inside a
-// Responses reasoning item's encrypted_content as a compact JSON array, so the next request can send
-// them back for Anthropic to verify.
+// Reasoning items (LiteLLM's reasoning_items.py): their encrypted_content carries Claude's signed
+// thinking blocks (see package thinking).
 
-const (
-	reasoningItemPrefix = "rs_"
-	wrappedEncPrefix    = "litellm_enc:"
-)
-
-// verifiableThinkingBlock: a thinking block with a signature, or a redacted block with data.
-func verifiableThinkingBlock(block map[string]any) bool {
-	switch block["type"] {
-	case "thinking":
-		return jsonvalue.Truthy(block["signature"])
-	case "redacted_thinking":
-		return jsonvalue.Truthy(block["data"])
-	}
-	return false
-}
-
-// encodeThinkingBlocks keeps the verifiable blocks; ok is false when none is left.
-func encodeThinkingBlocks(blocks []any) (string, bool) {
-	var kept []any
-	for _, b := range blocks {
-		if m, ok := jsonvalue.Object(b); ok && verifiableThinkingBlock(m) {
-			kept = append(kept, m)
-		}
-	}
-	if len(kept) == 0 {
-		return "", false
-	}
-	return pytext.DumpsCompact(kept), true
-}
-
-// decodeThinkingBlocks reads the verifiable blocks back from a JSON array; nil when there are
-// none (an opaque provider blob, a single object, an array of something else).
-func decodeThinkingBlocks(encrypted any) []any {
-	s, ok := jsonvalue.Text(encrypted)
-	if !ok || strings.TrimSpace(s) == "" {
-		return nil
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.UseNumber()
-	var members []any
-	if err := dec.Decode(&members); err != nil || dec.More() {
-		return nil
-	}
-	var blocks []any
-	for _, m := range members {
-		if block, ok := jsonvalue.Object(m); ok && verifiableThinkingBlock(block) {
-			blocks = append(blocks, block)
-		}
-	}
-	return blocks
-}
-
-// unwrapEncryptedContent strips the "litellm_enc:{base64 model id};" prefix LiteLLM's routing adds
-// (ResponsesAPIRequestUtils.unwrap_encrypted_content_with_model_id).
-func unwrapEncryptedContent(content string) string {
-	if !strings.HasPrefix(content, wrappedEncPrefix) {
-		return content
-	}
-	meta, original, found := strings.Cut(content, ";")
-	if !found {
-		return content
-	}
-	encoded := strings.TrimPrefix(meta, wrappedEncPrefix)
-	if missing := len(encoded) % 4; missing != 0 {
-		encoded += strings.Repeat("=", 4-missing)
-	}
-	if _, err := base64.StdEncoding.DecodeString(encoded); err != nil {
-		return content
-	}
-	return original
-}
+const reasoningItemPrefix = "rs_"
 
 // reasoningTextFromContent: the plaintext of a reasoning item's content (a non-blank string, or
 // its text blocks stripped and joined by newlines).
@@ -133,7 +60,7 @@ func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
 	}
 	var blocks []any
 	if enc, ok := jsonvalue.Text(item["encrypted_content"]); ok {
-		blocks = decodeThinkingBlocks(unwrapEncryptedContent(enc))
+		blocks = thinking.Decode(thinking.Unwrap(enc))
 	}
 	if text == "" && len(blocks) == 0 {
 		return nil, false
