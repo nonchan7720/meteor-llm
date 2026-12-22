@@ -138,6 +138,10 @@ var (
 	// modelInfoTemplate's.
 	litellmModels *proxy
 	meteorModels  *proxy
+	// litellmCalls and meteorCalls make calls on deployments of base models whose info their
+	// servers (the upstream) give: callLookupsTemplate's.
+	litellmCalls *proxy
+	meteorCalls  *proxy
 )
 
 // A pair of proxies runs one test at a time, as its upstreams are scripted case by case; the pairs
@@ -222,7 +226,12 @@ func run(m *testing.M) (int, error) {
 	for _, p := range []*proxy{litellmModels, meteorModels} {
 		p.config, p.env = modelInfoTemplate, modelInfoEnv
 	}
-	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis, litellmModels, meteorModels}, litellms...), meteors...) {
+	litellmCalls = newProxy("litellm-calls", "METEOR_COMPAT_LITELLM_CALLS_URL")
+	meteorCalls = newProxy("meteor-llm-calls", "")
+	for _, p := range []*proxy{litellmCalls, meteorCalls} {
+		p.config, p.env = callLookupsTemplate, modelInfoEnv
+	}
+	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis, litellmModels, meteorModels, litellmCalls, meteorCalls}, litellms...), meteors...) {
 		defer p.close()
 	}
 	redisAddr = os.Getenv("METEOR_COMPAT_REDIS_ADDR")
@@ -240,7 +249,7 @@ func run(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range append(meteors, meteorDB, meteorRedis, meteorModels) {
+	for _, p := range append(meteors, meteorDB, meteorRedis, meteorModels, meteorCalls) {
 		stop, err := startMeteor(dir, bin, p)
 		if err != nil {
 			return 0, err
@@ -257,7 +266,7 @@ func run(m *testing.M) (int, error) {
 	}
 	// LiteLLM takes a while to start: both start at once
 	var wg sync.WaitGroup
-	starting := append(litellms, litellmDB, litellmRedis, litellmModels)
+	starting := append(litellms, litellmDB, litellmRedis, litellmModels, litellmCalls)
 	errs := make([]error, len(starting))
 	for i, p := range starting {
 		wg.Go(func() {
@@ -1498,6 +1507,67 @@ var modelInfoTemplate = template.Must(template.New("models").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       base_model: lemonade/lm-base
+general_settings:
+  master_key: {{.MasterKey}}
+`))
+
+// callLookupsTemplate is the config of litellmCalls and meteorCalls: deployments of base models
+// (model_info's, litellm_params', both) of ollama and lemonade, whose info get_model_info asks
+// their servers for as the calls on them are judged, sent and priced.
+var callLookupsTemplate = template.Must(template.New("calls").Parse(`model_list:
+  - model_name: c-mi
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-mi}
+  - model_name: c-lp
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: ollama/c-lp}
+  - model_name: c-both
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: ollama/c-both-lp}
+    model_info: {base_model: ollama/c-both-mi}
+  - model_name: c-lm
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: lemonade/c-lm}
+  # a group's deployments are looked up in their order
+  - model_name: c-two
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-two-a}
+  - model_name: c-two
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: lemonade/c-two-b}
+  # their servers fail: asked again a minute later
+  - model_name: c-down
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-down}
+  - model_name: c-down2
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-down2}
+  # a fallback's group is judged before the call goes to it
+  - model_name: c-src
+    litellm_params: {model: openai/gpt-fail, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-src}
+  - model_name: c-dst
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: ollama/c-dst-lp}
+    model_info: {base_model: ollama/c-dst}
+  # custom prices: the base model is asked at startup, for the rates it would inherit, not for calls
+  - model_name: c-custom
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: ollama/c-custom,
+      input_cost_per_token: 0.000001, output_cost_per_token: 0.000002}
+  # judged by the auth before the route reads the body
+  - model_name: c-refused
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/c-refused}
+  - model_name: c-anthropic
+    litellm_params: {model: anthropic/claude-upstream, api_base: "{{.Upstream}}", api_key: sk-upstream-anthropic}
+    model_info: {base_model: ollama/c-anthropic}
+  - model_name: c-count
+    litellm_params: {model: anthropic/claude-upstream, api_base: "{{.Upstream}}", api_key: sk-upstream-anthropic}
+    model_info: {base_model: lemonade/c-count}
+litellm_settings:
+  num_retries: 0
+  cache: true
+  cache_params:
+    type: local
+    mode: default_off
+router_settings:
+  fallbacks: [{"c-src": ["c-dst"]}]
 general_settings:
   master_key: {{.MasterKey}}
 `))
