@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
@@ -24,7 +25,7 @@ const Blocked = "[blocked by guardrail]"
 //
 //   - the messages and the answer are Blocked, whichever of them was refused: an answer repeats the
 //     request it is of. The answer keeps its id, its model, why it ended and its usage; a guardrail's
-//     reply in its place (ev.Reply) is kept.
+//     reply in its place (ev.Reply) is kept, but for what it quotes of the call.
 //   - the parameters keep their numbers and flags; those that may be text are Blocked.
 //   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked.
 //     So is a tag, a header, an end user, a session or a trace that repeats a text of the call.
@@ -50,9 +51,7 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	if ev.Err != nil {
 		out.Err = w.err(ev.Err, refusal)
 	}
-	if !ev.Reply {
-		out.Response = blockedAnswer(req.CallType, ev.Response)
-	}
+	out.Response = w.answer(req.CallType, ev.Response, ev.Reply)
 	if ev.Payload == nil {
 		return &out
 	}
@@ -60,9 +59,7 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	if p.Messages != nil {
 		p.Messages = blockedMessages()
 	}
-	if !ev.Reply {
-		p.Response = blockedAnswer(req.CallType, p.Response)
-	}
+	p.Response = w.answer(req.CallType, p.Response, ev.Reply)
 	p.ModelParameters = blockedParameters(p.ModelParameters)
 	p.GuardrailInfo = w.guardrails(p.GuardrailInfo)
 	p.CacheKey, p.HiddenParams.CacheKey = nil, nil
@@ -169,6 +166,15 @@ var answerFields = []string{
 	"service_tier", "system_fingerprint", "usage",
 }
 
+// answer is the answer v as a log holds it: a guardrail's reply without what it quotes of the texts, and
+// blockedAnswer of the model's.
+func (w writing) answer(callType hook.CallType, v any, reply bool) any {
+	if reply {
+		return w.finding(v, true)
+	}
+	return blockedAnswer(callType, v)
+}
+
 // blockedAnswer is the answer v as a log holds it: how it went, and Blocked as its text in the shape of its
 // API. Nothing is made of an answer that is none.
 func blockedAnswer(callType hook.CallType, v any) any {
@@ -228,8 +234,8 @@ func routing(decision map[string]any) map[string]any {
 // writing are the texts of a refused call, to find them again where a log says something else.
 type writing []string
 
-// minRepeated is how long a text is before what holds it is taken for its copy, in characters: a shorter one
-// is found in unrelated words.
+// minRepeated is how long a text is before it is looked for inside other words too, in characters: a shorter
+// one is part of unrelated words, and looked for as a word of its own.
 const minRepeated = 8
 
 func newWriting(req *hook.Request) writing {
@@ -257,17 +263,100 @@ func (w writing) withheld(s string) string {
 	return s
 }
 
-// without is s with Blocked in place of the texts it holds.
+// taken stands for Blocked while other texts are still looked for, so that none is found in Blocked itself.
+const taken = "\x00"
+
+// without is s with Blocked in place of what it quotes of the texts: a whole text, or a word with a digit in
+// it, as a number, a password or an account is, out of a longer one.
 func (w writing) without(s string) string {
+	s = strings.ReplaceAll(s, taken, "")
 	for _, text := range w {
 		if long(text) {
-			s = strings.ReplaceAll(s, text, Blocked)
+			s = strings.ReplaceAll(s, text, taken)
+		} else {
+			s = replaceWord(s, text)
 		}
 	}
-	return s
+	return strings.ReplaceAll(w.withoutCodes(s), taken, Blocked)
 }
 
 func long(s string) bool { return utf8.RuneCountInString(s) >= minRepeated }
+
+// replaceWord is s with taken in place of word where it is not part of a longer one.
+func replaceWord(s, word string) string {
+	var out strings.Builder
+	first, _ := utf8.DecodeRuneInString(word)
+	last, size := utf8.DecodeLastRuneInString(word)
+	if size == len(word) && kindOf(first) == otherRune {
+		// a character of a language without spaces, or a sign: it says nothing, and is everywhere
+		return s
+	}
+	done := 0
+	for at := 0; ; {
+		i := strings.Index(s[at:], word)
+		if i < 0 {
+			break
+		}
+		start, end := at+i, at+i+len(word)
+		before, _ := utf8.DecodeLastRuneInString(s[:start])
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		if start > 0 && joined(before, first) || end < len(s) && joined(last, after) {
+			at = start + utf8.RuneLen(first)
+			continue
+		}
+		out.WriteString(s[done:start])
+		out.WriteString(taken)
+		at, done = end, end
+	}
+	out.WriteString(s[done:])
+	return out.String()
+}
+
+type runeKind int
+
+const (
+	otherRune runeKind = iota
+	letterRune
+	digitRune
+)
+
+// kindOf is what r makes words of; the letters of the languages written without spaces make none.
+func kindOf(r rune) runeKind {
+	switch {
+	case unicode.IsDigit(r):
+		return digitRune
+	case unicode.IsLetter(r) && !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar):
+		return letterRune
+	}
+	return otherRune
+}
+
+// joined is whether a and b, side by side, are of one word.
+func joined(a, b rune) bool { return kindOf(a) != otherRune && kindOf(a) == kindOf(b) }
+
+// minCode is how long a word with a digit is before it is looked for in the texts, in characters.
+const minCode = 3
+
+// withoutCodes is s with taken in place of the words with a digit that are in the texts.
+func (w writing) withoutCodes(s string) string {
+	var out strings.Builder
+	for len(s) > 0 {
+		end := strings.IndexFunc(s, func(r rune) bool { return kindOf(r) == otherRune })
+		if end < 0 {
+			end = len(s)
+		}
+		word := s[:end]
+		if strings.ContainsFunc(word, unicode.IsDigit) && utf8.RuneCountInString(word) >= minCode &&
+			slices.ContainsFunc(w, func(text string) bool { return strings.Contains(text, word) }) {
+			word = taken
+		}
+		out.WriteString(word)
+		_, size := utf8.DecodeRuneInString(s[end:])
+		out.WriteString(s[end : end+size])
+		s = s[end+size:]
+	}
+	return out.String()
+}
 
 // plainHeaders are the headers that clients and proxies send by themselves, and those that say how the proxy
 // is to handle the call. Any other may hold what the client likes.
@@ -331,6 +420,12 @@ func (w writing) guardrails(infos []hook.GuardrailInformation) []hook.GuardrailI
 	return out
 }
 
+// labels are the fields of a guardrail's answer that hold its own names for what it found, and those of a
+// reply that say what it is, not a quote: a text that says such a name must not take the reason out of the log.
+var labels = nameSet(`
+	action actionReason category confidence filterStrength finish_reason guardrailIdentifier guardrailVersion
+	guardrail_mode guardrail_name id model name object policy role status stop_reason type`)
+
 // finding is v, what a guardrail answered, without the texts; its own words for a refusal are kept.
 func (w writing) finding(v any, refusal bool) any {
 	switch n := v.(type) {
@@ -343,6 +438,9 @@ func (w writing) finding(v any, refusal bool) any {
 		for k, child := range n {
 			if s, ok := child.(string); ok && k == "text" && !refusal && s != "" {
 				out[k] = Blocked
+				continue
+			} else if ok && labels[k] {
+				out[k] = s
 				continue
 			}
 			out[k] = w.finding(child, refusal)
