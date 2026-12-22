@@ -91,7 +91,7 @@ var known = []knownDiff{
 		reason: "errors: LiteLLM wraps a provider's error (litellm.<Class>: <Provider>Exception - ..., " +
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
-		paths: []string{"$.body.error.*"},
+		paths: []string{"$.body.error.code", "$.body.error.param", "$.body.error.provider_specific_fields*", "$.body.error.details*", "$.body.error.litellm_error_type"},
 		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{
@@ -262,13 +262,6 @@ var known = []knownDiff{
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
 			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/responses-anthropic",
 			"TestResponseCache/responses-bedrock", "TestResponseCache/messages-azure"},
-	},
-	{
-		reason: "Anthropic thinking through the Responses bridge's stream: the reasoning item opens with the " +
-			"null summary LiteLLM leaves out (responsesbridge's stream approximations), and LiteLLM's " +
-			"completed response carries the thinking blocks of the stream's chunks in provider_specific_fields",
-		paths: []string{"$.body[*].data.item.summary", "$.body[*].data.response.provider_specific_fields"},
-		tests: []string{"TestResponseCache/responses-anthropic-thinking"},
 	},
 	{
 		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
