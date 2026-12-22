@@ -46,7 +46,8 @@ var known = []knownDiff{
 		// the owner's decision: what a guardrail masked is masked in every log
 		reason: "the text of a request that a guardrail masked is logged as the guardrail left it; LiteLLM logs the original " +
 			"of a masked during_call, Responses or apply_guardrail request",
-		paths: []string{"$.log[0].messages[0].content*"},
+		// a Chat Completions case has a system message before the text
+		paths: []string{"$.log[0].messages[0].content*", "$.log[0].messages[1].content*"},
 		tests: []string{
 			"TestGuardrails/responses/pre/input-maskme", "TestGuardrails/responses/during/input-maskme",
 			"TestGuardrails/chat/during/input-maskme", "TestGuardrails/messages/during/input-maskme",
