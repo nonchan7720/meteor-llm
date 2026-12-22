@@ -25,7 +25,7 @@ const maxOpenAIMetadata = 16
 // Responses is the body litellm.responses() sends a Responses provider for the client's body (the
 // proxy's own fields already out): model, input and the fields of ResponsesAPIOptionalRequestParams
 // that are not null (get_requested_response_api_optional_param), with the reasoning a chat
-// reasoning_effort asks for (Reasoning) and the metadata OpenAI takes (add_openai_metadata), and then extra_body's fields, which the OpenAI SDK merges in last.
+// reasoning_effort asks for (Reasoning) and the metadata OpenAI takes (add_openai_metadata), and then ExtraBody's fields.
 // metadataOrder is the order the client sent the metadata's keys in (MetadataOrder).
 func Responses(body map[string]any, metadataOrder []string) map[string]any {
 	out := map[string]any{}
@@ -44,10 +44,22 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 			delete(out, "metadata")
 		}
 	}
-	if extra, ok := jsonvalue.Object(body["extra_body"]); ok {
-		maps.Copy(out, extra)
-	}
+	maps.Copy(out, ExtraBody(body))
 	return out
+}
+
+// ExtraBody are the fields of the client's body's extra_body, which the OpenAI SDK merges into the
+// request it sends, over its parameters. Its model and stream are left out, where LiteLLM sends them: the
+// proxy checked the key for the request's model alone, and reads the answer as the request's stream says.
+func ExtraBody(body map[string]any) map[string]any {
+	extra, ok := jsonvalue.Object(body["extra_body"])
+	if !ok {
+		return nil
+	}
+	extra = maps.Clone(extra)
+	delete(extra, "model")
+	delete(extra, "stream")
+	return extra
 }
 
 // Reasoning is the reasoning litellm.responses() sends for the client's body: the client's own, else

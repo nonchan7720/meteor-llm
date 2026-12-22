@@ -138,7 +138,8 @@ func (m *streamModel) servedBy(res router.Result) {
 // Completions stream, the model its chunks name (see chunkModel); on a Responses API stream, the
 // model asked for. A stream the proxy does not restamp (a request for the raw model name,
 // fastest_response) names the model LiteLLM's translation names, which is the one it called the
-// provider with (see calledModel), but on Azure's Chat Completions, the one its chunks name. A
+// provider with (see calledModel), but on Azure's Chat Completions, the one its chunks name (but for
+// those LiteLLM makes itself: see chatstream.Wrapper.Called). A
 // Messages API stream names the model asked for, which the proxy restamps its message_start to, or
 // for the raw model name the deployment's, route and all (local_model_name).
 func (m *streamModel) translatedModel(c *call, res router.Result) string {

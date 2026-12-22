@@ -9,14 +9,15 @@ import (
 )
 
 // A native Responses provider gets model, input and the Responses API's own fields that are not
-// null, the metadata OpenAI takes, and extra_body's fields last; LiteLLM's own fields never.
+// null, the metadata OpenAI takes, and extra_body's fields last, but for the model and the stream the
+// proxy decides; LiteLLM's own fields never.
 func TestResponses(t *testing.T) {
 	t.Parallel()
 	body := map[string]any{
 		"model": "gpt", "input": "hi", "temperature": 0.5, "top_p": nil, "fastest_response": true,
 		"num_retries": 2, "stop": []any{"x"}, "unknown": 1,
 		"metadata":   map[string]any{"b": "2", "a": "1", "num": 1, "hidden_params": "h"},
-		"extra_body": map[string]any{"foo": 1, "temperature": 0.3},
+		"extra_body": map[string]any{"foo": 1, "temperature": 0.3, "model": "other", "stream": true},
 	}
 	got := nativeparams.Responses(body, []string{"b", "a"})
 	want := map[string]any{
