@@ -428,6 +428,9 @@ func (c *call) routerCall() (router.Call, error) {
 		if err != nil {
 			return call, badRequest(name + ": " + err.Error())
 		}
+		if err := l.EachParams(c.authorizeHop); err != nil {
+			return call, err
+		}
 		*dst = &l
 	}
 	if v, ok := body["cooldown_time"]; ok && v != nil {
@@ -664,6 +667,8 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
 		c.comparesUpstream(body)
+		// no parameter of LiteLLM's
+		delete(body, "conversation")
 	}
 	model := c.deployment.UpstreamModel
 	if c.deployment.Provider == llm.ProviderAzure {
