@@ -323,7 +323,6 @@ func TestRouterWideUsage(t *testing.T) {
 		opens    []bool
 		fallback bool
 		strategy string
-		chat     bool
 		left     bool
 		end      router.Outcome
 		want     []string
@@ -349,8 +348,6 @@ func TestRouterWideUsage(t *testing.T) {
 		{name: "stream cut after no deployment", group: "none", strategy: router.UsageBasedV2, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
 			want: []string{bTPM + opened, bRPM + request}},
 		{name: "stream cut after a deployment its rpm refused", group: "refused", strategy: router.UsageBasedV2, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
-			want: []string{bTPM + opened, bRPM + request, bRPM + failed}},
-		{name: "chat stream cut after a deployment its rpm refused", group: "refused", strategy: router.UsageBasedV2, chat: true, attempts: []error{nil}, opens: []bool{true}, fallback: true, end: cut,
 			want: []string{bTPM + opened, bRPM + request}},
 		{name: "no limits", group: "free", end: answered},
 		{name: "no limits, failure", group: "free", attempts: []error{fail(500)}, want: []string{"f:openai/f:rpm" + minute + " " + failed}},
@@ -365,7 +362,7 @@ func TestRouterWideUsage(t *testing.T) {
 			}
 			ctx, leave := context.WithCancel(t.Context())
 			defer leave()
-			call := router.Call{Group: tc.group, NumRetries: new(0), Strategy: tc.strategy, Chat: tc.chat, InputTokens: func() int { return 1 }}
+			call := router.Call{Group: tc.group, NumRetries: new(0), Strategy: tc.strategy, InputTokens: func() int { return 1 }}
 			if tc.fallback {
 				call.Fallbacks = new(list(t, `["other"]`))
 			}

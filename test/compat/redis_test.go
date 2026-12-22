@@ -270,8 +270,8 @@ func TestRouterWideUsage(t *testing.T) {
 				}
 				reqs := slices.Clone(c.reqs)
 				for i := range reqs {
-					if strings.Contains(reqs[i].req.Path, "{ID}") {
-						reqs[i].req.Path = strings.Replace(reqs[i].req.Path, "{ID}", storedResponse(t, p), 1)
+					if before, after, ok := strings.Cut(reqs[i].req.Path, "{ID}"); ok {
+						reqs[i].req.Path = before + storedResponse(t, p) + after
 					}
 				}
 				watched := watchUsage(t)
@@ -412,6 +412,7 @@ func usageCases() []usageCase {
 	}
 	slow := func(r reply) reply { r.Delay = 600 * ms; return r }
 	e500 := errorReply(http.StatusInternalServerError, openAIError500, nil)
+	anthropicNoUsage := regexp.MustCompile(`,"usage":\{[^}]*\}`).ReplaceAllString(anthropicStream, "")
 	late, early := cut(openAIStream, 6, openAIStreamError), cut(openAIStream, 2, openAIStreamError)
 	overloaded := cut(anthropicStream, 0, anthropicStreamOverloaded)
 
@@ -469,7 +470,9 @@ func usageCases() []usageCase {
 		one("cut/responses", responses("router-count", stream), late),
 		one("cut/responses-dropped", responses("router-count", stream), cut(openAIStream, 6, "compat:drop")),
 		one("cut/responses-to-claude", responses("router-count-claude", stream), cut(anthropicStream, 4, "compat:drop")),
+		one("cut/responses-to-claude-no-usage", responses("router-count-claude", stream), streamReply(anthropicNoUsage)),
 		one("cut/responses-ended-early", responses("router-count", stream), cut(openAIStream, 6, ": end")),
+		one("cut/responses-after-its-end", responses("router-count", stream), streamReply(openAIStream+"compat:drop\n\n")),
 		one("cut/chat", chat("router-count", stream), cut(openAIChatStream, 2, "compat:drop")),
 		one("cut/chat-ended-early", chat("router-count", stream), cut(openAIChatStream, 2, ": end")),
 		one("cut/chat-after-its-finish", chat("router-count", stream), cut(openAIChatStream, 4, "compat:drop")),
@@ -507,9 +510,8 @@ func usageCases() []usageCase {
 			reqs:    []timedRequest{{req: responses("router-usage-rpm", byUsage)}, {at: 200 * ms, req: responses("router-usage-rpm", byUsage)}, {at: 400 * ms, req: responses("router-usage-rpm", byUsage+stream+fallback)}},
 			replies: []reply{jsonReply(openAIText), jsonReply(openAIText), late},
 		},
-		// LiteLLM logs what a deployment's rpm refuses once it was picked only for a chat call
+		// a deployment its rpm refuses once it was picked
 		one("cut/after-an-rpm-refusal", responses("router-count-refused", byUsage+stream+fallback), late),
-		one("cut/chat-after-an-rpm-refusal", chat("router-count-refused", byUsage+stream+fallback), cut(openAIChatStream, 2, "compat:drop")),
 		// a stream whose client leaves counts no tokens; a plain call counts when its answer comes
 		left("left/responses", responses("router-count", stream), paused(openAIStream, 6)),
 		left("left/chat", chat("router-count", stream), paused(openAIChatStream, 2)),

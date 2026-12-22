@@ -164,10 +164,12 @@ type hop struct {
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
 	// cache keeps
 	frames []string
-	// chunked is whether the provider sent a chat chunk (or Converse's events) and metered whether one
-	// had a usage; finished is whether its stream reached its end: a Responses stream's terminal event,
-	// a chat stream's finish reason
+	// chunked is whether the provider sent a chat chunk (or one of Converse's events) and metered
+	// whether one had a usage; finished is whether its stream reached its end: a Responses stream's
+	// terminal event, a chat stream's finish reason
 	chunked, metered, finished bool
+	// continues is clientStream.continued when h opened
+	continues int
 }
 
 // open starts the stream of resp, the attempt at.
@@ -177,6 +179,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
+		continues: cs.continued,
 	}
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
@@ -381,6 +384,9 @@ func (h *hop) follow(name string, data []byte) {
 			FinishReason *string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage any `json:"usage"`
+		Delta struct {
+			StopReason *string `json:"stop_reason"`
+		} `json:"delta"`
 	}
 	if json.Unmarshal(data, &ev) != nil {
 		return
@@ -396,8 +402,12 @@ func (h *hop) follow(name string, data []byte) {
 		if h.ct() == hook.CallTypeCompletion && len(*ev.Choices) == 0 && ev.Usage == nil {
 			h.result.Opened()
 		}
+	case h.bridged() && ev.Type != "":
+		// Claude's events: its chat stream finishes with the stop reason
+		h.finished = h.finished || ev.Delta.StopReason != nil
 	case h.chat != nil:
-		h.chunked, h.metered = true, h.metered || ev.Usage != nil
+		// Converse's events, of which messageStart makes no chunk
+		h.chunked, h.metered = h.chunked || name != "messageStart", h.metered || ev.Usage != nil
 		h.finished = h.finished || name == "messageStop"
 	}
 }
@@ -926,7 +936,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 // it relays as any other, or any failure of a stream translated from the Responses API, which the
 // translation logs before the router does.
 func (h *hop) passedOn() bool {
-	if _, dropped := h.dropped(); dropped && h.chunked && h.finished {
+	if _, dropped := h.dropped(); dropped && h.finished {
 		return true
 	}
 	if h.ct() != hook.CallTypeAnthropicMessages {
@@ -939,10 +949,15 @@ func (h *hop) passedOn() bool {
 // streams a fallback continued, and estimated for a chat stream that reported none.
 func (h *hop) total() int {
 	c := h.cs.c
-	if h.chat != nil && h.chunked && !h.metered && c.s.tokens != nil {
-		return c.s.tokens.ChatPrompt(h.chat) + c.countTokens(h.progress.Generated()) + h.cs.continued
+	if h.readErr != nil && h.started != nil && h.bridged() {
+		// a stream of Claude's whose response was not completed
+		u := h.counted()
+		return u.Prompt + u.Completion + h.continues
 	}
-	return c.countedTokens(c.response) + h.cs.continued
+	if h.chat != nil && h.chunked && !h.metered && c.s.tokens != nil {
+		return c.s.tokens.ChatPrompt(h.chat) + c.countTokens(h.progress.Generated()) + h.continues
+	}
+	return c.countedTokens(c.response) + h.continues
 }
 
 // writeGuarded sends the events held for the post_call guardrails.
