@@ -4,6 +4,7 @@ package slowkey
 import (
 	"crypto/hkdf"
 	"crypto/sha256"
+	"errors"
 	"sync"
 
 	"golang.org/x/crypto/scrypt"
@@ -27,6 +28,9 @@ var made sync.Map
 // New is scrypt(secret, salt purpose). It takes long the first time, so it is for the start of a program. The
 // purpose, a constant, keeps the keys of one use from being those of another.
 func New(secret, purpose string) (Root, error) {
+	if secret == "" {
+		return Root{}, errors.New("no secret to derive a key from")
+	}
 	id := sha256.Sum256([]byte(purpose + "\x00" + secret))
 	if root, ok := made.Load(id); ok {
 		return root.(Root), nil //nolint:errcheck,forcetypeassert // what is stored below
