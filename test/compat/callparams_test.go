@@ -42,13 +42,13 @@ func TestCallParams(t *testing.T) {
 		{name: "refused/without-a-key", req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"router-own",` + ownInput + `,"api_base":"https://evil.example"}`}, logs: 1},
 		{name: "refused/unknown-model", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope",` + ownInput + `,"api_base":"https://evil.example"}`}, logs: 1},
 		// what LiteLLM lets through on purpose stays here (known_test.go): another provider's credentials in the
-		// request, and those of the call's tools in the log
+		// request, and one in the URL of a call's tool in the log
 		{name: "secret/chat", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-own-azure-token",` + ownChat + `,"extra_body":{"zed":1,"api_key":"sk-extra-secret"}}`},
 			replies: []reply{failed, jsonReply(openAIChatText)}, logs: 2},
 		{name: "secret/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own",` + ownInput + `,"extra_body":{"zed":1,"api_key":"sk-extra-secret"}}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
 		{name: "secret/tools", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own",` + ownInput + `,"tools":[{"type":"mcp","server_label":"docs",` +
-			`"server_url":"https://mcp.example.com/sse","require_approval":"never","authorization":"mcp-secret-token","headers":{"X-Team":"mcp-secret-header"}}]}`},
+			`"server_url":"https://mcp.example.com/sse?token=url-secret-token","require_approval":"never","authorization":"mcp-secret-token","headers":{"X-Team":"mcp-secret-header"}}]}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
 		// an extra_body is laid over the request, but for what the proxy routed and checked the call by
 		{name: "secret/extra-body", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own",` + ownInput + `,"max_output_tokens":20,` +

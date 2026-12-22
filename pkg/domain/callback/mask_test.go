@@ -62,9 +62,9 @@ func TestNewPayloadMasksToolCredentials(t *testing.T) {
 		tools = `[{"type":"mcp","server_url":"https://u:pw@mcp.example/sse?token=abc","authorization":"mcp-secret-token","headers":{"X-Team":"harmless-name"}},` +
 			`{"type":"function","name":"f","parameters":{"properties":{"api_key":{"type":"string","description":"a key"},"headers":{"type":"object"}}}},` +
 			`{"type":"shell","environment":{"network_policy":{"domain_secrets":[{"domain":"a.example","name":"KEY","value":"domain-secret"}]}}}]`
-		logged = `[{"type":"mcp","server_url":"https://REDACTED@mcp.example/sse?token=REDACTED","authorization":"mcp-********oken","headers":{"X-Team":"harm*****name"}},` +
+		logged = `[{"type":"mcp","server_url":"https://REDACTED@mcp.example/sse?token=REDACTED","authorization":"REDACTED","headers":"REDACTED"},` +
 			`{"type":"function","name":"f","parameters":{"properties":{"api_key":{"type":"string","description":"a key"},"headers":{"type":"object"}}}},` +
-			`{"type":"shell","environment":{"network_policy":{"domain_secrets":[{"domain":"a.example","name":"KEY","value":"doma*****cret"}]}}}]`
+			`{"type":"shell","environment":{"network_policy":{"domain_secrets":[{"domain":"a.example","name":"KEY","value":"REDACTED"}]}}}]`
 	)
 	var given, want []any
 	for s, dst := range map[string]*[]any{tools: &given, logged: &want} {
@@ -79,7 +79,7 @@ func TestNewPayloadMasksToolCredentials(t *testing.T) {
 	if !reflect.DeepEqual(p.ModelParameters["tools"], any(want)) || !reflect.DeepEqual(p.Response, map[string]any{"tools": want}) {
 		t.Errorf("logged %v and %v\nwant %v", p.ModelParameters["tools"], p.Response, want)
 	}
-	if got := p.ModelParameters["mcp_servers"].([]any)[0].(map[string]any)["authorization_token"]; got != "mcp-********oken" {
+	if got := p.ModelParameters["mcp_servers"].([]any)[0].(map[string]any)["authorization_token"]; got != "REDACTED" {
 		t.Errorf("authorization_token %v", got)
 	}
 }
