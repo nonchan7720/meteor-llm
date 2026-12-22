@@ -47,6 +47,10 @@ type Call struct {
 	// Stream is a streamed call: latency-based routing ranks deployments by their time to first
 	// token for it.
 	Stream bool
+	// OwnDeployment, when set, is whether the call goes to a deployment of the caller's own once params,
+	// what its fallback overrides, are laid over it (its api_key, its api_base): how it goes there says
+	// nothing of the deployment picked, which it neither cools down nor ranks.
+	OwnDeployment func(params map[string]any) bool
 	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
 	// hold against the deployments' tpm; nil for 0. It is called once at most.
 	InputTokens func() int
@@ -458,10 +462,14 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 			return d, nil, err
 		}
 	}
+	own := w.call.OwnDeployment != nil && w.call.OwnDeployment(lv.params)
 	start := r.now()
 	res.Deployment = d
 	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
+		if own {
+			return d, nil, err
+		}
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
 		if !f.unsent && !f.final && !w.failed {
@@ -472,12 +480,17 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 		}
 		return d, nil, err
 	}
-	r.succeeded(ctx, d)
+	if !own {
+		r.succeeded(ctx, d)
+	}
 	served = true
 	var once sync.Once
 	return d, func(o Outcome) {
 		once.Do(func() {
 			done()
+			if own {
+				return
+			}
 			if o.Err != nil {
 				r.failed(ctx, d, FailureOf(o.Err), o.Err.Error(), w.call.CooldownTime)
 				return

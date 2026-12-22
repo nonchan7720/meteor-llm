@@ -44,7 +44,19 @@ router_settings:
 
 ## フォールバック
 
-リトライしても失敗したら、`fallbacks` の先に順に送ります。リストは LiteLLM と同じ書き方で、`{"グループ": ["先", {"model": "先", "temperature": 0}]}` がそのグループの先、`"先"`（グループ名だけ）が全グループの先、`{"*": [...]}` がほかに当てはまらないときの先です（`default_fallbacks` は `"*"` を置き換えます）。先ごとにリトライし、先のグループ自身の `fallbacks` もたどります。一度試した先はもう試しません。`max_fallbacks`（既定 5）はたどる深さの上限で、同じ段の先はすべて試します。先に書いたパラメータ（`temperature` など）はその後の先にも引き継ぎます。先に書いた `api_key`・`extra_headers`・`aws_secret_access_key`・`timeout` などは、LiteLLM と同じく上流へのリクエストのボディにもログの `model_parameters` にも入れません。コンテキスト長超過は `context_window_fallbacks`、コンテンツポリシー違反は `content_policy_fallbacks` を先に使います（`litellm_settings` に書いても読みます）。リクエストの `fallbacks`・`context_window_fallbacks`・`content_policy_fallbacks`・`num_retries`・`max_fallbacks`・`disable_fallbacks`・`cooldown_time` も LiteLLM と同じく受け付け、上流には送りません（`fallbacks` はグループ名か `{"model": ...}` の並び、またはグループごとのリスト）。すべて失敗したときは最初のグループのエラーを、`order` の段をたどった場合は最後のエラーを返します。`fallback_on_unsupported_params: false` なら、プロバイダの 400・413・422 と対応しないパラメータのエラーはフォールバックしません。ガードレールのブロックはリトライもフォールバックもしません。
+リトライしても失敗したら、`fallbacks` の先に順に送ります。リストは LiteLLM と同じ書き方で、`{"グループ": ["先", {"model": "先", "temperature": 0}]}` がそのグループの先、`"先"`（グループ名だけ）が全グループの先、`{"*": [...]}` がほかに当てはまらないときの先です（`default_fallbacks` は `"*"` を置き換えます）。先ごとにリトライし、先のグループ自身の `fallbacks` もたどります。一度試した先はもう試しません。`max_fallbacks`（既定 5）はたどる深さの上限で、同じ段の先はすべて試します。先に書いたパラメータ（`temperature` など）はその後の先にも引き継ぎます。先に書いた `api_key`・`api_base`・`extra_headers`・`timeout`・`aws_secret_access_key` などは、その先のデプロイメントの設定を置き換えます（下の「呼び出しごとの接続先と認証情報」）。コンテキスト長超過は `context_window_fallbacks`、コンテンツポリシー違反は `content_policy_fallbacks` を先に使います（`litellm_settings` に書いても読みます）。リクエストの `fallbacks`・`context_window_fallbacks`・`content_policy_fallbacks`・`num_retries`・`max_fallbacks`・`disable_fallbacks`・`cooldown_time` も LiteLLM と同じく受け付け、上流には送りません（`fallbacks` はグループ名か `{"model": ...}` の並び、またはグループごとのリスト）。すべて失敗したときは最初のグループのエラーを、`order` の段をたどった場合は最後のエラーを返します。`fallback_on_unsupported_params: false` なら、プロバイダの 400・413・422 と対応しないパラメータのエラーはフォールバックしません。ガードレールのブロックはリトライもフォールバックもしません。
+
+## 呼び出しごとの接続先と認証情報
+
+クライアントがリクエストに書いたもの、自動ルーターの段階の `litellm_params` に書いたもの、`fallbacks` の先（`{"model": ...}`）に書いたものは、この順に後のものを優先して、その呼び出しに限りデプロイメントの設定を置き換えます。LiteLLM と同じく、これらは上流へのリクエストのボディには入れません。ログの `model_parameters` にも載せません。
+
+- `api_key`、`api_base`（Chat Completions と Azure OpenAI の Chat Completions では `base_url` も）、`timeout`・`request_timeout`・`stream_timeout`。
+- `extra_headers` はデプロイメントのものと入れ替え、`headers` は加えます。
+- `organization` は OpenAI の Chat Completions の `OpenAI-Organization` ヘッダになります。
+- `aws_*` は Bedrock、`api_version`・`azure_ad_token`・`tenant_id`・`client_id`・`client_secret`・`azure_scope` は Azure OpenAI のデプロイメントだけで使います。例外として、OpenAI の Chat Completions の `azure_ad_token` は LiteLLM と同じくボディに入れて送ります。Azure 以外の先に書かないでください。
+- クライアントが書ける項目は限られます（[設定](configuration.md#クライアントが書けるパラメータ)）。
+- `api_key`・`api_base`・`base_url` を書いた呼び出しの成否は、デプロイメントのクールダウンや速さの記録に数えません。
+- クライアントの `api_key` はフォールバック先にも引き継ぎます。ただし Anthropic 向けのキーは、OpenAI と Bedrock の既定の接続先には、自分の認証情報があれば送りません。
 
 ## クールダウン
 

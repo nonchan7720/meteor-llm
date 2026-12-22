@@ -87,6 +87,10 @@ type Deployment struct {
 	// APIBase is the provider's base URL; empty for the provider's default.
 	APIBase string
 	APIKey  string
+	// EnvAPIKey is the provider's key of the environment, which a call that blanks APIKey falls back to.
+	EnvAPIKey string
+	// Organization is the OpenAI organization of the deployment's Chat Completions calls.
+	Organization string
 	// ClientParams are the parameters clients may set for the deployment
 	// (configurable_clientside_auth_params): each to any value, or to one its pattern matches.
 	ClientParams []ClientParam

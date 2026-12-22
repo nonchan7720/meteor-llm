@@ -254,3 +254,22 @@ func TestReadFailure(t *testing.T) {
 		t.Errorf("read %q", b)
 	}
 }
+
+// The organization goes with OpenAI's Chat Completions alone, as LiteLLM's client sends it.
+func TestSendOrganization(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{llm.OpenAIChatPath: "org", "/responses": ""} {
+		srv, s := server(t, 200, `{}`)
+		resp, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{
+			Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL, APIKey: "k", Organization: "org"},
+			Method:     http.MethodPost, Path: path, Body: []byte(`{}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if got := s.header.Get("OpenAI-Organization"); got != want {
+			t.Errorf("%s: organization %q, want %q", path, got, want)
+		}
+	}
+}

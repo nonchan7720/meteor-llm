@@ -105,6 +105,10 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 			setExtraHeaders(httpReq.Header, req.Deployment)
 		}
 	}
+	if o := req.Deployment.Organization; o != "" && req.Deployment.Provider == llm.ProviderOpenAI && req.Path == llm.OpenAIChatPath &&
+		httpReq.Header.Get("OpenAI-Organization") == "" {
+		httpReq.Header.Set("OpenAI-Organization", o)
+	}
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
 		idle.cancel()

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/bodysafety"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -21,7 +22,7 @@ const credentialed = `"api_key":"SECRET-key","extra_headers":{"x-own":"SECRET-he
 	`"router_settings_override":{"fallbacks":[{"gpt":[{"model":"gpt","api_key":"SECRET-hop"}]}]},"user_config":{"model_list":[{"litellm_params":{"api_key":"SECRET-list"}}]}`
 
 // A call's own credentials, headers and timeout, in its body or in what its fallback overrides, are
-// never a field of the request the provider gets, nor of a log.
+// the deployment's for the call: never a field of the request the provider gets, nor of a log.
 func TestOwnCredentials(t *testing.T) {
 	t.Parallel()
 	ds := []llm.Deployment{
@@ -62,6 +63,13 @@ func TestOwnCredentials(t *testing.T) {
 				if strings.Contains(string(req.Body), "SECRET") || strings.Contains(string(req.Body), "timeout") {
 					t.Errorf("sent upstream: %s", req.Body)
 				}
+				d := req.Deployment
+				if d.APIKey != "SECRET-key" || d.ExtraHeaders["x-own"] != "SECRET-header" || d.Timeout != 7*time.Second || d.StreamTimeout != 3*time.Second {
+					t.Errorf("called %+v, want it with the call's own", d)
+				}
+				if bedrock := tc.model == "bedrock"; (d.AWS.SecretAccessKey == "SECRET-aws") != bedrock || (d.AWS.AccessKeyID == "SECRET-id") != bedrock {
+					t.Errorf("AWS credentials %+v", d.AWS)
+				}
 				e.flush(t)
 				for _, ev := range append(e.rec.successes, e.rec.failures...) {
 					if b, err := json.Marshal(ev.Payload); err != nil || strings.Contains(string(b), "SECRET") {
@@ -73,7 +81,7 @@ func TestOwnCredentials(t *testing.T) {
 	}
 }
 
-// The credentials an auto router's tier gives its calls are in no request's body, and masked in the logs.
+// The parameters an auto router's tier gives its calls are laid over the client's own.
 func TestAutoRouterTierCredentials(t *testing.T) {
 	t.Parallel()
 	tier := map[string]any{"model_name": "small", "litellm_params": map[string]any{"api_key": "SECRET-tier", "timeout": 7}}
@@ -85,12 +93,52 @@ func TestAutoRouterTierCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	req, _ := e.gw.last(t)
-	if strings.Contains(string(req.Body), "SECRET") || strings.Contains(string(req.Body), "timeout") {
-		t.Errorf("sent upstream: %s", req.Body)
+	if req.Deployment.APIKey != "SECRET-tier" || req.Deployment.Timeout != 7*time.Second || strings.Contains(string(req.Body), "SECRET") {
+		t.Errorf("called with the key %q, the timeout %v and %s", req.Deployment.APIKey, req.Deployment.Timeout, req.Body)
 	}
 	e.flush(t)
 	if b, err := json.Marshal(e.rec.successes[0].Payload); err != nil || strings.Contains(string(b), "SECRET") {
 		t.Errorf("logged: %s %v", b, err)
+	}
+}
+
+// A client's key of Anthropic's goes along to a fallback, but not to OpenAI's own endpoint.
+func TestCallerKeyLeftBehind(t *testing.T) {
+	t.Parallel()
+	for key, want := range map[string]string{"sk-ant-1": "dep", "another": "another"} {
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{
+			{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIKey: "dep"},
+			{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "dep"},
+		}))
+		e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"r","output":[]}`))
+		if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}],`+
+			`"num_retries":0,"fallbacks":["gpt"],"api_key":"`+key+`"}`); err != nil {
+			t.Fatal(err)
+		}
+		if first, last := e.gw.reqs[0].Deployment.APIKey, e.gw.reqs[1].Deployment.APIKey; first != key || last != want {
+			t.Errorf("%s: called with %s then %s, want %s", key, first, last, want)
+		}
+	}
+}
+
+// How a call goes with the caller's own key says nothing of the deployment's health.
+func TestOwnKeyCoolsNothingDown(t *testing.T) {
+	t.Parallel()
+	for own, want := range map[string]int{`,"api_key":"own"`: 2, ``: 1} {
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "a", Provider: llm.ProviderOpenAI, UpstreamModel: "m", APIKey: "dep"},
+			{ModelName: "gpt", ID: "b", Provider: llm.ProviderOpenAI, UpstreamModel: "m", APIKey: "dep"}}))
+		e.gw.reply = replies(reply(401, "application/json", `{"error":{"message":"bad key"}}`), reply(200, "application/json", `{"id":"r","output":[]}`))
+		_, _ = e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0`+own+`}`)
+		_, _ = e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":0}`)
+		first := 0
+		for _, r := range e.gw.reqs {
+			if r.Deployment.ID == "a" {
+				first++
+			}
+		}
+		if first != want {
+			t.Errorf("with%s: the deployment was called %d times, want %d", own, first, want)
+		}
 	}
 }
 

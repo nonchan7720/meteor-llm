@@ -320,7 +320,7 @@ func (t *azureTokens) token(ctx context.Context, az llm.Azure, client *http.Clie
 		return az.ADToken, nil
 	}
 	t.mu.Lock()
-	if t.sources == nil {
+	if t.sources == nil || len(t.sources) >= maxKeptCredentials {
 		t.sources = map[llm.Azure]*tokenSource{}
 	}
 	src, ok := t.sources[az]

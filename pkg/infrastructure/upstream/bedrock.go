@@ -96,6 +96,10 @@ func bedrockInvokeBody(model string, body []byte, header http.Header, opts trans
 	return out, stream, err
 }
 
+// maxKeptCredentials is how many deployments' clients, or token sources, are kept: a call may bring
+// credentials of its own, and those of every call must not pile up.
+const maxKeptCredentials = 1024
+
 // bedrockClients are the Bedrock runtime clients of the deployments, by bedrockClientKey.
 type bedrockClients struct {
 	mu    sync.Mutex
@@ -141,7 +145,7 @@ func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion
 		}
 	})
 	c := &bedrockConn{cfg: cfg, client: client}
-	if g.bedrock.conns == nil {
+	if g.bedrock.conns == nil || len(g.bedrock.conns) >= maxKeptCredentials {
 		g.bedrock.conns = map[string]*bedrockConn{}
 	}
 	g.bedrock.conns[key] = c

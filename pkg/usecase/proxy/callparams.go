@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 
@@ -49,4 +50,39 @@ func (s *Proxy) allowsClientParam(groups []string, param string, value any, vert
 		queue = append(queue, s.router.FallbackGroups(group)...)
 	}
 	return true
+}
+
+// withCallParams is d as the call uses it: with the parameters of the client's body, and those params,
+// what a fallback overrides, laid over it (see llm.CallParams).
+func (c *call) withCallParams(d llm.Deployment, params map[string]any) (llm.Deployment, error) {
+	if c.internal || c.classifies != nil {
+		// made for another call, with the deployment's own parameters
+		return d, nil
+	}
+	c.firstProvider = cmp.Or(c.firstProvider, d.Provider)
+	over := llm.CallParams(c.req.Body, params)
+	if c.sys != nil {
+		// a System One call has its own reading of extra_headers (systemOneExtraHeaders), and none of headers
+		delete(over, "extra_headers")
+		delete(over, "headers")
+	}
+	if _, ok := params["api_key"]; !ok && !d.KeepsCallerKey(c.callerKeyOwner(d), over) {
+		delete(over, "api_key")
+	}
+	return d.With(c.in.CallType, over)
+}
+
+// callerKeyOwner is the provider the client's own api_key is meant for (_caller_key_owner): that of
+// the model group it asked for; if that has several, the one the call was sent to first, but for its
+// own deployments, which all get the key.
+func (c *call) callerKeyOwner(d llm.Deployment) llm.Provider {
+	group := cmp.Or(c.routedGroup, c.req.Model)
+	deployments := c.s.deployments.Group(group)
+	if len(deployments) > 0 && !slices.ContainsFunc(deployments, func(o llm.Deployment) bool { return o.Provider != deployments[0].Provider }) {
+		return deployments[0].Provider
+	}
+	if d.ModelName == group {
+		return ""
+	}
+	return c.firstProvider
 }
