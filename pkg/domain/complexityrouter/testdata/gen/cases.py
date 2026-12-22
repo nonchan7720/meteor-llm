@@ -181,11 +181,18 @@ case("escalate_skips_missing", cfg(tiers={"SIMPLE": "small", "REASONING": "deep"
      req(chat(user("x LITELLM ESCALATE")), answer("MEDIUM")))
 case("escalate_custom_keywords", cfg(escalation_keywords=["PLEASE UPGRADE", "upgrade"]),
      req(chat(user("x upgrade now")), answer("SIMPLE")))
+# keywords and patterns are read without the space around them, and blank ones are dropped
+case("escalate_blank_keywords", cfg(escalation_keywords=["", " \t"]), chat(user("fix the bug")))
+case("escalate_padded_keyword", cfg(escalation_keywords=["", "  UP\n"]), chat(user("fix the bug")), chat(user("fix it,UP")))
 case("escalate_disabled", cfg(escalation_keywords=[]), chat(user("x LITELLM ESCALATE")))
+case("escalate_null_keywords", cfg(escalation_keywords=None), chat(user("x LITELLM ESCALATE")))
 case("escalate_newest_only", cfg(), chat(user("LITELLM ESCALATE"), {"role": "user", "content": "<system-reminder>r</system-reminder>"}))
 case("housekeeping_title", cfg(), chat(user("You are coming up with a succinct title for a coding session. ...")))
 case("housekeeping_header", cfg(), {**chat(user("design a system")),
                                     "proxy_server_request": {"headers": {"X-Claude-Code-Request-Class": " Auxiliary "}}})
+case("housekeeping_blank_patterns", cfg(housekeeping_patterns=["", " ", "SUMMARIZE:"]), chat(user("fix the bug")),
+     chat(user("SUMMARIZE: the log")))
+case("housekeeping_padded_pattern", cfg(housekeeping_patterns=[" SUMMARIZE: "]), chat(user("SUMMARIZE:the log")))
 case("housekeeping_custom", cfg(housekeeping_patterns=["SUMMARIZE:"]), chat(user("SUMMARIZE: the log")))
 case("housekeeping_off", cfg(route_housekeeping_to_cheapest_tier=False),
      chat(user("Describe your most recent action in 3-5 words using present tense")))
@@ -290,6 +297,9 @@ config("max_tokens_bad", cfg(max_tokens_from_tier_model="yes"))
 config("classifier_fallback_bad", cfg(classifier_fallback="none"))
 config("classifier_type_bad", cfg(classifier_type="magic"))
 config("misplaced_setting", cfg(tiers={**TIERS, "COMPLEX": {"model_name": "big", "litellm_params": {"tier_labels": {}}}}))
+config("blank_deployment_name", {**JEV, "opensource_classifier_config": {"provider": "jev", "deployment_name": " "}, "tiers": {"SIMPLE": "small"}})
+config("blank_escalation_with_definitions", {**JEV, "tier_definitions": [{"name": "a", "description": "x"}, {"name": "b", "description": "y"}],
+                                             "fallback_tier": "b", "tiers": {"a": "small", "b": "big"}, "escalation_keywords": [" "]})
 config("escalation_with_definitions", {**JEV, "tier_definitions": [{"name": "a", "description": "x"}, {"name": "b", "description": "y"}],
                                        "fallback_tier": "b", "tiers": {"a": "small", "b": "big"}, "escalation_keywords": ["UP"]})
 

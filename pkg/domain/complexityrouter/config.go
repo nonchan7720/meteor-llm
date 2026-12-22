@@ -273,13 +273,13 @@ func parseJevConfig(m map[string]any) (*JevConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if hasName && name == "" {
+	if hasName && trimPySpace(name) == "" {
 		return nil, errors.New("opensource_classifier_config.deployment_name must not be empty")
 	}
-	if hasKey && strings.TrimSpace(key) == "" {
+	if hasKey && trimPySpace(key) == "" {
 		return nil, errors.New("opensource_classifier_config.api_key must be non-empty; omit it to use the provider environment key")
 	}
-	if hasInstructions && strings.TrimSpace(instructions) == "" {
+	if hasInstructions && trimPySpace(instructions) == "" {
 		return nil, errors.New("opensource_classifier_config.instructions must be non-empty; omit it to use the default")
 	}
 	if v, ok := m["timeout_ms"]; ok && v != nil {
@@ -462,7 +462,7 @@ func (c *Config) parseLabels(v any) error {
 	}
 	var blank []string
 	for _, t := range builtInTiers {
-		if l, ok := c.Labels[t]; ok && strings.TrimSpace(l) == "" {
+		if l, ok := c.Labels[t]; ok && trimPySpace(l) == "" {
 			blank = append(blank, string(t))
 		}
 	}
@@ -475,7 +475,7 @@ func (c *Config) parseLabels(v any) error {
 		if !ok {
 			continue
 		}
-		f := casefold(strings.TrimSpace(l))
+		f := casefold(trimPySpace(l))
 		for _, other := range builtInTiers {
 			if other != t && casefold(string(other)) == f {
 				return fmt.Errorf("tier_labels values must not reuse another tier's canonical name: %s -> %s", t, l)
@@ -516,6 +516,9 @@ func (c *Config) parseOptions(raw map[string]any) error {
 		}
 		*dst = b
 	}
+	// stringsOpt reads strings looked for in a prompt, without the space around them; blank ones are
+	// dropped, as an empty string is in every prompt (_normalize_escalation_keywords,
+	// _normalize_housekeeping_patterns).
 	stringsOpt := func(key string) ([]string, bool) {
 		v, ok := raw[key]
 		if !ok || v == nil || err != nil {
@@ -533,7 +536,9 @@ func (c *Config) parseOptions(raw map[string]any) error {
 				err = fmt.Errorf("complexity_router_config.%s must be a list of strings", key)
 				return nil, false
 			}
-			out = append(out, s)
+			if s = trimPySpace(s); s != "" {
+				out = append(out, s)
+			}
 		}
 		return out, true
 	}
@@ -686,7 +691,7 @@ func (c *Config) validateDefinitions(raw map[string]any) error {
 		return errors.New("enable_non_reasoning_tier cannot be combined with tier_definitions")
 	}
 	var conflicts []string
-	if v, ok := raw["escalation_keywords"]; ok && !isEmpty(v) {
+	if v, ok := raw["escalation_keywords"]; ok && v != nil && len(c.EscalationKeywords) > 0 {
 		conflicts = append(conflicts, "escalation_keywords cannot be combined with tier_definitions: it relies on the built-in tier severity order")
 	}
 	if c.FallbackToDefault {
