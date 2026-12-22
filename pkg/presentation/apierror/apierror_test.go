@@ -104,7 +104,7 @@ func TestAnthropicEnvelope(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": map[string]any{"message": "nested"}}})
-	if want := `{"error":{"message":"nested","type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
+	if want := `{"error":{"message":"nested","provider_specific_fields":{"error":{"message":"nested"}},"type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
 		t.Errorf("got %s", w.Body.String())
 	}
 }

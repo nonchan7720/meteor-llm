@@ -93,11 +93,12 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 
 // AnthropicBody is err as an Anthropic error body, and its status.
 func AnthropicBody(err error) (int, map[string]any) {
-	status, message, _ := Parts(err)
-	return status, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": anthropicType(status), "message": message},
+	status, message, fields := Parts(err)
+	e := map[string]any{"type": anthropicType(status), "message": message}
+	if _, ok := errors.AsType[*hook.HTTPError](err); ok && fields != nil {
+		e["provider_specific_fields"] = fields
 	}
+	return status, map[string]any{"type": "error", "error": e}
 }
 
 // WriteAnthropic writes err as an Anthropic error response.

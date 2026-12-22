@@ -1,9 +1,11 @@
 package guardrail
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -11,8 +13,7 @@ import (
 )
 
 // Apply runs g.ApplyGuardrail and records the run on req (LiteLLM's log_guardrail_information): the
-// status, whether it allowed or masked, the error message on a block, and that the guardrail was
-// applied. The record never holds what was checked: not the inputs, and not the spans a finding
+// status, the provider's findings or whether it allowed or masked, and that the guardrail was applied. The record never holds what was checked: not the inputs, and not the spans a finding
 // matched (see Redact), since it ends up in the logs of every callback.
 func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, inputType InputType, event EventHook) (Inputs, error) {
 	var out Inputs
@@ -35,46 +36,76 @@ func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.
 	})
 }
 
-// record runs check, which returns its verdict when it passes, and records the run on req.
+// record runs check, which returns its verdict when it passes, and records the run on req: an entry
+// for each of the findings the guardrail recorded (see Record), else one for the run. Its error says
+// which guardrail raised it, as LiteLLM's enrich_http_exception_with_guardrail_context has it say.
 func record(ctx context.Context, g Guardrail, req *hook.Request, event EventHook, check func(context.Context) (string, error)) error {
 	start := time.Now()
-	native := &nativeRecorder{}
-	verdict, err := check(context.WithValue(ctx, nativeKey{}, native))
+	native := &recorder{}
+	verdict, err := check(context.WithValue(ctx, recorderKey{}, native))
 	end := time.Now()
 
 	base := g.Base()
-	info := hook.GuardrailInformation{
-		GuardrailName:     base.Name,
-		GuardrailProvider: base.Provider,
-		GuardrailMode:     string(event),
-		StartTime:         epochSeconds(start),
-		EndTime:           epochSeconds(end),
-		Duration:          end.Sub(start).Seconds(),
+	status, summary := outcome(verdict, err)
+	findings := native.findings
+	if len(findings) == 0 {
+		findings = []Finding{{Response: summary, Start: start, end: end}}
 	}
+	if req != nil {
+		for _, f := range findings {
+			if f.Start.IsZero() {
+				f.Start = start
+			}
+			req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
+				GuardrailName:     base.Name,
+				GuardrailProvider: base.Provider,
+				GuardrailMode:     string(event),
+				GuardrailResponse: forLog(f.Response),
+				GuardrailStatus:   cmp.Or(f.Status, status),
+				StartTime:         epochSeconds(f.Start),
+				EndTime:           epochSeconds(f.end),
+				Duration:          f.end.Sub(f.Start).Seconds(),
+				GuardrailDetail:   f.Detail,
+			})
+		}
+		req.AddAppliedGuardrail(base.Name)
+	}
+	return named(err, base)
+}
+
+// outcome is the status of a run and what the log says of it: its verdict, or why it did not pass.
+func outcome(verdict string, err error) (hook.GuardrailStatus, any) {
 	var notScanned *ImageNotScannedError
 	switch {
 	case err == nil:
-		info.GuardrailStatus = hook.GuardrailSuccess
-		info.GuardrailResponse = verdict
+		return hook.GuardrailSuccess, verdict
 	case errors.As(err, &notScanned):
-		info.GuardrailStatus = hook.GuardrailNotRun
-		info.GuardrailResponse = notScanned.Detail
+		return hook.GuardrailNotRun, notScanned.Detail
 	case IsBlock(err):
-		info.GuardrailStatus = hook.GuardrailIntervened
-		info.GuardrailResponse = errorMessage(err)
-	default:
-		info.GuardrailStatus = hook.GuardrailFailedToRespond
-		info.GuardrailResponse = err.Error()
+		return hook.GuardrailIntervened, errorMessage(err)
 	}
-	if native.set {
-		// the guardrail's own findings (e.g. the Bedrock response) replace the summary
-		info.GuardrailResponse = forLog(native.value)
+	return hook.GuardrailFailedToRespond, err.Error()
+}
+
+// named is err, the detail of an HTTPError naming the guardrail and its mode.
+func named(err error, base *Base) error {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	if !ok {
+		return err
 	}
-	if req != nil {
-		req.GuardrailInformation = append(req.GuardrailInformation, info)
-		req.AddAppliedGuardrail(base.Name)
+	out := *he
+	out.Class = cmp.Or(out.Class, hook.ClassHTTPException)
+	if detail, ok := he.Detail.(map[string]any); ok {
+		detail = maps.Clone(detail)
+		if _, ok := detail["guardrail_name"]; !ok {
+			detail["guardrail_name"] = base.Name
+		}
+		if _, ok := detail["guardrail_mode"]; !ok && len(base.Mode) > 0 {
+			detail["guardrail_mode"] = base.Mode.value()
+		}
+		out.Detail = detail
 	}
-	return err
+	return &out
 }
 
 // forLog is v as a log may hold it: a copy without the request's secret_fields and with every
@@ -125,19 +156,28 @@ func Redact(v any) any {
 	return v
 }
 
-type nativeKey struct{}
+type recorderKey struct{}
 
-type nativeRecorder struct {
-	set   bool
-	value any
+type recorder struct{ findings []Finding }
+
+// Finding is what a guardrail found in one call of its provider: an entry of guardrail_information.
+type Finding struct {
+	// Response is the provider's response.
+	Response any
+	// Status is the outcome of the call; empty for the outcome of the run.
+	Status hook.GuardrailStatus
+	// Start is when the call started; the zero time for the start of the run.
+	Start  time.Time
+	Detail hook.GuardrailDetail
+	end    time.Time
 }
 
-// RecordNativeResponse records the guardrail's own findings (e.g. the provider's response) as the
-// guardrail_response of this run. It does nothing outside Apply.
-func RecordNativeResponse(ctx context.Context, v any) {
-	if r, ok := ctx.Value(nativeKey{}).(*nativeRecorder); ok {
-		r.set = true
-		r.value = v
+// Record records f, which ended now, as a finding of this run. It does nothing outside Apply and
+// ScanImages.
+func Record(ctx context.Context, f Finding) {
+	if r, ok := ctx.Value(recorderKey{}).(*recorder); ok {
+		f.end = time.Now()
+		r.findings = append(r.findings, f)
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // HTTPError is an error with the HTTP status and detail the client receives (FastAPI's HTTPException,
@@ -23,6 +25,10 @@ type HTTPError struct {
 	// NamesProvider is an UnsupportedParamsError LiteLLM raises naming the provider (most name none).
 	NamesProvider bool
 }
+
+// ClassHTTPException is the Class of an error LiteLLM raises as FastAPI's HTTPException and logs so: a
+// guardrail's block or failure, among others. Its text is Python's: "400: " and the detail.
+const ClassHTTPException = "HTTPException"
 
 // Refusal is how far LiteLLM gets with a call before it refuses it.
 type Refusal int
@@ -58,8 +64,18 @@ func RefusalOf(err error) Refusal {
 }
 
 func (e *HTTPError) Error() string {
-	msg, _ := e.MessageAndFields()
+	msg, fields := e.MessageAndFields()
+	if e.Class == ClassHTTPException && fields != nil {
+		msg = pytext.ReprOrdered(fields, detailKeys)
+	}
 	return fmt.Sprintf("%d: %s", e.StatusCode, msg)
+}
+
+// detailKeys is the order in which LiteLLM writes the keys of a guardrail's detail.
+var detailKeys = []string{
+	"error", "reason", "bedrock_guardrail_response", "guardrailIdentifier", "guardrailVersion", "assessments",
+	"guardrail_name", "guardrail_mode",
+	"policy", "matches", "category", "name", "type", "confidence", "filterStrength", "threshold", "score", "regex", "match", "action",
 }
 
 // MessageAndFields splits Detail into the human-readable message and the structured fields
@@ -145,6 +161,9 @@ type ServiceError struct {
 }
 
 func (e *ServiceError) Error() string {
+	if e.Class == ClassHTTPException {
+		return fmt.Sprintf("%d: %s", e.StatusCode, e.Message)
+	}
 	return fmt.Sprintf("%s: %d: %s", e.Service, e.StatusCode, e.Message)
 }
 

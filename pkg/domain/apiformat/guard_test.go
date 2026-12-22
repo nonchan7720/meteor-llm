@@ -90,7 +90,7 @@ func TestGuardBlockPassesThrough(t *testing.T) {
 	block := &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "no"}}
 	g := &fakeGuard{base: guardrail.Base{Name: "g"}, apply: func(guardrail.Inputs) (guardrail.Inputs, error) { return guardrail.Inputs{}, block }}
 	req := &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{"input": "hi"}}
-	if err := apiformat.GuardRequest(context.Background(), g, req, guardrail.PreCall); !errors.Is(err, block) {
+	if err := apiformat.GuardRequest(context.Background(), g, req, guardrail.PreCall); !guardrail.IsBlock(err) {
 		t.Errorf("err = %v", err)
 	}
 	if req.Body["input"] != "hi" {

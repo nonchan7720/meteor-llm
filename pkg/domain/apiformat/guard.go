@@ -29,7 +29,7 @@ func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request
 }
 
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
-	slots []Slot, images, attachments []string) error {
+	slots []Slot, images []string, attachments []guardrail.Attachment) error {
 	if len(slots) == 0 && len(images) == 0 && len(attachments) == 0 {
 		return nil
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -90,6 +91,21 @@ func OrjsonFloat(f float64) string {
 // dict keys come out sorted.
 func Repr(v any) string {
 	return reprWith(v, jsonvalue.SortedKeys)
+}
+
+// ReprOrdered is Repr with the dict keys of order first, in that order.
+func ReprOrdered(v any, order []string) string {
+	return reprWith(v, func(m map[string]any) []string {
+		keys := jsonvalue.SortedKeys(m)
+		rank := func(k string) int {
+			if i := slices.Index(order, k); i >= 0 {
+				return i
+			}
+			return len(order)
+		}
+		slices.SortStableFunc(keys, func(a, b string) int { return rank(a) - rank(b) })
+		return keys
+	})
 }
 
 // reprWith is Repr with dict keys in the order keys gives (Python prints insertion order, which

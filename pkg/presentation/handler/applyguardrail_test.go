@@ -32,7 +32,7 @@ func (f *fakeGuard) Base() *guardrail.Base { return &f.base }
 func (f *fakeGuard) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, it guardrail.InputType) (guardrail.Inputs, error) {
 	f.gotType, f.gotTexts = it, in.Texts
 	if f.native != nil {
-		guardrail.RecordNativeResponse(ctx, f.native)
+		guardrail.Record(ctx, guardrail.Finding{Response: f.native})
 	}
 	if f.apply != nil {
 		return f.apply(in)
