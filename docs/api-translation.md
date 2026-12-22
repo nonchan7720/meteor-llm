@@ -81,3 +81,4 @@ LiteLLM との違い:
 - LiteLLM は、復号できない ID をそのままの文字列として読むので、持ち主を自分にした平文の ID を書けば他人のレスポンスに届きます。meteor-llm は復号できた ID の持ち主だけを信じ、それ以外は暗号化していない ID として扱います。
 - `LITELLM_SALT_KEY` が空のとき、LiteLLM は空の鍵で暗号化します。meteor-llm は起動時に警告し、`master_key` を使います。
 - 文字列の `"false"` を、LiteLLM は有効と読みます。meteor-llm は無効と読みます。
+- `user_id`・`team_id` に `;`・`user_id:`・`team_id:` のどれかが入っていると（例: `red;west`）、LiteLLM は途中で切って読むので、本人が使えず、別の人（`red`）が使えることがあります。meteor-llm は本人だけに許します。このような ID を持つキーのレスポンスは、LiteLLM と互いに使えません（master key は使えます）。

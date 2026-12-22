@@ -188,6 +188,9 @@ func TestOwnResponse(t *testing.T) {
 		continued := false
 		for _, l := range e.rec.successes {
 			p := l.Payload
+			if _, ok := p.ModelParameters["prompt_cache_options"]; ok {
+				t.Errorf("logged %v", p.ModelParameters)
+			}
 			if p.ModelParameters["previous_response_id"] == "resp_up" {
 				// the fake provider answers with the id continued, which the client is given as it holds it
 				continued = next == id && logged(p) != id
