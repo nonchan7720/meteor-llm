@@ -192,26 +192,29 @@ func TestComplexityRouter(t *testing.T) {
 			logs: 3,
 		},
 		{
-			// a fallback's translated answer keeps the provider's model name; its Messages stream names
-			// the router, as every Messages stream names the model asked for
+			// a fallback's answer keeps the provider's model name; its Messages stream names the router,
+			// as every Messages stream names the model asked for
 			name: "messages/fallback",
-			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0}`},
-			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
-				jsonReply(openAIText)},
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"]}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				jsonReply(anthropicText)},
 			logs: 3,
 		},
 		{
 			name: "messages/fallback/stream",
-			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true}`},
-			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
-				streamReply(openAIStream)},
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				streamReply(anthropicStream)},
 			logs: 3,
 		},
 		{
 			name: "raw/messages/fallback/stream",
-			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"smart-raw","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"stream":true}`},
-			replies: []reply{jsonReply(jevTierSimple), errorReply(http.StatusInternalServerError, openAIError500, nil),
-				streamReply(openAIStream)},
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"smart-raw","max_tokens":20,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["claude-native"],"stream":true}`},
+			replies: []reply{jsonReply(jevTierReasoning), errorReply(http.StatusInternalServerError, anthropicError500, nil),
+				streamReply(anthropicStream)},
 			logs: 3,
 		},
 		{
