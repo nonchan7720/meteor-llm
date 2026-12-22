@@ -91,6 +91,13 @@ type Request struct {
 	UnknownGuardrails []string
 	// GuardrailInformation records each guardrail run, for the logging payload.
 	GuardrailInformation []GuardrailInformation
+	// Masked is what the guardrails masked of the request and its answer, as it was written: no log has it.
+	Masked []string
+	// AnswerMasked is whether one rewrote the answer.
+	AnswerMasked bool
+	// SentUnmasked is whether the provider was sent the request before a guardrail masked it (during_call): its
+	// answer may repeat what was masked.
+	SentUnmasked bool
 	// Block is the refusal of the request, or of its answer, by a guardrail; nil when none refused it.
 	// Nothing the client or the model wrote in a refused call is logged (see callback.Manager).
 	Block *Block

@@ -100,9 +100,10 @@ var responsesMasked = []string{
 func TestGuardResponsesStream(t *testing.T) {
 	t.Parallel()
 	scanned := [][]string{{"a MASKME"}, {"sum MASKME"}}
-	t.Run("mask_response_content", func(t *testing.T) {
+	test := func(t *testing.T, masksResponse bool) {
+		t.Helper()
 		t.Parallel()
-		g, s := marker(true), streamOf(hook.CallTypeResponses, responsesMasked...)
+		g, s := marker(masksResponse), streamOf(hook.CallTypeResponses, responsesMasked...)
 		if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
 			t.Fatal(err)
 		}
@@ -121,23 +122,10 @@ func TestGuardResponsesStream(t *testing.T) {
 		if b, _ := json.Marshal(s.Response); strings.Contains(string(b), "MASKME") {
 			t.Errorf("logged response %s", b)
 		}
-	})
-	t.Run("final event only", func(t *testing.T) {
-		t.Parallel()
-		g, s := marker(false), streamOf(hook.CallTypeResponses, responsesMasked...)
-		if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
-			t.Fatal(err)
-		}
-		last := len(s.Events) - 1
-		for i, ev := range s.Events[:last] {
-			if ev.Data != responsesMasked[i] {
-				t.Errorf("event %d changed: %s", i, ev.Data)
-			}
-		}
-		if strings.Contains(s.Events[last].Data, "MASKME") {
-			t.Errorf("final event %s", s.Events[last].Data)
-		}
-	})
+	}
+	// what is masked is masked in every event, whether or not mask_response_content asks for it
+	t.Run("mask_response_content", func(t *testing.T) { test(t, true) })
+	t.Run("default", func(t *testing.T) { test(t, false) })
 }
 
 // A text that streamed without coming back in the final response, or whose stream never sent one, is
@@ -250,25 +238,25 @@ var messagesMasked = []string{
 
 func TestGuardMessagesStream(t *testing.T) {
 	t.Parallel()
-	t.Run("block only", func(t *testing.T) {
+	t.Run("clean", func(t *testing.T) {
 		t.Parallel()
-		g, s := marker(false), streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
+		s := streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
+		g := marker(false)
+		g.apply = func(in guardrail.Inputs) (guardrail.Inputs, error) { return in, nil }
 		before := sent(s)
+		if err := guardStream(t, hook.CallTypeAnthropicMessages, g, s); err != nil || sent(s) != before {
+			t.Errorf("%v: events changed:\n%s", err, sent(s))
+		}
+	})
+	masked := func(t *testing.T, masksResponse bool) {
+		t.Helper()
+		t.Parallel()
+		g, s := marker(masksResponse), streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
 		if err := guardStream(t, hook.CallTypeAnthropicMessages, g, s); err != nil {
 			t.Fatal(err)
 		}
 		if got := g.texts(); len(got) != 1 || !slices.Equal(got[0], []string{"a MASKME"}) {
 			t.Errorf("scanned %q", got)
-		}
-		if sent(s) != before {
-			t.Errorf("events changed:\n%s", sent(s))
-		}
-	})
-	t.Run("mask_response_content", func(t *testing.T) {
-		t.Parallel()
-		s := streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
-		if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(true), s); err != nil {
-			t.Fatal(err)
 		}
 		var types []string
 		asm := apiformat.NewStreamAssembler(hook.CallTypeAnthropicMessages)
@@ -292,7 +280,9 @@ func TestGuardMessagesStream(t *testing.T) {
 		if string(usage) != `{"cache_read_input_tokens":4,"input_tokens":5,"output_tokens":7}` || resp["stop_reason"] != "tool_use" {
 			t.Errorf("usage %s, stop_reason %v", usage, resp["stop_reason"])
 		}
-	})
+	}
+	t.Run("mask_response_content", func(t *testing.T) { masked(t, true) })
+	t.Run("default", func(t *testing.T) { masked(t, false) })
 	t.Run("block with mask_response_content", func(t *testing.T) {
 		t.Parallel()
 		g, s := marker(true), streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
@@ -328,4 +318,71 @@ func TestGuardMessagesStream(t *testing.T) {
 			t.Errorf("scanned %q, sent %q", g.texts(), sent(s))
 		}
 	})
+}
+
+// A Messages stream that is masked is event for event the same with mask_response_content and without it.
+func TestMaskedMessagesStreamIsOne(t *testing.T) {
+	t.Parallel()
+	thinking := []string{
+		`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"c","content":[],"stop_reason":null,"usage":{"input_tokens":5,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"one"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2ln"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"fine MA"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"SKME"}}`,
+		`{"type":"content_block_stop","index":1}`,
+		`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"second MASKME"}}`,
+		`{"type":"content_block_stop","index":2}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}`,
+		`{"type":"message_stop"}`,
+	}
+	for name, events := range map[string][]string{"a tool call": messagesMasked, "thinking and two texts": thinking} {
+		var got [2]string
+		for i, masksResponse := range []bool{true, false} {
+			s := streamOf(hook.CallTypeAnthropicMessages, events...)
+			if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(masksResponse), s); err != nil {
+				t.Fatal(err)
+			}
+			got[i] = sent(s)
+		}
+		if got[0] != got[1] || !strings.Contains(got[1], "{NAME}") || strings.Contains(got[1], "MASKME") {
+			t.Errorf("%s: with mask_response_content\n%s\nwithout\n%s", name, got[0], got[1])
+		}
+	}
+}
+
+// A mask reaches the results of the MCP tools the provider ran, and a stream that failed after what is masked is
+// refused: no event may tell it.
+func TestGuardMessagesStreamParts(t *testing.T) {
+	t.Parallel()
+	events := []string{
+		`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":5}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"mcp_tool_result","tool_use_id":"t","is_error":false,"content":[{"type":"text","text":"got MASKME"}]}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
+		`{"type":"message_stop"}`,
+	}
+	s := streamOf(hook.CallTypeAnthropicMessages, events...)
+	if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(false), s); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(s); strings.Contains(got, "MASKME") || !strings.Contains(got, "got {NAME}") || !strings.Contains(got, `"message_stop"`) {
+		t.Errorf("sent %s", got)
+	}
+	cut := messagesMasked[:len(messagesMasked)-2]
+	for want, events := range map[string][]string{
+		"could not be assembled": cut,
+		"overloaded":             append(slices.Clone(cut), `{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`),
+	} {
+		s := streamOf(hook.CallTypeAnthropicMessages, events...)
+		if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(false), s); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent(s); strings.Contains(got, "MASKME") || strings.Contains(got, "{NAME}") || len(s.Events) != 1 || !strings.Contains(got, want) {
+			t.Errorf("sent %s", got)
+		}
+	}
 }

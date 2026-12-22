@@ -569,8 +569,13 @@ func TestStreamPostCallBlock(t *testing.T) {
 		t.Errorf("block stream %s", w.Body.String())
 	}
 
-	// a clean verdict releases the stream as it came; masks are dropped on streams (block only)
+	// a mask is applied to the stream, and a clean verdict releases it as it came
 	g.apply = upper
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
+	if err != nil || strings.Contains(w.Body.String(), "secret") || !strings.Contains(w.Body.String(), "SECRET") {
+		t.Errorf("masked stream %v %q", err, w.Body.String())
+	}
+	g.apply = func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) { return in, nil }
 	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
 	if err != nil || w.Body.String() != anthropicStream {
 		t.Errorf("released stream %v %q", err, w.Body.String())

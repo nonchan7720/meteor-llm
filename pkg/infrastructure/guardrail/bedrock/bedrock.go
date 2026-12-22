@@ -211,9 +211,12 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 		finding.Status = hook.GuardrailIntervened
 		return nil, g.blockError(out, req)
 	}
-	if out.failed() {
+	if why := out.failure(); why != "" {
+		// nothing was checked, so nothing may pass
 		finding.Status = hook.GuardrailFailedToRespond
-	} else if out.guardedImages() < images(content) {
+		return nil, serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+why)
+	}
+	if out.guardedImages() < images(content) {
 		finding.Status = hook.GuardrailNotRun
 	}
 	if masked := out.outputs(); len(masked) > 0 {

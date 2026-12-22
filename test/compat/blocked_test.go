@@ -37,6 +37,7 @@ var blockedCases = func() []string {
 	add("TestGuardrailCalls/responses/pre/", "tool-output")
 	add("TestGuardrailCalls/chat/pre/", "tool-message", "image-url")
 	add("TestGuardrailCalls/cached/", "during-stream/chat-priced/hit", "post-stream/chat-priced/hit")
+	add("TestGuardrailLogs/", "apply/block", "chat/list-block")
 	return out
 }()
 

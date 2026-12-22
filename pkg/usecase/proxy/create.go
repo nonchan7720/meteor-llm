@@ -23,6 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
@@ -1027,7 +1028,8 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
 
-	if c.cache.store {
+	store := func() {}
+	if c.cache.store && hasOutput(c.in.CallType, body) {
 		answer := raw
 		if changed {
 			// kept as LiteLLM's cache keeps it: naming the model that answered, which a hit is
@@ -1039,9 +1041,10 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			}
 			answer, _ = json.Marshal(kept)
 		}
-		c.storeAnswer(ctx, body, answer)
+		store = func() { c.storeEntry(ctx, answer) }
 	}
 	if c.classifies != nil {
+		store()
 		// an auto router's classifier call runs none of the checks
 		_, _ = w.Write(raw)
 		c.logSuccess(ctx)
@@ -1050,6 +1053,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	raw, blocked, err := c.postCall(ctx, w, body, raw, changed)
 	if blocked || err != nil {
 		return err
+	}
+	if c.storable() {
+		store()
 	}
 	c.costHeaders(w.Header())
 	upstream := resp.Header
@@ -1165,7 +1171,7 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
-	out := c.failureHooks(ctx, err)
+	out := c.masked().Err(c.failureHooks(ctx, err))
 	if _, ok := errors.AsType[*StreamError](err); ok {
 		c.streamFailed = true
 		if _, ok := errors.AsType[*StreamError](out); !ok {
@@ -1218,6 +1224,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	c.log(ctx, err)
 	return out
 }
+
+// masked is the mask of what the guardrails masked of the call: a provider asked before a during_call
+// guardrail masked the request may quote it in its error.
+func (c *call) masked() *mask.Mask { return mask.New(c.req.Masked) }
 
 // neverLogged is whether err, of a check of the request, is one LiteLLM logs no call for: the guardrail
 // could not be reached, or what it masked cannot be put back (its proxy only logs its own HTTP errors).
@@ -1433,6 +1443,7 @@ func (c *call) snapshot() *hook.Request {
 	req.Body = deepCopy(c.req.Body)
 	req.Metadata = deepCopy(c.req.Metadata)
 	req.GuardrailInformation = slices.Clone(c.req.GuardrailInformation)
+	req.Masked = slices.Clone(c.req.Masked)
 	return &req
 }
 
