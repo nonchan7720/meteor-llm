@@ -65,8 +65,10 @@ func (n *nativeStream) failure(status int, message, providerCode string) sse.Eve
 			"response": map[string]any{
 				"id": n.id, "object": "response", "created_at": n.createdAt, "status": "failed", "output": []any{},
 				"error": map[string]any{"code": responsesbridge.FailureCode(status), "message": message},
-				"model": n.model,
 			},
+		}
+		if n.model != "" {
+			event.(map[string]any)["response"].(map[string]any)["model"] = n.model
 		}
 		if providerCode != "" {
 			errObj := event.(map[string]any)["response"].(map[string]any)["error"].(map[string]any)

@@ -222,19 +222,23 @@ func postCall(seen *[]string, block string) *guard {
 		}}
 }
 
-// A stream that fails is checked by the post_call guardrails all the same: what it streamed is never
-// released unchecked.
+// Of a stream that fails the client gets the failure alone when a post_call guardrail holds it: what it
+// streamed is never released unchecked.
 func TestMidStreamFailureIsGuarded(t *testing.T) {
 	t.Parallel()
 	var seen []string
 	e := guardedEnv(t, postCall(&seen, "Hello"))
 	e.gw.reply = reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0}`)
-	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
-		t.Fatalf("err = %v, body %q", err, w.Body.String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(w.Body.String(), "Hello") || len(seen) != 1 {
-		t.Errorf("body %q, guardrail saw %q", w.Body.String(), seen)
+	body := w.Body.String()
+	if strings.Contains(body, "Hello") || len(seen) != 0 || !strings.HasPrefix(body, "event: response.failed\n") || strings.Count(body, "event:") != 1 {
+		t.Errorf("body %q, guardrail saw %q", body, seen)
+	}
+	if got := w.Header().Get("x-litellm-applied-guardrails"); got != "p" {
+		t.Errorf("applied guardrails %q", got)
 	}
 }
 

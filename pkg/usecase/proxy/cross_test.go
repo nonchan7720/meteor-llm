@@ -220,10 +220,10 @@ func TestCrossFormatStreamPostCallBlock(t *testing.T) {
 	e := newEnv(t, g)
 	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"hi"}`)
-	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
-		t.Fatalf("err = %v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if w.Body.Len() != 0 || len(seen) != 1 || seen[0] != "secret" {
+	if !strings.HasPrefix(w.Body.String(), "event: response.failed\n") || strings.Contains(w.Body.String(), "secret") || len(seen) != 1 || seen[0] != "secret" {
 		t.Errorf("body %q seen %v", w.Body.String(), seen)
 	}
 }

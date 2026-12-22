@@ -247,7 +247,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	cs := c.newClientStream(w)
 	cs.guarded = events
 	if err := cs.guard(ctx); err != nil {
-		return c.blockOr(ctx, w, err)
+		return cs.refuse(ctx, nil, err)
 	}
 	h := w.Header()
 	setHeaders(h, cost.StreamHeaders())
@@ -338,8 +338,8 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 		changed = true
 	}
 	c.response, c.whole = body, true
-	raw, err := c.postCall(ctx, w, body, raw, changed)
-	if err != nil {
+	raw, blocked, err := c.postCall(ctx, w, body, raw, changed)
+	if blocked || err != nil {
 		return err
 	}
 	h := w.Header()
@@ -356,24 +356,30 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 }
 
 // postCall runs the post-call guardrails and hooks on the response, and returns what the client
-// gets: raw unless they changed it, or changed is set.
-func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []byte, changed bool) ([]byte, error) {
+// gets: raw unless they changed it, or changed is set. blocked is whether a guardrail's reply was sent
+// in its place.
+func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []byte, changed bool) (answer []byte, blocked bool, err error) {
+	block := func(err error) ([]byte, bool, error) {
+		err = c.blockOr(ctx, w, err)
+		return nil, err == nil, err
+	}
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
 	for _, g := range postCall {
 		if err := apiformat.GuardResponse(ctx, g, c.req, body, guardrail.PostCall); err != nil {
-			return nil, c.blockOr(ctx, w, err)
+			return block(err)
 		}
 	}
 	hooks := callback.HooksOf[hook.PostCallSuccessHook](c.s.callbacks)
 	for _, h := range hooks {
 		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
-			return nil, c.blockOr(ctx, w, err)
+			return block(err)
 		}
 	}
 	if changed || len(postCall) > 0 || len(hooks) > 0 {
-		return json.Marshal(body)
+		answer, err := json.Marshal(body)
+		return answer, false, err
 	}
-	return raw, nil
+	return raw, false, nil
 }
 
 // storeAnswer keeps the answer the client gets (before the post-call hooks run), when the call is

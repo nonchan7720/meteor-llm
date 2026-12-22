@@ -3,34 +3,39 @@ package apiformat
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // GuardRequest runs g over the texts, images and attachments of req.Body and writes the texts it returns back
-// (LiteLLM's UnifiedLLMGuardrails on the request). A request with nothing to check is not sent to g.
+// (LiteLLM's UnifiedLLMGuardrails on the request). g is applied to a request with nothing to check too,
+// though it is not asked.
 func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook) error {
 	slots, images := RequestSlots(req.CallType, req.Body)
-	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body))
+	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body), false)
 }
 
 // GuardResponse runs g over the texts of resp and writes the texts it returns back. What the model
 // thought, of a Responses answer, is scanned on its own after what it answered, as LiteLLM's
 // OpenAIResponsesHandler scans it.
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
-	if err := guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil); err != nil {
+	if err := guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil, callsTools(req.CallType, resp)); err != nil {
 		return err
 	}
 	if req.CallType != hook.CallTypeResponses {
 		return nil
 	}
-	return guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil)
+	return guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil, false)
 }
 
+// guard runs g over what there is to check. calls is whether the answer calls tools: g is then asked, and
+// its run logged, though it may have no text to check.
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
-	slots []Slot, images []string, attachments []guardrail.Attachment) error {
-	if len(slots) == 0 && len(images) == 0 && len(attachments) == 0 {
+	slots []Slot, images []string, attachments []guardrail.Attachment, calls bool) error {
+	if len(slots) == 0 && len(images) == 0 && len(attachments) == 0 && !calls {
+		req.AddAppliedGuardrail(g.Base().Name)
 		return nil
 	}
 	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Attachments: attachments, Model: req.Model}
@@ -53,4 +58,30 @@ func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputT
 		}
 	}
 	return nil
+}
+
+// responsesCalls are the items of a Responses answer that LiteLLM takes for calls of a tool.
+var responsesCalls = map[any]bool{
+	"function_call": true, "custom_tool_call": true, "tool_search_call": true, "web_search_call": true,
+}
+
+// callsTools is whether the answer resp calls tools.
+func callsTools(callType hook.CallType, resp map[string]any) bool {
+	items, calls := asList(resp["output"]), responsesCalls
+	switch callType {
+	case hook.CallTypeCompletion:
+		for _, c := range asList(resp["choices"]) {
+			choice, _ := asMap(c)
+			if msg, _ := asMap(choice["message"]); len(asList(msg["tool_calls"])) > 0 {
+				return true
+			}
+		}
+		return false
+	case hook.CallTypeAnthropicMessages:
+		items, calls = asList(resp["content"]), map[any]bool{"tool_use": true, "mcp_tool_use": true}
+	}
+	return slices.ContainsFunc(items, func(it any) bool {
+		item, _ := asMap(it)
+		return calls[item["type"]]
+	})
 }
