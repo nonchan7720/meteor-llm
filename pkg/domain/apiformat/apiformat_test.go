@@ -226,3 +226,29 @@ func TestResponsesAttachments(t *testing.T) {
 		t.Errorf("attachments of a string input = %v", got)
 	}
 }
+
+// A `system` in a request of an API without that field, which a translated call passes on to its provider, is
+// read and written back too.
+func TestPassedOnSystem(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		call              hook.CallType
+		body, texts, want string
+	}{
+		{hook.CallTypeResponses, `{"instructions":"i","system":"s","input":"hi"}`, "i|s|hi", `{"input":"HI","instructions":"I","system":"S"}`},
+		{hook.CallTypeResponses, `{"system":[{"type":"text","text":"s"},{"text":"t"},"x"],"input":[]}`, "s|t",
+			`{"input":[],"system":[{"text":"S","type":"text"},{"text":"T"},"x"]}`},
+		{hook.CallTypeCompletion, `{"system":"s","messages":[{"role":"user","content":"hi"}]}`, "s|hi",
+			`{"messages":[{"content":"HI","role":"user"}],"system":"S"}`},
+	} {
+		body := decode(t, tt.body)
+		slots, _ := apiformat.RequestSlots(tt.call, body)
+		if got := strings.Join(texts(slots), "|"); got != tt.texts {
+			t.Errorf("%s: texts %q, want %q", tt.body, got, tt.texts)
+		}
+		upper(slots)
+		if got := canonical(t, body); got != tt.want {
+			t.Errorf("%s: body\n%s\nwant\n%s", tt.body, got, tt.want)
+		}
+	}
+}
