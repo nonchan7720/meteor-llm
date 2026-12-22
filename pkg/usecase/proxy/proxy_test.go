@@ -254,6 +254,26 @@ func TestPreCallGuardrailMasks(t *testing.T) {
 	}
 }
 
+// The guardrails read the system prompt a Responses request brings Anthropic besides its instructions: the
+// provider and the log get what they made of it.
+func TestPreCallGuardrailMasksAPassedOnSystem(t *testing.T) {
+	t.Parallel()
+	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
+	for _, system := range []string{`"secret"`, `[{"type":"text","text":"secret"}]`} {
+		e := newEnv(t, g)
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","input":"hi","system":`+system+`}`); err != nil {
+			t.Fatal(err)
+		}
+		if req, _ := e.gw.last(t); !strings.Contains(string(req.Body), "SECRET") || strings.Contains(string(req.Body), "secret") {
+			t.Errorf("%s: sent %s", system, req.Body)
+		}
+		e.flush(t)
+		if logged, err := json.Marshal(e.rec.successes[0].Payload); err != nil || strings.Contains(string(logged), "secret") {
+			t.Errorf("%s: logged %s, %v", system, logged, err)
+		}
+	}
+}
+
 func TestGuardrailNotRequested(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}}, apply: upper}
