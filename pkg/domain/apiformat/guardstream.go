@@ -107,9 +107,14 @@ func chatAsChunk(resp map[string]any) []sse.Event {
 	}
 	if usage, ok := asMap(resp["usage"]); ok {
 		u := withoutNull(usage)
-		if spent, ok := u["cost"].(float64); ok {
-			// of a cached answer: written as the other events of its stream
+		// of a cached answer: written as the other events of its stream
+		switch spent := u["cost"].(type) {
+		case float64:
 			u["cost"] = json.Number(pytext.OrjsonFloat(spent))
+		case json.Number:
+			if f, err := spent.Float64(); err == nil {
+				u["cost"] = json.Number(pytext.OrjsonFloat(f))
+			}
 		}
 		chunk["usage"] = u
 	}
