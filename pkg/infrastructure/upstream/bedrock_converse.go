@@ -135,6 +135,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 		return &llm.UpstreamResponse{
 			StatusCode: resp.StatusCode,
 			Header:     resp.Header,
+			Provider:   providerHeader(resp),
 			Body:       newReadErrorBody(resp.Body, idle),
 		}, nil
 	}
@@ -147,6 +148,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(resp.Header, "text/event-stream"),
+		Provider:   providerHeader(resp),
 		Body:       relayed,
 	}, nil
 }

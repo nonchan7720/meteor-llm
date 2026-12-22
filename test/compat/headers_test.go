@@ -1,0 +1,157 @@
+//go:build compat
+
+package compat_test
+
+import (
+	"bytes"
+	"compress/gzip"
+	"maps"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// providerHeaders are headers of every kind a provider's answer has: rate limits (OpenAI's names and
+// Anthropic's), request ids, a retry-after, and those no upstream may set on the proxy's own response
+// (a browser's security headers, a cookie, LiteLLM's own names).
+var providerHeaders = map[string]string{
+	"X-Ratelimit-Limit-Requests": "100", "X-Ratelimit-Remaining-Requests": "99", "X-Ratelimit-Reset-Requests": "1s",
+	"X-Ratelimit-Limit-Tokens": "10000", "X-Ratelimit-Remaining-Tokens": "9900", "X-Ratelimit-Reset-Tokens": "2s",
+	"X-Ratelimit-Other":                      "7",
+	"Anthropic-Ratelimit-Requests-Limit":     "50",
+	"Anthropic-Ratelimit-Requests-Remaining": "49",
+	"Anthropic-Ratelimit-Tokens-Limit":       "5000",
+	"Anthropic-Ratelimit-Tokens-Remaining":   "4900",
+	"Anthropic-Ratelimit-Tokens-Reset":       "2026-12-22T00:00:00Z",
+	"X-Request-Id":                           "xreq_up_1",
+	"X-Ms-Request-Id":                        "ms_up_1",
+	"Retry-After":                            "3",
+	"Set-Cookie":                             "session=up; Path=/",
+	"X-Frame-Options":                        "SAMEORIGIN",
+	"Content-Security-Policy":                "default-src 'self'",
+	"Access-Control-Allow-Origin":            "*",
+	"Strict-Transport-Security":              "max-age=1",
+	"X-Litellm-Model-Id":                     "spoofed",
+	"X-Litellm-Attempted-Fallbacks":          "9",
+	"X-Custom-Up":                            "custom",
+	"Cache-Control":                          "private",
+	"Keep-Alive":                             "timeout=5",
+	"Www-Authenticate":                       "Bearer",
+}
+
+func withHeaders(r reply, more map[string]string) reply {
+	h := map[string]string{}
+	for _, m := range []map[string]string{r.Header, providerHeaders, more} {
+		maps.Copy(h, m)
+	}
+	r.Header = h
+	return r
+}
+
+// TestProviderHeaders: which of the provider's headers the client gets, on every route and through
+// every translation: an answer, a stream and an error.
+func TestProviderHeaders(t *testing.T) {
+	pr := mainPair(t)
+	const input = `"input":[{"role":"user","content":"Say hello"}]`
+	const messages = `"messages":[{"role":"user","content":"Say hello"}]`
+	type route struct {
+		name, path, model, body string
+		json, stream            reply
+		failure                 string
+	}
+	eventStream := reply{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamInvocationMetrics}
+	converseEvents := reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}
+	routes := []route{
+		{"responses/openai", "/v1/responses", "gpt-native", input, jsonReply(openAIText), streamReply(openAIStream), openAIError400},
+		{"responses/azure", "/v1/responses", "gpt-azure", input, jsonReply(openAIText), streamReply(openAIStream), openAIError400},
+		{"responses/anthropic", "/v1/responses", "claude-native", input, jsonReply(anthropicText), streamReply(anthropicStream), anthropicError400},
+		{"responses/bedrock-nova", "/v1/responses", "nova-bedrock", input, jsonReply(converseText), converseEvents, converseError400},
+		{"messages/anthropic", "/v1/messages", "claude-native", `"max_tokens":256,` + messages, jsonReply(anthropicText), streamReply(anthropicStream), anthropicError400},
+		{"messages/openai", "/v1/messages", "gpt-native", `"max_tokens":256,` + messages, jsonReply(openAIText), streamReply(openAIStream), openAIError400},
+		{"messages/azure", "/v1/messages", "gpt-azure", `"max_tokens":256,` + messages, jsonReply(openAIChatText), streamReply(openAIChatStream), openAIError400},
+		{"messages/bedrock-claude", "/v1/messages", "claude-bedrock", `"max_tokens":256,` + messages, jsonReply(anthropicText), eventStream, bedrockError400},
+		{"messages/bedrock-nova", "/v1/messages", "nova-bedrock", `"max_tokens":256,` + messages, jsonReply(converseText), converseEvents, converseError400},
+		{"chat/openai", "/v1/chat/completions", "gpt-mini-chat", messages, jsonReply(openAIChatText), streamReply(openAIChatStream), openAIError400},
+		{"chat/azure", "/v1/chat/completions", "gpt-azure", messages, jsonReply(openAIChatText), streamReply(openAIChatStream), openAIError400},
+		{"chat/bedrock-nova", "/v1/chat/completions", "nova-bedrock", messages, jsonReply(converseText), converseEvents, converseError400},
+	}
+	var cases []compatCase
+	for _, r := range routes {
+		cases = append(cases,
+			compatCase{
+				name:    r.name + "/json",
+				req:     clientRequest{Path: r.path, Body: `{"model":"` + r.model + `",` + r.body + `}`},
+				replies: []reply{withHeaders(r.json, map[string]string{"Request-Id": "req_up_1"})},
+				logs:    1,
+			},
+			compatCase{
+				name:    r.name + "/stream",
+				req:     clientRequest{Path: r.path, Body: `{"model":"` + r.model + `",` + r.body + `,"stream":true}`},
+				replies: []reply{withHeaders(r.stream, nil)},
+				logs:    1,
+			},
+			compatCase{
+				name:    r.name + "/error",
+				req:     clientRequest{Path: r.path, Body: `{"model":"` + r.model + `",` + r.body + `}`},
+				replies: []reply{withHeaders(errorReply(http.StatusBadRequest, r.failure, nil), nil)},
+				logs:    1,
+			})
+	}
+	respond := func(model, more string) string { return `{"model":"` + model + `",` + input + more + `}` }
+	chat := func(model, more string) string { return `{"model":"` + model + `",` + messages + more + `}` }
+	const stream = `,"stream":true`
+	cases = append(cases,
+		// an answer the client library decompresses
+		compatCase{name: "responses/openai/gzip", req: clientRequest{Path: "/v1/responses", Body: respond("gpt-native", "")},
+			replies: []reply{gzipped(jsonReply(openAIText))}, logs: 1},
+		// a failed stream, and the timeout of the deployment that failed
+		compatCase{name: "responses/openai/error-stream", req: clientRequest{Path: "/v1/responses", Body: respond("gpt-native-timeout", stream)},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)}, logs: 1},
+		compatCase{name: "messages/anthropic/error-timeout", req: clientRequest{Path: "/v1/messages", Body: chat("claude-native-timeout", `,"max_tokens":9`)},
+			replies: []reply{errorReply(http.StatusBadRequest, anthropicError400, nil)}, logs: 1},
+		compatCase{name: "chat/openai/error-stream", req: clientRequest{Path: "/v1/chat/completions", Body: chat("gpt-mini-chat", stream)},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)}, logs: 1},
+		compatCase{name: "chat/bedrock-nova/error-timeout", req: clientRequest{Path: "/v1/chat/completions", Body: chat("nova-bedrock-timeout", "")},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, nil)}, logs: 1},
+		compatCase{name: "chat/bedrock-nova/error-timeout-stream", req: clientRequest{Path: "/v1/chat/completions", Body: chat("nova-bedrock-timeout", stream)},
+			replies: []reply{errorReply(http.StatusBadRequest, converseError400, nil)}, logs: 1},
+		compatCase{name: "count-tokens/json", req: clientRequest{Path: "/v1/messages/count_tokens", Body: chat("claude-native", "")},
+			replies: []reply{withHeaders(jsonReply(`{"input_tokens":12}`), nil)}},
+		compatCase{name: "count-tokens/error", req: clientRequest{Path: "/v1/messages/count_tokens", Body: chat("claude-native", "")},
+			replies: []reply{withHeaders(errorReply(http.StatusBadRequest, anthropicError400, nil), nil)}},
+	)
+	pr.compareHeaders(t, cases)
+}
+
+func gzipped(r reply) reply {
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, _ = z.Write([]byte(r.Body))
+	_ = z.Close()
+	r.Body, r.Header = b.String(), map[string]string{"Content-Encoding": "gzip"}
+	return r
+}
+
+// compareHeaders compares the headers and the status of the answers, and how many requests each proxy
+// sent upstream. What those requests, the bodies and the logs hold is not compared here: the tests of
+// the APIs compare it.
+func (pr pair) compareHeaders(t *testing.T, cases []compatCase) {
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			want, got := onBoth(pr.litellm, pr.meteor, func(p *proxy) map[string]any { return snapshot(t, p, c) })
+			if want == nil || got == nil {
+				return
+			}
+			for _, side := range []map[string]any{want, got} {
+				calls, _ := side["upstream"].([]any)
+				side["upstream calls"] = len(calls)
+				delete(side, "body")
+				delete(side, "upstream")
+				delete(side, "log")
+			}
+			if diffs := allowedKnown(t.Name(), diffJSON("$", want, got)); len(diffs) > 0 {
+				t.Errorf("%d differences (litellm vs meteor-llm):\n%s", len(diffs), strings.Join(diffs, "\n"))
+			}
+		})
+	}
+}

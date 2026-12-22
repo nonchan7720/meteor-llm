@@ -65,6 +65,11 @@ type call struct {
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
+	// last is the deployment tried last, nil when none was; failures are the attempts that failed
+	last     *llm.Deployment
+	failures []attemptFailure
+	// providerTime is how long the call waited for providers
+	providerTime time.Duration
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
 	// router's call stays on it when it is routed to that group
 	holder *llm.Deployment
@@ -115,6 +120,9 @@ type call struct {
 	whole bool
 	// cache is what the call does with the response cache
 	cache cacheCall
+	// failedStream is what a stream that failed before its output says of itself, when its failure
+	// answers the call
+	failedStream *answer
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
@@ -176,10 +184,6 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.parse(); err != nil {
 		return err
 	}
-	if c.sys == nil {
-		// a System One call names its deployment once it is prepared for it
-		w.Header().Set("x-litellm-model-id", c.deployment.ID)
-	}
 	// an auto router's classifier call runs none of the checks: the call it is made for passed them
 	if c.classifies == nil {
 		if err := c.budget(ctx); err != nil {
@@ -203,6 +207,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	c.stream = cs
 	res, err := c.router().Run(ctx, call, c.attemptStream)
 	if err != nil {
+		if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+			c.last = nil
+		}
 		if ce, ok := errors.AsType[*cutError](err); ok {
 			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
 				return err
@@ -213,8 +220,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			cs.failStarted(ctx, err)
 			return nil
 		}
-		if _, ok := errors.AsType[*streamStartFailure](err); ok {
+		if f, ok := errors.AsType[*streamStartFailure](err); ok {
 			cs.attempted(cs.fallbacks)
+			c.failedStream = &f.answer
 		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
@@ -241,7 +249,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	resp := c.plain
 	defer func() { _ = resp.Body.Close() }()
 	c.endpoint = resp.URL
-	return c.complete(ctx, w, resp)
+	return c.complete(ctx, w, resp, answerOf(res.Deployment, res.Group, resp))
 }
 
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
@@ -253,6 +261,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 		defer func() {
 			// a verdict on the call (a during_call guardrail's) is the call's to log
 			if err != nil && !router.IsFinal(err) {
+				c.failures = append(c.failures, attemptFailure{err, d.ReadTimeout(c.req.Stream)})
 				c.logAttempt(ctx, err)
 			}
 		}()
@@ -262,6 +271,14 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	if c.in.CallType == hook.CallTypeCompletion {
 		d.Timeout = cmp.Or(d.ChatTimeout, d.Timeout)
 	}
+	previous := c.last
+	c.last = &d
+	defer func() {
+		if err != nil && c.sys != nil && c.sys.unprepared {
+			// LiteLLM did not get to name the deployment
+			c.last = previous
+		}
+	}()
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -325,7 +342,8 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		defer func() { _ = resp.Body.Close() }()
 		c.endpoint = resp.URL
 		if resp.StreamFailed {
-			return nil, &streamStartFailure{c.providerError(resp)}
+			at, _ := router.AttemptingOf(ctx)
+			return nil, &streamStartFailure{c.providerError(resp), answerOf(d, at.Result.Group, resp)}
 		}
 		return nil, c.providerError(resp)
 	}
@@ -338,7 +356,6 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 // routed sends the headers that say how the router served the call.
 func (c *call) routed(w Sink, res router.Result) {
 	h := w.Header()
-	h.Set("x-litellm-model-id", res.Deployment.ID)
 	h.Set("x-litellm-attempted-retries", strconv.Itoa(res.Retries))
 	h.Set("x-litellm-attempted-fallbacks", strconv.Itoa(res.Fallbacks))
 	if res.Retries > 0 {
@@ -518,8 +535,9 @@ func (c *call) parse() error {
 
 	dep, ok := c.deployments().Find(model)
 	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
-		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
-		c.deployment = dep
+		// the proxy's route checks it before it sends the call (_find_missing_required_body_param), to
+		// the deployment the router picked
+		c.deployment, c.last = dep, &dep
 		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
 			Param: "messages", Refused: hook.RefusedBeforeParams,
 			Detail: llm.OpenAIChatPath + ": Missing required parameter: 'messages'."}
@@ -788,7 +806,9 @@ func (c *call) moderations() []func(context.Context) error {
 }
 
 func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	start := time.Now()
 	resp, err := c.s.gateway.Send(ctx, req)
+	c.providerTime += time.Since(start)
 	if err == nil {
 		return resp, nil
 	}
@@ -852,7 +872,7 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 		StatusCode: resp.StatusCode,
 		Message:    errorMessage(body),
 		Body:       body,
-		Header:     clientHeaders(resp.Header),
+		Header:     errorHeaders(resp),
 	}
 }
 
@@ -862,8 +882,6 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	err := providerError(c.deployment.Provider, resp)
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
 		svc.Class = llm.ProviderErrorClass(c.deployment.Provider, svc.StatusCode, string(svc.Body))
-		// the router waits as the provider asks; the client's answer does not say it (LiteLLM's)
-		svc.Header.Del("Retry-After")
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge == nil && c.deployment.Provider == llm.ProviderAzure {
 		azureError(svc)
@@ -940,10 +958,13 @@ func errorMessage(body []byte) string {
 }
 
 // complete handles a response that is not streamed.
-func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse) error {
+func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse, a answer) error {
+	start := time.Now()
 	raw, err := io.ReadAll(resp.Body)
 	c.completionStart = time.Now()
+	c.providerTime += c.completionStart.Sub(start)
 	if err != nil {
+		c.failures = append(c.failures, attemptFailure{err, a.deployment.ReadTimeout(false)})
 		return unreachable(ctx, c.deployment.Provider, err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -952,7 +973,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if err := dec.Decode(&body); err != nil || body == nil {
 		// not a JSON object: nothing to check or rewrite, and no answer the router learns from
 		c.done(router.Outcome{})
-		c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
+		c.answerHeaders(w.Header(), a, false)
+		w.Header()["Content-Type"] = resp.Header.Values("Content-Type")
+		c.writeHeader(ctx, w, nil, http.StatusOK)
 		_, _ = w.Write(raw)
 		c.logSuccess(ctx)
 		return nil
@@ -1011,13 +1034,9 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		return err
 	}
 	c.costHeaders(w.Header())
-	upstream := resp.Header
-	if c.sys != nil {
-		// LiteLLM answers with its own response, none of the provider's headers
-		w.Header().Set("Content-Type", "application/json")
-		upstream = nil
-	}
-	c.writeHeader(ctx, w, upstream, body, http.StatusOK)
+	c.answerHeaders(w.Header(), a, false)
+	w.Header().Set("Content-Type", "application/json")
+	c.writeHeader(ctx, w, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil
@@ -1061,17 +1080,27 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	_ = c.failureHooks(ctx, err)
 	resp := apiformat.BlockResponse(c.in.CallType, block)
 	c.response = resp
-	if c.req.Stream {
-		w.Header().Set("Content-Type", "text/event-stream")
-		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
+	switch {
+	case c.req.Stream && (c.served || c.cache.hit):
+		// the block ends a stream, answered with the headers of the stream
+		c.streamHeader(ctx, w)
 		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp))
-	} else {
+	case c.req.Stream:
+		c.blockHeaders(w.Header())
+		w.Header().Set("Content-Type", "text/event-stream")
+		if c.in.CallType != hook.CallTypeCompletion {
+			unbuffered(w.Header())
+		}
+		c.writeHeader(ctx, w, resp, http.StatusOK)
+		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp))
+	default:
+		c.blockHeaders(w.Header())
 		out, mErr := json.Marshal(resp)
 		if mErr != nil {
 			return mErr
 		}
 		w.Header().Set("Content-Type", "application/json")
-		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
+		c.writeHeader(ctx, w, resp, http.StatusOK)
 		_, _ = w.Write(out)
 	}
 	w.Flush()
@@ -1079,15 +1108,28 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	return nil
 }
 
-// writeHeader sends the status with the provider's headers and the hooks' headers.
-func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
+// blockHeaders leaves the headers of a block reply LiteLLM's proxy makes itself: none that tells of
+// the call, but its id on the Messages API.
+func (c *call) blockHeaders(h http.Header) {
+	id := h.Get("x-litellm-call-id")
+	for k := range h {
+		if strings.HasPrefix(k, "X-Litellm-") {
+			delete(h, k)
+		}
+	}
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		h.Set("x-litellm-call-id", id)
+	}
+}
+
+// writeHeader sends the status with the hooks' headers.
+func (c *call) writeHeader(ctx context.Context, w Sink, resp map[string]any, status int) {
 	if c.routedGroup != "" && (c.servedGroup != "" || c.fallbackStarted) {
 		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
 		for _, k := range routerHeaders {
 			w.Header().Del(k)
 		}
 	}
-	maps.Copy(w.Header(), clientHeaders(upstream))
 	c.hookHeaders(ctx, w, resp)
 	w.WriteHeader(status)
 }
@@ -1107,6 +1149,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// refused by the System One route before it routes the call: no call id, and no log
 		w.Header().Del("x-litellm-call-id")
 		setHeaders(w.Header(), cost.FailedHeaders())
+		c.failureHeaders(w.Header(), err)
 		c.hookHeaders(ctx, w, nil)
 		return out
 	}
@@ -1123,13 +1166,18 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err):
+	case c.failedStream != nil:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
 		setHeaders(w.Header(), cost.StreamHeaders())
+		c.answerHeaders(w.Header(), *c.failedStream, true)
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
+		if c.stored() && len(c.failures) > 0 {
+			setHeaders(w.Header(), cost.StreamHeaders())
+		}
+		c.failureHeaders(w.Header(), err)
 	}
 	c.hookHeaders(ctx, w, nil)
 	c.log(ctx, err)
@@ -1382,36 +1430,4 @@ func (c *call) apiBase() string {
 
 func badRequest(msg string) error {
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: msg}
-}
-
-// hopByHop are headers of one connection, never passed on.
-var hopByHop = map[string]bool{
-	"Connection": true, "Keep-Alive": true, "Proxy-Authenticate": true, "Proxy-Authorization": true,
-	"Te": true, "Trailer": true, "Transfer-Encoding": true, "Upgrade": true,
-	"Content-Length": true, "Content-Encoding": true, "Set-Cookie": true,
-}
-
-// passedHeaders are provider headers the client gets as they are.
-var passedHeaders = []string{"Content-Type", "Retry-After", "Request-Id", "X-Request-Id"}
-
-// clientHeaders are the provider's response headers as the client gets them (LiteLLM's): every one
-// as llm_provider-<name>, the content type, request ids, retry-after and rate limits as they are.
-func clientHeaders(upstream http.Header) http.Header {
-	out := http.Header{}
-	for k, vs := range upstream {
-		if hopByHop[k] {
-			continue
-		}
-		out[http.CanonicalHeaderKey("llm_provider-"+k)] = vs
-		lower := strings.ToLower(k)
-		if strings.HasPrefix(lower, "x-ratelimit-") || strings.HasPrefix(lower, "anthropic-ratelimit-") {
-			out[k] = vs
-		}
-	}
-	for _, k := range passedHeaders {
-		if vs := upstream.Values(k); len(vs) > 0 {
-			out[k] = vs
-		}
-	}
-	return out
 }

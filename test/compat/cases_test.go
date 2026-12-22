@@ -48,12 +48,25 @@ var (
 	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
 )
 
-// ignoredResponseHeaders differ by server, not by behaviour.
+// ignoredResponseHeaders are the HTTP server's own: how it frames the body and names itself.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
-	"x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
-	"llm_provider-date": true, "llm_provider-content-length": true, "x-litellm-version": true,
 }
+
+// headerForms are the response headers whose values differ on every call or by product: whether each is
+// sent and the form of its value are compared. A value of another form is compared as it is.
+var headerForms = map[string]*regexp.Regexp{
+	// the product's own version
+	"x-litellm-version": regexp.MustCompile(`^\d+\.\d+\.\d+`),
+	// a Python float's str(): always with a fraction or an exponent
+	"x-litellm-response-duration-ms": pythonFloat,
+	"x-litellm-overhead-duration-ms": pythonFloat,
+	// the upstream's, whose clock and framing are the test server's
+	"llm_provider-date":           regexp.MustCompile(`^\w{3}, \d{2} \w{3} \d{4} \d{2}:\d{2}:\d{2} GMT$`),
+	"llm_provider-content-length": regexp.MustCompile(`^\d+$`),
+}
+
+var pythonFloat = regexp.MustCompile(`^\d+(\.\d+(e-\d+)?|e-\d+)$`)
 
 // snapshot is everything compared for one proxy.
 // onBoth runs f on two proxies at once, as each has its own upstream, log receiver and router: neither
@@ -95,6 +108,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			continue
 		}
 		v := strings.Join(vs, ", ")
+		if form := headerForms[k]; form != nil && form.MatchString(v) {
+			header[k] = "<" + form.String() + ">"
+			continue
+		}
 		if k == "content-type" {
 			v, _, _ = strings.Cut(v, ";")
 		}

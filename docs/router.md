@@ -52,8 +52,15 @@ router_settings:
 
 ## 応答ヘッダとデプロイメント ID
 
-- 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
-- すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
+- 応答ヘッダは LiteLLM と同じものを、同じ条件で返します。
+  - どこが答えたか: `x-litellm-model-id`（デプロイメント）、`x-litellm-model-group`、`x-litellm-model-name`（`litellm_params.model`）、`x-litellm-model-api-base`、`x-litellm-version`（meteor-llm のバージョン）。
+  - `x-litellm-model-api-base` は設定に書いた `api_base`（`?` より前）で、OpenAI で省いたときは `https://api.openai.com` です。環境変数で渡したものは返しません。LiteLLM と同じくそのまま返すので、社内のホスト名や URL に書いた認証情報もクライアントに見えます。
+  - ルーター: `x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。失敗した呼び出しには `x-litellm-timeout`（秒）が付きます。
+  - 時間: `x-litellm-response-duration-ms`、`x-litellm-overhead-duration-ms`（プロバイダを待った時間を除いたもの）。
+  - プロバイダのヘッダは、すべて `llm_provider-<名前>` で返し、そのままの名前で返すのは `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` の一部と `request-id` だけです。`Retry-After` などはそのままの名前では返しません。
+  - Messages API の応答（ストリームでないもの）や、Responses API に変換したストリームなど、LiteLLM が `x-litellm-model-api-base` やプロバイダのヘッダを返さない経路では、meteor-llm も返しません。
+  - ストリームには `Cache-Control: no-cache` と `X-Accel-Buffering: no` が付きます。
+  - すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
 - `model_info.id` のないデプロイメントの ID は、LiteLLM と同じハッシュ（`model_name` と `litellm_params` のすべてのキーと値を書いた順につないだ SHA-256）です。同じ設定の LiteLLM と同じ ID になり、パラメータを変えると変わります。パラメータまで同じデプロイメントは ID も同じで、クールダウンや回数の状態を共有します。
 
 ## Redis での状態の共有

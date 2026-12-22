@@ -86,7 +86,10 @@ type Deployment struct {
 	UpstreamModel string
 	// APIBase is the provider's base URL; empty for the provider's default.
 	APIBase string
-	APIKey  string
+	// ConfiguredAPIBase is the api_base of the deployment's litellm_params alone: LiteLLM's response
+	// headers name it, and not one an environment variable gives.
+	ConfiguredAPIBase string
+	APIKey            string
 	// Timeout bounds each read of the provider's answer (its headers, then each read of its body),
 	// as LiteLLM's timeout does; none if 0.
 	Timeout time.Duration
@@ -531,6 +534,17 @@ type UpstreamResponse struct {
 	// Class is the LiteLLM exception class of the failure a StreamFailed response stands for (the
 	// BedrockError of an exception in Bedrock's event stream); empty, it goes by the status.
 	Class string
+	// Provider are the headers the provider sent, when Header is that of a body written in their place
+	// (a relayed stream's); nil when Header has them.
+	Provider http.Header
+}
+
+// ProviderHeader are the headers the provider sent.
+func (r *UpstreamResponse) ProviderHeader() http.Header {
+	if r.Provider != nil {
+		return r.Provider
+	}
+	return r.Header
 }
 
 // Gateway sends requests to providers.

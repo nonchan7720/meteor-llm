@@ -116,15 +116,6 @@ var known = []knownDiff{
 		tests:  []string{"TestNative/messages/count-tokens"},
 	},
 	{
-		reason: "response headers: the deployment id of a reply that names none, model group/name/api base, " +
-			"timeout, stream cache headers, and which provider headers are passed",
-		paths: []string{
-			"$.header.x-litellm-model-id", "$.header.x-litellm-model-group", "$.header.x-litellm-model-name",
-			"$.header.x-litellm-model-api-base", "$.header.x-litellm-timeout",
-			"$.header.cache-control", "$.header.x-accel-buffering", "$.header.llm_provider-*",
-		},
-	},
-	{
 		reason: "a key's spend is not sent: the proxy counts spend by the cost keys a client names instead",
 		paths:  []string{"$.header.x-litellm-key-spend"},
 	},

@@ -1,11 +1,14 @@
 package upstream_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +60,41 @@ func TestSendOpenAI(t *testing.T) {
 	if s.header.Get("Authorization") != "Bearer sk-up" || s.header.Get("Content-Type") != "application/json" ||
 		s.header.Get("X-Team") != "a" || s.header.Get("Openai-Beta") != "x" {
 		t.Errorf("headers %v", s.header)
+	}
+}
+
+// TestSendGzip: a compressed answer is read decompressed, and Provider keeps the headers it came with.
+func TestSendGzip(t *testing.T) {
+	t.Parallel()
+	var compressed bytes.Buffer
+	z := gzip.NewWriter(&compressed)
+	_, _ = io.WriteString(z, `{"id":"resp_1"}`)
+	_ = z.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Accept-Encoding"); got != "gzip" {
+			t.Errorf("Accept-Encoding %q", got)
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(compressed.Len()))
+		_, _ = w.Write(compressed.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	resp, err := upstream.New(srv.Client()).Send(t.Context(), llm.UpstreamRequest{
+		Deployment: llm.Deployment{Provider: llm.ProviderOpenAI, APIBase: srv.URL}, Method: http.MethodGet, Path: "/responses/resp_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil || string(body) != `{"id":"resp_1"}` {
+		t.Errorf("body %q, %v", body, err)
+	}
+	if resp.Header.Get("Content-Encoding") != "" || resp.Header.Get("Content-Length") != "" {
+		t.Errorf("the headers still describe the compressed body: %v", resp.Header)
+	}
+	if p := resp.ProviderHeader(); p.Get("Content-Encoding") != "gzip" || p.Get("Content-Length") != strconv.Itoa(compressed.Len()) {
+		t.Errorf("provider headers %v", p)
 	}
 }
 

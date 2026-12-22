@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"time"
 
@@ -57,9 +56,8 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	if err != nil {
 		return err
 	}
-	c.deployment = dep
+	c.deployment, c.last = dep, &dep
 	c.req.Model = dep.ModelName
-	w.Header().Set("x-litellm-model-id", dep.ID)
 	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
 		Deployment: dep,
 		Method:     in.Method,
@@ -91,7 +89,9 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 			}
 		}
 	}
-	c.writeHeader(ctx, w, resp.Header, body, resp.StatusCode)
+	c.answerHeaders(w.Header(), answerOf(dep, dep.ModelName, resp), false)
+	w.Header()["Content-Type"] = resp.Header.Values("Content-Type")
+	c.writeHeader(ctx, w, body, resp.StatusCode)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil
@@ -157,7 +157,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	if resp.StatusCode >= http.StatusBadRequest {
 		return providerError(c.deployment.Provider, resp)
 	}
-	maps.Copy(w.Header(), clientHeaders(resp.Header))
+	w.Header()["Content-Type"] = resp.Header.Values("Content-Type")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 	return nil

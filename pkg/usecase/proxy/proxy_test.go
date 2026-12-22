@@ -341,6 +341,47 @@ func TestModifyResponseBlock(t *testing.T) {
 	}
 }
 
+// TestBlockReplyHeaders: LiteLLM's proxy answers a block with a reply it makes itself, which names
+// neither the deployment nor what the call cost: only a Messages one has the call's id. A streamed one
+// asks not to be buffered, except on Chat Completions.
+func TestBlockReplyHeaders(t *testing.T) {
+	t.Parallel()
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "no", Model: "gpt"}
+	}}
+	for _, tt := range []struct {
+		ct         hook.CallType
+		body       string
+		id, cached bool
+	}{
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]`, true, true},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"bad"`, false, true},
+		{hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"bad"}]`, false, false},
+	} {
+		for _, stream := range []bool{false, true} {
+			body := tt.body + "}"
+			if stream {
+				body = tt.body + `,"stream":true}`
+			}
+			w, err := newEnv(t, g).create(t, tt.ct, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k := range w.Header() {
+				if strings.HasPrefix(k, "X-Litellm-") && (k != "X-Litellm-Call-Id" || !tt.id) {
+					t.Errorf("%s, stream %v: %s is sent", tt.ct, stream, k)
+				}
+			}
+			if tt.id != (w.Header().Get("x-litellm-call-id") != "") {
+				t.Errorf("%s, stream %v: call id %q", tt.ct, stream, w.Header().Get("x-litellm-call-id"))
+			}
+			if got := w.Header().Get("Cache-Control") == "no-cache" && w.Header().Get("X-Accel-Buffering") == "no"; got != (stream && tt.cached) {
+				t.Errorf("%s, stream %v: buffering headers %v", tt.ct, stream, w.Header())
+			}
+		}
+	}
+}
+
 func TestPostCallMasksResponse(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper}

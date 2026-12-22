@@ -224,6 +224,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return &llm.UpstreamResponse{
 			StatusCode: http.StatusOK,
 			Header:     withContentType(header, cmpOr(aws.ToString(out.ContentType), "application/json")),
+			Provider:   header,
 			Body:       io.NopCloser(bytes.NewReader(bedrockResponse(out.Body))),
 		}, nil
 	}
@@ -246,6 +247,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 			return &llm.UpstreamResponse{
 				StatusCode:   http.StatusInternalServerError,
 				Header:       withContentType(header, "application/json"),
+				Provider:     header,
 				Body:         io.NopCloser(bytes.NewReader(anthropicError(http.StatusInternalServerError, err.Error()))),
 				StreamFailed: true,
 			}, nil
@@ -260,6 +262,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 			return &llm.UpstreamResponse{
 				StatusCode:   e.StatusCode,
 				Header:       withContentType(header, "application/json"),
+				Provider:     header,
 				Body:         io.NopCloser(bytes.NewReader(anthropicError(e.StatusCode, msg))),
 				StreamFailed: true,
 				Class:        e.Class,
@@ -275,6 +278,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(header, "text/event-stream"),
+		Provider:   header,
 		Body:       relayed,
 	}, nil
 }
@@ -286,7 +290,7 @@ func captureHeader(h *http.Header) func(*middleware.Stack) error {
 			func(ctx context.Context, in middleware.DeserializeInput, next middleware.DeserializeHandler) (middleware.DeserializeOutput, middleware.Metadata, error) {
 				out, md, err := next.HandleDeserialize(ctx, in)
 				if resp, ok := out.RawResponse.(*smithyhttp.Response); ok {
-					*h = resp.Header.Clone()
+					*h = providerHeader(resp.Response)
 				}
 				return out, md, err
 			}), middleware.After)
@@ -481,6 +485,7 @@ func apiErrorResponse(err error) (*llm.UpstreamResponse, error) {
 	resp := bedrockError(re.HTTPStatusCode(), code, msg)
 	if re.Response != nil {
 		resp.Header = withContentType(re.Response.Header, "application/json")
+		resp.Provider = providerHeader(re.Response.Response)
 		if resp.Header.Get("X-Amzn-Errortype") == "" && code != "" {
 			resp.Header.Set("X-Amzn-Errortype", code)
 		}
