@@ -47,6 +47,13 @@ func TestRedactURL(t *testing.T) {
 		{"https://user-token@host/v1", "user-token", "REDACTED"},
 		{"https://user-token:x@host/v1", "user-token", "REDACTED"},
 		{"https://a-token-with-a-long-text:x-oauth-basic@host/v1", "a-token-with-a-long-text", "REDACTED"},
+		{"https://host/v1;token=abcdefgh/x", "abcdefgh", "REDACTED"},
+		{"https://host/v1#abcdefgh", "https://host/v1/chat#abcdefgh", "https://host/v1/chat#REDACTED"},
+		{"https://host/a@b", "https://host/a@b/chat", "https://host/a@b/chat"},
+		{"host:8000/v1", `Post "host:8000/v1/chat": unsupported`, `Post "host:8000/v1/chat": unsupported`},
+		{"user:password@host/v1", `Post "user:password@host/v1/chat": unsupported`, `Post "REDACTED/chat": unsupported`},
+		{"https:/user:pass word@host/v1/", `Post "https:/user:pass%20word@host/v1/chat": no Host`, `Post "REDACTED/chat": no Host`},
+		{"https:///user:password@host/v1", `Post "https:///user:password@host/v1/chat": no Host`, `Post "REDACTED/chat": no Host`},
 		{"https://user:pass%word@host/v1/", `parse "https://user:pass%word@host/v1/chat": invalid`, `parse "REDACTEDchat": invalid`},
 	} {
 		if got := (llm.Deployment{APIBase: tt.base}).Redact(tt.text); got != tt.want {
