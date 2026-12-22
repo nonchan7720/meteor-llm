@@ -24,8 +24,8 @@ const maxOpenAIMetadata = 16
 
 // Responses is the body litellm.responses() sends a Responses provider for the client's body (the
 // proxy's own fields already out): model, input and the fields of ResponsesAPIOptionalRequestParams
-// that are not null (get_requested_response_api_optional_param), with the metadata OpenAI takes
-// (add_openai_metadata), and then extra_body's fields, which the OpenAI SDK merges in last.
+// that are not null (get_requested_response_api_optional_param), with the reasoning a chat
+// reasoning_effort asks for (Reasoning) and the metadata OpenAI takes (add_openai_metadata), and then extra_body's fields, which the OpenAI SDK merges in last.
 // metadataOrder is the order the client sent the metadata's keys in (MetadataOrder).
 func Responses(body map[string]any, metadataOrder []string) map[string]any {
 	out := map[string]any{}
@@ -33,6 +33,9 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 		if (k == "model" || k == "input" || responsesParams[k]) && v != nil {
 			out[k] = v
 		}
+	}
+	if reasoning := Reasoning(body); reasoning != nil {
+		out["reasoning"] = reasoning
 	}
 	if v, ok := out["metadata"]; ok {
 		if metadata, ok := jsonvalue.Object(v); ok {
@@ -45,6 +48,23 @@ func Responses(body map[string]any, metadataOrder []string) map[string]any {
 		maps.Copy(out, extra)
 	}
 	return out
+}
+
+// Reasoning is the reasoning litellm.responses() sends for the client's body: the client's own, else
+// the one a chat reasoning_effort (the client's, or the one an auto router's tier sets) asks for
+// (map_reasoning_effort); nil for neither.
+func Reasoning(body map[string]any) any {
+	if r := body["reasoning"]; r != nil {
+		return r
+	}
+	effort := body["reasoning_effort"]
+	if effort == nil {
+		return nil
+	}
+	if o, ok := jsonvalue.Object(effort); ok {
+		return o
+	}
+	return map[string]any{"effort": effort}
 }
 
 // OpenAIMetadata is add_openai_metadata: the string values of metadata but hidden_params, the first

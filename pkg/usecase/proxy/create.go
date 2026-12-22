@@ -1222,6 +1222,9 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 // hold (loggedParam), and without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
+	if _, ok := p.ModelParameters["reasoning_effort"]; ok && c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
+		p.ModelParameters["reasoning"] = nativeparams.Reasoning(p.ModelParameters)
+	}
 	if loggedParam := c.loggedParam(); loggedParam != nil {
 		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
 	}

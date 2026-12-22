@@ -32,6 +32,26 @@ func TestResponses(t *testing.T) {
 	}
 }
 
+// A chat reasoning_effort is the reasoning of a Responses request that has none.
+func TestReasoning(t *testing.T) {
+	t.Parallel()
+	low := map[string]any{"effort": "low"}
+	for _, tt := range []struct {
+		body map[string]any
+		want any
+	}{
+		{map[string]any{"reasoning_effort": "low"}, low},
+		{map[string]any{"reasoning": nil, "reasoning_effort": map[string]any{"effort": "low", "summary": "auto"}}, map[string]any{"effort": "low", "summary": "auto"}},
+		{map[string]any{"reasoning": low, "reasoning_effort": "high"}, low},
+		{map[string]any{"reasoning_effort": nil}, nil},
+	} {
+		got := nativeparams.Responses(tt.body, nil)
+		if !reflect.DeepEqual(got["reasoning"], tt.want) || got["reasoning_effort"] != nil {
+			t.Errorf("%v: got %v, want %v", tt.body, got, tt.want)
+		}
+	}
+}
+
 // OpenAI takes the first 16 string values of the metadata, in the client's order.
 func TestOpenAIMetadata(t *testing.T) {
 	t.Parallel()
