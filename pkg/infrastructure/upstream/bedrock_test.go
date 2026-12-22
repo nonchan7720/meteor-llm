@@ -142,11 +142,11 @@ func TestBedrockInvoke(t *testing.T) {
 	}
 	// as LiteLLM's AmazonAnthropicClaudeMessagesConfig (pkg/domain/translate/bedrockinvoke): the version
 	// and the betas Bedrock knows go in the body; model and stream go; metadata keeps user_id alone;
-	// cache_control loses scope. Unlike LiteLLM, ttl is kept on every model: the client asked for it
+	// cache_control loses scope, and its ttl on a model that takes none
 	want := map[string]any{
 		"anthropic_version": "bedrock-2023-05-31", "max_tokens": float64(10), "metadata": map[string]any{"user_id": "u"},
 		"anthropic_beta": []any{"context-1m-2025-08-07"},
-		"system":         []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}}},
+		"system":         []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral"}}},
 		"messages":       []any{map[string]any{"role": "user", "content": "hi"}},
 	}
 	if !reflect.DeepEqual(f.bodies[0], want) {

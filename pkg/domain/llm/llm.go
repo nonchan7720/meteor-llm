@@ -492,6 +492,17 @@ type UpstreamRequest struct {
 	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
 	// where the gateway translates the request itself.
 	DropParams bool
+	// Sent, when set, is filled in with what the gateway sends (see Sent), which the log tells
+	// whether the provider answers or not.
+	Sent *Sent
+}
+
+// Sent is what the gateway made of a request that LiteLLM logs in place of the call's own: only
+// what the gateway itself decides is set.
+type Sent struct {
+	// Request is the call's request as it is logged once the gateway translated it: its messages
+	// and system prompt, and its parameters.
+	Request map[string]any
 }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.

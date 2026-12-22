@@ -79,8 +79,9 @@ func invokeHeaders(modelID string, d llm.Deployment, client http.Header) map[str
 }
 
 // bedrockInvokeBody is the InvokeModel body of a Messages request, as LiteLLM makes it for the model,
-// and whether the client asked for a stream. A request LiteLLM refuses is a *hook.HTTPError.
-func bedrockInvokeBody(model string, body []byte, header http.Header, opts translate.RequestOptions) (out []byte, stream bool, err error) {
+// and whether the client asked for a stream; the request as LiteLLM logs it is left in sent. A request
+// LiteLLM refuses is a *hook.HTTPError.
+func bedrockInvokeBody(model string, body []byte, header http.Header, opts translate.RequestOptions, sent *llm.Sent) (out []byte, stream bool, err error) {
 	var req map[string]any
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
@@ -89,10 +90,11 @@ func bedrockInvokeBody(model string, body []byte, header http.Header, opts trans
 	}
 	stream = req["stream"] == true
 	invoke, err := bedrockinvoke.InvokeRequest(model, req, header, opts)
+	sent.Request = invoke.Logged
 	if err != nil {
 		return nil, false, err
 	}
-	out, err = translate.Marshal(invoke)
+	out, err = translate.Marshal(invoke.Body)
 	return out, stream, err
 }
 
@@ -175,6 +177,10 @@ func cmpOr(vs ...string) string {
 // sendBedrock sends a Messages request to Bedrock's InvokeModel, or InvokeModelWithResponseStream
 // whose chunks are written back as the Messages API's server-sent events.
 func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	sent := req.Sent
+	if sent == nil {
+		sent = &llm.Sent{}
+	}
 	d := req.Deployment
 	if req.Method == http.MethodPost && req.Path == llm.BedrockConversePath {
 		return g.sendConverse(ctx, req)
@@ -183,7 +189,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
-	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams})
+	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams}, sent)
 	if err != nil {
 		return nil, err
 	}

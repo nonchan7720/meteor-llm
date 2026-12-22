@@ -359,6 +359,13 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_region_name: us-east-1
       aws_access_key_id: AKIDCOMPAT
       aws_secret_access_key: compat-secret
+  - model_name: claude-bedrock-ttl
+    litellm_params:
+      model: bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
   - model_name: claude-bedrock-timeout
     litellm_params:
       model: bedrock/anthropic.claude-3-haiku-20240307-v1:0

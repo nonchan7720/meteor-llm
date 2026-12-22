@@ -569,6 +569,7 @@ def capabilities(model):
         "nativeOutput": bcu._bedrock_native_output_enabled(model, "bedrock", None),
         "nativeOutputOptIn": bcu._bedrock_native_output_opt_in(model, "bedrock", None),
         "nativeOutputMapped": bcu._bedrock_model_supports(model, "supports_native_structured_output"),
+        "cacheTTL": bcu.supports_bedrock_prompt_cache_ttl(model),
     }
 
 
@@ -591,7 +592,7 @@ def known_ids():
 
 CAP_FIELDS = ("reasoning", "adaptive", "alwaysOn", "onByDefault", "legacyThinking", "sampling", "midSystem", "effortParam",
               "outputConfig", "toolSearch", "perTurnControl", "nativeOutput", "nativeOutputOptIn",
-              "nativeOutputMapped")
+              "nativeOutputMapped", "cacheTTL")
 
 
 def go_capabilities(c):

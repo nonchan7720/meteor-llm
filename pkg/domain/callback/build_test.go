@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -539,5 +540,22 @@ func TestNewPayloadReportedTotal(t *testing.T) {
 		if g := lookup(got, "prompt_tokens"); g != "52" {
 			t.Errorf("%s: prompt_tokens = %s, want 52", c.name, g)
 		}
+	}
+}
+
+// The request a gateway translated is logged as it was sent: its messages, system prompt and parameters.
+func TestNewPayloadSent(t *testing.T) {
+	t.Parallel()
+	user := func(text string) []any { return []any{map[string]any{"role": "user", "content": text}} }
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeAnthropicMessages,
+			Body: map[string]any{"messages": user("asked"), "system": "asked", "speed": "fast", "max_tokens": 10}},
+		Sent: map[string]any{"messages": user("sent"), "system": "sent", "max_tokens": 10},
+	})
+	if want := append([]any{map[string]any{"role": "system", "content": "sent"}}, user("sent")...); !reflect.DeepEqual(p.Messages, want) {
+		t.Errorf("messages %v, want %v", p.Messages, want)
+	}
+	if want := map[string]any{"max_tokens": 10, "stream": false}; !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
 	}
 }
