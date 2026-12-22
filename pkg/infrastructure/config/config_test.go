@@ -255,7 +255,7 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", EnvAPIKey: "k", Timeout: 30 * time.Second}
 	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
 		t.Errorf("deployments: %+v", ds)
 	}
@@ -820,7 +820,8 @@ func TestCostMap(t *testing.T) {
 
 // What clients may set: configurable_clientside_auth_params of a deployment, and the proxy's settings.
 func TestClientParams(t *testing.T) {
-	const deployment = "model_list:\n  - {model_name: a, litellm_params: {model: openai/x, api_key: k, configurable_clientside_auth_params: %s}}\n"
+	t.Setenv("OPENAI_API_KEY", "env")
+	const deployment = "model_list:\n  - {model_name: a, litellm_params: {model: openai/x, api_key: k, organization: o, configurable_clientside_auth_params: %s}}\n"
 	cfg, err := config.Parse([]byte(fmt.Sprintf(deployment, `[base_url, {api_base: "https://ok[.]"}]`) +
 		"general_settings: {allow_client_side_credentials: true, allowed_client_side_s3_buckets: [b], allowed_client_side_s3_endpoint_urls: [u]}\n"))
 	if err != nil {
@@ -830,7 +831,7 @@ func TestClientParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := ds[0]; !d.AllowsClientParam("base_url", "x") ||
+	if d := ds[0]; d.Organization != "o" || d.APIKey != "k" || d.EnvAPIKey != "env" || !d.AllowsClientParam("base_url", "x") ||
 		!d.AllowsClientParam("api_base", "https://ok.example") || d.AllowsClientParam("api_base", "https://no.example") {
 		t.Errorf("deployment %+v", d)
 	}

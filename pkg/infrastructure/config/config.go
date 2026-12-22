@@ -127,6 +127,8 @@ type ModelParams struct {
 	// StreamTimeout replaces Timeout for a stream when set.
 	StreamTimeout Number            `yaml:"stream_timeout"`
 	ExtraHeaders  map[string]string `yaml:"extra_headers"`
+	// Organization is the OpenAI organization of the deployment's Chat Completions calls.
+	Organization string `yaml:"organization"`
 	// ClientsideAuthParams are the parameters clients may set for the deployment in the request body:
 	// names, or {api_base: <regular expression of the values>}.
 	ClientsideAuthParams []any `yaml:"configurable_clientside_auth_params"`
@@ -830,6 +832,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			UpstreamModel: model,
 			APIBase:       apiBase,
 			APIKey:        providerKey(p, m.LiteLLMParams.APIKey),
+			EnvAPIKey:     providerKey(p, ""),
+			Organization:  m.LiteLLMParams.Organization,
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
