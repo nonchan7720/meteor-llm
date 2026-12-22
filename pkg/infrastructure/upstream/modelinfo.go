@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,15 +205,14 @@ type answer struct {
 func (a answer) discard() error {
 	defer a.phase.stop()
 	_, err := io.Copy(io.Discard, phaseReader{a.Body, a.phase})
-	a.Body.Close()
-	return err
+	return errors.Join(err, a.Body.Close())
 }
 
 // read is the response with its body read and decoded (httpx's Response.read).
 func (a answer) read() (cost.ServerResponse, error) {
 	defer a.phase.stop()
 	raw, err := io.ReadAll(phaseReader{a.Body, a.phase})
-	a.Body.Close()
+	_ = a.Body.Close()
 	if err != nil {
 		if a.phase.expired() {
 			return cost.ServerResponse{}, fmt.Errorf("read timed out: %w", context.DeadlineExceeded)
@@ -325,15 +325,15 @@ func decodeContent(body []byte, encodings []string) ([]byte, error) {
 			}
 		}
 	}
-	for i := len(steps) - 1; i >= 0; i-- {
+	for _, step := range slices.Backward(steps) {
 		var err error
-		if steps[i] == "gzip" {
+		if step == "gzip" {
 			body, err = gunzip(body)
 		} else {
 			body, err = inflate(body)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("decoding %s: %w", steps[i], err)
+			return nil, fmt.Errorf("decoding %s: %w", step, err)
 		}
 	}
 	return body, nil

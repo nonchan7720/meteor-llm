@@ -109,7 +109,7 @@ func TestModelInfoGolden(t *testing.T) {
 		t.Run(c.Model, func(t *testing.T) {
 			for _, name := range []string{config.EnvOllamaAPIBase, config.EnvOllamaAPIKey, config.EnvLemonadeAPIBase, config.EnvLemonadeAPIKey, config.EnvRequestTimeout} {
 				t.Setenv(name, "")
-				os.Unsetenv(name)
+				_ = os.Unsetenv(name)
 			}
 			for k, v := range c.Env {
 				t.Setenv(k, fill.Replace(v))
@@ -277,7 +277,7 @@ func newRawServer(t *testing.T, handle func(rawRequest) func(http.ResponseWriter
 }
 
 func serveRaw(conn net.Conn, handle func(rawRequest) func(http.ResponseWriter)) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	br := bufio.NewReader(conn)
 	for {
 		line, err := br.ReadString('\n')

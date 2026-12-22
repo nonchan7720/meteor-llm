@@ -216,7 +216,7 @@ func normalizePath(path string) string {
 		switch c {
 		case ".":
 		case "..":
-			if len(out) > 0 && !(len(out) == 1 && out[0] == "") {
+			if len(out) > 1 || len(out) == 1 && out[0] != "" {
 				out = out[:len(out)-1]
 			}
 		default:
@@ -429,7 +429,7 @@ func pyParseQSL(qs string, keepBlank bool) []queryPair {
 	if qs == "" {
 		return nil
 	}
-	for _, nv := range strings.Split(qs, "&") {
+	for nv := range strings.SplitSeq(qs, "&") {
 		if nv == "" {
 			continue
 		}

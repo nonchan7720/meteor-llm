@@ -267,8 +267,8 @@ func (c *Catalog) ollamaLookup(model string, maxDepth int) (ModelInfo, lookupOut
 	failed := ModelInfo{Key: name, Mode: "chat", Provider: "ollama"}
 	base := strings.TrimRight(cmp.Or(c.settings.OllamaAPIBase, "http://localhost:11434"), "/")
 	for _, suffix := range ollamaServerSuffixes {
-		if strings.HasSuffix(base, suffix) {
-			base = strings.TrimSuffix(base, suffix)
+		if cut, ok := strings.CutSuffix(base, suffix); ok {
+			base = cut
 			break
 		}
 	}
@@ -467,7 +467,8 @@ func pyURLSplit(url string) (urlParts, error) {
 	url = strings.NewReplacer("\t", "", "\r", "", "\n", "").Replace(url)
 	var p urlParts
 	if i := strings.IndexByte(url, ':'); i > 0 && isASCIIAlpha(url[0]) && strings.IndexFunc(url[:i], func(r rune) bool {
-		return !(isASCIIAlpha(byte(r)) && r < 128 || '0' <= r && r <= '9' || r == '+' || r == '-' || r == '.')
+		schemeChar := r < 128 && isASCIIAlpha(byte(r)) || '0' <= r && r <= '9' || r == '+' || r == '-' || r == '.'
+		return !schemeChar
 	}) < 0 {
 		p.scheme, url = strings.ToLower(url[:i]), url[i+1:]
 	}
