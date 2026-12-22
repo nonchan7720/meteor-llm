@@ -39,7 +39,7 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | --- | --- |
 | `POST /v1/responses`（`/responses` も可） | OpenAI Responses API。ストリーミング対応 |
 | `GET` / `DELETE /v1/responses/{id}`、`POST /v1/responses/{id}/cancel`、`GET /v1/responses/{id}/input_items` | レスポンス ID を作ったデプロイメントへ転送 |
-| `GET /v1/models` | 設定したモデル名の一覧。LiteLLM と同じく、LiteLLM のモデル情報（とデプロイメントの `model_info`）にあるモードとコンテキスト長（`mode`・`max_input_tokens`・`max_output_tokens`）を付けます。`created` は LiteLLM と同じ固定値（1677610602。環境変数 `DEFAULT_MODEL_CREATED_AT_TIME` で変えられます）です |
+| `GET /v1/models` | 設定したモデル名の一覧。LiteLLM と同じく、LiteLLM のモデル情報（とデプロイメントの `model_info`）にあるモードとコンテキスト長（`mode`・`max_input_tokens`・`max_output_tokens`）を付けます。`created` は LiteLLM と同じ固定値（1677610602。環境変数 `DEFAULT_MODEL_CREATED_AT_TIME` で変えられます）です。`general_settings.cost_map`（[コストマップの上書き](cost.md#コストマップの上書き)）はここには反映しません（追加したモデルは一覧に出ず、置き換えた値も付きません） |
 | `POST /v1/messages` | Anthropic Messages API。ストリーミング対応 |
 | `POST /v1/chat/completions`（`/chat/completions` も可） | OpenAI Chat Completions API。ストリーミング対応。OpenAI・Azure OpenAI・Bedrock（Converse で呼ぶモデル）のデプロイメントへ送ります（[API 形式の相互変換](api-translation.md#chat-completions-api)） |
 | `POST /v1/messages/count_tokens` | Anthropic のトークン数計測 |
