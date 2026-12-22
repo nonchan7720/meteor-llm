@@ -69,6 +69,8 @@ type Proxy struct {
 	cache *responseCache
 	// catalog is the model cost map as /v1/models reads it, with the deployments registered
 	catalog func() *cost.Catalog
+	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
+	autoRouters map[string]*autoRouter
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.
@@ -98,6 +100,7 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
 	}
+	s.buildAutoRouters()
 	return s
 }
 
