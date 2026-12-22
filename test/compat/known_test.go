@@ -103,7 +103,7 @@ var known = []knownDiff{
 			"code = status, provider_specific_fields), prefixes the route to an invalid model name and " +
 			"words invalid JSON and a key that matches nothing without a database differently",
 		paths: []string{"$.body.error.code", "$.body.error.param", "$.body.error.provider_specific_fields*", "$.body.error.details*", "$.body.error.litellm_error_type"},
-		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestComplexityRouter/chat/routed/"),
+		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{
 		reason: "LiteLLM sends stream=false upstream for a Messages call that does not stream",
@@ -288,7 +288,8 @@ var known = []knownDiff{
 			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
 			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
 			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/messages-azure"},
+			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/responses-anthropic",
+			"TestResponseCache/responses-bedrock", "TestResponseCache/messages-azure"},
 	},
 	{
 		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
@@ -317,7 +318,7 @@ var known = []knownDiff{
 		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
 		paths:  []string{"$.log[*].api_base"},
 		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-"},
+			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
 	},
 	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
