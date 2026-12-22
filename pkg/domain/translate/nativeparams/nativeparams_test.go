@@ -120,3 +120,15 @@ func TestMetadataOrder(t *testing.T) {
 		}
 	}
 }
+
+// The fields of extra_body go over the request, but for the model and the stream the proxy decides.
+func TestExtraBody(t *testing.T) {
+	t.Parallel()
+	body := map[string]any{"extra_body": map[string]any{"foo": 1, "model": "other", "stream": true}}
+	if got := nativeparams.ExtraBody(body); !reflect.DeepEqual(got, map[string]any{"foo": 1}) {
+		t.Errorf("got %v", got)
+	}
+	if got := nativeparams.ExtraBody(map[string]any{"extra_body": "x"}); len(got) != 0 {
+		t.Errorf("got %v", got)
+	}
+}
