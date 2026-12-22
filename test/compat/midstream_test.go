@@ -58,6 +58,7 @@ func TestRouterMidStream(t *testing.T) {
 				Body: `{"model":"router-cut",` + responsesInput + `,"fallbacks":["router-backup"]}`},
 			replies: []reply{streamReply(cutStream(openAIStream, 2, openAIStreamError)), streamReply(openAIStreamBackup)},
 			logs:    2,
+			raced:   continuedModel("router-cut", "router-backup"),
 		},
 		{
 			name: "responses/before-output-no-fallback",
@@ -281,8 +282,8 @@ func TestRouterMidStream(t *testing.T) {
 	})
 }
 
-// continuedModel is the model LiteLLM logs for a Responses stream asked of the group asked and continued
-// by the group fallback after its text: one or the other, as its event loop has it. The proxy sets
+// continuedModel is the model LiteLLM logs for a Responses stream asked of the group asked and answered or
+// continued by the group fallback once it was cut: one or the other, as its event loop has it. The proxy sets
 // the model the log names (client_facing_stream_model) to the model it stamps each event with. It
 // knows of the fallback only from an event's hidden params, which of a Responses stream's events only
 // response.completed has, and the task logging the call is started before that event reaches it.
