@@ -114,6 +114,18 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-to-anthropic/chat-params", "claude-native", `"stop":["x"],"max_tokens":100`,
 			jsonReply(anthropicText)),
 		responses("responses-to-anthropic/extra-body", "claude-native", `"extra_body":{"foo":1}`, jsonReply(anthropicText)),
+		// what LiteLLM builds of the request, its extra_body cannot set, nor raise its max_tokens
+		responses("responses-to-anthropic/extra-body-guarded", "claude-native",
+			`"extra_body":{"model":"m2","system":"s","messages":[],"tools":[],"stream":true,"foo":1}`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body-guarded-dropped", "claude-native",
+			`"drop_params":true,"extra_body":{"model":"m2","system":"s","messages":[],"tools":[],"stream":true,"foo":1}`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body-max-tokens", "claude-native", `"max_output_tokens":10,"extra_body":{"max_tokens":11}`,
+			jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body-max-tokens-dropped", "claude-native",
+			`"drop_params":true,"max_output_tokens":10,"extra_body":{"max_tokens":11}`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body-max-tokens-lower", "claude-native",
+			`"max_output_tokens":10,"extra_body":{"max_tokens":9}`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/extra-body-no-object", "claude-native", `"extra_body":"x"`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText)),
 		// a Responses field the bridge cannot translate is refused, unless the call drops it
 		responses("responses-to-anthropic/untranslatable", "claude-native", `"max_tool_calls":3`, jsonReply(anthropicText)),

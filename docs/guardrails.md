@@ -6,6 +6,8 @@
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
 
+Responses API と Chat Completions のリクエストに `system` を書くと、LiteLLM と同じく変換先のプロバイダにそのまま渡します（Anthropic ではシステムプロンプトになります）。LiteLLM のガードレールはこの `system` を検査しませんが、meteor-llm は `instructions` や `messages` と同じように検査し、伏せ字にした結果を送ります。ログの `model_parameters` に載る `system` も伏せ字にした後のものです。
+
 ## ログ
 
 ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。

@@ -1,10 +1,13 @@
 package responsesbridge
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
+	"math/big"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -59,10 +62,11 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 		return nil, err
 	}
 	built.chat = call.chat
-	if extra, ok := jsonvalue.Object(req["extra_body"]); ok {
-		// the request's extra_body goes on the body last, as the HTTP client merges it
-		maps.Copy(built.body, jsonvalue.CloneObject(extra))
+	extra, err := admittedExtraBody(req["extra_body"], built.body, opts.DropParams)
+	if err != nil {
+		return nil, err
 	}
+	maps.Copy(built.body, extra)
 	return built, nil
 }
 
@@ -324,6 +328,56 @@ func anthropicBody(model string, messages []map[string]any, optional map[string]
 	built.body = map[string]any{"model": model, "messages": anthropicMessages}
 	maps.Copy(built.body, optional)
 	return built, nil
+}
+
+// extraBodyGuarded are EXTRA_BODY_GUARDED_KEYS, sorted: what LiteLLM builds from the request alone.
+var extraBodyGuarded = []string{"messages", "model", "stream", "system", "tools"}
+
+// admittedExtraBody are the fields of the request's extra_body that go on request, Anthropic's body, last
+// (request_extra_body, admitted_extra_body): none that LiteLLM builds itself, nor a max_tokens above the
+// request's. They are refused, unless the call drops parameters: then those are left out and that one is
+// lowered.
+func admittedExtraBody(v any, request map[string]any, drop bool) (map[string]any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	extra, ok := jsonvalue.Object(v)
+	if !ok {
+		return nil, translate.BadRequest("extra_body must be an object, not " + jsonvalue.JSONType(v) + ".")
+	}
+	extra = jsonvalue.CloneObject(extra)
+	var guarded []string
+	for _, k := range extraBodyGuarded {
+		if _, ok := extra[k]; ok {
+			guarded = append(guarded, k)
+			delete(extra, k)
+		}
+	}
+	if len(guarded) > 0 && !drop {
+		return nil, translate.BadRequest("extra_body cannot set " + strings.Join(guarded, ", ") +
+			": send them as fields of the request. " + translate.DropParamsHint)
+	}
+	asked, limit := pythonInt(extra["max_tokens"]), pythonInt(request["max_tokens"])
+	if asked != nil && limit != nil && asked.Cmp(limit) > 0 {
+		if !drop {
+			return nil, translate.BadRequest("extra_body cannot raise max_tokens above the request's: send it as a field of the request. " +
+				translate.DropParamsHint)
+		}
+		extra["max_tokens"] = request["max_tokens"]
+	}
+	return extra, nil
+}
+
+// pythonInt is a number Python reads as an int, of any size; nil for another value (1e3 is a float).
+func pythonInt(v any) *big.Int {
+	if n, ok := v.(json.Number); ok {
+		i, _ := new(big.Int).SetString(n.String(), 10)
+		return i
+	}
+	if n, ok := jsonvalue.Integer(v); ok {
+		return big.NewInt(n)
+	}
+	return nil
 }
 
 func hasToolCalls(messages []map[string]any) bool {
