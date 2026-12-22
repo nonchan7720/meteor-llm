@@ -8,12 +8,12 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
-// routerHeaders are the headers that say how the router served a call: nil for one not sent.
-type routerHeaders struct {
+// servedHeaders are the headers that say how the router served a call: nil for one not sent.
+type servedHeaders struct {
 	retries, fallbacks, maxRetries *int
 }
 
-func (r *routerHeaders) set(h http.Header) {
+func (r *servedHeaders) set(h http.Header) {
 	for name, v := range map[string]*int{
 		"x-litellm-attempted-retries":   r.retries,
 		"x-litellm-attempted-fallbacks": r.fallbacks,
@@ -29,7 +29,7 @@ func (r *routerHeaders) set(h http.Header) {
 
 // retried writes a retry's count and budget, as LiteLLM's add_retry_headers_to_response does once a
 // stream wrapper hands over to a retry: the count is the most of attempted and the count there.
-func (r *routerHeaders) retried(attempted, budget int) {
+func (r *servedHeaders) retried(attempted, budget int) {
 	if r.retries != nil {
 		attempted = max(attempted, *r.retries)
 	}
@@ -37,7 +37,7 @@ func (r *routerHeaders) retried(attempted, budget int) {
 }
 
 // merged is r with the headers of o over it.
-func (r *routerHeaders) merged(o *routerHeaders) *routerHeaders {
+func (r *servedHeaders) merged(o *servedHeaders) *servedHeaders {
 	out := *r
 	for _, f := range []struct{ to, from **int }{
 		{&out.retries, &o.retries}, {&out.fallbacks, &o.fallbacks}, {&out.maxRetries, &o.maxRetries},
@@ -52,12 +52,12 @@ func (r *routerHeaders) merged(o *routerHeaders) *routerHeaders {
 // openedHeaders are the headers LiteLLM's router gives the stream it opened as res: a same-group
 // retry's carry its retry count and budget alone; another's, the retries and fallbacks of the walk
 // that opened it (and the budget once it retried).
-func openedHeaders(res router.Result, retry bool) *routerHeaders {
+func openedHeaders(res router.Result, retry bool) *servedHeaders {
 	retries, budget, fallbacks := res.Retries, res.MaxRetries, res.Fallbacks
 	if retry {
-		return &routerHeaders{retries: &retries, maxRetries: &budget}
+		return &servedHeaders{retries: &retries, maxRetries: &budget}
 	}
-	h := &routerHeaders{retries: &retries, fallbacks: &fallbacks}
+	h := &servedHeaders{retries: &retries, fallbacks: &fallbacks}
 	if retries > 0 {
 		h.maxRetries = &budget
 	}
@@ -77,9 +77,9 @@ func openedHeaders(res router.Result, retry bool) *routerHeaders {
 // The Responses API's wrapper takes the very headers of the one below it (a dict it shares), the
 // Messages API's merges them into its own (FallbackResponsesStreamWrapper.adopt_fallback_headers,
 // FallbackAwareAnthropicMessagesStream.merge_fallback_hidden_params).
-func takeoverHeaders(ct hook.CallType, chain []*hop, flowed bool) *routerHeaders {
+func takeoverHeaders(ct hook.CallType, chain []*hop, flowed bool) *servedHeaders {
 	n := len(chain) - 1
-	opened := make([]*routerHeaders, n+1)
+	opened := make([]*servedHeaders, n+1)
 	// retry[i]: the stream after chain[i] retried it, with that count and budget
 	retry := make([]bool, n)
 	for i, h := range chain {
@@ -90,7 +90,7 @@ func takeoverHeaders(ct hook.CallType, chain []*hop, flowed bool) *routerHeaders
 		}
 	}
 	attempt := func(i int) (int, int) { return chain[i+1].result.Retries, chain[i+1].result.MaxRetries }
-	held := make([]*routerHeaders, n+1)
+	held := make([]*servedHeaders, n+1)
 	copy(held, opened)
 	shared := ct == hook.CallTypeResponses
 	for i := range n {

@@ -9,13 +9,13 @@ import (
 // recoverable is whether a retry or a fallback may still take over a call whose attempt on d, as
 // res, fails: LiteLLM's stream policy (can_retry or can_fall_back).
 func (r *Router) recoverable(w *walk, lv level, d llm.Deployment, res Result) bool {
-	return r.canRetry(w, d, lv.group, res) || r.canFallBack(w, lv)
+	return r.canRetry(w, d, lv, res) || r.canFallBack(w, lv)
 }
 
 // retryOnly is whether only a retry may take over a call whose attempt on d, as res, fails: its
 // retries are not spent, and it has no fallback, content policy chain or context window chain.
 func (r *Router) retryOnly(w *walk, lv level, d llm.Deployment, res Result) bool {
-	if !r.canRetry(w, d, lv.group, res) || r.canFallBack(w, lv) {
+	if !r.canRetry(w, d, lv, res) || r.canFallBack(w, lv) {
 		return false
 	}
 	if w.call.DisableFallbacks {
@@ -28,11 +28,15 @@ func (r *Router) retryOnly(w *walk, lv level, d llm.Deployment, res Result) bool
 
 // canRetry is whether the level's retries are not spent: the budget of its first failure once one
 // failed, else the most any failure could get.
-func (r *Router) canRetry(w *walk, d llm.Deployment, group string, res Result) bool {
+func (r *Router) canRetry(w *walk, d llm.Deployment, lv level, res Result) bool {
 	if res.Retries > 0 {
 		return res.MaxRetries > res.Retries
 	}
-	ceiling, _ := r.budget(w.call, d, Failure{}, group)
+	if w.call.Unretried && lv.depth == 0 {
+		return false
+	}
+	group := lv.group
+	ceiling, _ := r.budget(w.call, d, Failure{}, lv)
 	if w.call.NumRetries == nil || *w.call.NumRetries != 0 {
 		policy, ok := r.settings.GroupRetryPolicy[group]
 		if !ok {

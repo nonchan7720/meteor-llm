@@ -461,6 +461,88 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: ts-upstream
     model_info:
       cooldown_time: 0
+  # LiteLLM's complexity router (auto_router/complexity_router): Jev picks the tier through a typesafe
+  # deployment, or asks TypeSafe directly; without a classifier, the heuristic scorer
+  - model_name: smart
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-direct
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {api_key: ts-upstream, api_base: "{{.Upstream}}", circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-raw
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        return_raw_model_name: true
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-pair
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: router-retry, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-order
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: jev-classifier, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: tier-order, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: smart-heuristic
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: tier-simple, MEDIUM: tier-medium, COMPLEX: tier-complex, REASONING: tier-reasoning}
+  - model_name: jev-classifier
+    litellm_params:
+      model: typesafe/jev-latest
+      api_base: {{.Upstream}}
+      api_key: ts-upstream
+    model_info:
+      cooldown_time: 0
+  - model_name: tier-simple
+    litellm_params:
+      model: openai/gpt-simple
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: tier-medium
+    litellm_params:
+      model: openai/gpt-medium
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 8192
+  - model_name: tier-complex
+    litellm_params:
+      model: openai/gpt-complex
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_output_tokens: 4096
+  - model_name: tier-reasoning
+    litellm_params:
+      model: anthropic/claude-reasoning
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      max_output_tokens: 16000
   - model_name: router-retry
     litellm_params:
       model: openai/gpt-upstream
@@ -584,6 +666,25 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       order: 2
+  # a tier with deployment orders (cooldown_time 0: every case fails both)
+  - model_name: tier-order
+    litellm_params:
+      model: openai/gpt-primary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 1
+    model_info:
+      id: tier-order-1
+      cooldown_time: 0
+  - model_name: tier-order
+    litellm_params:
+      model: openai/gpt-secondary
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      order: 2
+    model_info:
+      id: tier-order-2
+      cooldown_time: 0
   - model_name: router-nest-a
     litellm_params:
       model: openai/gpt-nest-a
@@ -734,7 +835,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-early-solo": ["router-backup"]}, {"router-early-claude": ["claude-sonnet"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-early-solo": ["router-backup"]}, {"router-early-claude": ["claude-sonnet"]}, {"tier-simple": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}

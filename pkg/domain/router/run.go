@@ -26,6 +26,9 @@ type Call struct {
 	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks *FallbackList
 	// DisableFallbacks keeps the call within its group.
 	DisableFallbacks bool
+	// Unretried leaves the group the call asked for without retries, whatever allows them: only
+	// the groups it falls back to are retried, as LiteLLM retries an auto router's routed group.
+	Unretried bool
 	// CooldownTime, when set, is how long a deployment the call fails sits out, unless the
 	// deployment's model_info sets its own.
 	CooldownTime *time.Duration
@@ -393,7 +396,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		return res, err
 	}
 	// the budget is the first failure's
-	budget, policy := r.budget(w.call, d, f, lv.group)
+	budget, policy := r.budget(w.call, d, f, lv)
 	size := len(r.groups[lv.group])
 	for retry := 0; retry <= budget; retry++ {
 		healthy, _ := r.candidates(ctx, pickInput{group: lv.group, order: lv.order})
@@ -508,9 +511,13 @@ func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stre
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:
-// the group's retry policy (else the router's) for the failure, unless the request turned retries
+// none for the group a call of Unretried asked for; else the group's retry policy (else the router's) for the failure, unless the request turned retries
 // off; else the request's num_retries, the deployment's, the router's.
-func (r *Router) budget(call Call, d llm.Deployment, f Failure, group string) (int, bool) {
+func (r *Router) budget(call Call, d llm.Deployment, f Failure, lv level) (int, bool) {
+	if call.Unretried && lv.depth == 0 {
+		return 0, false
+	}
+	group := lv.group
 	if call.NumRetries == nil || *call.NumRetries != 0 {
 		policy, ok := r.settings.GroupRetryPolicy[group]
 		if !ok {

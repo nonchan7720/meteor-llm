@@ -24,6 +24,9 @@ type Row struct {
 	fedramp   float64
 	// search is the price of a web search by context size (low, medium, high).
 	search map[string]float64
+	// MaxOutputTokens is the row's max_output_tokens, nil when it has none (or one that is no whole
+	// number).
+	MaxOutputTokens *int
 }
 
 // NewRow reads a row of the cost map: the fields of a LiteLLM model cost map entry (the prices this
@@ -57,6 +60,8 @@ func NewRow(key string, fields map[string]any) *Row {
 					r.search[strings.TrimPrefix(name, "search_context_size_")] = p
 				}
 			}
+		case k == "max_output_tokens":
+			r.MaxOutputTokens = wholeNumber(v)
 		case k == "fedramp_uplift_multiplier":
 			r.fedramp, _ = multiplier(v)
 		case strings.HasPrefix(k, "regional_processing_uplift_multiplier_"):
@@ -74,6 +79,28 @@ func NewRow(key string, fields map[string]any) *Row {
 		}
 	}
 	return r
+}
+
+// wholeNumber is v, a JSON number with no fraction, nil for anything else.
+func wholeNumber(v any) *int {
+	var f float64
+	switch n := v.(type) {
+	case float64:
+		f = n
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil {
+			return nil
+		}
+		f = float64(i)
+	default:
+		return nil
+	}
+	if f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
+		return nil
+	}
+	i := int(f)
+	return &i
 }
 
 // Prices reports whether the row prices tokens at all.
