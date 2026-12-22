@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"strings"
 
@@ -283,6 +282,7 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	c.routedGroup = d.Group
 	c.rawModelName = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
+	c.limits = outputLimits(c.req.Body)
 	pinTierParams(c.in.CallType, c.req.Body, d.Params)
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
 		c.deployment = dep
@@ -332,37 +332,6 @@ func surfaceOf(ct hook.CallType) complexityrouter.Surface {
 		return complexityrouter.SurfaceMessages
 	}
 	return complexityrouter.SurfaceChat
-}
-
-// pinTierParams lays the tier's parameters over the request (_pin_tier_params): the output limit
-// under the API's name (max_output_tokens for the Responses API), which replaces the caller's
-// limits, and a reasoning effort, which replaces the caller's thinking and efforts.
-func pinTierParams(ct hook.CallType, body, params map[string]any) {
-	if len(params) == 0 {
-		return
-	}
-	params = deepCopy(params)
-	if limit, ok := params["max_tokens"]; ok && ct == hook.CallTypeResponses {
-		delete(params, "max_tokens")
-		params["max_output_tokens"] = limit
-	}
-	for _, k := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
-		if _, ok := params[k]; ok {
-			delete(body, "max_tokens")
-			delete(body, "max_completion_tokens")
-			delete(body, "max_output_tokens")
-			break
-		}
-	}
-	if _, ok := params["reasoning_effort"]; ok {
-		delete(body, "thinking")
-		for _, k := range []string{"output_config", "reasoning"} {
-			if m, ok := body[k].(map[string]any); ok {
-				delete(m, "effort")
-			}
-		}
-	}
-	maps.Copy(body, params)
 }
 
 // answersAsAsked reports whether the response names the model the client asked for

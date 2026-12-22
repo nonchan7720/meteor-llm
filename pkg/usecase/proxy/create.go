@@ -23,6 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -130,6 +131,13 @@ type call struct {
 	// answers with the routed model's own name, not the router's
 	routedGroup  string
 	rawModelName bool
+	// limits are the output limits the client sent with a call an auto router routed (nil for any
+	// other call), which its fallbacks get back; recovering is set once a stream of the call failed
+	// that LiteLLM's router goes on from without giving them back (see restoreLimits)
+	limits     map[string]any
+	recovering bool
+	// hopParams are the parameters the fallback of the last attempt sets over the request's
+	hopParams map[string]any
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -258,6 +266,11 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
+	if at.Result.Fallbacks > 0 {
+		c.restoreLimits()
+	}
+	defer func() { c.recovering = c.recovering || c.recovers(err) }()
+	c.hopParams = params
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -1277,11 +1290,30 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	return in, p
 }
 
+// attempted is the request as the last attempt sent it, for its log: with the model parameters a
+// fallback sets over it. What else a fallback may set (its api_key, its headers, any other
+// credential) is never logged, nor is a parameter LiteLLM does not know
+// (get_standard_logging_model_parameters); tools and MCP servers are left out too, as their entries
+// may carry credentials.
+func (c *call) attempted() *hook.Request {
+	if len(c.hopParams) == 0 || c.sys != nil {
+		return c.req
+	}
+	req := *c.req
+	req.Body = maps.Clone(c.req.Body)
+	for k, v := range c.hopParams {
+		if responsecache.ModelParam(k) && k != "tools" && k != "mcp_servers" {
+			req.Body[k] = v
+		}
+	}
+	return &req
+}
+
 // snapshot is a copy of the request that later attempts do not change (a during_call guardrail
 // rewrites the body), for a log emitted while the call goes on: callbacks read it concurrently.
 func (c *call) snapshot() *hook.Request {
-	req := *c.req
-	req.Body = deepCopy(c.req.Body)
+	req := *c.attempted()
+	req.Body = deepCopy(req.Body)
 	req.Metadata = deepCopy(c.req.Metadata)
 	req.GuardrailInformation = slices.Clone(c.req.GuardrailInformation)
 	return &req
@@ -1296,7 +1328,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		}
 	}
 	return callback.PayloadInput{
-		Request:             c.req,
+		Request:             c.attempted(),
 		Err:                 err,
 		StartTime:           c.req.StartTime,
 		EndTime:             time.Now(),

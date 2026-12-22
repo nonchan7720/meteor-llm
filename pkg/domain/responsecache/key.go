@@ -321,3 +321,7 @@ func pydanticFalse(v any) bool {
 	}
 	return false
 }
+
+// ModelParam reports whether name is a parameter of a model call (ModelParamHelper's
+// get_all_llm_api_params), unlike a deployment's or the router's: a key, a header, a timeout.
+func ModelParam(name string) bool { return keyed[name] }
