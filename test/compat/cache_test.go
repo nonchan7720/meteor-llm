@@ -81,6 +81,7 @@ func TestResponseCache(t *testing.T) {
 	converseTraced := `{"model":"claude-bedrock","input":"cache converse trace","stream":true,"cache":{"use-cache":true}}`
 	converseBody := `{"model":"claude-bedrock","input":"cache converse stream","stream":true,"cache":{"use-cache":true}}`
 	converseTool := `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"input":"cache converse tool","stream":true,"cache":{"use-cache":true}}`
+	e500 := errorReply(http.StatusInternalServerError, openAIError500, nil)
 	alice := keyOf(keyAlice, "alice")
 	runKeyScenarios(t, []keyScenario{
 		{name: "hit", steps: []keyStep{
@@ -166,6 +167,16 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), jsonReply(openAIText)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw","cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 		}},
+		{name: "router-fallback", steps: []keyStep{
+			alice,
+			// the tier's group fails: its fallback's answer is kept as the fallback's (the last hit's log
+			// names its entry, which is the virtual key's own, but is not the first: see
+			// TestResponseCacheRouted)
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart", "cache router fallback"), 3, jsonReply(jevTierSimple), e500, streamReply(openAIChatStream)),
+			cachedAs(keyAlice, "/v1/chat/completions", routerStream("smart", "cache router fallback"), 3, jsonReply(jevTierSimple), e500),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router fallback","cache":{"use-cache":true}}`, 3, jsonReply(jevTierSimple), e500, jsonReply(openAIText)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router fallback","cache":{"use-cache":true}}`, 0, jsonReply(jevTierSimple), e500),
+		}},
 		{name: "router-messages", steps: []keyStep{
 			alice,
 			// the router's Messages API calls, translated for its OpenAI tier
@@ -188,6 +199,9 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router responses smart stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), streamReply(openAIStream)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
+			// the tier's group fails: its fallback answers, then its fallback's hit
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router fallback","stream":true,"cache":{"use-cache":true}}`, 3, jsonReply(jevTierSimple), e500, streamReply(openAIStream)),
+			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router fallback","stream":true,"cache":{"use-cache":true}}`, 3, jsonReply(jevTierSimple), e500),
 		}},
 		{name: "controls", steps: []keyStep{
 			alice,
