@@ -921,6 +921,10 @@ func env(p *proxy) []string {
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
 	}
+	if host, port, err := net.SplitHostPort(p.redis); err == nil {
+		// the Redis the proxy itself shares its state through, which router_settings does not name
+		e = append(e, "REDIS_HOST="+host, "REDIS_PORT="+port)
+	}
 	return e
 }
 

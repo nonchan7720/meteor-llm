@@ -69,6 +69,8 @@ router_settings:
 
 `router_settings` に Redis がなく、`litellm_settings.cache` が Redis のときは、LiteLLM と同じくキャッシュの Redis を使います（[応答キャッシュ](cache.md)）。
 
+[メッセージのスレッド](api-translation.md#メッセージのスレッドthread-と-diagnostics)の持ち主は、LiteLLM と同じくキャッシュの Redis か環境変数の Redis で共有し、`router_settings` の Redis には置きません。
+
 ### 共有の遅れと障害時
 
 - ほかのプロセスが外したデプロイメントは、最大 1 秒遅れて外れます。プロセスは外れていないキーを 1 秒に 1 回しか読み直さないためで、LiteLLM と同じです。

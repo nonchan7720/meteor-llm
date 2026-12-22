@@ -258,6 +258,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
+	case refused == hook.RefusedByHook:
+		if stream, ok := req.Body["stream"]; ok {
+			p.ModelParameters["stream"] = stream
+		}
 	case refused >= hook.RefusedBeforeParams:
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}

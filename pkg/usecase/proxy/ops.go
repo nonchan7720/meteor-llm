@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,8 +24,10 @@ type OpInput struct {
 	// ResponseID is the id the client has (as the proxy encoded it, or the provider's).
 	ResponseID string
 	// Suffix is the path after the id ("", "/cancel" or "/input_items").
-	Suffix      string
-	Query       string
+	Suffix string
+	Query  string
+	// Body is the request's body, which only LiteLLM's hooks read.
+	Body        []byte
 	Route       string
 	Header      http.Header
 	Auth        hook.UserAPIKeyAuth
@@ -33,7 +36,7 @@ type OpInput struct {
 
 // ResponsesOp forwards a call on a stored response to the deployment that made it.
 func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
-	c := &call{s: s, in: CallInput{CallType: in.CallType, Route: in.Route, Header: in.Header, Auth: in.Auth, RequesterIP: in.RequesterIP},
+	c := &call{s: s, stored: true, in: CallInput{CallType: in.CallType, Route: in.Route, Header: in.Header, Auth: in.Auth, RequesterIP: in.RequesterIP},
 		req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, CallID: ids.UUID(), Auth: in.Auth, StartTime: time.Now()}}
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
 	if c.s.spend != nil {
@@ -57,9 +60,18 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	if err != nil {
 		return err
 	}
+	w.Header().Set("x-litellm-model-id", dep.ID)
+	if body, ok := decodeBody(in.Body); ok {
+		c.req.Body = body
+		c.req.Auth.EndUserID = cmp.Or(c.req.Auth.EndUserID, hook.EndUser(in.Header, body))
+		// refused before the call is routed: its log names no model
+		if err := c.checkThread(ctx); err != nil {
+			return err
+		}
+	}
 	c.deployment = dep
 	c.req.Model = dep.ModelName
-	w.Header().Set("x-litellm-model-id", dep.ID)
+	dep.ExtraHeaders = c.extraHeaders()
 	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
 		Deployment: dep,
 		Method:     in.Method,

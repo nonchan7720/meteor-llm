@@ -39,13 +39,13 @@ func notComparable() error {
 // Refuse refuses thread, the thread of a Messages request, on a provider that keeps none (provider as
 // LiteLLM names it), nil without one. A thread to continue cannot be served there (404); a new one is
 // served without the thread only with drop, so Refuse is nil then. LiteLLM's Messages handler refuses
-// either before it prepares the provider's parameters, a new thread before its log names the provider.
+// either before its log names the provider.
 func Refuse(provider string, thread any, drop bool) error {
 	switch {
 	case thread == nil:
 		return nil
 	case Continues(thread):
-		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Refused: hook.RefusedBeforeParams,
+		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Refused: hook.RefusedBeforeProvider,
 			Detail: errorBody("not_found_error", "message threads are not supported for provider "+provider+
 				", so this thread cannot be continued. Send the full conversation to start over", notFoundCode)}
 	case drop:

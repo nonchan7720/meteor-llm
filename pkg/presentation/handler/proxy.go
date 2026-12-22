@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
@@ -46,12 +47,21 @@ func (h *LLMProxy) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/messages/count_tokens", h.countTokens)
 }
 
+// readBody is the request's body, with what was read of one that cannot be.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
+	if err != nil {
+		return body, &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()}
+	}
+	return body, nil
+}
+
 func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallType, writeErr errorWriter) (proxy.CallInput, bool) {
 	cred := KeyCredential(r)
 	who, authErr := h.auth.Authenticate(r.Context(), cred)
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
+	body, err := readBody(w, r)
 	if err != nil && authErr == nil {
-		writeErr(w, &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()})
+		writeErr(w, err)
 		return proxy.CallInput{}, false
 	}
 	in := proxy.CallInput{
@@ -103,9 +113,16 @@ func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 			h.refuse(w, r, proxy.CallInput{CallType: ct, Route: r.URL.Path, Header: r.Header, Host: r.Host, RequesterIP: ClientIP(r)}, cred, err, apierror.WriteOpenAI)
 			return
 		}
+		// LiteLLM's hooks read the body of these calls too; the provider gets none
+		body, err := readBody(w, r)
+		if err != nil {
+			apierror.WriteOpenAI(w, err)
+			return
+		}
 		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{
-			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery,
-			Route: r.URL.Path, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
+			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery, Body: body,
+			// logged with the id as a parameter (normalize_request_route)
+			Route: strings.TrimSuffix(r.URL.Path, r.PathValue("id")+suffix) + "{response_id}" + suffix, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
 		}, newSink(w))
 		if err != nil {
 			writeError(r.Context(), w, apierror.WriteOpenAI, err)
