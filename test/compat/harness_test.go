@@ -417,6 +417,15 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       azure_ad_token: ey-upstream-azure
       extra_headers:
         x-team: compat
+  # keys of blanks alone, and none: the environment's keys (see env) have blanks around them
+{{- range $name, $model := .KeyModels}}
+  - model_name: key-blank-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}", api_key: "   "}
+  - model_name: key-padded-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}", api_key: " sk-padded "}
+  - model_name: key-env-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}"}
+{{- end}}
   # TypeSafe's System One (Jev): each group that fails a call has its own, as a cooldown outlives the case
   - model_name: jev
     litellm_params:
@@ -717,10 +726,15 @@ general_settings:
   master_key: {{.MasterKey}}
 `))
 
+// keyModels are the models whose deployments' keys TestAPIKeys compares, by provider.
+var keyModels = map[string]string{
+	"openai": "openai/gpt-upstream", "anthropic": "anthropic/claude-upstream", "azure": "azure/gpt-azure-dep", "typesafe": "typesafe/jev-latest",
+}
+
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "KeyModels": keyModels}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -741,6 +755,10 @@ func env(p *proxy) []string {
 		"GENERIC_LOGGER_ENDPOINT=" + p.logs.srv.URL,
 		"DEFAULT_BATCH_SIZE=1",
 		"DEFAULT_FLUSH_INTERVAL_SECONDS=1",
+		"OPENAI_API_KEY= sk-env-openai ",
+		"ANTHROPIC_API_KEY= sk-env-anthropic ",
+		"AZURE_API_KEY= sk-env-azure ",
+		"TYPESAFE_API_KEY= ts-env ",
 	}
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
