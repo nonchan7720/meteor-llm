@@ -232,7 +232,8 @@ func (c *call) replayedBridgeModel() string {
 //     name, as LiteLLM's stream wrapper keeps it;
 //   - a stream replayed from the cache: a Responses API one, the model its events name; a Messages
 //     API one, the deployment's model with its provider, which LiteLLM's cache layer is called with;
-//   - a Chat Completions stream: the model its chunks name.
+//   - a Chat Completions stream: the model its chunks name; of one the proxy does not restamp, the
+//     first Azure named that differs from its first chunk's (see chatstream.Wrapper.Answered).
 
 // loggedResponseModel is the model the log of a call that is not streamed names, "" for the one
 // its response names; upstream is the model the provider's answer named.
@@ -277,6 +278,10 @@ func calledModel(d llm.Deployment, ct hook.CallType) string {
 func (cs *clientStream) loggedModel(h *hop) string {
 	c := cs.c
 	switch c.in.CallType {
+	case hook.CallTypeCompletion:
+		if m, ok := h.tr.stream.(loggedModeler); ok {
+			return m.LoggedModel()
+		}
 	case hook.CallTypeResponses:
 		if cs.model != nil {
 			return cs.model.named()
