@@ -3,6 +3,7 @@ package config
 import (
 	"cmp"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -43,7 +44,7 @@ var redisEnvArgs = []string{
 }
 
 // redisURLArgs are the arguments LiteLLM still uses next to a URL (_get_redis_url_kwargs); it
-// ignores any other, known to redis-py or not.
+// ignores any other, known to redis-py or not, but for redisOwnArgs.
 var redisURLArgs = []string{
 	"client_name", "connection_pool", "credential_provider", "decode_responses", "encoder_class", "encoding",
 	"encoding_errors", "event_dispatcher", "health_check_interval", "lib_name", "lib_version",
@@ -52,6 +53,11 @@ var redisURLArgs = []string{
 	"socket_read_size", "socket_timeout", "socket_type", "url", "username",
 }
 
+// redisOwnArgs are the arguments that count next to a URL too, though they are not the connection's: LiteLLM's
+// RedisCache takes the namespace, and connects to a cluster in place of the URL. It uses no Sentinel there,
+// which is worth a warning.
+var redisOwnArgs = []string{"namespace", "startup_nodes", "sentinel_nodes"}
+
 // redisTLSArgs are the arguments of redis-py's connection over TLS.
 var redisTLSArgs = []string{
 	"ssl_ca_certs", "ssl_ca_data", "ssl_cert_reqs", "ssl_certfile", "ssl_check_hostname", "ssl_ciphers",
@@ -59,8 +65,9 @@ var redisTLSArgs = []string{
 }
 
 // newRedisArgs layers the settings over the variables. RedisCache takes host, port, password and
-// socket_timeout itself and drops a null one, so the variable shows; any other null hides it. A host
-// in the settings hides REDIS_URL, and socket_timeout is 5 s unless the settings give it null.
+// socket_timeout itself and drops a null one, so the variable shows; any other null hides it. A host, a
+// cluster or a Sentinel in the settings hides REDIS_URL, and socket_timeout is 5 s unless the settings give
+// it null.
 func newRedisArgs(settings map[string]any, env func(string) (string, bool), label func(string) string) redisArgs {
 	a := redisArgs{values: map[string]any{}, label: label}
 	for _, k := range redisEnvArgs {
@@ -73,7 +80,7 @@ func newRedisArgs(settings map[string]any, env func(string) (string, bool), labe
 			a.poolTimeout = max(time.Duration(n)*time.Second, 1)
 		}
 	}
-	if settings["host"] != nil && settings["url"] == nil {
+	if settings["url"] == nil && (settings["host"] != nil || settings["startup_nodes"] != nil || settings["sentinel_nodes"] != nil) {
 		delete(a.values, "url")
 	}
 	if _, ok := settings["socket_timeout"]; !ok {
@@ -103,7 +110,7 @@ func (a redisArgs) options() (redisstore.Options, []string, error) {
 		}
 		p.o.URL = text
 		for k := range a.values {
-			if !slices.Contains(redisURLArgs, k) {
+			if !slices.Contains(redisURLArgs, k) && !slices.Contains(redisOwnArgs, k) {
 				delete(a.values, k)
 			}
 		}
@@ -199,6 +206,9 @@ func (p *redisArgReader) address() {
 		}
 		p.o.Addr = net.JoinHostPort(h, port)
 	default:
+		if pyTruth(p.values["startup_nodes"]) || p.values["sentinel_nodes"] != nil {
+			return // refused as what they are
+		}
 		if !ok || h == nil {
 			p.errs = append(p.errs, errors.New("a Redis with no host and no url"))
 			return
@@ -238,8 +248,8 @@ func (p *redisArgReader) argument(k string, v any) {
 	case "namespace":
 		if s, ok := v.(string); ok {
 			o.Namespace = s
-		} else if pyTruth(v) {
-			p.fail(k, "is not a string")
+		} else if v != nil {
+			p.refuse(k, "is not a string")
 		}
 	case "client_name":
 		o.ClientName = p.text(k, v)
@@ -311,6 +321,14 @@ func (p *redisArgReader) argument(k string, v any) {
 			p.refuse(k, "is a Redis cluster, which is not supported")
 		}
 	case "sentinel_nodes", "service_name", "sentinel_password":
+		if o.URL != "" {
+			if text, ok := v.(string); ok && !json.Valid([]byte(text)) {
+				p.refuse(k, "is not JSON")
+			} else if v != nil {
+				p.unsupported(k)
+			}
+			return
+		}
 		p.refuse(k, "is a Redis Sentinel, which is not supported")
 	default:
 		p.refuse(k, "is not an argument of a Redis connection")
