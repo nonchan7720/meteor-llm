@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -14,17 +15,18 @@ import (
 
 // translatedDeployments are the deployments of the golden cases, as testdata/gen/translated_log.py has them.
 var translatedDeployments = llm.NewDeployments([]llm.Deployment{
-	{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5-20250929"},
-	{ModelName: "claude-bedrock", ID: "claude-bedrock", Provider: llm.ProviderBedrock, UpstreamModel: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"},
-	{ModelName: "nova", ID: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-lite-v1:0"},
-	{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-upstream"},
-	{ModelName: "gpt-reasoning", ID: "gpt-reasoning", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-5.1"},
-	{ModelName: "azure", ID: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-4o", Azure: llm.Azure{APIVersion: "2025-04-01-preview"}},
-	{ModelName: "azure-responses", ID: "azure-responses", Provider: llm.ProviderAzure, UpstreamModel: "responses/gpt-4o", Azure: llm.Azure{APIVersion: "2025-04-01-preview"}},
+	{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5-20250929", APIBase: "https://provider.example"},
+	{ModelName: "claude-bedrock", ID: "claude-bedrock", Provider: llm.ProviderBedrock, UpstreamModel: "us.anthropic.claude-sonnet-4-5-20250929-v1:0", APIBase: "https://provider.example"},
+	{ModelName: "nova", ID: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-lite-v1:0", APIBase: "https://provider.example"},
+	{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-upstream", APIBase: "https://provider.example"},
+	{ModelName: "gpt-reasoning", ID: "gpt-reasoning", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-5.1", APIBase: "https://provider.example"},
+	{ModelName: "azure", ID: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-4o", APIBase: "https://provider.example", Azure: llm.Azure{APIVersion: "2025-04-01-preview"}},
+	{ModelName: "azure-responses", ID: "azure-responses", Provider: llm.ProviderAzure, UpstreamModel: "responses/gpt-4o", APIBase: "https://provider.example", Azure: llm.Azure{APIVersion: "2025-04-01-preview"}},
 })
 
 // A call translated into another API is logged with the messages the client sent and the parameters of the
-// request LiteLLM translated: testdata/translated_log.json is what LiteLLM logs.
+// request LiteLLM translated, and a refused one with what LiteLLM knew of the call when it refused it:
+// testdata/translated_log.json is what LiteLLM logs.
 func TestTranslatedCallsLog(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile("testdata/translated_log.json")
@@ -36,7 +38,7 @@ func TestTranslatedCallsLog(t *testing.T) {
 		Model           string         `json:"model"`
 		Name            string         `json:"name"`
 		Request         map[string]any `json:"request"`
-		Error           *string        `json:"error"`
+		Error           map[string]any `json:"error"`
 		Messages        any            `json:"messages"`
 		ModelParameters map[string]any `json:"model_parameters"`
 	}
@@ -73,7 +75,55 @@ func TestTranslatedCallsLog(t *testing.T) {
 			if got := asJSON(t, p.ModelParameters); !reflect.DeepEqual(got, any(c.ModelParameters)) {
 				t.Errorf("model_parameters %v, want %v", got, c.ModelParameters)
 			}
+			if c.Error == nil {
+				return
+			}
+			got := asJSON(t, map[string]any{
+				"error_class": p.ErrorInformation.ErrorClass, "llm_provider": p.ErrorInformation.LLMProvider,
+				"custom_llm_provider": p.CustomLLMProvider, "api_base": p.APIBase != "",
+			})
+			if !reflect.DeepEqual(got, any(c.Error)) {
+				t.Errorf("error %v, want %v (%v)", got, c.Error, err)
+			}
 		})
+	}
+}
+
+// The tools of a translated response are those the OpenAI SDK reads in the request's: with null for what they
+// leave out, or as they were sent when one is no tool the SDK knows. LiteLLM's answers, with the SDK of its image.
+func TestTranslatedResponseTools(t *testing.T) {
+	t.Parallel()
+	const function = `{"type":"function","name":"f","parameters":{}}`
+	const declared = `{"type":"function","name":"f","parameters":{},"description":null,"strict":null,"defer_loading":null}`
+	for name, c := range map[string]struct{ tools, want string }{
+		"function":     {`[` + function + `]`, `[` + declared + `]`},
+		"extra fields": {`[{"type":"function","name":"f","parameters":{},"x":1}]`, `[{"type":"function","name":"f","parameters":{},"description":null,"strict":null,"defer_loading":null,"x":1}]`},
+		"custom":       {`[{"type":"custom","name":"c"}]`, `[{"type":"custom","name":"c","description":null,"format":null,"defer_loading":null}]`},
+		"namespace": {
+			`[{"type":"namespace","name":"n","description":"d","tools":[` + function + `]}]`,
+			`[{"type":"namespace","name":"n","description":"d","tools":[` + declared + `]}]`,
+		},
+		"not declared": {`[` + function + `,{"type":"function","name":"g","parameters":{},"strict":1}]`, `[` + function + `,{"type":"function","name":"g","parameters":{},"strict":1}]`},
+	} {
+		for _, model := range []string{"claude", "claude-bedrock", "nova"} {
+			t.Run(name+"/"+model, func(t *testing.T) {
+				t.Parallel()
+				e := newEnvOf(t, translatedDeployments)
+				e.gw.reply = translatedReply
+				res, err := e.create(t, hook.CallTypeResponses, `{"model":"`+model+`","input":"hi","tools":`+c.tools+`}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct{ Tools any }
+				var want any
+				if err := errors.Join(json.Unmarshal(res.Body.Bytes(), &got), json.Unmarshal([]byte(c.want), &want)); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got.Tools, want) {
+					t.Errorf("tools %v, want %v", got.Tools, want)
+				}
+			})
+		}
 	}
 }
 

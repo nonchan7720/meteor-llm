@@ -357,6 +357,17 @@ func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`,
 			"error_information.llm_provider": `"bedrock"`, "error_information.error_class": `"BadRequestError"`,
 		}},
+		{"before the provider, naming none", &hook.HTTPError{StatusCode: 400, NoProvider: true, Refused: hook.RefusedBeforeProvider, Detail: "no tool"}, map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"BadRequestError"`,
+		}},
+		{"unsent", hook.RefusedAt(hook.RefusedUnsent, &hook.HTTPError{StatusCode: 400, Detail: "no image"}), map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{"max_tokens":10,"stream":false,"top_k":5}`,
+			"error_information.llm_provider": `"bedrock"`, "error_information.error_class": `"BadRequestError"`,
+		}},
+		{"unsupported param of an unsent request", hook.RefusedAt(hook.RefusedUnsent, &hook.HTTPError{StatusCode: 400, Class: "UnsupportedParamsError", Detail: "top_k"}), map[string]string{
+			"custom_llm_provider": `null`, "api_base": `""`, "model_parameters": `{}`, "error_information.llm_provider": `null`,
+		}},
 		{"before the parameters", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedBeforeParams, Detail: "no thread"}, map[string]string{
 			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{}`,
 			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,

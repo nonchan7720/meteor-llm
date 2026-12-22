@@ -36,7 +36,7 @@ func azureChatBridge(d llm.Deployment) *bridge {
 	call := func(body map[string]any, ro translate.RequestOptions) (c azurechat.Call, messages []any, chat map[string]any, err error) {
 		messages, chat, err = messageschat.RequestToChat(body, string(llm.ProviderAzure)+"/"+deployment, ro)
 		if err != nil {
-			return azurechat.Call{}, nil, nil, err
+			return azurechat.Call{}, nil, nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 		}
 		o := opts
 		o.DropParams = ro.DropParams

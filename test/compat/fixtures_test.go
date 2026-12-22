@@ -53,6 +53,9 @@ const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","m
 
 const anthropicError400 = `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: 100000 > 64000, which is the maximum allowed number of output tokens for claude-upstream"}}`
 
+// anthropicError404 is Anthropic's answer for a model it does not have.
+const anthropicError404 = `{"type":"error","error":{"type":"not_found_error","message":"model: claude-upstream"}}`
+
 // bedrockError400 is Bedrock's refusal of a field it does not take.
 const bedrockError400 = `{"message":"Malformed input request: #: extraneous key [speed] is not permitted, please reformat your input and try again."}`
 
@@ -141,6 +144,10 @@ var converseStream = sse(
 	`messageStop`, `{"stopReason":"end_turn","p":"a"}`,
 	`metadata`, `{"usage":{"inputTokens":12,"outputTokens":5,"totalTokens":17},"metrics":{"latencyMs":321},"p":"ab"}`,
 )
+
+// converseStreamTraced is a ConverseStream answer whose metadata has the trace of a guardrail.
+var converseStreamTraced = strings.Replace(converseStream, `"metrics":`,
+	`"trace":{"guardrail":{"modelOutput":["Hello from upstream."],"actionReason":"No action."}},"metrics":`, 1)
 
 // converseStreamToolUse is Bedrock ConverseStream's tool call.
 var converseStreamToolUse = sse(

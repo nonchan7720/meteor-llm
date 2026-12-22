@@ -71,8 +71,12 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 	if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
 		logger.Warn("config settings this proxy does not support are ignored", "keys", keys)
 	}
-	if len(cfg.MasterKeys()) == 0 {
-		logger.Warn("no master key is set: every request is accepted. Set general_settings.master_key or " + config.EnvMasterKey)
+	warning, err := cfg.CheckMasterKey()
+	if err != nil {
+		return nil, err
+	}
+	if warning != "" {
+		logger.Warn(warning)
 	}
 	return cfg, nil
 }
