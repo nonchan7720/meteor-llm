@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -52,6 +53,10 @@ func NewRedis(o RedisOptions) (*Redis, error) {
 	if o.URL != "" {
 		var err error
 		if ro, err = redis.ParseURL(o.URL); err != nil {
+			if _, ok := errors.AsType[*url.Error](err); ok {
+				// its text quotes the URL, password and all
+				err = errors.New("not a valid URL")
+			}
 			return nil, fmt.Errorf("redis url: %w", err)
 		}
 	} else {
