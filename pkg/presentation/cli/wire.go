@@ -59,7 +59,11 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		}
 		keys = a.keys
 	}
-	a.auth = auth.New(cfg.MasterKeys(), keys)
+	var authOpts []auth.Option
+	if cfg.AllowsAnyone() {
+		authOpts = append(authOpts, auth.AllowAnyone())
+	}
+	a.auth = auth.New(cfg.MasterKeys(), keys, authOpts...)
 	var spends spend.Repository = spend.NewMemory()
 	if a.keys != nil {
 		spends = a.keys
