@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -387,16 +388,13 @@ func (c *call) routerCall() (router.Call, error) {
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
-	for name, dst := range map[string]**int{"num_retries": &call.NumRetries, "max_fallbacks": &call.MaxFallbacks} {
-		v, ok := body[name]
-		if !ok || v == nil {
-			continue
-		}
+	call.NumRetries, call.RetryCountError = requestRetries(body["num_retries"])
+	if v, ok := body["max_fallbacks"]; ok && v != nil {
 		n, ok := wholeNumber(v)
 		if !ok {
-			return call, badRequest(name + " must be a whole number")
+			return call, badRequest("max_fallbacks must be a whole number")
 		}
-		*dst = &n
+		call.MaxFallbacks = &n
 	}
 	call.DisableFallbacks, _ = body["disable_fallbacks"].(bool)
 	if name, ok := body["routing_strategy"].(string); ok {
@@ -437,6 +435,49 @@ func (c *call) routerCall() (router.Call, error) {
 		call.CooldownTime = &d
 	}
 	return call, nil
+}
+
+// requestRetries is a request's num_retries as LiteLLM's retry loop reads it, which never casts
+// it: it compares it with 0 (`if num_retries > 0:`) and counts with `range(num_retries)`. A whole
+// number counts (true and false are 1 and 0, a negative one none at all; JSON's numbers with a
+// fraction or an exponent are floats: one that is 0 counts none, a negative one none at all). Any
+// other value is no count: raised is the error the loop raises on reading it after a failure.
+func requestRetries(v any) (n *int, raised string) {
+	switch v := v.(type) {
+	case nil:
+		return nil, ""
+	case bool:
+		return new(map[bool]int{false: 0, true: 1}[v]), ""
+	case json.Number:
+		s := v.String()
+		if !strings.ContainsAny(s, ".eE") {
+			i, err := v.Int64()
+			switch {
+			case err == nil && i <= math.MaxUint32:
+				return new(int(i)), ""
+			case strings.HasPrefix(s, "-"):
+				return new(-1), ""
+			}
+			// router-core counts at most a u32's worth
+			return new(math.MaxUint32), ""
+		}
+		// one out of a float's range reads as an infinity
+		f, err := v.Float64()
+		switch {
+		case err == nil && f == 0:
+			return new(0), ""
+		case f < 0 || err != nil && strings.HasPrefix(s, "-"):
+			return new(-1), ""
+		}
+		return nil, "'float' object cannot be interpreted as an integer"
+	case string:
+		return nil, "'>' not supported between instances of 'str' and 'int'"
+	case []any:
+		return nil, "'>' not supported between instances of 'list' and 'int'"
+	case map[string]any:
+		return nil, "'>' not supported between instances of 'dict' and 'int'"
+	}
+	return nil, ""
 }
 
 // wholeNumber is a JSON number with no fraction.

@@ -152,8 +152,11 @@ func chatChunkOf(chunk map[string]any) *chatChunk {
 	choice, _ := jsonvalue.Object(choices[0])
 	delta, _ := jsonvalue.Object(choice["delta"])
 	c.content, _ = jsonvalue.Text(delta["content"])
-	if calls, ok := jsonvalue.Array(delta["tool_calls"]); ok && len(calls) > 0 {
-		call, _ := jsonvalue.Object(calls[0])
+	// every tool call of the delta, as _queue_tool_call_delta_events reads them: a replayed
+	// response's delta carries them all
+	calls, _ := jsonvalue.Array(delta["tool_calls"])
+	for _, v := range calls {
+		call, _ := jsonvalue.Object(v)
 		function, _ := jsonvalue.Object(call["function"])
 		tc := &toolCallDelta{}
 		tc.id, tc.hasID = jsonvalue.Text(call["id"])
@@ -162,7 +165,7 @@ func chatChunkOf(chunk map[string]any) *chatChunk {
 		if i, ok := jsonvalue.Integer(call["index"]); ok {
 			tc.index = int(i)
 		}
-		c.toolCall = tc
+		c.toolCalls = append(c.toolCalls, tc)
 	}
 	if reasoning, ok := jsonvalue.Text(delta["reasoning_content"]); ok {
 		c.reasoningContent = &reasoning
