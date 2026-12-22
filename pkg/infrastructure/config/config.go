@@ -1047,11 +1047,12 @@ const (
 // it, else DEFAULT_REQUEST_TIMEOUT_SECONDS.
 func (c *Config) ModelInfoServers() (cost.ServerSettings, upstream.ModelInfoTimeout) {
 	settings := cost.ServerSettings{
-		OllamaAPIBase:   secretStr(EnvOllamaAPIBase),
-		OllamaAPIKey:    cmp.Or(os.Getenv(EnvOllamaAPIKey), secretStr(EnvOllamaAPIKey)),
-		LemonadeAPIBase: secretStr(EnvLemonadeAPIBase),
-		LemonadeAPIKey:  secretStr(EnvLemonadeAPIKey),
-		CacheSize:       envInt(EnvMaxLRUCacheSize, cost.DefaultCacheSize),
+		OllamaAPIBase:     secretStr(EnvOllamaAPIBase),
+		OllamaAPIBaseTrue: strings.ToLower(cost.PythonStrip(os.Getenv(EnvOllamaAPIBase))) == "true",
+		OllamaAPIKey:      cmp.Or(os.Getenv(EnvOllamaAPIKey), secretStr(EnvOllamaAPIKey)),
+		LemonadeAPIBase:   secretStr(EnvLemonadeAPIBase),
+		LemonadeAPIKey:    secretStr(EnvLemonadeAPIKey),
+		CacheSize:         envInt(EnvMaxLRUCacheSize, cost.DefaultCacheSize),
 	}
 	timeout := upstream.ModelInfoTimeoutOf(defaultModelInfoTime)
 	if f, ok := envFloat(EnvRequestTimeout); ok {

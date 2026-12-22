@@ -445,7 +445,9 @@ func (c *Catalog) potentialNames(model, provider string) potentialNames {
 	split := model
 	switch {
 	case provider == "":
-		if m, p, ok := c.llmProvider(model); ok {
+		// get_llm_provider raises for an ollama model when OLLAMA_API_BASE reads as True (an api_base
+		// that is not a string): no provider is inferred
+		if m, p, ok := c.llmProvider(model); ok && !(p == "ollama" && c.settings.OllamaAPIBaseTrue) {
 			split, provider = m, p
 		}
 		n.combined = model

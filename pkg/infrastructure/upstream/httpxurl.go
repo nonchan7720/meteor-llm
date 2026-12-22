@@ -447,12 +447,11 @@ func pyParseQSL(qs string, keepBlank bool) []queryPair {
 	return out
 }
 
-// getQuery is the query HTTPHandler.get sends url (as join_api_base wrote it, parsed as u) with:
-// the query's parameters with blank values kept (QueryParams of the URL), each name the
-// parameters have a value of (extract_query_params, its last value) replaced by that value, written
-// again by urlencode; none for no parameters.
-func getQuery(url string, u httpxURL) *string {
-	// extract_query_params: dict(parse_qsl(urlsplit(url).query))
+// getQuery is the query HTTPHandler.get sends url (as join_api_base wrote it) with: the parameters
+// of its query with a value (extract_query_params: dict(parse_qsl(urlsplit(url).query)), a name's
+// last value at its first place), which httpx's URL(url, params=...) writes in place of the query
+// with urlencode; none for no parameters.
+func getQuery(url string) *string {
 	rawQuery := ""
 	if before, _, ok := strings.Cut(url, "#"); ok {
 		url = before
@@ -460,39 +459,20 @@ func getQuery(url string, u httpxURL) *string {
 	if _, q, ok := strings.Cut(url, "?"); ok {
 		rawQuery = q
 	}
-	var extractedOrder []string
-	extracted := map[string]string{}
-	for _, p := range pyParseQSL(rawQuery, false) {
-		if _, ok := extracted[p.name]; !ok {
-			extractedOrder = append(extractedOrder, p.name)
-		}
-		extracted[p.name] = p.value
-	}
-	// QueryParams(url.query).merge(extracted)
 	var order []string
-	values := map[string][]string{}
-	if u.query != nil {
-		for _, p := range pyParseQSL(*u.query, true) {
-			if _, ok := values[p.name]; !ok {
-				order = append(order, p.name)
-			}
-			values[p.name] = append(values[p.name], p.value)
+	values := map[string]string{}
+	for _, p := range pyParseQSL(rawQuery, false) {
+		if _, ok := values[p.name]; !ok {
+			order = append(order, p.name)
 		}
-	}
-	for _, name := range extractedOrder {
-		if _, ok := values[name]; !ok {
-			order = append(order, name)
-		}
-		values[name] = []string{extracted[name]}
+		values[p.name] = p.value
 	}
 	if len(order) == 0 {
 		return nil
 	}
-	var parts []string
+	parts := make([]string, 0, len(order))
 	for _, name := range order {
-		for _, v := range values[name] {
-			parts = append(parts, pyQuotePlus(name)+"="+pyQuotePlus(v))
-		}
+		parts = append(parts, pyQuotePlus(name)+"="+pyQuotePlus(values[name]))
 	}
 	q := strings.Join(parts, "&")
 	return &q

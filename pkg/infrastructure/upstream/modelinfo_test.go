@@ -1,0 +1,310 @@
+package upstream_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
+)
+
+// modelInfoGolden is testdata/modelinfo_golden.json, written by LiteLLM (testdata/gen/modelinfo.py).
+type modelInfoGolden struct {
+	Cases []struct {
+		Model   string            `json:"model"`
+		Env     map[string]string `json:"env"`
+		Replies []struct {
+			Status  int               `json:"status"`
+			Headers map[string]string `json:"headers"`
+			Body    string            `json:"body"`
+		} `json:"replies"`
+		Requests []goldenRequest `json:"requests"`
+		Result   map[string]any  `json:"result"`
+	} `json:"cases"`
+}
+
+type goldenRequest struct {
+	Method  string            `json:"method"`
+	Target  string            `json:"target"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+}
+
+// goldenHeaders are the request headers the golden records.
+var goldenHeaders = []string{"authorization", "content-type", "content-length", "accept", "accept-encoding"}
+
+// refusingDefaults is a transport on which the default servers (localhost:11434, localhost:8000)
+// refuse to connect, as nothing listens there where the golden was written.
+type refusingDefaults struct{}
+
+func (refusingDefaults) RoundTrip(r *http.Request) (*http.Response, error) {
+	switch r.URL.Host {
+	case "localhost:11434", "localhost:8000":
+		return nil, errors.New("connection refused")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestModelInfoGolden(t *testing.T) {
+	b, err := os.ReadFile("testdata/modelinfo_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden modelInfoGolden
+	if err := json.Unmarshal(b, &golden); err != nil {
+		t.Fatal(err)
+	}
+	if len(golden.Cases) == 0 {
+		t.Fatal("testdata/modelinfo_golden.json has no cases")
+	}
+	var (
+		mu      sync.Mutex
+		replies []func(http.ResponseWriter)
+		got     []goldenRequest
+	)
+	// a server of its own: Go's refuses a target that is not a valid URL (a % that is no escape),
+	// which httpx sends as it is
+	srv := newRawServer(t, func(r rawRequest) func(http.ResponseWriter) {
+		h := map[string]string{}
+		for _, k := range append([]string{"host"}, goldenHeaders...) {
+			if v := r.header.Get(k); v != "" {
+				h[k] = v
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, goldenRequest{Method: r.method, Target: r.target, Headers: h, Body: string(r.body)})
+		reply := func(w http.ResponseWriter) { w.WriteHeader(http.StatusTeapot) }
+		if len(replies) > 0 {
+			reply, replies = replies[0], replies[1:]
+		}
+		return reply
+	})
+	defer srv.Close()
+	hostport := strings.TrimPrefix(srv.URL, "http://")
+	port := hostport[strings.LastIndex(hostport, ":")+1:]
+	fill := strings.NewReplacer("{server}", srv.URL, "{hostport}", hostport, "{port}", port)
+	unfill := strings.NewReplacer(srv.URL, "{server}", hostport, "{hostport}", "localhost:"+port, "localhost:{port}")
+
+	for _, c := range golden.Cases {
+		t.Run(c.Model, func(t *testing.T) {
+			for _, name := range []string{config.EnvOllamaAPIBase, config.EnvOllamaAPIKey, config.EnvLemonadeAPIBase, config.EnvLemonadeAPIKey, config.EnvRequestTimeout} {
+				t.Setenv(name, "")
+				os.Unsetenv(name)
+			}
+			for k, v := range c.Env {
+				t.Setenv(k, fill.Replace(v))
+			}
+			mu.Lock()
+			replies, got = nil, nil
+			for _, r := range c.Replies {
+				body, err := base64.StdEncoding.DecodeString(r.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				replies = append(replies, func(w http.ResponseWriter) {
+					for k, v := range r.Headers {
+						w.Header().Set(k, fill.Replace(v))
+					}
+					w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+					w.WriteHeader(r.Status)
+					_, _ = w.Write(body)
+				})
+			}
+			mu.Unlock()
+			settings, timeout := (&config.Config{}).ModelInfoServers()
+			catalog := cost.DefaultCatalog().WithServers(upstream.NewModelInfoClient(refusingDefaults{}, timeout), settings)
+			info, ok := catalog.Lookup(c.Model)
+
+			mu.Lock()
+			requests := got
+			mu.Unlock()
+			for i := range requests {
+				requests[i].Target = unfill.Replace(requests[i].Target)
+				for k, v := range requests[i].Headers {
+					requests[i].Headers[k] = unfill.Replace(v)
+				}
+			}
+			if len(requests) != len(c.Requests) || len(requests) > 0 && !reflect.DeepEqual(requests, c.Requests) {
+				t.Errorf("requests\n got  %+v\n want %+v", requests, c.Requests)
+			}
+			var result map[string]any
+			if ok {
+				result = map[string]any{
+					"key": info.Key, "mode": info.Mode, "litellm_provider": info.Provider,
+					"max_input_tokens": encodeValue(info.MaxInputTokens), "max_output_tokens": encodeValue(info.MaxOutputTokens),
+					"listed_input": listed(info.MaxInputTokens), "listed_output": listed(info.MaxOutputTokens),
+				}
+				// round-trip, as the golden is read
+				b, _ := json.Marshal(result)
+				result = nil
+				_ = json.Unmarshal(b, &result)
+			}
+			if !reflect.DeepEqual(result, c.Result) {
+				t.Errorf("info\n got  %v\n want %v", result, c.Result)
+			}
+		})
+	}
+}
+
+// encodeValue is a value of the info as the golden writes it.
+func encodeValue(v any) any {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case bool:
+		return map[string]any{"bool": x}
+	case *big.Int:
+		return map[string]any{"int": x.String()}
+	case float64:
+		return map[string]any{"float": pyFloatRepr(x)}
+	case string:
+		return map[string]any{"str": x}
+	case []any:
+		return map[string]any{"other": "list"}
+	}
+	return map[string]any{"other": "dict"}
+}
+
+func listed(v any) any {
+	if n := cost.PythonTokenLimit(v); n != nil {
+		return n.String()
+	}
+	return nil
+}
+
+// pyFloatRepr is Python's repr of a float.
+func pyFloatRepr(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "nan"
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	}
+	e := strconv.FormatFloat(f, 'e', -1, 64)
+	mant, exp, _ := strings.Cut(e, "e")
+	x, _ := strconv.Atoi(exp)
+	if x < -4 || x >= 16 {
+		return fmt.Sprintf("%se%s%02d", mant, exp[:1], abs(x))
+	}
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(s, ".") {
+		s += ".0"
+	}
+	return s
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// TestModelInfoTimeout: a server that does not answer within the timeout is one that failed, and
+// a timeout httpx cannot wait fails every request.
+func TestModelInfoTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	req := cost.ServerRequest{Method: http.MethodGet, URL: srv.URL + "/models/x"}
+	if _, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(0.1)).Send(context.Background(), req); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a slow server: %v, want a timeout", err)
+	}
+	if resp, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(2)).Send(context.Background(), req); err != nil || string(resp.Body) != "{}" {
+		t.Errorf("in time: %v %q", err, resp.Body)
+	}
+	for _, s := range []float64{0, -1, math.NaN(), math.Inf(1), 1e10} {
+		if _, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(s)).Send(context.Background(), req); err == nil {
+			t.Errorf("timeout %v: sent", s)
+		}
+	}
+}
+
+type rawRequest struct {
+	method, target string
+	header         http.Header
+	body           []byte
+}
+
+type rawServer struct {
+	URL string
+	ln  net.Listener
+}
+
+func (s *rawServer) Close() { _ = s.ln.Close() }
+
+// newRawServer serves HTTP/1.1 requests read as they are sent, each answered by what handle
+// returns.
+func newRawServer(t *testing.T, handle func(rawRequest) func(http.ResponseWriter)) *rawServer {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go serveRaw(conn, handle)
+		}
+	}()
+	return &rawServer{URL: "http://" + ln.Addr().String(), ln: ln}
+}
+
+func serveRaw(conn net.Conn, handle func(rawRequest) func(http.ResponseWriter)) {
+	defer conn.Close()
+	br := bufio.NewReader(conn)
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return
+		}
+		parts := strings.SplitN(strings.TrimRight(line, "\r\n"), " ", 3)
+		if len(parts) != 3 {
+			return
+		}
+		header, err := textproto.NewReader(br).ReadMIMEHeader()
+		if err != nil {
+			return
+		}
+		r := rawRequest{method: parts[0], target: parts[1], header: http.Header(header)}
+		if n, _ := strconv.Atoi(header.Get("Content-Length")); n > 0 {
+			r.body = make([]byte, n)
+			if _, err := io.ReadFull(br, r.body); err != nil {
+				return
+			}
+		}
+		rec := httptest.NewRecorder()
+		handle(r)(rec)
+		resp := rec.Result()
+		resp.ContentLength = int64(rec.Body.Len())
+		if err := resp.Write(conn); err != nil {
+			return
+		}
+	}
+}

@@ -29,6 +29,10 @@ import (
 type ServerSettings struct {
 	// OllamaAPIBase is OLLAMA_API_BASE, the Ollama server ("" for http://localhost:11434).
 	OllamaAPIBase string
+	// OllamaAPIBaseTrue is whether OLLAMA_API_BASE reads as True ("true" in any case), which
+	// get_llm_provider refuses as the api_base of an ollama model: get_model_info infers no provider
+	// of one.
+	OllamaAPIBaseTrue bool
 	// OllamaAPIKey is OLLAMA_API_KEY as OllamaModelInfo.get_api_key reads it first (os.environ, a
 	// boolean included), the bearer token sent to the server ("" for none).
 	OllamaAPIKey string

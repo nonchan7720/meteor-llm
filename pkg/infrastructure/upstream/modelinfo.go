@@ -93,7 +93,7 @@ func (c *ModelInfoClient) Send(ctx context.Context, req cost.ServerRequest) (cos
 		return cost.ServerResponse{}, err
 	}
 	if req.Method == http.MethodGet {
-		u = u.withQuery(getQuery(req.URL, u))
+		u = u.withQuery(getQuery(req.URL))
 	}
 	header := http.Header{}
 	for k, vs := range req.Header {

@@ -693,3 +693,6 @@ func PythonFloat(s string) (float64, bool) {
 
 // PythonStrip is str.strip(): s without the whitespace around it.
 func PythonStrip(s string) string { return pyStrip(s) }
+
+// PythonTokenLimit is coerce_token_limit of what get_model_info answered (pyTokenLimit).
+func PythonTokenLimit(v any) *big.Int { return pyTokenLimit(v) }
