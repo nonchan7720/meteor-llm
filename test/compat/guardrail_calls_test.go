@@ -258,10 +258,13 @@ func TestGuardrailLogs(t *testing.T) {
 		"list":   {"guardrail_name": "guard-list", "text": "hello"},
 		"output": {"guardrail_name": "guard-list", "text": "hello", "input_type": "response"},
 		"empty":  {"guardrail_name": "guard-log", "text": ""},
-		"block":  {"guardrail_name": "guard-list", "text": "a BLOCKME"},
 	} {
 		cases = append(cases, compatCase{name: "apply/" + name, logs: 1, req: clientRequest{Path: "/guardrails/apply_guardrail", Body: js(body)}})
 	}
+	// the owner's decision: what was blocked is in no log, so the logs are waited for, not compared; the error names
+	// the mode as the config writes it
+	cases = append(cases, compatCase{name: "apply/block", drain: map[string]int{"litellm": 1, "meteor-llm": 1},
+		req: clientRequest{Path: "/guardrails/apply_guardrail", Body: js(obj{"guardrail_name": "guard-list", "text": "a BLOCKME"})}})
 	add("chat/list-block", guardedChat("guard-list", obj{"role": "user", "content": "hello"}), chatAnswer(obj{"content": "a BLOCKME"}))
 	logs.runCases(t, cases)
 }
