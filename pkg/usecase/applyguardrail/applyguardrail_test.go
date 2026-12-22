@@ -2,11 +2,13 @@ package applyguardrail_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -93,17 +95,87 @@ func TestSpend(t *testing.T) {
 	}
 }
 
-// events are the logged costs of the failures.
-type events struct {
-	mu    sync.Mutex
-	costs []float64
+// masker is a guardrail that masks "secret", blocks "bad" and cannot check "down".
+type masker struct{ base guardrail.Base }
+
+func (m *masker) Base() *guardrail.Base { return &m.base }
+
+func (m *masker) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	switch in.Texts[0] {
+	case "bad":
+		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: hook.ClassHTTPException, Detail: "no"}
+	case "down":
+		return in, &hook.ServiceError{Service: "m", StatusCode: http.StatusForbidden, Message: "denied"}
+	}
+	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "secret", "***")}}, nil
 }
 
-func (e *events) LogSuccessEvent(context.Context, *callback.LogEvent) error { return nil }
+func (m *masker) ScanImages(_ context.Context, images []string, _ *hook.Request, _ guardrail.InputType) error {
+	if images[0] == "https://example.com/a.png" {
+		return &guardrail.ImageNotScannedError{Detail: "a URL"}
+	}
+	return nil
+}
+
+// The log shows what was checked, or the messages of the request, never the original of a masked text
+// nor a blocked one.
+func TestLoggedMessages(t *testing.T) {
+	t.Parallel()
+	const image = "data:image/png;base64,eA=="
+	history := []map[string]any{{"role": "user", "content": "my secret"}}
+	for name, c := range map[string]struct {
+		in   applyguardrail.Input
+		want string
+	}{
+		"clean":          {applyguardrail.Input{Text: "hi"}, `[{"content":"hi","role":"user"}]`},
+		"empty":          {applyguardrail.Input{}, `[{"content":"","role":"user"}]`},
+		"masked":         {applyguardrail.Input{Text: "a secret"}, `[{"content":"a ***","role":"user"}]`},
+		"blocked":        {applyguardrail.Input{Text: "bad", Messages: history}, `null`},
+		"unchecked":      {applyguardrail.Input{Text: "down"}, `[{"content":"down","role":"user"}]`},
+		"messages":       {applyguardrail.Input{Text: "hi", Messages: history}, `[{"content":"my secret","role":"user"}]`},
+		"masked of many": {applyguardrail.Input{Text: "my secret", Messages: history}, `[{"content":"my ***","role":"user"}]`},
+		// the masked text of a call that then fails, for want of findings
+		"masked, failed": {applyguardrail.Input{Text: "a secret", ResponseFormat: applyguardrail.FormatNative}, `[{"content":"a ***","role":"user"}]`},
+		"image":          {applyguardrail.Input{Images: []string{image}}, `[{"content":[{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}]`},
+		"image, masked": {applyguardrail.Input{Text: "a secret", Images: []string{image}},
+			`[{"content":[{"text":"a ***","type":"text"},{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}]`},
+		"image not checked": {applyguardrail.Input{Images: []string{"https://example.com/a.png"}},
+			`[{"content":[{"image_url":{"url":"https://example.com/a.png"},"type":"image_url"}],"role":"user"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logs := &events{}
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(logs, callback.EventBoth)
+			c.in.GuardrailName = "m"
+			s := applyguardrail.New([]guardrail.Guardrail{&masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			_, _ = s.Apply(t.Context(), c.in)
+			_ = callbacks.Close(t.Context())
+			if got, _ := json.Marshal(logs.messages); string(got) != "["+c.want+"]" {
+				t.Errorf("logged %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// events are the logged messages, and the costs of the failures.
+type events struct {
+	mu       sync.Mutex
+	costs    []float64
+	messages []any
+}
+
+func (e *events) LogSuccessEvent(_ context.Context, ev *callback.LogEvent) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.messages = append(e.messages, ev.Payload.Messages)
+	return nil
+}
 
 func (e *events) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.costs = append(e.costs, ev.Payload.ResponseCost)
+	e.messages = append(e.messages, ev.Payload.Messages)
 	return nil
 }

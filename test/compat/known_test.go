@@ -43,6 +43,17 @@ var known = []knownDiff{
 		tests: []string{"TestResponseCachePerKey/per-key"},
 	},
 	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the text of a request that a guardrail masked is logged as the guardrail left it; LiteLLM logs the original " +
+			"of a masked during_call, Responses or apply_guardrail request",
+		paths: []string{"$.log[0].messages[0].content*"},
+		tests: []string{
+			"TestGuardrails/responses/pre/input-maskme", "TestGuardrails/responses/during/input-maskme",
+			"TestGuardrails/chat/during/input-maskme", "TestGuardrails/messages/during/input-maskme",
+			"TestGuardrailCalls/apply/maskme", "TestGuardrailCalls/apply/response",
+		},
+	},
+	{
 		// the owner's decision D38; a stream blocked so, and a request, LiteLLM does not log as a failure
 		reason: "a whole answer that a post_call guardrail replaces with its reply (disable_exception_on_block) is " +
 			"logged as the success the client gets; LiteLLM logs it as a failure (ModifyResponseException)",
