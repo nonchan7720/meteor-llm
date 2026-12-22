@@ -1,12 +1,14 @@
 package s3_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
@@ -181,5 +183,37 @@ func TestTeamPrefixIsReported(t *testing.T) {
 	_ = l.Close(t.Context())
 	if !strings.Contains(out.String(), "s3_use_team_prefix") {
 		t.Errorf("no warning: %q", out.String())
+	}
+}
+
+// The log never quotes a credential of the endpoint, wherever it is configured.
+func TestCredentialsInTheLog(t *testing.T) {
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	endpoint := strings.Replace(closed.URL, "://", "://url-user:url-pass@", 1)
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	t.Setenv("AWS_CONFIG_FILE", "/dev/null")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")
+	for name, c := range map[string]struct{ setting, env string }{
+		"the setting": {endpoint, ""}, "the environment": {"", endpoint},
+		"no URL": {"http://url-user:url-pass/@host", ""}, "no URL in the environment": {"", "http://url-user:url-pass/@host"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AWS_ENDPOINT_URL_S3", c.env)
+			var log bytes.Buffer
+			l, err := s3.New(callback.Settings{
+				"s3_bucket_name": "b", "s3_region_name": "us-east-1", "s3_endpoint_url": c.setting,
+				"s3_aws_access_key_id": "AKID", "s3_aws_secret_access_key": "aws-secret",
+			}, slog.New(slog.NewJSONHandler(&log, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a")})
+			l.Flush(t.Context())
+			got := log.String()
+			if strings.Contains(got, "url-user") || strings.Contains(got, "url-pass") || strings.Contains(got, "aws-secret") || !strings.Contains(got, "upload failed") {
+				t.Errorf("log %s", got)
+			}
+		})
 	}
 }

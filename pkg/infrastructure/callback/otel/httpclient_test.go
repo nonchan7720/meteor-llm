@@ -9,9 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	otelapi "go.opentelemetry.io/otel"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
@@ -83,6 +87,70 @@ func TestCertificates(t *testing.T) {
 	export(t, srv.URL)
 	if got.Load() != 1 {
 		t.Errorf("exports: %d", got.Load())
+	}
+}
+
+// OpenTelemetry logs the errors of an export and of its start itself: they never quote a credential of the
+// collector.
+func TestCredentialsInTheLog(t *testing.T) {
+	answers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "not for "+r.Header.Get("X-Api-Key"), http.StatusForbidden)
+	}))
+	defer answers.Close()
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	var (
+		mu  sync.Mutex
+		log strings.Builder
+	)
+	defer otelapi.SetErrorHandler(otelapi.GetErrorHandler())
+	otelapi.SetErrorHandler(otelapi.ErrorHandlerFunc(func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		log.WriteString(err.Error() + "\n")
+	}))
+	host := strings.TrimPrefix(closed.URL, "http://")
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "300")
+	for name, c := range map[string]struct{ exporter, endpoint string }{
+		"HTTP, an answer":     {"otlp_http", strings.Replace(answers.URL, "://", "://url-user:url-pass@", 1) + "/?token=url-token"},
+		"HTTP, no connection": {"otlp_http", "http://url-user:url-pass@" + host + "/?token=url-token"},
+		"gRPC":                {"otlp_grpc", "http://url-user:url-pass@" + host + "/?token=url-token"},
+		"gRPC, no scheme":     {"otlp_grpc", "url-user:url-pass@" + host},
+		"gRPC, a resolver":    {"otlp_grpc", "passthrough:///url-user:url-pass@" + host + "?token=url-token"},
+		"gRPC, no target":     {"otlp_grpc", "unix://url-user:url-pass@" + host + "/x?token=url-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mu.Lock()
+			log.Reset()
+			mu.Unlock()
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+			t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+			t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+			t.Setenv("OTEL_EXPORTER", c.exporter)
+			t.Setenv("OTEL_ENDPOINT", c.endpoint)
+			t.Setenv("OTEL_HEADERS", "x-api-key=header-key")
+			var got string
+			l, err := otel.New(nil, slog.Default())
+			if err != nil {
+				got = err.Error()
+			} else {
+				_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload()})
+				if err := l.Close(t.Context()); err != nil {
+					got = err.Error()
+				}
+				mu.Lock()
+				got += log.String()
+				mu.Unlock()
+			}
+			for _, secret := range []string{"url-user", "url-pass", "url-token", "header-key"} {
+				if strings.Contains(got, secret) {
+					t.Errorf("%s in %s", secret, got)
+				}
+			}
+			if got == "" {
+				t.Error("no error")
+			}
+		})
 	}
 }
 
