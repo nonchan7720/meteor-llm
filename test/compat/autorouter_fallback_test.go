@@ -134,11 +134,11 @@ var routedFallbackCases = []compatCase{
 		logs:    2,
 	},
 	{
-		// a fallback whose stream was opened, and failed as its retry did, does not go back to the
-		// tier's chain: that is no chain of the fallback's, nor of the group the client asked for
+		// a fallback whose stream was opened goes on along its own chain, not back to the tier's: that
+		// is no chain of the fallback's, nor of the group the client asked for
 		name: "pinned/responses/opened",
 		req: clientRequest{Path: "/v1/responses",
-			Body: `{"model":"smart-pinned","input":"hi","max_output_tokens":20,"num_retries":1,"stream":true,"fallbacks":[{"tier-pinned":["router-backup","tier-next"]}]}`},
+			Body: `{"model":"smart-pinned","input":"hi","max_output_tokens":20,"num_retries":0,"stream":true,"fallbacks":[{"tier-pinned":["router-backup","tier-next"]},{"router-backup":["gpt-native"]}]}`},
 		replies: append(errorTimes(1, streamReply(cutStream(openAIStreamBackup, 1, openAIStreamError))), errorTimes(1, streamReply(openAIStream))...),
 		logs:    1,
 	},
