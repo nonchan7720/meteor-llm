@@ -49,6 +49,10 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 	base := g.Base()
 	status, summary := outcome(verdict, err)
 	findings, mode := native.findings, event
+	var provider *string
+	if len(findings) > 0 && base.Provider != "" {
+		provider = &base.Provider
+	}
 	switch {
 	case len(findings) == 0:
 		findings = []Finding{{Response: summary, Start: start, end: end}}
@@ -65,7 +69,7 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 			}
 			req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
 				GuardrailName:     base.Name,
-				GuardrailProvider: base.Provider,
+				GuardrailProvider: provider,
 				GuardrailMode:     string(mode),
 				GuardrailResponse: forLog(f.Response),
 				GuardrailStatus:   cmp.Or(f.Status, status),

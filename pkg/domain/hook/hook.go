@@ -34,6 +34,8 @@ const (
 	CallTypeAnthropicCountTokens CallType = "anthropic_count_tokens"
 	// CallTypeSystemOne is POST /v1/systemone: TypeSafe's System One (Jev) decisions.
 	CallTypeSystemOne CallType = "asystemone"
+	// CallTypePassThrough is what LiteLLM logs POST /apply_guardrail as.
+	CallTypePassThrough CallType = "pass_through_endpoint"
 )
 
 // UserAPIKeyAuth is what authentication resolved about the caller (LiteLLM's UserAPIKeyAuth).
@@ -110,8 +112,9 @@ const (
 
 // GuardrailInformation records one guardrail run (LiteLLM's StandardLoggingGuardrailInformation).
 type GuardrailInformation struct {
-	GuardrailName     string          `json:"guardrail_name"`
-	GuardrailProvider string          `json:"guardrail_provider,omitempty"`
+	GuardrailName string `json:"guardrail_name"`
+	// GuardrailProvider is null for a run that did not call the provider.
+	GuardrailProvider *string         `json:"guardrail_provider"`
 	GuardrailMode     string          `json:"guardrail_mode"`
 	GuardrailResponse any             `json:"guardrail_response,omitempty"`
 	GuardrailStatus   GuardrailStatus `json:"guardrail_status"`
