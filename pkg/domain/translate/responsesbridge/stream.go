@@ -316,6 +316,11 @@ func (s *responsesStream) complete(emit translate.Emit) {
 	response := responseBody(result, s.req, model)
 	output, _ := response["output"].([]any)
 	response["output"] = s.outputWithStreamedItemIDs(output)
+	// create_litellm_model_response puts the chunks' provider_specific_fields in the hidden params
+	// the Responses response surfaces them from
+	if result.providerFields != nil {
+		response["provider_specific_fields"] = result.providerFields
+	}
 	eventType := "response.completed"
 	if response["status"] == "incomplete" {
 		eventType = "response.incomplete"
@@ -431,7 +436,7 @@ func (s *responsesStream) ensureOutputItem(c *chatChunk) {
 		}
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.output_item.added", "output_index": s.reasoningOutputIndex(),
-			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress", "summary": nil},
+			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress"},
 		})
 	case len(c.toolCalls) > 0 || carriesServerCalls(c):
 	case c.refusal != "" && c.content == "":
@@ -811,7 +816,8 @@ type combinedToolCall struct {
 func (s *responsesStream) chatResult() *chatResult {
 	var content, reasoning, refusal strings.Builder
 	hasReasoning := false
-	fields := map[string]any{}
+	fields, shown := map[string]any{}, map[string]any{}
+	var citations []any
 	finish := ""
 	calls := map[int]*combinedToolCall{}
 	var thinking []any
@@ -831,6 +837,11 @@ func (s *responsesStream) chatResult() *chatResult {
 		}
 		refusal.WriteString(c.refusal)
 		maps.Copy(fields, c.fields)
+		maps.Copy(shown, c.chunkFields)
+		maps.Copy(shown, c.fields)
+		if citation := c.fields["citation"]; citation != nil {
+			citations = append(citations, citation)
+		}
 		if c.finishReason != "" {
 			finish = c.finishReason
 		}
@@ -896,6 +907,10 @@ func (s *responsesStream) chatResult() *chatResult {
 	result.serverToolCalls = objectList(fields["server_tool_calls"])
 	result.webSearchCalls = objectList(fields["web_search_calls"])
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
+	if len(shown) > 0 {
+		result.providerFields = shown
+	}
+	result.messageFields, result.citations = fields, citations
 	return result
 }
 

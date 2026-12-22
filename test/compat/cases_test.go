@@ -389,6 +389,12 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name:    "responses-to-anthropic/stream-thinking",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"Say hello","stream":true}`},
+			replies: []reply{streamReply(anthropicStreamThinking)},
+			logs:    1,
+		},
+		{
 			name: "responses-to-anthropic/tool-round-trip",
 			logs: 1,
 			req: clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","tools":[` + weatherToolOpenAI + `],"input":[` +
@@ -423,6 +429,12 @@ func TestCrossFormat(t *testing.T) {
 			name:    "messages-to-openai/stream-dropped",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(brokenStream(openAIStream, 5, "compat:drop"))},
+			logs:    1,
+		},
+		{
+			name:    "responses-to-anthropic/upstream-404",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-missing-claude","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusNotFound, anthropicError404, nil)},
 			logs:    1,
 		},
 		{
@@ -813,6 +825,12 @@ func TestBedrockConverse(t *testing.T) {
 			name:    "responses-nova/stream",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name:    "responses-nova/stream-trace",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"nova-bedrock","input":"Say hello","stream":true}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTraced}},
 			logs:    1,
 		},
 		{
