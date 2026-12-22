@@ -18,7 +18,7 @@
 
 ### ガードレールに届かないとき
 
-ガードレール自身が落ちていて判定できない呼び出しは、通さずに 500 で返します（Responses API のストリームを `post_call` で検査できないときは、200 のストリームの `response.failed`）。ログは LiteLLM と同じです。
+ガードレール自身が落ちていて判定できない呼び出しは、通さずに 500 で返します。Bedrock が 200 で例外（`ThrottlingException` など）や判定のない応答を返したときも、何も検査できていないので同じです（Responses API のストリームを `post_call` で検査できないときは、200 のストリームの `response.failed`）。ログは LiteLLM と同じです。
 
 - `pre_call` / `during_call` で届かない呼び出しは、StandardLoggingPayload のログに残りません。
 - ストリームの応答を `post_call` で検査できなかったときは、クライアントには返していない応答を、成功した呼び出しとして記録します。
@@ -27,8 +27,8 @@
 
 `post_call` のガードレールがあるときは、応答を最後まで受け取って検査してから返します。
 
-- **Responses API**: マスクは `response.completed` の応答に書き戻します。途中の delta はマスク前のままなので、delta もマスクするには `mask_response_content: true` を設定してください（LiteLLM と同じ）。
-- **Messages API**: 本文と Web 検索の検索語・題名・URL を検査し、マスクも書き戻します。MCP ツールの結果は検査しません。`mask_response_content: true` を設定すると、検査するのは本文だけになります（どちらも LiteLLM と同じ）。
+- **Responses API**: マスクは `response.completed` の応答と、途中の delta などすべてのイベントに書き戻します。
+- **Messages API**: 本文・Web 検索の検索語と題名と URL・MCP ツールの結果を検査します。マスクしたときは、マスク後の応答をストリームに組み立て直して返します。
 - **Chat Completions**: マスクした応答を 1 つのチャンクにまとめて返します。
 - **ブロック**: Responses API は 200 のストリームで `response.failed` を 1 つ返します。Chat Completions と Messages API は 400 の `text/event-stream` です。`mask_response_content` を設定した Messages API は、200 のストリームの `error` イベントで返します。
 - 途中で失敗したストリームや最後のイベントが来ないストリームは、届いた内容を返さずに失敗だけを返します。
@@ -39,7 +39,12 @@
 
 ### 応答キャッシュのヒット
 
-ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。キャッシュに保存するのはマスクする前の応答で、ヒットのたびに検査します。
+ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。
+
+次の応答はキャッシュに保存しません（LiteLLM はマスクする前の応答を保存します）。保存すると、同じリクエストをガードレールなしで送った呼び出しに元の文章が返るためです。
+
+- `post_call` のガードレールがマスクした応答、ブロックした応答
+- `during_call` のガードレールがリクエストをマスクした呼び出しの応答（プロバイダには元の文章が届いているので、応答がそれを繰り返すことがあります）
 
 ### ヘッダとコスト
 
@@ -50,9 +55,34 @@
 
 System One の呼び出しは、LiteLLM と同じく検査しません（[System One](systemone.md#ガードレールとフック)）。`x-litellm-applied-guardrails` には名前が載るので注意してください。
 
+## LiteLLM と意図して変えているところ
+
+- **伏せ字にした文章は、どこでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした元の文章を残すことがあります。meteor-llm は次のどこにも残しません。
+  - **ログ**: `messages` と応答には伏せ字にした後の文章を載せます。`logging_only` のガードレールが伏せ字にした文章も同じです。伏せ字にした語がほかの場所（ツールの引数、モデルの考え、`user`・`metadata`・タグ、`User-Agent` などのヘッダ）に出てきたときは、その語を `[REDACTED]` にします。
+  - **応答の引用**: `post_call` で応答を伏せ字にしたら、ガードレールが読まない引用（`citations`・`annotations`・検索やツールの結果）の中の同じ語も `[REDACTED]` にします。単語ごとの確率（`logprobs`）は元の文章が分かるため、空にします。ツールの引数とモデルの考えは、クライアントには元のまま返します。
+  - **エラー**: `during_call` では、プロバイダがエラーの中で元の文章を引用することがあります。その語を `[REDACTED]` にしてからクライアントに返し、ログに載せます。
+  - **ストリーム**: `mask_response_content` を設定しなくても、途中のイベントまで伏せ字にします（LiteLLM は設定したときだけ）。
+  - **応答キャッシュ**: 伏せ字にした応答は保存しません（[応答キャッシュのヒット](#応答キャッシュのヒット)）。
+
+  同じ語は、大文字と小文字、空白や改行の数、`.` や `_` でのつなぎ方、JSON や URL のエスケープが違っても見つけます。漢字やかなの語は、間に空白があってもなくても見つけます。8 文字より短い語は、別の単語の一部（`Zoe` と `Zoey`）なら残します。
+- **保存済みプロンプトの変数も検査する**: リクエストの `prompt` の `variables` は、文章・画像・ファイルのどれも `input` と同じように検査します（マスクは書き戻し、検査できないファイルはブロックします）。
+- **検査の範囲は LiteLLM より広い**: 途中で切れて続きを書いたストリームの全文のほか、リクエストの中でモデルに届く次の文章も検査し、マスクは書き戻します。
+  - **検索や Web ページの結果**: `search_result` の `title`・`source`・`content`、Web 検索と Web ページ取得の結果、Chat Completions の `search_results`、Responses API の `file_search_call` と `web_search_call`
+  - **コマンドやツールの出力**: コード実行・シェル・パッチ・コンピュータ操作（`computer_call_output`）・MCP の出力とエラー
+  - **ふつうと違う形の `content`**: 文字列のリスト、リストではない 1 つのブロック、文章を取り出せないオブジェクト（JSON の文字列として検査）
+  - **そのほか**: アシスタントの `refusal`、Chat Completions の `prediction`、`mcp_approval_response` の `reason`
+- **判定のない応答は失敗にする**: Bedrock が 200 で例外や判定のない応答を返したら、その呼び出しを 500 にします（[ガードレールに届かないとき](#ガードレールに届かないとき)）。
+
 ## ログ
 
-ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。
+ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）と、自動推論のチェックが引用した文章（`naturalLanguage` など）を `[REDACTED]` にしてから載せます。
+
+`/guardrails/apply_guardrail` の呼び出しは、検査した文章と画像を 1 件のユーザーのメッセージとして `messages` に載せます（リクエストに `messages` があればそれを載せます）。伏せ字にしたときは、リクエストの `messages` に元の文章が残っていることがあるため、伏せ字にした後の文章だけを載せます。ブロックした文章は載せず、`[blocked by guardrail]` に置き換えます。
+
+成功した `/guardrails/apply_guardrail` の呼び出しは、`logging_only` のガードレールも検査します。LiteLLM と同じく、ログに載せるリクエストと応答をそれぞれ JSON の文字列にして渡します。違いは次のとおりです。
+
+- ガードレールが伏せ字にした文章やブロックした文章は、ログでも伏せ字や `[blocked by guardrail]` にします。クライアントへの応答は変えません。
+- JSON の中の日本語などを `\uXXXX` に変えずに渡すので、名前なども検査できます。
 
 `messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
 
@@ -66,8 +96,8 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 | `response` | 応答の文章は `[blocked by guardrail]`。`id`・`model`・終わり方・`usage` は残します。ガードレールがモデルの代わりに返した応答は残しますが、呼び出しの文章を引用した部分は `[blocked by guardrail]` にします |
 | `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）は `[blocked by guardrail]`、知らない名前のものは載せません |
 | `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
-| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]` |
-| `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]` |
+| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]`。名前も、呼び出しの文章にある語を含むときは同じです |
+| `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]`（大文字と小文字、空白、エスケープの違いは無視します）。ほかのガードレールが伏せ字にした文章も、ここから取り除きます |
 | `cache_key` | `null`（リクエストのハッシュのため） |
 | `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
 | `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
@@ -80,7 +110,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。
 
-- リクエストの画像は、テキストより先に Bedrock で検査します（20 枚ずつ）。Bedrock が検査できないもの（URL やファイル ID で渡した画像、PNG / JPEG でないもの、4 MB や 8000 px を超えるもの、`input_file` / `input_audio` などのファイルや音声、テキストでない `document`）が含まれるリクエストは、検査しないまま通さずにブロックします。`skip_unscannable_attachments: true` で、それらを検査せずに通せます。テキストの `document` は中身をテキストとして検査します（マスクも書き戻します）。
+- リクエストの画像は、テキストより先に Bedrock で検査します（20 枚ずつ）。Bedrock が検査できないもの（URL やファイル ID で渡した画像、PNG / JPEG でないもの、4 MB や 8000 px を超えるもの、`input_file` / `input_audio` などのファイルや音声、テキストでない `document`）が含まれるリクエストは、検査しないまま通さずにブロックします。アシスタントの `web_fetch_tool_result` に入った PDF も同じです。クライアントはそこにどんな PDF でも書けるためです。Web ページの取得で PDF を読んだ会話は、続きのリクエストもブロックされます（エラーに、どのブロックかが出ます）。`skip_unscannable_attachments: true` で、それらを検査せずに通せます。テキストの `document` は中身をテキストとして検査します（マスクも書き戻します）。
 - `/guardrails/apply_guardrail` の `images`（base64 の PNG / JPEG の data URL）も検査します。画像を検査できないガードレールや、Bedrock が画像を評価しなかった場合（Image モダリティを有効にしたコンテンツフィルタが無いとき）は 422 にします。
 
 ### 対応していない設定

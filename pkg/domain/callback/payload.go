@@ -151,10 +151,11 @@ func (e *ErrorInformation) Provider() string {
 
 // HiddenParams are StandardLoggingHiddenParams.
 type HiddenParams struct {
-	ModelID      string         `json:"model_id"`
-	CacheKey     *string        `json:"cache_key"`
-	APIBase      OptionalString `json:"api_base"`
-	ResponseCost float64        `json:"response_cost"`
+	ModelID  string         `json:"model_id"`
+	CacheKey *string        `json:"cache_key"`
+	APIBase  OptionalString `json:"api_base"`
+	// ResponseCost is null for a call of a guardrail alone.
+	ResponseCost *float64 `json:"response_cost"`
 	// LiteLLMOverheadTimeMs is null on a failure.
 	LiteLLMOverheadTimeMs *float64 `json:"litellm_overhead_time_ms"`
 	// LiteLLMModelName is null for a call no deployment was picked for.

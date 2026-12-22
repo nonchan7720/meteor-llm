@@ -49,10 +49,12 @@ type Input struct {
 // Applier applies the configured guardrails.
 type Applier struct {
 	guardrails map[string]guardrail.Guardrail
-	callbacks  *callback.Manager
-	prices     *cost.Map
-	spend      *spend.Tracker
-	scopes     spend.Headers
+	// loggingOnly are those that check what is logged, in config order
+	loggingOnly []guardrail.Guardrail
+	callbacks   *callback.Manager
+	prices      *cost.Map
+	spend       *spend.Tracker
+	scopes      spend.Headers
 }
 
 // Option configures an Applier.
@@ -70,6 +72,9 @@ func New(gs []guardrail.Guardrail, callbacks *callback.Manager, prices *cost.Map
 	s := &Applier{guardrails: map[string]guardrail.Guardrail{}, callbacks: callbacks, prices: prices}
 	for _, g := range gs {
 		s.guardrails[g.Base().Name] = g
+		if slices.Contains(g.Base().Mode, guardrail.LoggingOnly) {
+			s.loggingOnly = append(s.loggingOnly, g)
+		}
 	}
 	for _, o := range opts {
 		o(s)
@@ -101,9 +106,12 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		StartTime: start,
 	}
 	var body any
+	var messages []any
 	scopes, err := s.budget(ctx, &in)
 	if err == nil {
-		body, err = apply(ctx, g, req, &in)
+		var checked string
+		body, checked, err = apply(ctx, g, req, &in)
+		messages = loggedMessages(&in, checked)
 	}
 	if req.Block != nil {
 		req.Block.Err = err
@@ -115,6 +123,12 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 	end := time.Now()
 	// the call has no other guardrail, so LiteLLM's log lists none as applied
 	req.AppliedGuardrails = nil
+	// the guardrail is done with the messages of the request: from here they are what the log shows
+	req.Body = maps.Clone(req.Body)
+	delete(req.Body, "messages")
+	if messages != nil {
+		req.Body["messages"] = messages
+	}
 	var logged map[string]any
 	if err == nil {
 		logged = map[string]any{"response": body}
@@ -130,6 +144,9 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 	})
 	ev.Payload.HiddenParams.LiteLLMOverheadTimeMs = nil
 	ev.Payload.CacheHit = new(false)
+	if err == nil {
+		ev.Payload.HiddenParams.ResponseCost = nil
+	}
 	if err == nil && ev.Payload.Metadata.UsageObject == nil {
 		ev.Payload.Metadata.UsageObject = map[string]any{}
 	}
@@ -138,7 +155,7 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		s.callbacks.LogFailure(ctx, ev)
 		return nil, err
 	}
-	s.callbacks.LogSuccess(ctx, ev)
+	s.callbacks.LogSuccessAfter(ctx, ev, func(ctx context.Context) { s.checkLogged(ctx, ev, body) })
 	return body, nil
 }
 
@@ -166,38 +183,61 @@ func requestData(in Input) map[string]any {
 	return data
 }
 
-// apply returns the response body.
-func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input) (any, error) {
-	inputType := resolveInputType(in, g.Base().Mode)
+// loggedMessages are the messages the log shows (LiteLLM's _logged_user_message): those of the request,
+// else what it had checked, with its text as the guardrail left it. The messages of a request whose text
+// was masked may hold the original, which no log may show: its text stands in their place.
+func loggedMessages(in *Input, checked string) []any {
+	if len(in.Messages) > 0 && checked == in.Text {
+		messages := make([]any, len(in.Messages))
+		for i, m := range in.Messages {
+			messages[i] = m
+		}
+		return messages
+	}
+	if len(in.Images) == 0 {
+		return []any{map[string]any{"role": "user", "content": checked}}
+	}
+	var parts []any
+	if checked != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": checked})
+	}
+	for _, image := range in.Images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": image}})
+	}
+	return []any{map[string]any{"role": "user", "content": parts}}
+}
+
+// apply returns the response body, and the text as the guardrail left it, though the call fails.
+func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input) (body any, checked string, err error) {
+	checked = in.Text
+	inputType := resolveInputType(in, g.Base())
 	event := guardrail.PreCall
 	if inputType == guardrail.InputResponse {
 		event = guardrail.PostCall
 	}
 	if len(in.Images) > 0 {
 		if err := scanImages(ctx, g, req, in, inputType, event); err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
 	}
 	var out guardrail.Inputs
 	if in.Text != "" || len(in.Messages) > 0 || len(in.Images) == 0 {
 		var err error
 		if out, err = guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{in.Text}}, req, inputType, event); err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
+	}
+	if len(out.Texts) > 0 {
+		checked = out.Texts[0]
 	}
 	if in.ResponseFormat == FormatNative {
 		findings, err := nativeFindings(req, in.GuardrailName)
 		if err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
-		return findings, nil
+		return findings, checked, nil
 	}
-	// the checked text; none for images alone
-	text := in.Text
-	if len(out.Texts) > 0 {
-		text = out.Texts[0]
-	}
-	return map[string]any{"response_text": text}, nil
+	return map[string]any{"response_text": checked}, checked, nil
 }
 
 // anonymous is err without the guardrail's name and mode in its detail: LiteLLM says them only of the
@@ -245,7 +285,8 @@ func scanImages(ctx context.Context, g guardrail.Guardrail, req *hook.Request, i
 
 // resolveInputType is LiteLLM's: a request checked by a post_call guardrail is checked as a response.
 // The native format honours an input_type the client set.
-func resolveInputType(in *Input, mode guardrail.Mode) guardrail.InputType {
+// A mode written as a list is none of post_call, though it have no other.
+func resolveInputType(in *Input, base *guardrail.Base) guardrail.InputType {
 	if in.ResponseFormat == FormatNative && in.InputType != nil {
 		if *in.InputType == string(guardrail.InputResponse) {
 			return guardrail.InputResponse
@@ -256,7 +297,7 @@ func resolveInputType(in *Input, mode guardrail.Mode) guardrail.InputType {
 	if in.InputType != nil {
 		requested = *in.InputType
 	}
-	if requested == string(guardrail.InputResponse) || len(mode) == 1 && mode[0] == guardrail.PostCall {
+	if requested == string(guardrail.InputResponse) || !base.ModeList && slices.Equal(base.Mode, guardrail.Mode{guardrail.PostCall}) {
 		return guardrail.InputResponse
 	}
 	return guardrail.InputRequest

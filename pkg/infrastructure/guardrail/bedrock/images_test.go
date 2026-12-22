@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -216,11 +217,17 @@ func TestUnscannableAttachmentsBlock(t *testing.T) {
 	}
 
 	g = newGuardrail(t, srv.URL, map[string]any{"skip_unscannable_attachments": true})
+	// the title of a document that cannot be checked can be
+	inputs.Attachments = append(inputs.Attachments, guardrail.Attachment{Label: "document", Text: "a title", Unscannable: true})
 	if _, err := applyInputs(t, g, inputs); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(reqs()); n != 1 {
-		t.Errorf("%d requests, want the texts only", n)
+	if n := len(reqs()); n != 2 {
+		t.Errorf("%d requests, want one for the title and one for the texts", n)
+	}
+	_, err = applyInputs(t, newGuardrail(t, srv.URL, nil), guardrail.Inputs{Attachments: inputs.Attachments[3:]})
+	if !errors.As(err, &httpErr) || !strings.Contains(fmt.Sprint(httpErr.Detail), "cannot scan 1 attachment(s) (document)") {
+		t.Errorf("a document that has a title: %v", err)
 	}
 }
 

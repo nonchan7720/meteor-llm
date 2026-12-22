@@ -1,87 +1,29 @@
 package apiformat
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The Anthropic Messages API (POST /v1/messages).
 
-// anthropicRequestSlots: `system` (a string or text blocks), then each message's string content, its
-// blocks with a text and the content of its tool results. The texts of documents are no slots: a
-// guardrail gets them with the attachments (see RequestAttachments).
+// anthropicRequestSlots: `system` (a string or text blocks), then the content of each message (see
+// contentSlots). The texts of documents are no slots: a guardrail gets them with the attachments (see
+// RequestAttachments).
 func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
-	var images []string
-	if s, ok := fieldSlot(body, "system"); ok {
-		if s.Text != "" {
-			slots = append(slots, s)
-		}
-	} else {
-		slots = append(slots, textBlockSlots(asList(body["system"]))...)
+	if s, ok := fieldSlot(body, "system"); !ok || s.Text != "" {
+		slots, _ = contentSlots(body, "system")
 	}
 	ofPart(partSystem, slots)
+	var images []string
 	for _, m := range asList(body["messages"]) {
-		msg, ok := asMap(m)
-		if !ok {
-			continue
-		}
-		if s, ok := fieldSlot(msg, "content"); ok {
-			slots = append(slots, s)
-			continue
-		}
-		for _, b := range asList(msg["content"]) {
-			block, ok := asMap(b)
-			if !ok {
-				continue
-			}
-			switch block["type"] {
-			case "tool_result", "mcp_tool_result":
-				if s, ok := fieldSlot(block, "content"); ok {
-					slots = append(slots, ofPart(partToolResult, []Slot{s})...)
-				} else {
-					inner := asList(block["content"])
-					slots = append(slots, ofPart(partToolResult, textBlockSlots(inner))...)
-					images = append(images, blockImages(inner)...)
-				}
-				continue
-			case "image":
-				if url := imageURL(block); url != "" {
-					images = append(images, url)
-				}
-			}
-			// any other block with a text is read, as LiteLLM reads it
-			if s, ok := fieldSlot(block, "text"); ok {
-				slots = append(slots, s)
-			}
+		if msg, ok := asMap(m); ok {
+			texts, pictures := contentSlots(msg, "content")
+			slots, images = append(slots, texts...), append(images, pictures...)
 		}
 	}
 	return slots, images
-}
-
-// textBlockSlots are the texts of blocks, of any type.
-func textBlockSlots(blocks []any) []Slot {
-	var slots []Slot
-	for _, b := range blocks {
-		block, ok := asMap(b)
-		if !ok {
-			continue
-		}
-		if s, ok := fieldSlot(block, "text"); ok {
-			slots = append(slots, s)
-		}
-	}
-	return slots
-}
-
-// blockImages are the images of the image blocks among blocks.
-func blockImages(blocks []any) []string {
-	var images []string
-	for _, b := range blocks {
-		if block, ok := asMap(b); ok && block["type"] == "image" {
-			if url := imageURL(block); url != "" {
-				images = append(images, url)
-			}
-		}
-	}
-	return images
 }
 
 // imageURL is the image of an image block as a URL (a data URL for base64 data).
@@ -116,22 +58,35 @@ func anthropicResponseSlots(resp map[string]any) []Slot {
 		case "text":
 			slots = append(slots, nonEmpty(block, "text")...)
 		case "mcp_tool_result":
-			slots = append(slots, nonEmpty(block, "content")...)
-			for _, p := range asList(block["content"]) {
-				if part, _ := asMap(p); part["type"] == "text" {
-					slots = append(slots, nonEmpty(part, "text")...)
-				}
-			}
+			slots = append(slots, mcpResultSlots([]any{b})...)
 		}
 	}
 	return slots
 }
 
-// anthropicStreamSlots: what a stream's web searches found, then what they asked for. LiteLLM reads
-// neither from an MCP tool's result.
+// anthropicStreamSlots: what a stream's web searches found, then what they asked for, and the results of the MCP
+// tools the provider ran, which LiteLLM reads of a whole answer alone.
 func anthropicStreamSlots(resp map[string]any) []Slot {
 	blocks := asList(resp["content"])
-	return append(webSearchSlots(blocks, true, false), webSearchSlots(blocks, false, true)...)
+	return slices.Concat(webSearchSlots(blocks, true, false), webSearchSlots(blocks, false, true), mcpResultSlots(blocks))
+}
+
+// mcpResultSlots are the non-empty texts of the MCP tool results among blocks.
+func mcpResultSlots(blocks []any) []Slot {
+	var slots []Slot
+	for _, b := range blocks {
+		block, _ := asMap(b)
+		if block["type"] != "mcp_tool_result" {
+			continue
+		}
+		slots = append(slots, nonEmpty(block, "content")...)
+		for _, p := range asList(block["content"]) {
+			if part, _ := asMap(p); part["type"] == "text" {
+				slots = append(slots, nonEmpty(part, "text")...)
+			}
+		}
+	}
+	return slots
 }
 
 // webSearchSlots are the strings a client reads off the web searches the provider ran: the title and
