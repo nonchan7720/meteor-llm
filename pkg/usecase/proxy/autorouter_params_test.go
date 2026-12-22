@@ -291,3 +291,27 @@ func TestFailedFallbackRouterTellsNothing(t *testing.T) {
 		}
 	}
 }
+
+// Once a stream was opened, the answer keeps the headers of its routing, a failure's too, and an
+// auto router among its fallbacks refuses the call: no provider gets it and nothing is logged for it.
+func TestRouterRefusesAFailedStream(t *testing.T) {
+	t.Parallel()
+	up := downThen("", chatAnswer)
+	up.answers["gpt-big"] = modelAnswer{contentType: "text/event-stream",
+		body: "data: {\"error\":{\"message\":\"boom\",\"type\":\"server_error\",\"code\":500}}\n\n"}
+	e := pinnedEnv(t, up, []any{map[string]any{"big": []any{"next"}}})
+	w, _ := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"stream":true}`)
+	if got, _ := up.requests(); len(got) != 1 {
+		t.Errorf("upstream got %v", got)
+	}
+	if v := w.Header().Get("x-litellm-complexity-router-tier"); v == "" {
+		t.Error("the answer does not tell the routing")
+	}
+	if v := w.Header().Get("x-litellm-attempted-fallbacks"); v != "0" {
+		t.Errorf("attempted fallbacks %q", v)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.ModelGroup != "smart" {
+		t.Errorf("logged %d failures", len(e.rec.failures))
+	}
+}

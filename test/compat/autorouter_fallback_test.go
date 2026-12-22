@@ -76,6 +76,15 @@ var routedFallbackCases = []compatCase{
 		logs:    2,
 	},
 	{
+		name: "pinned/chat/content-policy",
+		req: clientRequest{Path: "/v1/chat/completions",
+			Body: `{"model":"smart-pinned","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"num_retries":0,"content_policy_fallbacks":[{"tier-pinned":["tier-next"]}]}`},
+		replies: []reply{errorReply(http.StatusBadRequest,
+			`{"error":{"message":"Your request was rejected by our safety system.","type":"invalid_request_error","param":null,"code":"content_policy_violation"}}`, nil),
+			jsonReply(openAIChatText)},
+		logs: 2,
+	},
+	{
 		// the routed group's next order is a fallback too, and a limit is given back as a whole number
 		name: "pinned/chat/order",
 		req: clientRequest{Path: "/v1/chat/completions",
@@ -167,6 +176,15 @@ var routedFallbackCases = []compatCase{
 			Body: `{"model":"tier-pinned","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"num_retries":0,"fallbacks":[{"tier-pinned":["smart-next"]}]}`},
 		replies: errorTimes(1, jsonReply(openAIChatText)),
 		logs:    2,
+	},
+	{
+		// the row of the classifier's call names the deployment whose failure the router serves; its
+		// cost is not told, as the first group had no classifier
+		name: "router/messages",
+		req: clientRequest{Path: "/v1/messages",
+			Body: `{"model":"claude-native","max_tokens":20,"messages":[{"role":"user","content":"design a retry system"}],"num_retries":0,"fallbacks":[{"claude-native":["smart"]}]}`},
+		replies: []reply{errorReply(http.StatusInternalServerError, anthropicError500, nil), jsonReply(jevTierReasoning), jsonReply(anthropicText)},
+		logs:    3,
 	},
 	{
 		name: "router/responses",

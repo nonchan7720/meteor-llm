@@ -42,6 +42,8 @@ func outputLimits(body map[string]any) map[string]any {
 func (c *call) reroute(ctx context.Context, h http.Header, group string) (string, error) {
 	if c.recovering {
 		if c.s.autoRouters[group] != nil {
+			// a fallback that refused the call
+			c.stream.attempts++
 			return "", badRequest(fmt.Sprintf(
 				"model=%s is a complexity router: it routes no fallback of a stream that failed", group))
 		}
