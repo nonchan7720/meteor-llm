@@ -55,7 +55,10 @@ func ModelInfoTimeoutOf(seconds float64) ModelInfoTimeout {
 // ModelInfoClient sends what get_model_info asks a provider's server as LiteLLM's
 // module_level_client (an HTTPHandler over httpx) does: the URL read as httpx reads it, a GET's
 // query written again as HTTPHandler.get writes it, a URL's credentials sent as basic auth,
-// redirects followed as httpx follows them (20 at most), the body decoded of gzip or deflate.
+// redirects followed as httpx follows them (20 at most), the body decoded of gzip or deflate. Unlike
+// httpx, which reads on for as long as bytes keep coming, it gives a lookup the read timeout as a
+// whole and reads maxModelInfoBytes of a body, so that a server cannot hold the proxy or fill its
+// memory: what is over is an answer that could not be read.
 type ModelInfoClient struct {
 	client  *http.Client
 	timeout ModelInfoTimeout
@@ -75,6 +78,22 @@ func NewModelInfoClient(transport http.RoundTripper, timeout ModelInfoTimeout) *
 	}
 }
 
+// maxModelInfoBytes bounds a body of a model info server, as it is sent and as it decodes: a model's
+// info is a few KiB.
+const maxModelInfoBytes = 4 << 20
+
+// errModelInfoTooLarge is a body over maxModelInfoBytes.
+var errModelInfoTooLarge = fmt.Errorf("the answer is over %d bytes", maxModelInfoBytes)
+
+// readBounded reads r to its end, which may be maxModelInfoBytes away.
+func readBounded(r io.Reader) ([]byte, error) {
+	out, err := io.ReadAll(io.LimitReader(r, maxModelInfoBytes+1))
+	if len(out) > maxModelInfoBytes {
+		return nil, errModelInfoTooLarge
+	}
+	return out, err
+}
+
 // maxRedirects is httpx's DEFAULT_MAX_REDIRECTS.
 const maxRedirects = 20
 
@@ -84,11 +103,13 @@ const httpxAcceptEncoding = "gzip, deflate"
 
 // Send sends req and reads its answer. An error is a request httpx would not send (its URL or
 // header invalid), a server it could not reach or that did not answer in time, too many
-// redirects, or a body it could not read or decode.
+// redirects, or a body it could not read or decode, a redirect's included.
 func (c *ModelInfoClient) Send(ctx context.Context, req cost.ServerRequest) (cost.ServerResponse, error) {
 	if c.timeout.Err != nil {
 		return cost.ServerResponse{}, c.timeout.Err
 	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout.Read)
+	defer cancel()
 	u, err := parseHTTPXURL(req.URL)
 	if err != nil {
 		return cost.ServerResponse{}, err
@@ -119,10 +140,13 @@ func (c *ModelInfoClient) Send(ctx context.Context, req cost.ServerRequest) (cos
 		if !isRedirect(resp.StatusCode) || len(location) == 0 {
 			return resp.read()
 		}
-		_ = resp.discard()
 		// _build_redirect_request
 		next, err := redirectURL(u, strings.Join(location, ", "))
 		if err != nil {
+			resp.close()
+			return cost.ServerResponse{}, err
+		}
+		if _, err := resp.read(); err != nil {
 			return cost.ServerResponse{}, err
 		}
 		nextMethod := redirectMethod(method, resp.StatusCode)
@@ -202,17 +226,15 @@ type answer struct {
 	phase *phaseTimer
 }
 
-func (a answer) discard() error {
-	defer a.phase.stop()
-	_, err := io.Copy(io.Discard, phaseReader{a.Body, a.phase})
-	return errors.Join(err, a.Body.Close())
+func (a answer) close() {
+	a.phase.stop()
+	_ = a.Body.Close()
 }
 
 // read is the response with its body read and decoded (httpx's Response.read).
 func (a answer) read() (cost.ServerResponse, error) {
-	defer a.phase.stop()
-	raw, err := io.ReadAll(phaseReader{a.Body, a.phase})
-	_ = a.Body.Close()
+	defer a.close()
+	raw, err := readBounded(phaseReader{a.Body, a.phase})
 	if err != nil {
 		if a.phase.expired() {
 			return cost.ServerResponse{}, fmt.Errorf("read timed out: %w", context.DeadlineExceeded)
@@ -378,8 +400,8 @@ func inflate(body []byte) ([]byte, error) {
 	}
 	if err == nil {
 		out, err := readTruncated(r)
-		if err == nil {
-			return out, nil
+		if err == nil || errors.Is(err, errModelInfoTooLarge) {
+			return out, err
 		}
 	}
 	return readTruncated(flate.NewReader(bytes.NewReader(body)))
@@ -387,7 +409,7 @@ func inflate(body []byte) ([]byte, error) {
 
 // readTruncated reads r to its end, or as far as a body cut short goes.
 func readTruncated(r io.Reader) ([]byte, error) {
-	out, err := io.ReadAll(r)
+	out, err := readBounded(r)
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return out, nil
 	}
