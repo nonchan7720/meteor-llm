@@ -1662,6 +1662,142 @@ var callLookupsTemplate = template.Must(template.New("calls").Parse(`model_list:
   - model_name: c-count
     litellm_params: {model: anthropic/claude-upstream, api_base: "{{.Upstream}}", api_key: sk-upstream-anthropic}
     model_info: {base_model: lemonade/c-count}
+  # a chat completion is priced under litellm_params.base_model, any other call under model_info's
+  - model_name: p-both
+    litellm_params: {model: openai/gpt-4o-mini, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: gpt-4o}
+    model_info: {base_model: gpt-3.5-turbo}
+  - model_name: p-lp
+    litellm_params: {model: openai/gpt-4o-mini, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: gpt-4o}
+  # complexity routers (the heuristic scorer routes "hi" to SIMPLE): the first routing decision of
+  # each derives its savings baseline from its hardest tier's deployments
+  - model_name: a-smart
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-simple, MEDIUM: a-simple, COMPLEX: a-simple, REASONING: [a-hard, a-two]}
+  - model_name: a-same
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-plain, MEDIUM: a-plain, COMPLEX: a-plain, REASONING: a-hard}
+  - model_name: a-fallback
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-fail, MEDIUM: a-fail, COMPLEX: a-fail, REASONING: a-fail}
+  - model_name: a-jev
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: a-cls, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: a-plain, MEDIUM: a-plain, COMPLEX: a-plain, REASONING: a-plain}
+  - model_name: a-jev-lp
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: a-cls-lp, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: a-plain, MEDIUM: a-plain, COMPLEX: a-plain, REASONING: a-plain}
+  - model_name: a-jev-cp
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: a-cls-cp, circuit_breaker_enabled: false}
+        context_compaction: false
+        tiers: {SIMPLE: a-plain, MEDIUM: a-plain, COMPLEX: a-plain, REASONING: a-plain}
+  - model_name: a-custom
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        classifier_type: jev
+        opensource_classifier_config: {deployment_name: a-cls-plain, circuit_breaker_enabled: false}
+        context_compaction: false
+        tier_definitions: [{name: A, description: easy}, {name: B, description: hard}]
+        fallback_tier: A
+        tiers: {B: a-cb, A: a-ca}
+  - model_name: a-limit
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-4o, MEDIUM: a-4o, COMPLEX: a-4o, REASONING: a-4o}
+  - model_name: a-limit-lp
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-mapped-base, MEDIUM: a-mapped-base, COMPLEX: a-mapped-base, REASONING: a-mapped-base}
+  - model_name: a-limit-off
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        max_tokens_from_tier_model: false
+        tiers: {SIMPLE: a-4o, MEDIUM: a-4o, COMPLEX: a-4o, REASONING: a-4o}
+  # the tier's lemonade server answers a max_output_tokens: the router's model info of an OpenAI
+  # deployment is its own model's, so it is no output limit
+  - model_name: a-server-limit
+    litellm_params:
+      model: auto_router/complexity_router
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: a-lm, MEDIUM: a-lm, COMPLEX: a-lm, REASONING: a-lm}
+  - model_name: a-cls
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream}
+    model_info: {base_model: lemonade/a-cls}
+  - model_name: a-cls-lp
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream, base_model: ollama/a-cls-lp}
+  - model_name: a-cls-cp
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream, input_cost_per_token: 0.000001, output_cost_per_token: 0.000002}
+    model_info: {base_model: ollama/a-cls-cp}
+  - model_name: a-cls-plain
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream}
+  # System One calls of a client: judged by the auth, priced under model_info.base_model alone
+  - model_name: s-mi
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream}
+    model_info: {base_model: lemonade/s-mi}
+  - model_name: s-lp
+    litellm_params: {model: typesafe/jev-latest, api_base: "{{.Upstream}}", api_key: ts-upstream, base_model: ollama/s-lp}
+  - model_name: a-simple
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/a-simple}
+  - model_name: a-plain
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+  - model_name: a-hard
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai-hard}
+    model_info: {base_model: lemonade/a-hard}
+  - model_name: a-two
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai-a}
+    model_info: {base_model: ollama/a-two-a}
+  - model_name: a-two
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai-b, base_model: lemonade/a-two-b}
+  - model_name: a-fail
+    litellm_params: {model: openai/gpt-fail, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/a-fail}
+  - model_name: a-fb
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/a-fb-target}
+  - model_name: a-ca
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: lemonade/a-ca}
+  - model_name: a-cb
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: ollama/a-cb}
+  - model_name: a-4o
+    litellm_params: {model: openai/gpt-4o, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: gpt-3.5-turbo}
+  - model_name: a-mapped-base
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai, base_model: gpt-3.5-turbo}
+  - model_name: a-lm
+    litellm_params: {model: openai/gpt-upstream, api_base: "{{.Upstream}}/v1", api_key: sk-upstream-openai}
+    model_info: {base_model: lemonade/a-lm}
 litellm_settings:
   num_retries: 0
   cache: true
@@ -1669,7 +1805,7 @@ litellm_settings:
     type: local
     mode: default_off
 router_settings:
-  fallbacks: [{"c-src": ["c-dst"]}]
+  fallbacks: [{"c-src": ["c-dst"]}, {"a-fail": ["a-fb"]}]
 general_settings:
   master_key: {{.MasterKey}}
 `))

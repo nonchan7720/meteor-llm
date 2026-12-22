@@ -43,6 +43,13 @@ func TestCallModelInfoLookups(t *testing.T) {
 		return clientRequest{Path: "/v1/chat/completions", Body: fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hi"}]%s}`, model, more)}
 	}
 	cached := chat("c-down", `,"cache":{"use-cache":true}`)
+	jev := reply{Path: "/v1/systemone", Status: http.StatusOK, ContentType: "application/json", Body: jevTierSimple}
+	responses := func(model string) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: fmt.Sprintf(`{"model":%q,"input":"hi"}`, model)}
+	}
+	gpt4o := reply{Path: "/v1/chat/completions", Model: "gpt-4o", Status: http.StatusOK, ContentType: "application/json", Body: openAIChatText}
+	mini := reply{Path: "/v1/chat/completions", Model: "gpt-4o-mini", Status: http.StatusOK, ContentType: "application/json", Body: openAIChatText}
+	miniResponses := reply{Path: "/v1/responses", Model: "gpt-4o-mini", Status: http.StatusOK, ContentType: "application/json", Body: openAIText}
 	steps := []struct {
 		name    string
 		wait    time.Duration
@@ -70,6 +77,36 @@ func TestCallModelInfoLookups(t *testing.T) {
 		{name: "custom-priced", req: chat("c-custom", ""), replies: []reply{chatReply}},
 		{name: "unknown-model", req: chat("c-none", "")},
 		{name: "refused-body", req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"c-refused"}`}, replies: []reply{show("c-refused")}, asks: 1},
+		// a complexity router's first routing decision asks for the base models of its hardest
+		// tier's deployments (its savings baseline), in their order; the group it routes to is no
+		// fallback, and is not judged: its call is priced under its base model
+		{name: "routed", req: chat("a-smart", ""), replies: []reply{lemonade("a-hard"), show("a-two-a"), lemonade("a-two-b"), chatReply, show("a-simple")}, asks: 4},
+		{name: "routed-again", req: chat("a-smart", ""), replies: []reply{chatReply}},
+		{name: "routed-shared-baseline", req: chat("a-same", ""), replies: []reply{chatReply}},
+		// a fallback of the group routed to is judged
+		{name: "routed-fallback", req: chat("a-fallback", ""), replies: []reply{show("a-fail"), failed, show("a-fb-target"), chatReply}, asks: 2},
+		// the classifier's call is priced under its base model (litellm_params' first) and reads its
+		// group's info as it ends; the auth judges neither
+		{name: "classifier", req: chat("a-jev", ""), replies: []reply{jev, lemonade("a-cls"), chatReply}, asks: 1},
+		{name: "classifier-params-base", req: chat("a-jev-lp", ""), replies: []reply{jev, show("a-cls-lp"), chatReply}, asks: 1},
+		{name: "classifier-custom-priced", req: chat("a-jev-cp", ""), replies: []reply{jev, show("a-cls-cp"), chatReply}, asks: 1},
+		// a custom tier set's baseline is every tier's, in the order of the config's tiers
+		{name: "routed-custom-tiers", req: chat("a-custom", ""), replies: []reply{jev, show("a-cb"), lemonade("a-ca"), chatReply}, asks: 2},
+		// the tier's output limit: its model's own row (not its base model's), unless the router
+		// is told not to
+		{name: "routed-limit", req: chat("a-limit", ""), replies: []reply{gpt4o}},
+		{name: "routed-limit-params-base", req: chat("a-limit-lp", ""), replies: []reply{chatReply}},
+		{name: "routed-limit-off", req: chat("a-limit-off", ""), replies: []reply{gpt4o}},
+		{name: "routed-server-limit", req: chat("a-server-limit", ""), replies: []reply{lemonade("a-lm"), chatReply}, asks: 1},
+		{name: "systemone", req: clientRequest{Path: "/v1/systemone", Body: systemOne("s-mi", "")}, replies: []reply{lemonade("s-mi"), jev}, asks: 1},
+		{name: "systemone-params-base", req: clientRequest{Path: "/v1/systemone", Body: systemOne("s-lp", "")}, replies: []reply{jev}},
+		// a deployment with base models of both: a chat completion is priced under litellm_params',
+		// a Responses call under model_info's, a cached answer at nothing
+		{name: "priced-chat", req: chat("p-both", ""), replies: []reply{mini}},
+		{name: "priced-responses", req: responses("p-both"), replies: []reply{miniResponses}},
+		{name: "priced-cached", req: chat("p-both", `,"cache":{"use-cache":true}`), replies: []reply{mini}},
+		{name: "priced-cached-hit", req: chat("p-both", `,"cache":{"use-cache":true}`)},
+		{name: "priced-params-base-responses", req: responses("p-lp"), replies: []reply{miniResponses}},
 		// what startup asked is not in the cache /v1/models reads
 		{name: "listed", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}, replies: []reply{show("c-custom")}, asks: 1},
 		// FAILED_MODEL_INFO_LOOKUP_RETRY_SECONDS after the failures, a cached answer and a call
@@ -80,8 +117,8 @@ func TestCallModelInfoLookups(t *testing.T) {
 	t.Run("startup", func(t *testing.T) {
 		// what else the proxies sent at startup (LiteLLM's model discovery) is no lookup
 		want, got := onBoth(pr.litellm, pr.meteor, func(p *proxy) []any { return onlyLookups(lookupSequence(p.upstream.requests())) })
-		if len(want) != 1 {
-			t.Errorf("litellm asked %d servers at startup, not the one of the custom-priced deployment: %v", len(want), want)
+		if len(want) != 2 {
+			t.Errorf("litellm asked %d servers at startup, not those of the two custom-priced deployments: %v", len(want), want)
 		}
 		compareLookups(t, map[string]any{"upstream": want}, map[string]any{"upstream": got})
 	})
@@ -118,10 +155,21 @@ func lookupSnapshot(t *testing.T, p *proxy, req clientRequest, replies []reply) 
 		t.Errorf("%s: %v", p.name, err)
 		return nil
 	}
+	got := p.upstream.requests()
+	// the output limit each call of the provider was sent
+	limits := []any{}
+	for _, r := range got {
+		if !strings.HasPrefix(r.Path, "/ollama/") && !strings.HasPrefix(r.Path, "/lemonade/") {
+			var b map[string]any
+			_ = json.Unmarshal(r.Body, &b)
+			limits = append(limits, b["max_tokens"])
+		}
+	}
 	return map[string]any{
-		"status":   resp.Status,
-		"cost":     resp.Header.Get("x-litellm-response-cost"),
-		"upstream": lookupSequence(p.upstream.requests()),
+		"status":     resp.Status,
+		"cost":       resp.Header.Get("x-litellm-response-cost"),
+		"upstream":   lookupSequence(got),
+		"max_tokens": limits,
 	}
 }
 
