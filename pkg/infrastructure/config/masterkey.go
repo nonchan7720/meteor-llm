@@ -66,7 +66,7 @@ func permitsUnsafeMasterKey(root *yaml.Node) bool {
 	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
 		return false
 	}
-	n := mappingValue(mappingValue(root.Content[0], generalSettingsKey), permitUnsafeSetting)
+	n := settingNode(settingNode(root.Content[0], generalSettingsKey), permitUnsafeSetting)
 	if n == nil || n.Kind != yaml.ScalarNode {
 		return false
 	}
@@ -83,9 +83,9 @@ func envTrue(name string) bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(name)), "true")
 }
 
-// mappingValue is the value of key in the mapping n, or nil. The last of a repeated key would win,
+// settingNode is the value of key in the mapping n, or nil. The last of a repeated key would win,
 // but the decoder refuses one.
-func mappingValue(n *yaml.Node, key string) *yaml.Node {
+func settingNode(n *yaml.Node, key string) *yaml.Node {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
