@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/librarylog"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
 
@@ -25,6 +27,8 @@ type options struct {
 	host       string
 	port       int
 	logLevel   string
+	// sealer encrypts the texts of the log; it has no key until the config is loaded
+	sealer logseal.Sealer
 }
 
 // NewRootCommand returns the meteor-llm command.
@@ -37,7 +41,7 @@ func NewRootCommand() *cobra.Command {
 		Version:       version.Version,
 	}
 	root.SetVersionTemplate(versionLine())
-	root.AddCommand(newProxyCommand(), newGuardrailCommand(), newCostWorkerCommand(), newVersionCommand())
+	root.AddCommand(newProxyCommand(), newGuardrailCommand(), newCostWorkerCommand(), newDecryptLogCommand(), newVersionCommand())
 	return root
 }
 
@@ -53,9 +57,11 @@ func (o *options) logger(cmd *cobra.Command) (*slog.Logger, error) {
 	if err := level.UnmarshalText([]byte(o.logLevel)); err != nil {
 		return nil, fmt.Errorf("--log-level: %w", err)
 	}
-	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level}))
-	// what is logged without a logger at hand (a request's internal error) goes the same way
+	logger := slog.New(logseal.NewHandler(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level}), &o.sealer))
+	// what is logged without a logger at hand (a request's internal error) goes the same way, as what the
+	// libraries print does
 	slog.SetDefault(logger)
+	librarylog.SendTo(logger)
 	return logger, nil
 }
 
@@ -68,10 +74,18 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	secret, warning := cfg.SealingKey()
+	o.sealer.SetSecret(secret)
+	if warning != "" {
+		logger.Warn(warning)
+	}
+	if secret == "" {
+		logger.Warn("neither LITELLM_SALT_KEY nor a master key is set: the texts of the calls are left out of the log, as there is no key to encrypt them with")
+	}
 	if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
 		logger.Warn("config settings this proxy does not support are ignored", "keys", keys)
 	}
-	warning, err := cfg.CheckMasterKey()
+	warning, err = cfg.CheckMasterKey()
 	if err != nil {
 		return nil, err
 	}
@@ -89,8 +103,20 @@ func (o *options) serve(ctx context.Context, logger *slog.Logger, h http.Handler
 		// what was made for the server (the key database, the callbacks) is released all the same
 		return errors.Join(err, runCleanup(ctx, cleanup))
 	}
-	return serveListener(ctx, logger, ln, h, cleanup)
+	if err := serveListener(ctx, logger, ln, h, cleanup); err != nil {
+		logger.Error("the server did not stop cleanly", "error", err)
+		return &stopError{err: err}
+	}
+	return nil
 }
+
+// stopError is the failure of a server that had served calls: it is printed without its text, which may quote
+// one. The log has that, encrypted.
+type stopError struct{ err error }
+
+func (*stopError) Error() string { return "the server did not stop cleanly: its log says why" }
+
+func (e *stopError) Unwrap() error { return e.err }
 
 // shutdownGrace is how long a shutdown waits for the requests in flight, and then how long the
 // cleanup has (each its own: a slow request does not take the cleanup's time).

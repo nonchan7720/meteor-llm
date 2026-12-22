@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
 	"github.com/nonchan7720/meteor-llm/pkg/presentation/handler"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/logseal"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/applyguardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/auth"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/costadmin"
@@ -51,7 +52,8 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	if err != nil {
 		return nil, err
 	}
-	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(), logger)
+	secret, _ := cfg.SealingKey()
+	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(logseal.New(secret)), logger)
 	if err != nil {
 		return nil, err
 	}
@@ -96,10 +98,6 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		retention, err := cfg.BlockedTextsRetention()
 		if err != nil {
 			return nil, errors.Join(err, a.close(ctx))
-		}
-		secret, warning := cfg.BlockedTextsKey()
-		if warning != "" {
-			logger.Warn(warning)
 		}
 		sealer, err := blockedtext.NewSealer(secret)
 		if err != nil {

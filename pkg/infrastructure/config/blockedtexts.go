@@ -14,20 +14,26 @@ import (
 // saltKeyVariable is the environment variable with the key LiteLLM encrypts what it stores with.
 const saltKeyVariable = "LITELLM_SALT_KEY"
 
-// BlockedTextsKey is the secret that the texts guardrails refuse are encrypted with in the database: that of
-// LITELLM_SALT_KEY, else the first master key; and a warning when the variable is set to nothing.
-func (c *Config) BlockedTextsKey() (secret, warning string) {
+// SealingKey is the secret that the texts of calls are encrypted with where they are kept or written: those that
+// guardrails refuse in the database, and those of the process's own output. It is that of LITELLM_SALT_KEY, else
+// the first master key, and empty with neither; warning says when the variable is set to nothing.
+func (c *Config) SealingKey() (secret, warning string) {
 	salt, set := os.LookupEnv(saltKeyVariable)
 	if salt != "" {
 		return salt, ""
 	}
 	if set {
-		warning = saltKeyVariable + " is empty, so it is not used: the texts guardrails block are encrypted with the master key"
+		warning = saltKeyVariable + " is empty, so it is not used: the texts of the log and those guardrails block are encrypted with the master key"
 	}
 	if keys := c.MasterKeys(); len(keys) > 0 {
 		secret = keys[0]
 	}
 	return secret, warning
+}
+
+// UnsealingKeys are the secrets that SealingKey is or was, as far as the config and the environment say.
+func (c *Config) UnsealingKeys() []string {
+	return append([]string{os.Getenv(saltKeyVariable)}, c.MasterKeys()...)
 }
 
 // How long the blocked texts are kept, and how often the older ones are deleted, when the config does not say.

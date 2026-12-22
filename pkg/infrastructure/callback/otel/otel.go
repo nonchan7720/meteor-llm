@@ -5,7 +5,8 @@
 // OTEL_EXPORTER (console, otlp_http / http/protobuf / http/json, otlp_grpc / grpc), the endpoint
 // from OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_ENDPOINT, headers ("k=v,k2=v2") from
 // OTEL_EXPORTER_OTLP_HEADERS or OTEL_HEADERS, and the resource from OTEL_SERVICE_NAME,
-// OTEL_ENVIRONMENT_NAME, OTEL_MODEL_ID and OTEL_RESOURCE_ATTRIBUTES. callback_settings.otel takes
+// OTEL_ENVIRONMENT_NAME, OTEL_MODEL_ID and OTEL_RESOURCE_ATTRIBUTES. The console's spans have every value
+// that may hold a text of the call encrypted; the other exporters send them as they are. callback_settings.otel takes
 // message_logging (default true): false leaves the prompts and the responses out of the spans.
 //
 // A traceparent header on the request puts the span in the caller's trace, and each guardrail run
@@ -32,7 +33,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -62,13 +62,16 @@ type OpenTelemetry struct {
 	logger         *slog.Logger
 }
 
-// New builds the callback with the exporter the environment selects.
-func New(s callback.Settings, logger *slog.Logger) (*OpenTelemetry, error) {
-	exp, err := exporterFromEnv(context.Background())
-	if err != nil {
-		return nil, fmt.Errorf("otel: %w", err)
+// New returns what builds the callback with the exporter the environment selects. seal encrypts a value: the
+// console's spans go to standard output, where no text of a call is printed as it is (see sealedExporter).
+func New(seal func(string) string) func(callback.Settings, *slog.Logger) (*OpenTelemetry, error) {
+	return func(s callback.Settings, logger *slog.Logger) (*OpenTelemetry, error) {
+		exp, err := exporterFromEnv(context.Background(), seal)
+		if err != nil {
+			return nil, fmt.Errorf("otel: %w", err)
+		}
+		return newLogger(s, sdktrace.WithBatcher(exp), logger)
 	}
-	return newLogger(s, sdktrace.WithBatcher(exp), logger)
 }
 
 // NewWithExporter builds the callback with an exporter that receives each span as it ends.
@@ -123,7 +126,7 @@ func exporterName(exporter, endpoint string) string {
 	return exporter
 }
 
-func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
+func exporterFromEnv(ctx context.Context, seal func(string) string) (sdktrace.SpanExporter, error) {
 	endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), os.Getenv("OTEL_ENDPOINT"))
 	exporter := exporterName(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER")), endpoint)
 	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
@@ -141,7 +144,7 @@ func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
 		}
 		return otlptracegrpc.New(ctx, opts...)
 	default:
-		return stdouttrace.New()
+		return consoleExporter(os.Stdout, seal)
 	}
 }
 
