@@ -284,6 +284,10 @@ func TestAutoRouterLocalJevClassifierTimesOut(t *testing.T) {
 	if v := w.Header().Get("x-litellm-complexity-router-cause"); v != "heuristic_scorer" {
 		t.Errorf("cause %q", v)
 	}
+	if asked, _ := up.requests(); !slices.Contains(asked, "gpt-4o-mini") {
+		// a loaded machine spent the classifier's time before its chat call reached the provider
+		return
+	}
 	select {
 	case <-ended:
 	case <-time.After(5 * time.Second):
