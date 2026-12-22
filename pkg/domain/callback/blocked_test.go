@@ -97,7 +97,7 @@ func TestBlockedCall(t *testing.T) {
 				t.Errorf("error %q %q", *p.ErrorStr, p.ErrorInformation.ErrorMessage)
 			}
 			params, _ := json.Marshal(p.ModelParameters)
-			if want := `{"max_tokens":7,"stream_options":{"include_usage":true},"temperature":"[blocked by guardrail]"}`; string(params) != want {
+			if want := `{"max_tokens":7,"stream":false,"stream_options":{"include_usage":true},"temperature":"[blocked by guardrail]"}`; string(params) != want {
 				t.Errorf("parameters %s", params)
 			}
 			if p.CacheKey != nil || p.HiddenParams.CacheKey != nil {
