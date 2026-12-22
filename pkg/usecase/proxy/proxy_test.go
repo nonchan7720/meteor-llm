@@ -341,6 +341,33 @@ func TestModifyResponseBlock(t *testing.T) {
 	}
 }
 
+// A guardrail may answer every call with one error: what a call adds to it (its model, the answer the
+// block replaces) stays the call's own.
+func TestModifyResponseBlockIsShared(t *testing.T) {
+	t.Parallel()
+	shared := &hook.ModifyResponseError{Message: "no"}
+	e := newEnv(t, &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}},
+		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) { return in, shared }})
+	e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","content":[{"type":"text","text":"secret"}],"usage":{"input_tokens":3,"output_tokens":4}}`)
+	var calls sync.WaitGroup
+	for _, model := range []string{"claude", "bedrock-claude"} {
+		calls.Go(func() {
+			w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if resp := decode(t, w.Body.Bytes()); resp["model"] != model {
+				t.Errorf("the block of %s is answered as %v", model, resp["model"])
+			}
+		})
+	}
+	calls.Wait()
+	if shared.Model != "" || shared.OriginalResponse != nil {
+		t.Errorf("the guardrail's error became %+v", shared)
+	}
+}
+
 func TestPostCallMasksResponse(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper}
