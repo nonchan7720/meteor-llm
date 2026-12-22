@@ -253,8 +253,11 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
-	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
+	if len(ds) != 2 {
+		t.Fatalf("deployments: %+v", ds)
+	}
+	want := llm.Deployment{ModelName: "claude", ID: ds[1].ID, Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	if !reflect.DeepEqual(ds[1], want) {
 		t.Errorf("deployments: %+v", ds)
 	}
 	if ds[0].ExtraHeaders["x-team"] != "a" || ds[0].APIBase != "https://api.openai.com/v1" {

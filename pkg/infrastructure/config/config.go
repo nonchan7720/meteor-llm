@@ -79,6 +79,9 @@ type ModelEntry struct {
 	ModelName     string         `yaml:"model_name"`
 	LiteLLMParams ModelParams    `yaml:"litellm_params"`
 	ModelInfo     map[string]any `yaml:"model_info"`
+
+	// id is the deployment's id (see deploymentID)
+	id string
 }
 
 // ModelParams is where a deployment's requests go.
@@ -537,6 +540,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &root); err != nil {
 		return nil, err
 	}
+	deployments := deploymentIDs(&root)
 	permitUnsafe := permitsUnsafeMasterKey(&root)
 	if err := resolveEnv(&root); err != nil {
 		return nil, err
@@ -553,6 +557,9 @@ func Parse(b []byte) (*Config, error) {
 		if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
+	}
+	for i := range min(len(deployments), len(cfg.ModelList)) {
+		cfg.ModelList[i].id = deployments[i]
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -741,7 +748,6 @@ func (c *Config) MasterKeys() []string {
 // forward to is an error.
 func (c *Config) Deployments() ([]llm.Deployment, error) {
 	var out []llm.Deployment
-	var from []int // the model_list index of each deployment
 	var errs []error
 	fallback, err := c.requestTimeout()
 	if err != nil {
@@ -772,10 +778,6 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		} else if m.LiteLLMParams.MessagesAPI != "" {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
 		}
-		id, _ := m.ModelInfo["id"].(string)
-		if id == "" {
-			id = m.ModelName
-		}
 		drop := dropParams
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
@@ -786,7 +788,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		}
 		out = append(out, llm.Deployment{
 			ModelName:     m.ModelName,
-			ID:            id,
+			ID:            m.id,
 			Provider:      p,
 			UpstreamModel: model,
 			APIBase:       apiBase,
@@ -819,9 +821,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
 		out[len(out)-1].Routing = routing
-		from = append(from, i)
 	}
-	uniqueIDs(c.ModelList, out, from)
 	errs = append(errs, checkLocalJev(out))
 	return out, errors.Join(errs...)
 }

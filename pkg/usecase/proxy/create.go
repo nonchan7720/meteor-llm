@@ -1329,7 +1329,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		// no deployment was picked: the log names the group alone
 		return callback.PayloadInput{
 			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
-			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
+			RequesterIP: c.in.RequesterIP,
 		}
 	}
 	return callback.PayloadInput{
