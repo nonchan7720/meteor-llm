@@ -106,7 +106,12 @@ func chatAsChunk(resp map[string]any) []sse.Event {
 		}
 	}
 	if usage, ok := asMap(resp["usage"]); ok {
-		chunk["usage"] = withoutNull(usage)
+		u := withoutNull(usage)
+		if spent, ok := u["cost"].(float64); ok {
+			// of a cached answer: written as the other events of its stream
+			u["cost"] = json.Number(pytext.OrjsonFloat(spent))
+		}
+		chunk["usage"] = u
 	}
 	return []sse.Event{event("", chunk), {Data: "[DONE]", Raw: sse.Encode("", []byte("[DONE]"))}}
 }

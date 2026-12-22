@@ -1179,7 +1179,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err):
+	case isStreamFailure(err) || c.unchecked:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true

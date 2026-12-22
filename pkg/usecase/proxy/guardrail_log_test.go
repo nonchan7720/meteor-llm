@@ -84,6 +84,9 @@ func TestStreamWithoutVerdict(t *testing.T) {
 				if c.err == error(errUnreached) && err == nil && !strings.HasPrefix(w.Body.String(), "event: response.failed\n") {
 					t.Errorf("answered %s", w.Body)
 				}
+				if tried := w.Header().Get("x-litellm-attempted-retries"); c.mode == guardrail.PostCall && tried != "0" {
+					t.Errorf("%q attempted retries", tried)
+				}
 				e.flush(t)
 				if len(e.rec.successes) != c.successes || len(e.rec.failures) != c.failures {
 					t.Errorf("%d successes and %d failures logged", len(e.rec.successes), len(e.rec.failures))
