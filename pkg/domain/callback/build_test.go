@@ -390,6 +390,23 @@ func TestNewPayloadSystemOneUsage(t *testing.T) {
 	}
 }
 
+// TestNewPayloadChatStreamParams: a Chat Completions stream is asked for its usage unless the group's
+// models do not take stream_options; a call no deployment was picked for has no parameters.
+func TestNewPayloadChatStreamParams(t *testing.T) {
+	t.Parallel()
+	req := &hook.Request{CallType: hook.CallTypeCompletion, CallID: "c", Model: "group", Stream: true, Body: map[string]any{"stream": true}}
+	for want, in := range map[string]callback.PayloadInput{
+		`{"stream":true,"stream_options":{"include_usage":true}}`: {},
+		`{"stream":true}`: {NoStreamOptions: true},
+		`{}`:              {NoDeployment: true, Err: &hook.HTTPError{StatusCode: 429}},
+	} {
+		in.Request = req
+		if g := lookup(marshal(t, callback.NewPayload(in)), "model_parameters"); g != want {
+			t.Errorf("%s, want %s", g, want)
+		}
+	}
+}
+
 // TestNewPayloadBedrockStreamError: the BedrockError an exception of Bedrock's stream raises is
 // logged unmapped: of its status, with no provider.
 func TestNewPayloadBedrockStreamError(t *testing.T) {

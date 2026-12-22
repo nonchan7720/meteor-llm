@@ -40,6 +40,12 @@ type PayloadInput struct {
 	// NoModel says the call names no model the proxy knows: LiteLLM's log of it names no model group
 	// and has no model parameters, as no deployment was asked.
 	NoModel bool
+	// NoDeployment says no deployment of the group was ever picked for the call, which LiteLLM logs
+	// with no model parameters.
+	NoDeployment bool
+	// NoStreamOptions says a model of the group does not take stream_options, so that LiteLLM does
+	// not ask a Chat Completions stream for its usage (model_deployments_support_stream_options).
+	NoStreamOptions bool
 	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
 	// message and none of the requester's details, which it had not read yet.
 	Unreadable bool
@@ -206,7 +212,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
-	case refused >= hook.RefusedBeforeParams:
+	case refused >= hook.RefusedBeforeParams, in.NoDeployment:
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
@@ -220,7 +226,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
 		}
-		if req.CallType == hook.CallTypeCompletion && req.Stream {
+		if req.CallType == hook.CallTypeCompletion && req.Stream && !in.NoStreamOptions {
 			// the proxy asks a Chat Completions stream for its usage (stream_usage_tracking_updates)
 			p.ModelParameters["stream_options"] = ChatStreamOptions(req.Body["stream_options"])
 		}

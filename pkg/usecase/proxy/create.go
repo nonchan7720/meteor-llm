@@ -50,6 +50,9 @@ type call struct {
 	in         CallInput
 	req        *hook.Request
 	deployment llm.Deployment
+	// picked is whether the router picked a deployment for the call; until then deployment is the
+	// first of its group.
+	picked bool
 	// bridge translates the call for a deployment of the other API; nil when none is needed.
 	bridge *bridge
 	// betas are the beta headers the translated request needs.
@@ -262,6 +265,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 // attempt sends the call to the deployment the router picked; params are what a fallback hop
 // overrides. A provider's error response is returned as an error, for the router to retry.
 func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
+	c.picked = true
 	// a deployment that cannot take the request was not called: its health is not at stake
 	if err := c.useWith(d, params); err != nil {
 		return nil, router.Unsent(err)
@@ -1239,7 +1243,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		// no deployment was picked: the log names the group alone
 		return callback.PayloadInput{
 			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
-			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
+			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP, NoDeployment: !c.picked,
 		}
 	}
 	return callback.PayloadInput{
@@ -1255,6 +1259,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		RequesterIP:         c.in.RequesterIP,
 		NoModel:             c.unknownModel,
 		Unreadable:          c.unreadable,
+		NoStreamOptions:     c.in.CallType == hook.CallTypeCompletion && c.req.Stream && !c.groupTakesStreamOptions(),
 	}
 }
 
