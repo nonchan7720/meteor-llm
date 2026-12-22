@@ -684,6 +684,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 0
     model_info:
       id: router-usage-claude-tpm
+  - model_name: router-usage-claude-tools
+    litellm_params:
+      model: anthropic/claude-usage-tools
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      tpm: 48
+    model_info:
+      id: router-usage-claude-tools
   - model_name: router-shared-usage-a
     litellm_params:
       model: openai/gpt-shared-usage-a

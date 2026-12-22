@@ -213,6 +213,15 @@ func TestRouterLoad(t *testing.T) {
 				`"messages":[{"role":"user","content":"hi"}],"routing_strategy":"usage-based-routing-v2","num_retries":2}`}),
 		},
 		{
+			// a tool added by its definition counts as a function's declaration: 48 tokens with "hi",
+			// which the tpm of 48 allows, and one more with a word more, which it does not
+			name:       "usage/tool-definition",
+			reqs:       []timedRequest{{req: toolDefinition("hi there")}, {req: toolDefinition("hi")}},
+			replies:    []reply{jsonReply(anthropicText)},
+			sequential: true,
+			sameMinute: true,
+		},
+		{
 			// a deployment is picked until one call short of its rpm this minute: with none left, a 429
 			// asks for a minute
 			name:       "usage/rpm",
@@ -260,6 +269,15 @@ func TestRouterLoad(t *testing.T) {
 func fromModel(model string, r reply, n int) []reply {
 	r.Model = model
 	return slices.Repeat([]reply{r}, n)
+}
+
+// toolDefinition is a Messages request whose message adds a tool by its definition and says text.
+func toolDefinition(text string) clientRequest {
+	return clientRequest{Path: "/v1/messages", Body: `{"model":"router-usage-claude-tools","max_tokens":20,` +
+		`"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":` +
+		`{"name":"get_weather","description":"Get the weather","input_schema":{"type":"object","properties":{` +
+		`"city":{"type":"string","description":"The city"},"unit":{"type":"string","enum":["c","f"]}},"required":["city"]}}}},` +
+		`{"type":"text","text":"` + text + `"}]}],"routing_strategy":"usage-based-routing-v2","num_retries":0}`}
 }
 
 // slotCases are calls to a deployment with one max_parallel_requests slot, and what a second call

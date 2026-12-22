@@ -350,7 +350,7 @@ func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
 	call := router.Call{Group: c.req.Model, Pinned: c.pinned, Stream: c.req.Stream}
 	if counter := c.s.tokens; counter != nil {
-		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
+		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body, c.in.Body) }
 	}
 	for name, dst := range map[string]**int{"num_retries": &call.NumRetries, "max_fallbacks": &call.MaxFallbacks} {
 		v, ok := body[name]

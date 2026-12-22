@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestInputMatchesLiteLLM(t *testing.T) {
 		if err := d.Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if got := counter.Input(tc.ct, body); got != tc.want {
+		if got := counter.Input(tc.ct, body, []byte(tc.body)); got != tc.want {
 			t.Errorf("%s: %d, want %d", tc.name, got, tc.want)
 		}
 	}
@@ -72,17 +73,22 @@ func TestMessagesMatchLiteLLM(t *testing.T) {
 	}
 	var cases []struct {
 		Name     string
-		Messages []any
+		Messages json.RawMessage
 		Tokens   int
 	}
-	d := json.NewDecoder(bytes.NewReader(golden))
-	d.UseNumber()
-	if err := d.Decode(&cases); err != nil {
+	if err := json.Unmarshal(golden, &cases); err != nil {
 		t.Fatal(err)
 	}
 	counter := tokens.NewCounter(tokenizer.Cl100k)
 	for _, tc := range cases {
-		got := counter.Input(hook.CallTypeAnthropicMessages, map[string]any{"messages": tc.Messages})
+		sent := slices.Concat([]byte(`{"messages":`), tc.Messages, []byte(`}`))
+		var body map[string]any
+		d := json.NewDecoder(bytes.NewReader(sent))
+		d.UseNumber()
+		if err := d.Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		got := counter.Input(hook.CallTypeAnthropicMessages, body, sent)
 		if got != tc.Tokens {
 			t.Errorf("%s: %d, want %d", tc.Name, got, tc.Tokens)
 		}

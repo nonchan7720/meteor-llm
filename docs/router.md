@@ -32,7 +32,7 @@ router_settings:
 
 ### 入力トークンの見積もり
 
-上の 2 方式の `tpm` の判定に使います。LiteLLM の `token_counter` と同じく cl100k_base で数えます。Responses API は `input` が文字列のときだけその文字列、Messages API は `messages` です（`system` と `tools` は数えません）。画像はインライン（base64 か data URL）の PNG・GIF・JPEG・WebP ならサイズからのタイル数、それ以外（URL・ファイル・読めない画像）は 85 です。ドキュメント、サーバーツールの呼び出しと結果、ツールの追加と削除、LiteLLM が数える chat completions 形式の `image_url` / `file` ブロックも LiteLLM と同じ欄を数えます。LiteLLM が数えられないブロック（未知の種類や `source` のない画像など）を含むリクエストは、LiteLLM と同じく全体を 0 とします。LiteLLM との違いは 3 つです。PDF のドキュメントは、LiteLLM はページを読んで数えますが、meteor-llm は読めない PDF と同じく画像 1 枚分（85）とします。`tool_addition` / `tool_removal` のツール定義（`tool_definition`）は、LiteLLM は関数定義として数えますが、meteor-llm は数えられないブロックとしてリクエスト全体を 0 とします。`detail: "high"` の `image_url` が http(s) の URL のとき、LiteLLM は画像を取得してサイズを読みますが、meteor-llm は取得せず 85 とします。
+上の 2 方式の `tpm` の判定に使います。LiteLLM の `token_counter` と同じく cl100k_base で数えます。Responses API は `input` が文字列のときだけその文字列、Messages API は `messages` です（`system` と `tools` は数えません）。画像はインライン（base64 か data URL）の PNG・GIF・JPEG・WebP ならサイズからのタイル数、それ以外（URL・ファイル・読めない画像）は 85 です。ドキュメント、サーバーツールの呼び出しと結果、ツールの追加と削除（ツール定義 `tool_definition` は関数定義として）、LiteLLM が数える chat completions 形式の `image_url` / `file` ブロックも LiteLLM と同じ欄を数えます。LiteLLM が数えられないブロック（未知の種類や `source` のない画像など）を含むリクエストは、LiteLLM と同じく全体を 0 とします。LiteLLM との違いは 2 つです。PDF のドキュメントは、LiteLLM はページを読んで数えますが、meteor-llm は読めない PDF と同じく画像 1 枚分（85）とします。`detail: "high"` の `image_url` が http(s) の URL のとき、LiteLLM は画像を取得してサイズを読みますが、meteor-llm は取得せず 85 とします。
 
 ## 同時実行数
 
