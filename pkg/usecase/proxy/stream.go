@@ -135,6 +135,9 @@ type answeredModeler interface{ AnsweredModel() string }
 // chatUsager is a translation of a Chat Completions stream that keeps the usage it reported, nil for none.
 type chatUsager interface{ ChatUsage() map[string]any }
 
+// loggedModeler is a translation whose log may name another model than its last event.
+type loggedModeler interface{ LoggedModel() string }
+
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }
 

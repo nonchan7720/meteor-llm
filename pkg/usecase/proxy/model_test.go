@@ -252,7 +252,7 @@ func TestLogNamesTheModelLiteLLMLogs(t *testing.T) {
 }
 
 // A Chat Completions stream of Azure's that is not restamped names the models Azure names, and the
-// deployment's in the chunks LiteLLM makes itself and those Azure names none in.
+// deployment's in the chunks LiteLLM makes itself and those before Azure names one.
 func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
 	t.Parallel()
 	const (
@@ -269,11 +269,15 @@ func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
 		name, fields, upstream string
 		chunks                 []string
 		want                   []any
+		logged                 string
 	}{
-		{"raw model name", raw, "dep", []string{filter, text, stop, counted}, []any{"", "served-1", "served-1", "dep"}},
-		{"fastest_response", `,"fastest_response":true`, "dep", []string{text, unnamed, stop, counted}, []any{"served-1", "dep", "served-1", "dep"}},
-		{"usage with the last choice", raw, "gpt5_series/dep", []string{text, stopUsed}, []any{"served-1", "gpt5_series/dep", "gpt5_series/dep"}},
-		{"asked", "", "dep", []string{filter, text, unnamed, stopUsed}, all("azure", 5)},
+		{"raw model name", raw, "dep", []string{filter, text, stop, counted}, []any{"", "served-1", "served-1", "dep"}, "served-1"},
+		{"fastest_response", `,"fastest_response":true`, "dep", []string{text, unnamed, stop, counted}, []any{"served-1", "served-1", "served-1", "dep"}, "served-1"},
+		{"named late", raw, "dep", []string{unnamed, stop, counted}, []any{"dep", "served-1", "dep"}, "served-1"},
+		{"usage with the last choice", raw, "gpt5_series/dep", []string{text, stopUsed}, []any{"served-1", "gpt5_series/dep", "gpt5_series/dep"}, "served-1"},
+		{"another model in the end", raw, "dep", []string{filter, text, strings.ReplaceAll(stop, "served-1", "served-2"), counted}, []any{"", "served-1", "served-2", "dep"}, "served-1"},
+		{"another model in the usage", raw, "dep", []string{text, stop, strings.ReplaceAll(counted, "served-1", "served-2")}, []any{"served-1", "served-1", "dep"}, "served-2"},
+		{"asked", "", "dep", []string{filter, text, unnamed, stopUsed}, all("azure", 5), "azure"},
 	} {
 		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{{ModelName: "azure", ID: "az", Provider: llm.ProviderAzure, UpstreamModel: tt.upstream}}))
 		e.gw.reply = reply(200, "text/event-stream", "data: "+strings.Join(tt.chunks, "\n\ndata: ")+"\n\ndata: [DONE]\n\n")
@@ -284,6 +288,10 @@ func TestAzureChatStreamNamesTheDeployment(t *testing.T) {
 		evs, _ := modelsOf(t, strings.TrimSuffix(w.Body.String(), "data: [DONE]\n\n"))
 		if !sameAs(evs, tt.want) {
 			t.Errorf("%s: chunks name %v, want %v\n%s", tt.name, evs, tt.want, w.Body.String())
+		}
+		e.flush(t)
+		if resp, _ := e.rec.successes[0].Payload.Response.(map[string]any); resp["model"] != tt.logged {
+			t.Errorf("%s: logged %v, want %s", tt.name, resp["model"], tt.logged)
 		}
 	}
 }
