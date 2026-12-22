@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-
-	"github.com/nonchan7720/meteor-llm/pkg/shared/slowkey"
 )
 
 // The format of a sealed text, which docs/guardrails.md describes for whoever decrypts one:
@@ -18,16 +16,23 @@ import (
 //	v1.<key id>.<base64url, unpadded, of nonce (12 bytes) || ciphertext || tag (16 bytes)>
 //
 // AES-256-GCM, whose key is HKDF-SHA256(root, no salt, keyInfo) and whose associated data is boundTo, with
-// root = scrypt(secret, salt purpose, N=32768, r=8, p=3, 32 bytes). The key id is HKDF-SHA256(root, no salt,
+// root = scrypt(secret, salt Purpose, N=32768, r=8, p=3, 32 bytes). The key id is HKDF-SHA256(root, no salt,
 // keyIDInfo): it tells the keys apart. Both let who reads the table check a guess of the secret, which may be a
 // master key a person chose: scrypt makes each guess slow.
 const (
 	version   = "v1"
-	purpose   = "meteor-llm/blocked-texts/v1"
 	keyInfo   = "meteor-llm/blocked-texts/v1/aes-256-gcm"
 	keyIDInfo = "meteor-llm/blocked-texts/v1/key-id"
 	keyIDSize = 8
 )
+
+// Purpose is what the secret's slow derivation is for (see Keys).
+const Purpose = "meteor-llm/blocked-texts/v1"
+
+// Keys derives keys from a secret, so slowly that guesses of it are slow too: slowkey.New(secret, Purpose).
+type Keys interface {
+	Derive(salt []byte, info string, n int) ([]byte, error)
+}
 
 // Sealer encrypts the texts of refused calls.
 type Sealer struct {
@@ -35,20 +40,13 @@ type Sealer struct {
 	keyID string
 }
 
-// NewSealer returns a Sealer whose key is derived from secret, which takes some tenths of a second.
-func NewSealer(secret string) (*Sealer, error) {
-	if secret == "" {
-		return nil, errors.New("blocked texts are encrypted with a key that is not empty")
-	}
-	root, err := slowkey.New(secret, purpose)
+// NewSealer returns a Sealer with the keys of a secret.
+func NewSealer(keys Keys) (*Sealer, error) {
+	key, err := keys.Derive(nil, keyInfo, 32)
 	if err != nil {
 		return nil, err
 	}
-	key, err := root.Derive(nil, keyInfo, 32)
-	if err != nil {
-		return nil, err
-	}
-	id, err := root.Derive(nil, keyIDInfo, keyIDSize)
+	id, err := keys.Derive(nil, keyIDInfo, keyIDSize)
 	if err != nil {
 		return nil, err
 	}
