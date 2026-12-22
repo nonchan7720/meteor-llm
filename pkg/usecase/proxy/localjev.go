@@ -179,6 +179,9 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 	}
 	c.done(c.answered(resp))
 	c.response = resp
+	// priced as a chat completion the router served, whose group's info it reads as it ends
+	c.askCostBase(c.deployment, false)
+	s.groupInfoLookups(c.deployment.ModelName)
 	priced, ok = c.cost()
 	return resp, priced, ok, nil
 }

@@ -256,8 +256,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 			}
 		}()
 	}
-	if d.ModelName != c.req.Model {
+	if d.ModelName != cmp.Or(c.routedGroup, c.req.Model) {
 		// the router judges a fallback's model group before it sends the call there
+		// (allow_fallback); the group an auto router routed the call to is no fallback
 		c.s.judgeZeroCost(d.ModelName)
 	}
 	at, _ := router.AttemptingOf(ctx)
@@ -459,8 +460,9 @@ func (c *call) parse() error {
 		return he
 	}
 	c.req.Body = body
-	if !c.refused {
-		// the proxy's auth judges the model before the route reads the body (see judgeZeroCost)
+	if !c.refused && !c.internal && c.classifies == nil {
+		// the proxy's auth judges a client's model before the route reads the body (see
+		// judgeZeroCost); a call the proxy makes itself passes no auth
 		if model := budgetModel(body); model != "" {
 			c.s.judgeZeroCost(model)
 		}

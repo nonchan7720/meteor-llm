@@ -1,6 +1,11 @@
 package cost
 
-import "strings"
+import (
+	"encoding/json"
+	"math"
+	"math/big"
+	"strings"
+)
 
 // The lookups LiteLLM's get_model_info makes for a call, beside the /v1/models listing's, through
 // the same _cached_get_model_info (and so the same server requests, cache and failed-lookup
@@ -88,4 +93,28 @@ func pyTruthy(v any) bool {
 		return v != 0
 	}
 	return true
+}
+
+// IntLimit is a token limit of a model's info as an int, as a check of isinstance(limit, int)
+// takes it: a number written as an integer; nil for any other value (a float, a string, none), or
+// one past an int.
+func IntLimit(v any) *int {
+	var n *big.Int
+	switch x := v.(type) {
+	case int:
+		return &x
+	case int64:
+		n = big.NewInt(x)
+	case *big.Int:
+		n = x
+	case json.Number:
+		if s := x.String(); !strings.ContainsAny(s, ".eE") {
+			n, _ = new(big.Int).SetString(s, 10)
+		}
+	}
+	if n == nil || !n.IsInt64() || n.Int64() > math.MaxInt || n.Int64() < math.MinInt {
+		return nil
+	}
+	i := int(n.Int64())
+	return &i
 }

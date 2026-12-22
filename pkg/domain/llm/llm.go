@@ -110,6 +110,9 @@ type Deployment struct {
 	// PricingProvider is model_info.pricing_provider, else litellm_params.custom_llm_provider: the
 	// provider LiteLLM's router looks the base model's prices up under; empty for none.
 	PricingProvider string
+	// ParamsProvider is litellm_params.custom_llm_provider alone, which qualifies the model a
+	// complexity router's savings baseline is priced under; empty for none.
+	ParamsProvider string
 	// Prices are the deployment's own prices (input_cost_per_token, ... of its litellm_params and
 	// model_info), which price its calls instead of LiteLLM's cost map; nil for none.
 	Prices map[string]any
@@ -140,6 +143,8 @@ type Deployment struct {
 type ComplexityRouter struct {
 	Config       map[string]any
 	DefaultModel string
+	// TierOrder is the order of the config's tiers mapping.
+	TierOrder []string
 }
 
 // LocalJev are how a LocalJev deployment asks its model group (LocalJev's settings): nil for

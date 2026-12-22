@@ -88,6 +88,8 @@ type ModelEntry struct {
 	ModelName     string         `yaml:"model_name"`
 	LiteLLMParams ModelParams    `yaml:"litellm_params"`
 	ModelInfo     map[string]any `yaml:"model_info"`
+	// tierOrder is the order of the keys of litellm_params.complexity_router_config.tiers
+	tierOrder []string
 }
 
 // ModelParams is where a deployment's requests go.
@@ -559,6 +561,7 @@ func Parse(b []byte) (*Config, error) {
 			return nil, err
 		}
 	}
+	readTierOrders(&root, cfg.ModelList)
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
 			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 && v != "" {
@@ -692,6 +695,64 @@ func mappingValue(n *yaml.Node, path ...string) *yaml.Node {
 		n = next
 	}
 	return n
+}
+
+// readTierOrders keeps the order of each complexity router's tiers mapping, which a Go map loses
+// and LiteLLM's config (a dict, as PyYAML loads it) keeps.
+func readTierOrders(root *yaml.Node, entries []ModelEntry) {
+	list := mappingValue(root, "model_list")
+	if list == nil || list.Kind != yaml.SequenceNode {
+		return
+	}
+	for i, n := range list.Content {
+		if i >= len(entries) {
+			return
+		}
+		for _, key := range []string{"litellm_params", "complexity_router_config", "tiers"} {
+			if n = resolveAlias(n); n != nil {
+				n = mappingValue(n, key)
+			}
+		}
+		entries[i].tierOrder = mappingKeys(resolveAlias(n))
+	}
+}
+
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	return n
+}
+
+// mappingKeys are the keys of a mapping in the order PyYAML's dict keeps them: the keys a merge
+// (<<) brings first (of a list of mappings, the last's first: flatten_mapping), then its own, each
+// where it first appears.
+func mappingKeys(n *yaml.Node) []string {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	var merged, own []string
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], resolveAlias(n.Content[i+1])
+		if k.Tag != "!!merge" {
+			own = append(own, k.Value)
+			continue
+		}
+		if v.Kind == yaml.SequenceNode {
+			for _, sub := range slices.Backward(v.Content) {
+				merged = append(merged, mappingKeys(resolveAlias(sub))...)
+			}
+		} else {
+			merged = append(merged, mappingKeys(v)...)
+		}
+	}
+	var out []string
+	for _, k := range append(merged, own...) {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // accessSettings are LiteLLM's general_settings that keep callers out. Ignoring one, as other
@@ -831,6 +892,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		pricingProvider, _ := m.ModelInfo["pricing_provider"].(string)
 		paramsProvider, _ := m.LiteLLMParams.Unsupported["custom_llm_provider"].(string)
 		out[len(out)-1].PricingProvider = cmp.Or(pricingProvider, paramsProvider)
+		out[len(out)-1].ParamsProvider = paramsProvider
 		out[len(out)-1].Prices = m.prices()
 		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
 			out[len(out)-1].AssistantPrefill = &v
@@ -841,6 +903,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
 				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			} else {
+				out[len(out)-1].ComplexityRouter.TierOrder = m.tierOrder
 			}
 		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {

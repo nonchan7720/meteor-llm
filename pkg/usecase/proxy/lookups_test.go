@@ -190,3 +190,106 @@ func TestCallLookupsRefusedKey(t *testing.T) {
 		t.Errorf("a call whose key did not authenticate asked %v", got)
 	}
 }
+
+// autoRouterLookupDeployments are complexity routers (the heuristic scorer, which routes "hi" to
+// SIMPLE) and their tiers' groups.
+func autoRouterLookupDeployments() *llm.Deployments {
+	router := func(name string, tiers map[string]any, order ...string) llm.Deployment {
+		raw := map[string]any{"context_compaction": false, "tiers": tiers}
+		if order != nil {
+			raw["classifier_type"] = "jev"
+			raw["opensource_classifier_config"] = map[string]any{"deployment_name": "jev"}
+			raw["tier_definitions"] = []any{map[string]any{"name": "A", "description": "easy"}, map[string]any{"name": "B", "description": "hard"}}
+			raw["fallback_tier"] = "A"
+		}
+		return llm.Deployment{ModelName: name, ID: name, Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
+			ComplexityRouter: &llm.ComplexityRouter{Config: raw, TierOrder: order}}
+	}
+	group := func(name, model string, info map[string]any) llm.Deployment {
+		base, _ := info["base_model"].(string)
+		return llm.Deployment{ModelName: name, ID: name + "-" + model, Provider: llm.ProviderOpenAI, UpstreamModel: model, ConfiguredModelInfo: info,
+			BaseModel: base}
+	}
+	return llm.NewDeployments([]llm.Deployment{
+		router("smart", map[string]any{"SIMPLE": "t-s", "MEDIUM": "t-s", "COMPLEX": "t-s", "REASONING": []any{"t-hard", "t-two"}}),
+		router("smart-same", map[string]any{"SIMPLE": "t-plain", "MEDIUM": "t-plain", "COMPLEX": "t-plain", "REASONING": "t-hard"}),
+		router("smart-fb", map[string]any{"SIMPLE": "t-fail", "MEDIUM": "t-fail", "COMPLEX": "t-fail", "REASONING": "t-fail"}),
+		router("smart-custom", map[string]any{"A": "t-ca", "B": "t-cb"}, "B", "A"),
+		router("smart-limit", map[string]any{"SIMPLE": "t-limit", "MEDIUM": "t-limit", "COMPLEX": "t-limit", "REASONING": "t-limit"}),
+		{ModelName: "jev", ID: "jev", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest"},
+		group("t-s", "gpt-s", map[string]any{"base_model": "ollama/t-s"}),
+		group("t-plain", "gpt-plain", nil),
+		group("t-hard", "gpt-hard", map[string]any{"base_model": "lemonade/t-hard"}),
+		group("t-two", "gpt-two-a", map[string]any{"base_model": "ollama/t-two-a"}),
+		{ModelName: "t-two", ID: "t-two-b", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-two-b", ParamsBaseModel: "ollama/t-two-b", BaseModel: "ollama/t-two-b"},
+		group("t-fail", "gpt-fail", map[string]any{"base_model": "ollama/t-fail"}),
+		group("t-fb", "gpt-fb", map[string]any{"base_model": "ollama/t-fb"}),
+		group("t-ca", "gpt-ca", map[string]any{"base_model": "lemonade/t-ca"}),
+		group("t-cb", "gpt-cb", map[string]any{"base_model": "ollama/t-cb"}),
+		// the output limit is gpt-4o's own: a base model other than an Azure deployment's sets none
+		group("t-limit", "gpt-4o", map[string]any{"base_model": "gpt-3.5-turbo"}),
+	})
+}
+
+// An auto router's first routing decision asks for the base models of its hardest tier (its savings
+// baseline), once; the group it routes to is no fallback, and is not judged; a fallback is.
+func TestCallLookupsAutoRouter(t *testing.T) {
+	t.Parallel()
+	deps := autoRouterLookupDeployments()
+	seq := &sequence{failing: map[string]bool{}}
+	var maxTokens []any
+	var mu sync.Mutex
+	gw := &gateway{reply: func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		seq.add("call " + req.Deployment.UpstreamModel)
+		var body map[string]any
+		_ = json.Unmarshal(req.Body, &body)
+		mu.Lock()
+		maxTokens = append(maxTokens, body["max_tokens"])
+		mu.Unlock()
+		if req.Deployment.UpstreamModel == "gpt-fail" {
+			return reply(500, "application/json", `{"error":{"message":"down"}}`)(ctx, req)
+		}
+		if req.Deployment.Provider == llm.ProviderTypeSafe {
+			return reply(200, "application/json", `{"model":"jev-1.14.0","answers":{"tier":{"type":"choice","choice":"B"}},"usage":{"input_tokens":1,"output_tokens":1}}`)(ctx, req)
+		}
+		return reply(200, "application/json", `{"id":"c1","object":"chat.completion","model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`)(ctx, req)
+	}}
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	fallbacks, err := router.ParseFallbacks([]any{map[string]any{"t-fail": []any{"t-fb"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Fallbacks = fallbacks
+	r, err := router.New(deps.All(), settings, router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := proxy.New(deps, gw, nil, callback.NewManager(slog.New(slog.DiscardHandler)), proxy.WithRouter(r),
+		proxy.WithModelInfoServers(seq, cost.ServerSettings{OllamaAPIBase: "http://ollama", LemonadeAPIBase: "http://lemonade/api/v1", CacheSize: cost.DefaultCacheSize}))
+	seq.take()
+	steps := []struct {
+		name, model string
+		want        []string
+	}{
+		{"routed", "smart", []string{"ask t-hard", "ask t-two-a", "ask t-two-b", "call gpt-s", "ask t-s"}},
+		{"routed-again", "smart", []string{"call gpt-s"}},
+		{"same-baseline", "smart-same", []string{"call gpt-plain"}},
+		{"fallback", "smart-fb", []string{"ask t-fail", "call gpt-fail", "ask t-fb", "call gpt-fb"}},
+		// a custom tier set's baseline is every tier's, in the order of the config's tiers
+		{"custom", "smart-custom", []string{"ask t-cb", "ask t-ca", "call gpt-ca"}},
+	}
+	for _, s := range steps {
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"`+s.model+`","messages":[{"role":"user","content":"hi"}]}`)
+		if got := seq.take(); !slices.Equal(got, s.want) {
+			t.Errorf("%s: %v, want %v", s.name, got, s.want)
+		}
+	}
+	mu.Lock()
+	maxTokens = nil
+	mu.Unlock()
+	lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"smart-limit","messages":[{"role":"user","content":"hi"}]}`)
+	if want := []any{float64(16384)}; !slices.Equal(maxTokens, want) {
+		t.Errorf("max_tokens %v, want %v", maxTokens, want)
+	}
+}

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -20,9 +21,9 @@ type callLookups struct {
 	// judged are the models the waiver has judged (the router's _zero_cost_cache, which keeps
 	// every verdict a group's info gave): their group's info is not merged again
 	judged map[string]bool
-	// deployments are the deployments whose model info the router has looked up
-	// (_core_cached_deployment_model_info, an lru_cache without bound, which keeps what did not
-	// raise)
+	// deployments are the deployments whose model info the router has looked up, by deployment
+	// and the model looked up (_core_cached_deployment_model_info(id, model_name), an lru_cache
+	// without bound, which keeps what did not raise)
 	deployments map[string]bool
 }
 
@@ -30,13 +31,11 @@ type callLookups struct {
 func (s *Proxy) asksServers() bool { return s.modelInfoServers != nil }
 
 // judgeZeroCost is the lookups of is_model_cost_zero(model), which the proxy's auth runs on a
-// call's model before the call is sent (request_skips_budget_checks), and the router on the
-// model group of each fallback it sends the call to: the router merges the group's info
-// (_set_model_group_info) from each deployment's, which it looks up once
-// (_core_get_deployment_model_info) as get_model_info(model_info.base_model, else
-// litellm_params.model). A model that names no group is judged with no lookup. The verdict only
-// waives budgets of a model whose zero prices are configured, never what a server answers, and
-// this proxy has no waiver: the lookups are all there is of it.
+// client's call's model before the call is sent (request_skips_budget_checks), and the router on
+// the model group of each fallback it sends a call to (allow_fallback): the router merges the
+// group's info (see groupInfoLookups). A model that names no group is judged with no lookup. The
+// verdict only waives budgets of a model whose zero prices are configured, never what a server
+// answers, and this proxy has no waiver: the lookups are all there is of it.
 func (s *Proxy) judgeZeroCost(model string) {
 	if !s.asksServers() {
 		return
@@ -47,18 +46,91 @@ func (s *Proxy) judgeZeroCost(model string) {
 		return
 	}
 	s.calls.judged[model] = true
+	s.groupInfoLocked(model)
+}
+
+// groupInfoLookups are the lookups of the router's info of a model group (_set_model_group_info),
+// which it reads when a call it served ends (finish_async: the remaining usage of the group that
+// served it, for the response's rate limit headers), as it does when it judges the group. A
+// client's call reads the group its auth or a fallback judged, whose lookups are kept; an auto
+// router's classifier call and a LocalJev deployment's chat calls are judged by nothing, and read
+// their own.
+func (s *Proxy) groupInfoLookups(group string) {
+	if !s.asksServers() {
+		return
+	}
+	s.calls.mu.Lock()
+	defer s.calls.mu.Unlock()
+	s.groupInfoLocked(group)
+}
+
+// groupInfoLocked merges the info of group from each of its deployments', which the router looks up
+// once (_core_cached_deployment_model_info) as get_model_info(model_info.base_model, else
+// litellm_params.model). s.calls.mu is held.
+func (s *Proxy) groupInfoLocked(group string) {
 	for _, d := range s.deployments.All() {
-		if d.ModelName != model || s.calls.deployments[d.ID] {
+		if d.ModelName != group {
 			continue
 		}
 		name := infoBaseModel(d)
 		if name == "" {
 			name = litellmModel(d)
 		}
-		if s.catalog().Ask(name) {
-			s.calls.deployments[d.ID] = true
+		s.askDeploymentLocked(d.ID, name)
+	}
+}
+
+// askDeploymentLocked is the router's lookup of model for the deployment id (none: ""), once while
+// it does not raise. s.calls.mu is held.
+func (s *Proxy) askDeploymentLocked(id, model string) {
+	key := id + "\x00" + model
+	if s.calls.deployments[key] {
+		return
+	}
+	if s.catalog().Ask(model) {
+		s.calls.deployments[key] = true
+	}
+}
+
+// savingsLookups are the lookups of an auto router's savings baseline (resolve_baseline), which
+// its first routing decision derives (see complexityrouter.Env.Baseline): each deployment of the
+// groups, in the config's order, is priced on a reference request by its model info
+// (deployment_model_info(id, model, cached=True)) under its model qualified by its provider
+// (canonical_model: model_info.base_model, else litellm_params.base_model, else
+// litellm_params.model), and a group that names no deployment under its own name. The baseline is
+// the dearest; a model whose prices a server answers prices nothing and is none.
+func (s *Proxy) savingsLookups(groups []string) {
+	if !s.asksServers() {
+		return
+	}
+	s.calls.mu.Lock()
+	defer s.calls.mu.Unlock()
+	for _, group := range groups {
+		found := false
+		for _, d := range s.deployments.All() {
+			if d.ModelName != group {
+				continue
+			}
+			found = true
+			model := cmp.Or(infoBaseModel(d), d.ParamsBaseModel, litellmModel(d))
+			if model = canonicalModel(model, d.ParamsProvider); cost.RuntimeLookup(model) {
+				s.askDeploymentLocked(d.ID, model)
+			}
+		}
+		if model := canonicalModel(group, ""); !found && cost.RuntimeLookup(model) {
+			s.askDeploymentLocked("", model)
 		}
 	}
+}
+
+// canonicalModel is canonical_model(model, provider) for the models whose info a server answers:
+// get_llm_provider's provider/model, the provider the deployment names (custom_llm_provider) in
+// place of the model's prefix when it names one.
+func canonicalModel(model, provider string) string {
+	if provider == "" {
+		return model
+	}
+	return provider + "/" + strings.TrimPrefix(model, provider+"/")
 }
 
 // infoBaseModel is the deployment's model_info.base_model ("" for none).
@@ -77,27 +149,32 @@ func litellmModel(d llm.Deployment) string {
 // _base_model_pricing_provider asks get_model_info(base_model) for the model's own row when the
 // deployment's provider has no rates for it, which it has none of for a model of a provider whose
 // server is asked (the cost map rows of ollama and lemonade models are their own providers'). The
-// base model is the call's litellm_params.base_model, which the router passes on a chat
-// completion alone, else model_info.base_model (get_base_model_from_metadata); a cached answer
-// has only the metadata's. A deployment priced with its own prices (custom_pricing) is priced
-// with no base model. What the server answers is never priced: its row prices nothing, so the
-// pricing provider stays the deployment's.
+// base model is pricingBase's. A deployment priced with its own prices (custom_pricing) is priced
+// with no base model, as a LocalJev call is (the cost of its chat calls). What the server answers
+// is never priced: its row prices nothing, so the pricing provider stays the deployment's.
 func (c *call) askCostBase(d llm.Deployment, cached bool) {
-	if !c.s.asksServers() || c.refused || len(d.Prices) > 0 {
+	if !c.s.asksServers() || c.refused || len(d.Prices) > 0 || d.Provider == llm.ProviderLocalJev {
 		return
 	}
 	switch c.in.CallType {
-	case hook.CallTypeCompletion, hook.CallTypeResponses, hook.CallTypeAnthropicMessages:
+	case hook.CallTypeCompletion, hook.CallTypeResponses, hook.CallTypeAnthropicMessages, hook.CallTypeSystemOne:
 	default:
 		return
 	}
-	base := infoBaseModel(d)
-	if c.in.CallType == hook.CallTypeCompletion && !cached && d.ParamsBaseModel != "" {
-		base = d.ParamsBaseModel
-	}
-	if cost.RuntimeLookup(base) {
+	if base := c.pricingBase(d, cached); cost.RuntimeLookup(base) {
 		c.s.catalog().Ask(base)
 	}
+}
+
+// pricingBase is the base model a call's answer on d is priced under (get_base_model_from_metadata):
+// the call's litellm_params.base_model, which the router passes on a chat completion and on an auto
+// router's classifier call alone, else model_info.base_model; a cached answer has only the
+// metadata's. "" for none.
+func (c *call) pricingBase(d llm.Deployment, cached bool) string {
+	if !cached && (c.in.CallType == hook.CallTypeCompletion || c.classifies != nil) && d.ParamsBaseModel != "" {
+		return d.ParamsBaseModel
+	}
+	return infoBaseModel(d)
 }
 
 // inheritanceLookups are the lookups of the router's startup: deployment_model_cost_payload asks
