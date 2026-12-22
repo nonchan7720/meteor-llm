@@ -30,6 +30,9 @@ type RequestOptions struct {
 	// DropParams leaves out what the other API has no equivalent for, instead of failing the
 	// request (LiteLLM's drop_params).
 	DropParams bool
+	// Client, if set, is the body the client sent, which gives the order of the keys of what is
+	// written as text.
+	Client []byte
 }
 
 // Failer is a Stream that ends the client's stream with an error when reading the provider's

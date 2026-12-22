@@ -133,7 +133,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	if oc, ok := req["output_config"].(map[string]any); ok {
 		req["output_config"] = maps.Clone(oc)
 	}
-	structuredOutput(c, req)
+	structuredOutput(c, req, opts.Client)
 	clampEffort(c, jsonvalue.Map(req["output_config"]))
 	stripUnsupportedOutputConfig(c, req)
 

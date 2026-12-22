@@ -492,6 +492,9 @@ type UpstreamRequest struct {
 	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
 	// where the gateway translates the request itself.
 	DropParams bool
+	// Client is the body the client sent, which gives the order of the keys of what a gateway that
+	// translates the request writes as text.
+	Client []byte
 	// Sent, when set, is filled in with what the gateway sends (see Sent), which the log tells
 	// whether the provider answers or not.
 	Sent *Sent

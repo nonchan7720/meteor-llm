@@ -271,12 +271,6 @@ var known = []knownDiff{
 			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-"},
 	},
 	{
-		reason: "Bedrock InvokeModel: LiteLLM logs the messages with the output schema it inlined into the last user " +
-			"turn (it edits them in place); meteor-llm logs the messages the client sent",
-		paths: []string{"$.log[*].messages[*].content"},
-		tests: []string{"TestBedrockClaude/messages/deep-output-schema"},
-	},
-	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",
 		paths:  []string{"$.log[*].error_information.traceback"},
 	},

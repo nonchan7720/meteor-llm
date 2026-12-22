@@ -189,7 +189,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
 	}
 	modelID, modelRegion := BedrockModel(d.UpstreamModel)
-	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams}, sent)
+	body, stream, err := bedrockInvokeBody(modelID, req.Body, req.Header, translate.RequestOptions{DropParams: req.DropParams, Client: req.Client}, sent)
 	if err != nil {
 		return nil, err
 	}

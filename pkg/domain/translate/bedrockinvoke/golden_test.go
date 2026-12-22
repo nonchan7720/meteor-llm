@@ -282,3 +282,33 @@ func TestRequestWithoutMaxTokens(t *testing.T) {
 		}
 	}
 }
+
+// The schema inlined into the last user turn keeps the key order of the client's body.
+func TestRequestInlinesSchemaInOrder(t *testing.T) {
+	t.Parallel()
+	for name, client := range map[string]string{
+		"output_format": `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"output_format":{"type":"json_schema","schema":` +
+			`{"type":"object","required":["b"],"properties":{"b":{"type":"string","enum":["é"]},"a":{"anyOf":[{"type":"null"},{"minimum":1.0,"const":2}]}}}}}`,
+		"output_config": `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"output_config":{"format":{"type":"json_schema","schema":` +
+			`{"type":"object","required":["b"],"properties":{"b":{"type":"string","enum":["é"]},"a":{"anyOf":[{"type":"null"},{"minimum":1.0,"const":2}]}}}}}}`,
+	} {
+		var body map[string]any
+		dec := json.NewDecoder(strings.NewReader(client))
+		dec.UseNumber()
+		if err := dec.Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{Client: []byte(client)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"type": "object", "required": ["b"], "properties": {"b": {"type": "string", "enum": ["\u00e9"]}, ` +
+			`"a": {"anyOf": [{"type": "null"}, {"minimum": 1.0, "const": 2}]}}}`
+		for of, req := range map[string]map[string]any{"body": got.Body, "logged": got.Logged} {
+			blocks := jsonvalue.Maps(jsonvalue.Maps(req["messages"])[0]["content"])
+			if len(blocks) != 2 || blocks[1]["text"] != want {
+				t.Errorf("%s: %s %v, want %s", name, of, blocks, want)
+			}
+		}
+	}
+}

@@ -29,8 +29,7 @@
 // LiteLLM's map does not list follow its name, as LiteLLM's fallbacks do.
 //
 // LiteLLM's behaviour is followed with drop_params off (the proxy's default). Deviations:
-//   - a schema inlined into the last user turn is JSON with sorted keys, where LiteLLM keeps the client's
-//     key order; a schema with both anyOf and oneOf gets the anyOf branches first.
+//   - a schema with both anyOf and oneOf gets the anyOf branches first.
 //   - an application inference profile ARN is served with the capabilities of its last path segment;
 //     LiteLLM answers 404 for it, as it cannot tell the provider.
 //   - a chunk with NaN or Infinity (Python's json reads them, JSON has not) ends the stream with an error;

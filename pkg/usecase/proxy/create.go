@@ -665,6 +665,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Body:       body,
 		Stream:     c.req.Stream,
 		DropParams: c.dropsParams(),
+		Client:     c.in.Body,
 	}
 	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
 		return c.gatewaySend(ctx, upstreamReq)
