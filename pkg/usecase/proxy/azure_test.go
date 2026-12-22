@@ -85,12 +85,12 @@ func TestAzureRefusesContextManagement(t *testing.T) {
 	if len(e.gw.reqs) != 0 {
 		t.Errorf("sent %+v", e.gw.reqs)
 	}
-	// dropped when the call drops unsupported parameters
+	// sent all the same when the call drops unsupported parameters, as LiteLLM sends it
 	e.gw.reply = reply(200, "application/json", azureResponse)
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-az","input":"hi","drop_params":true,"context_management":[{"type":"compaction"}]}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, body := e.gw.last(t); body["context_management"] != nil {
+	if _, body := e.gw.last(t); body["context_management"] == nil {
 		t.Errorf("upstream body %v", body)
 	}
 }

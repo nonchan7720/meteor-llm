@@ -129,11 +129,6 @@ func TestAzure(t *testing.T) {
 				`"context_management":[{"type":"compaction","compact_threshold":1000}]}`},
 			replies: []reply{jsonReply(openAIText)},
 			logs:    1,
-			// LiteLLM checks the parameters Azure does not serve only when the call keeps them: with
-			// drop_params it sends context_management, which Azure refuses; meteor-llm leaves it out, as
-			// drop_params asks. The request's drop_params is not sent upstream, and meteor-llm logs it
-			// among the call's parameters, as it does for OpenAI
-			allow: []string{"$.upstream[0].body.context_management", "$.log[0].model_parameters.drop_params"},
 		},
 		{
 			name:    "responses/get",
