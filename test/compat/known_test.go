@@ -91,10 +91,11 @@ var known = []knownDiff{
 		reason: "the values of a tier's headers are masked in the log whatever their names; LiteLLM masks those named for a secret",
 		paths:  []string{"$.log[*].metadata.routing_decision.tier_litellm_params.extra_headers.x-team"},
 		tests:  []string{"TestComplexityRouter/responses/tier-credentials"},
+		meteor: `"****"`,
 	},
 	{
-		reason: "the credentials of a call's MCP tools are masked in the log; LiteLLM logs them as they came",
-		paths:  []string{"$.log[*].model_parameters.tools[*].authorization", "$.log[*].model_parameters.tools[*].headers.*"},
+		reason: "a credential in the URL of a call's MCP server is masked in the log, as those of its headers are",
+		paths:  []string{"$.log[*].model_parameters.tools[*].server_url"},
 		tests:  []string{"TestCallParams/secret/tools"},
 	},
 	{

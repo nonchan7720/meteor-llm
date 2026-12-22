@@ -26,8 +26,13 @@ var headerParams = []string{"headers", "extra_headers", "default_headers"}
 // none.
 var toolSchemas = []string{"parameters", "input_schema", "function", "custom", "format", "output_schema"}
 
+// redacted replaces the credentials of a tool (LiteLLM's REDACTED).
+const redacted = "REDACTED"
+
 // maskedParameter is the model parameter k, set to v, as it is logged: the tools and the MCP servers of a
-// call carry the credentials the provider is to call them with, which LiteLLM logs.
+// call carry the credentials the provider is to call them with. LiteLLM takes out an entry's authorization,
+// authorization_token and headers (_without_entry_credentials); here go those deeper in it and in its URLs
+// too (a container's domain_secrets).
 func maskedParameter(k string, v any) any {
 	if k == "tools" || k == "mcp_servers" || k == "container" {
 		return maskedTool(k, v)
@@ -40,7 +45,7 @@ func maskedTool(name string, v any) any {
 	case string:
 		switch {
 		case sensitive(name):
-			return maskedSecret(v)
+			return redacted
 		case name == "url" || strings.HasSuffix(name, "_url"):
 			return redactedURL(v)
 		}
@@ -50,10 +55,8 @@ func maskedTool(name string, v any) any {
 			switch {
 			case slices.Contains(toolSchemas, k):
 				out[k] = item
-			case slices.Contains(headerParams, k):
-				out[k] = maskedHeaders(item)
-			case name == "domain_secrets" && k == "value":
-				out[k] = maskedHeaders(item)
+			case slices.Contains(headerParams, k), k == "authorization", k == "authorization_token", name == "domain_secrets" && k == "value":
+				out[k] = redacted
 			default:
 				out[k] = maskedTool(k, item)
 			}
