@@ -51,7 +51,7 @@ func TestStartupErrorsQuoteNoSecret(t *testing.T) {
 		"yaml unknown":           "model_list:\n- model_name: m\n  litellm_params: " + secret,
 		"yaml anchor":            "general_settings: {master_key: *" + secret + "}",
 		"yaml syntax":            "general_settings:\n  master_key: \"" + secret + "\\q\"\n",
-		"yaml duplicate":         "general_settings:\n  " + secret + ": 1\n  " + secret + ": 2\n",
+		"yaml duplicate":         "litellm_settings:\n  " + secret + ": 1\n  " + secret + ": 2\n",
 		"timeout env":            "model_list:\n- {model_name: m, litellm_params: {model: openai/gpt-4o, timeout: os.environ/MY_SECRET}}",
 		"drop params":            "litellm_settings: {drop_params: os.environ/MY_SECRET}",
 		"model":                  "model_list:\n- {model_name: m, litellm_params: {model: os.environ/MY_SECRET}}",
