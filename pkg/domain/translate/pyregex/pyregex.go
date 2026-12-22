@@ -3,8 +3,8 @@
 // (drop_non_python_regex_patterns), as OpenAI's validator refuses one.
 //
 // It is a port of the checks of CPython's re._parser (sre_parse) and of the fixed width
-// re._compiler requires of a lookbehind, for str patterns. A \N{...} escape is taken to name a
-// character whenever its name is spelled as Unicode names are: Go has no table of the names.
+// re._compiler requires of a lookbehind, for str patterns, with the character names of the
+// Unicode version of LiteLLM's Python (names.txt.gz) for \N{...}.
 package pyregex
 
 import (
@@ -576,13 +576,16 @@ func (p *parser) charClass() {
 	}
 }
 
+// classEscapes are the characters of CATEGORIES' and ESCAPES' one-letter escapes in a set.
+var classEscapes = map[rune]rune{'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v', '\\': '\\'}
+
 // classEscape is _class_escape: the character an escape in a set stands for, literal false for a
 // category (\d, \w, ...).
 func (p *parser) classEscape(esc string) (rune, bool) {
 	c := []rune(esc)[1]
 	switch c {
 	case 'a', 'b', 'f', 'n', 'r', 't', 'v', '\\':
-		return c, true
+		return classEscapes[c], true
 	case 'd', 'D', 's', 'S', 'w', 'W':
 		return 0, false
 	}
@@ -669,22 +672,13 @@ func (p *parser) codeEscape(c rune) (rune, bool) {
 			fail()
 		}
 		name := p.getUntil('}')
-		if !unicodeName(name) {
+		r, ok := lookupName(name)
+		if !ok {
 			fail() // undefined character name
 		}
-		return 'a', true
+		return r, true
 	}
 	return 0, false
-}
-
-// unicodeName reports whether name is spelled as a Unicode character name or alias.
-func unicodeName(name string) bool {
-	for _, r := range name {
-		if (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != ' ' && r != '-' {
-			return false
-		}
-	}
-	return true
 }
 
 func checkGroupName(name string) {
