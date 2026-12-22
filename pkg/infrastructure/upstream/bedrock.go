@@ -464,9 +464,12 @@ type errorDetail struct {
 }
 
 // apiErrorResponse is Bedrock's error answer as the provider's response, with its status and
-// headers; an error that is not Bedrock's answer (the network, a deadline, getting credentials from
-// STS or SSO) stays an error.
+// headers; an error that is not Bedrock's answer (the network, a deadline, an answer that broke off,
+// getting credentials from STS or SSO) stays an error.
 func apiErrorResponse(err error) (*llm.UpstreamResponse, error) {
+	if _, ok := errors.AsType[*llm.ReadError](err); ok {
+		return nil, err
+	}
 	op, ok := errors.AsType[*smithy.OperationError](err)
 	if !ok || op.Service() != bedrockruntime.ServiceID {
 		return nil, err
