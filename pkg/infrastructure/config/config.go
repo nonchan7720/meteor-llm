@@ -749,7 +749,7 @@ func (c *Config) MasterKeys() []string {
 func (c *Config) Deployments() ([]llm.Deployment, error) {
 	var out []llm.Deployment
 	var errs []error
-	fallback, err := c.requestTimeout()
+	fallback, set, err := c.requestTimeout()
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -800,6 +800,9 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			AWS:           m.LiteLLMParams.aws(),
 			Azure:         az,
 		})
+		if !set && m.LiteLLMParams.Timeout == 0 {
+			out[len(out)-1].ChatTimeout = defaultChatTimeout
+		}
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
 		out[len(out)-1].Prices = m.prices()
@@ -861,20 +864,25 @@ func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
 const defaultRequestTimeout = 600 * time.Second
 
-// requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
-// the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
-func (c *Config) requestTimeout() (time.Duration, error) {
+// defaultChatTimeout is the one LiteLLM's router gives a Chat Completions call then (request_timeout's
+// default, which it passes on as the call's own timeout).
+const defaultChatTimeout = 6000 * time.Second
+
+// requestTimeout is the timeout of a deployment without one, and whether it is configured:
+// litellm_settings.request_timeout, else the REQUEST_TIMEOUT environment variable, else LiteLLM's
+// default.
+func (c *Config) requestTimeout() (timeout time.Duration, set bool, err error) {
 	if t := c.LiteLLMSettings.RequestTimeout; t > 0 {
-		return seconds(t), nil
+		return seconds(t), true, nil
 	}
 	if v := strings.TrimSpace(os.Getenv(EnvRequestTimeout)); v != "" {
 		t, err := strconv.ParseFloat(v, 64)
 		if err != nil || t <= 0 {
-			return defaultRequestTimeout, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
+			return defaultRequestTimeout, false, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
 		}
-		return seconds(t), nil
+		return seconds(t), true, nil
 	}
-	return defaultRequestTimeout, nil
+	return defaultRequestTimeout, false, nil
 }
 
 // dropParams is what litellm_settings.drop_params, else the LITELLM_DROP_PARAMS environment

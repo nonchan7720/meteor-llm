@@ -470,6 +470,10 @@ func TestTimeouts(t *testing.T) {
 			if ds[0].Timeout != tt.want || ds[0].StreamTimeout != 0 {
 				t.Errorf("without a timeout: %s, stream %s", ds[0].Timeout, ds[0].StreamTimeout)
 			}
+			// Chat Completions calls get request_timeout's own default, 6000 seconds, when nothing sets it
+			if chat := ds[0].ChatTimeout; (chat == 6000*time.Second) != (tt.name == "default") || ds[1].ChatTimeout != 0 {
+				t.Errorf("chat timeouts: %s without a timeout, %s with one", chat, ds[1].ChatTimeout)
+			}
 			if ds[1].Timeout != 30*time.Second || ds[1].StreamTimeout != 5*time.Second {
 				t.Errorf("with timeouts: %s, stream %s", ds[1].Timeout, ds[1].StreamTimeout)
 			}
