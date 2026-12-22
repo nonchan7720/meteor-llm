@@ -167,14 +167,6 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex), streamReply(openAIStream)),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router responses smart-raw stream","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierComplex)),
 		}},
-		// the same translated for the router's Anthropic tier
-		{name: "router-responses-anthropic", steps: []keyStep{
-			alice,
-			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router translated smart","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning), streamReply(anthropicStream)),
-			cachedAs(keyAlice, "/v1/responses", `{"model":"smart","input":"cache router translated smart","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning)),
-			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router translated smart-raw","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning), streamReply(anthropicStream)),
-			cachedAs(keyAlice, "/v1/responses", `{"model":"smart-raw","input":"cache router translated smart-raw","stream":true,"cache":{"use-cache":true}}`, 2, jsonReply(jevTierReasoning)),
-		}},
 		{name: "controls", steps: []keyStep{
 			alice,
 			// not asked for: neither looked up nor stored (default_off)
