@@ -284,11 +284,17 @@ func (c *call) backgroundID() (string, bool) {
 	if inner, ok := resp["response"].(map[string]any); ok {
 		resp = inner
 	}
+	return backgroundID(resp, c.encodedID)
+}
+
+// backgroundID is the provider's id of resp, a response the router made the id encoded for ("" for none), when it
+// was made with background=true.
+func backgroundID(resp map[string]any, encoded string) (string, bool) {
 	id, _ := resp["id"].(string)
 	if resp["background"] != true || id == "" {
 		return "", false
 	}
-	return llm.OriginalResponseID(cmp.Or(c.encodedID, id)), true
+	return llm.OriginalResponseID(cmp.Or(encoded, id)), true
 }
 
 // countedBreakdown is the cost breakdown LiteLLM logs for a stream that failed: what the usage it
@@ -301,16 +307,21 @@ func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 	return priced.Breakdown()
 }
 
-// chargeCut counts against the call's scopes what u, the usage of a stream a fallback took over
+// chargeCut counts against the call's scopes what u, the usage of h's stream, which a fallback took over
 // after it sent text, cost on the deployment that streamed it: the provider billed it as the
-// fallback's answer is billed.
-func (c *call) chargeCut(u *callback.CountedUsage) {
+// fallback's answer is billed. A background response is charged with that, not again once it is read.
+func (c *call) chargeCut(h *hop, u *callback.CountedUsage) {
 	if c.s.spend == nil {
 		return
 	}
-	if r, ok := c.record(countedResponse(c.in.CallType, u)); ok {
-		c.hand(r)
+	r, ok := c.record(countedResponse(c.in.CallType, u))
+	if !ok {
+		return
 	}
+	if id, ok := backgroundID(h.assembler.Response(), h.ids.encoded); ok && !c.s.background.add(id) {
+		return
+	}
+	c.hand(r)
 }
 
 // priceCounted prices u, the usage the proxy counted of a stream of the call, on the call's

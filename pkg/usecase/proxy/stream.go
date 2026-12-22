@@ -145,8 +145,8 @@ type streamIDs struct {
 	c        *call
 	original []byte
 	sent     []byte
-	// logged is the id the response is logged with
-	logged string
+	// encoded is the id the router made for the response, and logged the one it is logged with
+	encoded, logged string
 }
 
 func (s *streamIDs) rewrite(ev sse.Event) (raw, data []byte) {
@@ -165,7 +165,8 @@ func (s *streamIDs) rewrite(ev sse.Event) (raw, data []byte) {
 		}
 		s.original = quoted(e.Response.ID)
 		var sent string
-		sent, s.logged = s.c.advertise(s.c.responseID(e.Response.ID))
+		s.encoded = s.c.responseID(e.Response.ID)
+		sent, s.logged = s.c.advertise(s.encoded)
 		s.sent = quoted(sent)
 	}
 	return bytes.ReplaceAll(raw, s.original, s.sent), bytes.ReplaceAll(data, s.original, s.sent)
