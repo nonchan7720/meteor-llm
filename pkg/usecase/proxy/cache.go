@@ -218,6 +218,13 @@ func (c *call) replayBridged(stored []byte) ([]sse.Event, map[string]any, bool) 
 			*last = sse.Event{Name: last.Name, Data: string(data), Raw: sse.Encode(last.Name, data)}
 		}
 	}
+	// the proxy stamps every event with the model the stream names, as it does a provider's stream's
+	if model := c.replayedModel(); model != "" {
+		for i, ev := range events {
+			data := cachereplay.RestampResponsesEvent([]byte(ev.Data), model)
+			events[i] = sse.Event{Name: ev.Name, Data: string(data), Raw: sse.Encode(ev.Name, data)}
+		}
+	}
 	c.cache.bridged = true
 	return events, body, true
 }
