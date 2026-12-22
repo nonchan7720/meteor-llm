@@ -156,12 +156,17 @@ func TestGuardrailCalls(t *testing.T) {
 	}
 
 	// what is masked of a call whose provider quotes it in its error
-	quoted := reply{Status: http.StatusBadRequest, Delay: 300 * time.Millisecond,
-		Body: `{"type":"error","error":{"message":"cannot read a MASKME","type":"invalid_request_error","param":null,"code":"400"}}`}
+	quoted := func(body string) reply {
+		// the guardrail answers first
+		return reply{Status: http.StatusBadRequest, Delay: 300 * time.Millisecond, Body: body}
+	}
 	masked := obj{"role": "user", "content": "a MASKME"}
-	add("responses/during/quoted", guardedResponses("guard-during", "a MASKME"), 1, quoted)
-	add("chat/during/quoted", guardedChat("guard-during", masked), 1, quoted)
-	add("messages/during/quoted", guardedMessages("guard-during", "a MASKME"), 1, quoted)
+	add("responses/during/quoted", guardedResponses("guard-during", "a MASKME"), 1,
+		quoted(`{"error":{"message":"cannot read a MASKME","type":"invalid_request_error","param":null,"code":"400"}}`))
+	add("chat/during/quoted", guardedChat("guard-during", masked), 1,
+		quoted(`{"error":{"message":"cannot read a MASKME","type":"invalid_request_error"}}`))
+	add("messages/during/quoted", guardedMessages("guard-during", "a MASKME"), 1,
+		quoted(`{"type":"error","error":{"type":"invalid_request_error","message":"cannot read a MASKME"}}`))
 
 	// a block answered as the model's reply. LiteLLM logs none of a request blocked so; the proxy does, as a
 	// success (a decision of its own), so the logs are waited for, not compared
