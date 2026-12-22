@@ -20,6 +20,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -437,5 +438,51 @@ func TestBackgroundReadsWithOwnersAreChargedOnce(t *testing.T) {
 	}
 	if got := e.spent(t, projectA); !near(got, 0.0035) {
 		t.Errorf("spent %v, want 0.0035 once", got)
+	}
+}
+
+// A background response whose stream a fallback took over is charged once, by the stream, though a read finds it
+// whole later: whether the fallback's stream has an id or not, and also when no fallback could go on with it.
+func TestBackgroundStreamCutIsChargedOnce(t *testing.T) {
+	t.Parallel()
+	background := func(s string) string {
+		return strings.ReplaceAll(s, `"object":"response"`, `"object":"response","background":true`)
+	}
+	cutStream := background(sseBody(append(append(responsesStart, responsesText...), responsesServerError)...))
+	for name, next := range map[string]func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error){
+		"with an id":    reply(200, "text/event-stream", background(responsesBackup)),
+		"without an id": reply(200, "text/event-stream", strings.ReplaceAll(responsesBackup, `"id":"resp_b",`, "")),
+		"refused":       reply(400, "application/json", `{"error":{"message":"no"}}`),
+		"cut at once":   reply(200, "text/event-stream", sseBody(responsesServerError)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newCostEnvPricing(t, nil, cost.DefaultPricer(), proxy.WithResponseIDSecurity(ids), proxy.WithTokenCounter(tokens.NewCounter(func(s string) int { return len(s) })))
+			e.gw.reply = replies(reply(200, "text/event-stream", cutStream), next)
+			body := `{"model":"gpt","input":"hi","background":true,"stream":true,"num_retries":0,"fallbacks":["custom"]}`
+			in := proxy.CallInput{CallType: hook.CallTypeResponses, Route: "/v1/responses", Body: []byte(body), Header: costHeader(), Auth: aliceKey}
+			w := httptest.NewRecorder()
+			if err := e.svc.Create(t.Context(), in, w); err != nil {
+				t.Fatal(err)
+			}
+			e.flush(t)
+			before := e.spent(t, projectA)
+			if before == 0 {
+				t.Error("the stream is not charged")
+			}
+			created, _ := events(t, w.Body.String())[0]["response"].(map[string]any)
+			id, _ := created["id"].(string)
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_a","object":"response","model":"gpt-4o","status":"completed","background":true,"output":[],`+
+				`"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}`)
+			for range 2 {
+				op := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: id, Header: costHeader(), Auth: aliceKey}
+				if err := e.svc.ResponsesOp(t.Context(), op, httptest.NewRecorder()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := e.spent(t, projectA); !near(got, before) {
+				t.Errorf("spent %v, and %v once read", before, got)
+			}
+		})
 	}
 }
