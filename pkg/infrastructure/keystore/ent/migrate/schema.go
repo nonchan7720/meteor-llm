@@ -9,6 +9,40 @@ import (
 )
 
 var (
+	// BlockedTextsColumns holds the columns for the "blocked_texts" table.
+	BlockedTextsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Size: 64},
+		{Name: "call_id", Type: field.TypeString, Size: 255},
+		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+		{Name: "key_hash", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "key_alias", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "user_id", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "team_id", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "guardrail_name", Type: field.TypeString, Size: 255},
+		{Name: "guardrail_mode", Type: field.TypeString, Size: 255},
+		{Name: "direction", Type: field.TypeString, Size: 16},
+		{Name: "call_type", Type: field.TypeString, Size: 255},
+		{Name: "model", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "sealed_text", Type: field.TypeString, Size: 2147483647, SchemaType: map[string]string{"mysql": "longtext"}},
+	}
+	// BlockedTextsTable holds the schema information for the "blocked_texts" table.
+	BlockedTextsTable = &schema.Table{
+		Name:       "blocked_texts",
+		Columns:    BlockedTextsColumns,
+		PrimaryKey: []*schema.Column{BlockedTextsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "blockedtext_call_id",
+				Unique:  false,
+				Columns: []*schema.Column{BlockedTextsColumns[1]},
+			},
+			{
+				Name:    "blockedtext_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{BlockedTextsColumns[2]},
+			},
+		},
+	}
 	// CostBatchesColumns holds the columns for the "cost_batches" table.
 	CostBatchesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -114,6 +148,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		BlockedTextsTable,
 		CostBatchesTable,
 		CostLimitsTable,
 		CostSpendsTable,
@@ -122,6 +157,9 @@ var (
 )
 
 func init() {
+	BlockedTextsTable.Annotation = &entsql.Annotation{
+		Table: "blocked_texts",
+	}
 	CostBatchesTable.Annotation = &entsql.Annotation{
 		Table: "cost_batches",
 	}

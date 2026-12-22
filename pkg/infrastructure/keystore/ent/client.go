@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
@@ -25,6 +26,8 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// BlockedText is the client for interacting with the BlockedText builders.
+	BlockedText *BlockedTextClient
 	// CostBatch is the client for interacting with the CostBatch builders.
 	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
@@ -44,6 +47,7 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.BlockedText = NewBlockedTextClient(c.config)
 	c.CostBatch = NewCostBatchClient(c.config)
 	c.CostLimit = NewCostLimitClient(c.config)
 	c.CostSpend = NewCostSpendClient(c.config)
@@ -138,12 +142,13 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:        ctx,
-		config:     cfg,
-		CostBatch:  NewCostBatchClient(cfg),
-		CostLimit:  NewCostLimitClient(cfg),
-		CostSpend:  NewCostSpendClient(cfg),
-		VirtualKey: NewVirtualKeyClient(cfg),
+		ctx:         ctx,
+		config:      cfg,
+		BlockedText: NewBlockedTextClient(cfg),
+		CostBatch:   NewCostBatchClient(cfg),
+		CostLimit:   NewCostLimitClient(cfg),
+		CostSpend:   NewCostSpendClient(cfg),
+		VirtualKey:  NewVirtualKeyClient(cfg),
 	}, nil
 }
 
@@ -161,19 +166,20 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:        ctx,
-		config:     cfg,
-		CostBatch:  NewCostBatchClient(cfg),
-		CostLimit:  NewCostLimitClient(cfg),
-		CostSpend:  NewCostSpendClient(cfg),
-		VirtualKey: NewVirtualKeyClient(cfg),
+		ctx:         ctx,
+		config:      cfg,
+		BlockedText: NewBlockedTextClient(cfg),
+		CostBatch:   NewCostBatchClient(cfg),
+		CostLimit:   NewCostLimitClient(cfg),
+		CostSpend:   NewCostSpendClient(cfg),
+		VirtualKey:  NewVirtualKeyClient(cfg),
 	}, nil
 }
 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		CostBatch.
+//		BlockedText.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -195,6 +201,7 @@ func (c *Client) Close() error {
 // Use adds the mutation hooks to all the entity clients.
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
+	c.BlockedText.Use(hooks...)
 	c.CostBatch.Use(hooks...)
 	c.CostLimit.Use(hooks...)
 	c.CostSpend.Use(hooks...)
@@ -204,6 +211,7 @@ func (c *Client) Use(hooks ...Hook) {
 // Intercept adds the query interceptors to all the entity clients.
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
+	c.BlockedText.Intercept(interceptors...)
 	c.CostBatch.Intercept(interceptors...)
 	c.CostLimit.Intercept(interceptors...)
 	c.CostSpend.Intercept(interceptors...)
@@ -213,6 +221,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *BlockedTextMutation:
+		return c.BlockedText.mutate(ctx, m)
 	case *CostBatchMutation:
 		return c.CostBatch.mutate(ctx, m)
 	case *CostLimitMutation:
@@ -223,6 +233,139 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.VirtualKey.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
+	}
+}
+
+// BlockedTextClient is a client for the BlockedText schema.
+type BlockedTextClient struct {
+	config
+}
+
+// NewBlockedTextClient returns a client for the BlockedText from the given config.
+func NewBlockedTextClient(c config) *BlockedTextClient {
+	return &BlockedTextClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `blockedtext.Hooks(f(g(h())))`.
+func (c *BlockedTextClient) Use(hooks ...Hook) {
+	c.hooks.BlockedText = append(c.hooks.BlockedText, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `blockedtext.Intercept(f(g(h())))`.
+func (c *BlockedTextClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BlockedText = append(c.inters.BlockedText, interceptors...)
+}
+
+// Create returns a builder for creating a BlockedText entity.
+func (c *BlockedTextClient) Create() *BlockedTextCreate {
+	mutation := newBlockedTextMutation(c.config, OpCreate)
+	return &BlockedTextCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BlockedText entities.
+func (c *BlockedTextClient) CreateBulk(builders ...*BlockedTextCreate) *BlockedTextCreateBulk {
+	return &BlockedTextCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BlockedTextClient) MapCreateBulk(slice any, setFunc func(*BlockedTextCreate, int)) *BlockedTextCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BlockedTextCreateBulk{err: fmt.Errorf("calling to BlockedTextClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BlockedTextCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BlockedTextCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BlockedText.
+func (c *BlockedTextClient) Update() *BlockedTextUpdate {
+	mutation := newBlockedTextMutation(c.config, OpUpdate)
+	return &BlockedTextUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BlockedTextClient) UpdateOne(_m *BlockedText) *BlockedTextUpdateOne {
+	mutation := newBlockedTextMutation(c.config, OpUpdateOne, withBlockedText(_m))
+	return &BlockedTextUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BlockedTextClient) UpdateOneID(id string) *BlockedTextUpdateOne {
+	mutation := newBlockedTextMutation(c.config, OpUpdateOne, withBlockedTextID(id))
+	return &BlockedTextUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BlockedText.
+func (c *BlockedTextClient) Delete() *BlockedTextDelete {
+	mutation := newBlockedTextMutation(c.config, OpDelete)
+	return &BlockedTextDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BlockedTextClient) DeleteOne(_m *BlockedText) *BlockedTextDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BlockedTextClient) DeleteOneID(id string) *BlockedTextDeleteOne {
+	builder := c.Delete().Where(blockedtext.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BlockedTextDeleteOne{builder}
+}
+
+// Query returns a query builder for BlockedText.
+func (c *BlockedTextClient) Query() *BlockedTextQuery {
+	return &BlockedTextQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBlockedText},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BlockedText entity by its id.
+func (c *BlockedTextClient) Get(ctx context.Context, id string) (*BlockedText, error) {
+	return c.Query().Where(blockedtext.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BlockedTextClient) GetX(ctx context.Context, id string) *BlockedText {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *BlockedTextClient) Hooks() []Hook {
+	return c.hooks.BlockedText
+}
+
+// Interceptors returns the client interceptors.
+func (c *BlockedTextClient) Interceptors() []Interceptor {
+	return c.inters.BlockedText
+}
+
+func (c *BlockedTextClient) mutate(ctx context.Context, m *BlockedTextMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BlockedTextCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BlockedTextUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BlockedTextUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BlockedTextDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BlockedText mutation op: %q", m.Op())
 	}
 }
 
@@ -761,9 +904,9 @@ func (c *VirtualKeyClient) mutate(ctx context.Context, m *VirtualKeyMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Hook
+		BlockedText, CostBatch, CostLimit, CostSpend, VirtualKey []ent.Hook
 	}
 	inters struct {
-		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Interceptor
+		BlockedText, CostBatch, CostLimit, CostSpend, VirtualKey []ent.Interceptor
 	}
 )
