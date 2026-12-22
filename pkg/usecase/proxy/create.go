@@ -208,12 +208,11 @@ func (c *call) run(ctx context.Context, w Sink) error {
 				return err
 			}
 		}
-		if cs.started {
-			// a keepalive started the response: it ends with the failure
+		if cs.started || cs.last != nil && c.in.CallType == hook.CallTypeResponses {
 			cs.failStarted(ctx, err)
 			return nil
 		}
-		if _, ok := errors.AsType[*streamStartFailure](err); ok {
+		if _, ok := errors.AsType[*streamStartFailure](err); ok || cs.last != nil && c.in.CallType == hook.CallTypeAnthropicMessages {
 			cs.attempted(cs.fallbacks)
 		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
@@ -1124,7 +1123,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err):
+	case isStreamFailure(err) || c.in.CallType == hook.CallTypeAnthropicMessages && c.stream != nil && c.stream.last != nil:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true

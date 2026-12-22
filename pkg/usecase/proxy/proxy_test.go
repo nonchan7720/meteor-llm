@@ -63,6 +63,26 @@ func reply(status int, contentType, body string) func(context.Context, llm.Upstr
 	}
 }
 
+// apart is the event stream events read one event at a time, as they come when each is sent alone.
+func apart(events string) io.Reader {
+	var rs []io.Reader
+	for ev := range strings.SplitAfterSeq(events, "\n\n") {
+		rs = append(rs, strings.NewReader(ev))
+	}
+	return io.MultiReader(rs...)
+}
+
+// replyApart answers with the event stream events, each event sent alone.
+func replyApart(events string) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	return func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       io.NopCloser(apart(events)),
+		}, nil
+	}
+}
+
 // guard is a fake guardrail.
 type guard struct {
 	base  guardrail.Base
