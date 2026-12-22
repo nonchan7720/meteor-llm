@@ -391,6 +391,7 @@ func TestInvalidEndpointIsNotQuoted(t *testing.T) {
 		llm.ProviderAzure: "/responses", llm.ProviderBedrock: "/v1/messages"} {
 		for _, base := range []string{"https://user:SEC/RET@host/v1", "https://user:SECRET%zz@host/v1", "https://host:SECRET/v1"} {
 			d := llm.Deployment{ID: "dep", Provider: provider, APIBase: base, APIKey: "key", UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"}
+			d.Azure.ResponsesAPIVersion = "none"
 			paths := []string{path}
 			switch provider {
 			case llm.ProviderAzure:

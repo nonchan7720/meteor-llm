@@ -66,6 +66,9 @@ func AzureURL(d llm.Deployment, path, query string) (string, error) {
 	if d.APIBase == "" {
 		return "", ErrAzureAPIBase
 	}
+	if _, err := url.Parse(d.APIBase); err != nil {
+		return "", errInvalidEndpoint(d)
+	}
 	u, err := url.Parse(azureResponsesURL(d.APIBase, d.Azure))
 	if err != nil {
 		return "", errInvalidEndpoint(d)
