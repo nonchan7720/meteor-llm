@@ -68,6 +68,12 @@ func (s *scripted) requests() []scriptedRequest {
 // LiteLLM's cost map.
 func systemOneEnv(t *testing.T, srv *httptest.Server, settings router.Settings, ds ...llm.Deployment) *env {
 	t.Helper()
+	return systemOneEnvWith(t, srv, settings, nil, ds...)
+}
+
+// systemOneEnvWith is systemOneEnv with other options of the proxy.
+func systemOneEnvWith(t *testing.T, srv *httptest.Server, settings router.Settings, opts []proxy.Option, ds ...llm.Deployment) *env {
+	t.Helper()
 	for i := range ds {
 		ds[i].APIBase = srv.URL + ds[i].APIBase
 	}
@@ -80,7 +86,7 @@ func systemOneEnv(t *testing.T, srv *httptest.Server, settings router.Settings, 
 		t.Fatal(err)
 	}
 	gw := upstream.New(srv.Client())
-	svc := proxy.New(deps, gw, nil, cbs, proxy.WithRouter(r), proxy.WithCostMap(cost.Default()))
+	svc := proxy.New(deps, gw, nil, cbs, append([]proxy.Option{proxy.WithRouter(r), proxy.WithCostMap(cost.Default())}, opts...)...)
 	return &env{svc: svc, rec: rec, cbs: cbs}
 }
 

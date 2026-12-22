@@ -72,6 +72,10 @@ type responsesStream struct {
 	customToolNames      map[string]bool
 	returnedToolNames    map[string]returnedTool
 	collected            []*chatChunk
+	// upstreamModel is the model the request was sent to; completion the chat response the
+	// stream assembled, once it completed (ChatCompletion)
+	upstreamModel string
+	completion    map[string]any
 }
 
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
@@ -93,6 +97,7 @@ func NewResponsesStream(body map[string]any, requestModel, upstreamModel string)
 		queuedWebSearchCalls: map[string]bool{},
 		customToolNames:      customToolNamesOf(toolObjects(req["tools"])),
 		returnedToolNames:    returnedToolNames(req),
+		upstreamModel:        upstreamModel,
 	}
 	s.parser = newChunkParser(s.responseContext(upstreamModel))
 	s.responseID = "chatcmpl-" + newUUID()
@@ -279,6 +284,11 @@ func (s *responsesStream) process(c *chatChunk, emit translate.Emit) {
 // response.completed or response.incomplete.
 func (s *responsesStream) complete(emit translate.Emit) {
 	result := s.chatResult()
+	served := s.servedModel
+	if served == "" {
+		served = s.upstreamModel
+	}
+	s.completion = result.modelResponse(served, s.createdAt)
 	for {
 		if len(s.pendingResponse) > 0 {
 			s.send(emit, s.popResponseEvent())
@@ -392,14 +402,14 @@ func opensReasoning(c *chatChunk) bool {
 
 // carriesServerCalls is anthropic_server_call_fields being non-empty.
 func carriesServerCalls(c *chatChunk) bool {
-	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
-	searches, _ := c.fields["web_search_calls"].([]map[string]any)
+	serverCalls := objectList(c.fields["server_tool_calls"])
+	searches := objectList(c.fields["web_search_calls"])
 	return len(serverCalls) > 0 || len(searches) > 0
 }
 
 // carriesOutput is _delta_carries_output.
 func carriesOutput(c *chatChunk) bool {
-	return c.content != "" || visibleReasoning(c) || c.toolCall != nil || c.refusal != "" ||
+	return c.content != "" || visibleReasoning(c) || len(c.toolCalls) > 0 || c.refusal != "" ||
 		carriesServerCalls(c) || hasSignedThinkingBlock(c)
 }
 
@@ -419,7 +429,7 @@ func (s *responsesStream) ensureOutputItem(c *chatChunk) {
 			"type": "response.output_item.added", "output_index": s.reasoningOutputIndex(),
 			"item": map[string]any{"id": s.reasoningItemID, "type": "reasoning", "status": "in_progress", "summary": nil},
 		})
-	case c.toolCall != nil || carriesServerCalls(c):
+	case len(c.toolCalls) > 0 || carriesServerCalls(c):
 	case c.refusal != "" && c.content == "":
 		s.queueMessageItemAdded()
 	default:
@@ -436,7 +446,7 @@ func (s *responsesStream) queueReasoningDoneOnReasoningEnd(c *chatChunk) {
 		s.reasoningParts = append(s.reasoningParts, *c.reasoningContent)
 		return
 	}
-	if len(c.thinkingBlocks) == 0 && (c.content != "" || c.toolCall != nil || c.finishReason != "") {
+	if len(c.thinkingBlocks) == 0 && (c.content != "" || len(c.toolCalls) > 0 || c.finishReason != "") {
 		s.queueReasoningDone()
 	}
 }
@@ -468,7 +478,7 @@ func (s *responsesStream) queueReasoningDone() {
 // reserveWebSearchIndexes is _reserve_web_search_indexes: a search gets its output index when it
 // first appears; one that arrives finished is queued to stream.
 func (s *responsesStream) reserveWebSearchIndexes(fields map[string]any) {
-	calls, _ := fields["web_search_calls"].([]map[string]any)
+	calls := objectList(fields["web_search_calls"])
 	for _, item := range calls {
 		callID := strings.TrimPrefix(jsonvalue.TextOr(item["id"], ""), "ws_")
 		if callID == "" {
@@ -497,12 +507,12 @@ func (s *responsesStream) queueArrivedWebSearchCalls(c *chatChunk) {
 	for _, id := range s.toolCallIDByIndex {
 		claimed[id] = true
 	}
-	serverCalls, _ := c.fields["server_tool_calls"].([]map[string]any)
+	serverCalls := objectList(c.fields["server_tool_calls"])
 	for _, call := range serverCalls {
 		claimed[jsonvalue.TextOr(call["id"], "")] = true
 	}
-	if c.toolCall != nil {
-		claimed[c.toolCall.id] = true
+	for _, tc := range c.toolCalls {
+		claimed[tc.id] = true
 	}
 	for _, callID := range arrived {
 		if claimed[callID] || s.queuedWebSearchCalls[callID] {
@@ -570,16 +580,14 @@ func (s *responsesStream) queueChunkEvents(c *chatChunk) {
 		if !s.sentContentPartAdded {
 			s.queueMessageItemAndPartAdded()
 		}
-		if c.toolCall != nil {
-			s.heldToolCalls = append(s.heldToolCalls, c.toolCall)
-		}
+		s.heldToolCalls = append(s.heldToolCalls, c.toolCalls...)
 		s.pendingResponse = append(s.pendingResponse, map[string]any{
 			"type": "response.output_text.delta", "item_id": itemID, "output_index": s.messageOutputIndex(),
 			"content_index": 0, "delta": c.content,
 		})
 		return
-	case c.toolCall != nil:
-		calls := append(s.heldToolCalls, c.toolCall)
+	case len(c.toolCalls) > 0:
+		calls := append(s.heldToolCalls, c.toolCalls...)
 		s.heldToolCalls = nil
 		s.queueToolCallDeltaEvents(calls)
 	}
@@ -822,7 +830,7 @@ func (s *responsesStream) chatResult() *chatResult {
 		if c.finishReason != "" {
 			finish = c.finishReason
 		}
-		if tc := c.toolCall; tc != nil {
+		for _, tc := range c.toolCalls {
 			call := calls[tc.index]
 			if call == nil {
 				call = &combinedToolCall{}
@@ -881,8 +889,8 @@ func (s *responsesStream) chatResult() *chatResult {
 			"function": map[string]any{"name": strings.Join(call.names, ""), "arguments": arguments},
 		})
 	}
-	result.serverToolCalls, _ = fields["server_tool_calls"].([]map[string]any)
-	result.webSearchCalls, _ = fields["web_search_calls"].([]map[string]any)
+	result.serverToolCalls = objectList(fields["server_tool_calls"])
+	result.webSearchCalls = objectList(fields["web_search_calls"])
 	result.stopReason, _ = jsonvalue.Text(fields["stop_reason"])
 	return result
 }

@@ -191,6 +191,9 @@ func (s *converseResponsesStream) Close(emit translate.Emit) error {
 	return s.out.Close(emit)
 }
 
+// ChatCompletion is the chat response the stream assembled.
+func (s *converseResponsesStream) ChatCompletion() map[string]any { return s.out.ChatCompletion() }
+
 // roles tracks whether a stream has given the assistant's role, for converse.Relays.
 type roles struct{ roleGiven bool }
 

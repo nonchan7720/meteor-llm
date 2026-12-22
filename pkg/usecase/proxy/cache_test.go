@@ -2,14 +2,17 @@ package proxy_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -120,8 +123,16 @@ func TestResponseCacheHit(t *testing.T) {
 	if n := e.upstreamCalls(); n != 1 {
 		t.Fatalf("upstream calls = %d, want 1", n)
 	}
-	if hit.Body.String() != miss.Body.String() {
-		t.Errorf("hit body %s, want the miss's %s", hit.Body, miss.Body)
+	// the stored response is served as LiteLLM's ResponsesAPIResponse dumps it: with the null fields
+	// of its output models
+	var served map[string]any
+	if err := json.Unmarshal(miss.Body.Bytes(), &served); err != nil {
+		t.Fatal(err)
+	}
+	cachereplay.ServedResponse(served)
+	want, _ := json.Marshal(served)
+	if hit.Body.String() != string(want) {
+		t.Errorf("hit body %s, want %s", hit.Body, want)
 	}
 	if hit.Header().Get("x-litellm-cache-key") == "" || miss.Header().Get("x-litellm-cache-key") != "" {
 		t.Errorf("cache key headers: miss %q, hit %q", miss.Header().Get("x-litellm-cache-key"), hit.Header().Get("x-litellm-cache-key"))
@@ -293,5 +304,72 @@ func TestResponseCacheStream(t *testing.T) {
 	}
 	if hits != 1 {
 		t.Errorf("logged %d hits, want 1", hits)
+	}
+}
+
+// A stored answer an Anthropic tier gave an auto router's Responses stream is replayed naming what the
+// stream did: the router, or, returning the raw model name, the tier's model.
+func TestResponseCacheRoutedTranslatedStream(t *testing.T) {
+	t.Parallel()
+	claudeStream := ""
+	for _, data := range []string{
+		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-deep-1","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"proof"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+		`{"type":"message_stop"}`,
+	} {
+		claudeStream += "data: " + data + "\n\n"
+	}
+	for name, tc := range map[string]struct {
+		raw  bool
+		want string
+	}{"as the router": {false, "smart"}, "raw": {true, "claude-deep"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			up := &byModel{answers: map[string]modelAnswer{
+				"jev-latest":  {body: strings.Replace(jevComplex, `"choice":"COMPLEX"`, `"choice":"REASONING"`, 1)},
+				"claude-deep": {contentType: "text/event-stream", body: claudeStream},
+			}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			ds := []llm.Deployment{
+				smartRouterWith(t, map[string]any{"deployment_name": "jev"}, map[string]any{"return_raw_model_name": tc.raw}),
+				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+			}
+			for _, d := range tierGroups() {
+				if d.ModelName == "deep" {
+					d.Provider, d.UpstreamModel, d.APIBase = llm.ProviderAnthropic, "claude-deep", ""
+				}
+				ds = append(ds, d)
+			}
+			store := &memStore{m: map[string][]byte{}, ttls: map[string]responsecache.TTL{}}
+			settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes,
+				MaxMessages: responsecache.DefaultMaxMessages, TTL: 30 * time.Second}
+			e := systemOneEnvWith(t, srv, router.DefaultSettings(), []proxy.Option{proxy.WithResponseCache(settings, store, 0)}, ds...)
+			for i, call := range []string{"the call", "its replay"} {
+				w, err := e.create(t, hook.CallTypeResponses, `{"model":"smart","input":"prove it","stream":true}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				named := regexp.MustCompile(`"model":"([^"]*)"`).FindAllStringSubmatch(w.Body.String(), -1)
+				if len(named) == 0 {
+					t.Fatalf("%s names no model: %s", call, w.Body)
+				}
+				for _, m := range named {
+					if m[1] != tc.want {
+						t.Errorf("%s names %q, want %q", call, m[1], tc.want)
+					}
+				}
+				if i == 0 {
+					store.wait(t, 1)
+				}
+			}
+			// both calls are classified, the first alone is asked of the tier
+			if asked, _ := up.requests(); len(asked) != 3 {
+				t.Errorf("asked %v", asked)
+			}
+		})
 	}
 }
