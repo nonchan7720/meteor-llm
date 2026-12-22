@@ -2,6 +2,9 @@ package upstream_test
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -240,6 +243,103 @@ func TestModelInfoTimeout(t *testing.T) {
 	for _, s := range []float64{0, -1, math.NaN(), math.Inf(1), 1e10} {
 		if _, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(s)).Send(context.Background(), req); err == nil {
 			t.Errorf("timeout %v: sent", s)
+		}
+	}
+}
+
+// TestModelInfoBounded: a body over the bound, as it is sent or as it decodes, the answer's or a
+// redirect's, is one that could not be read.
+func TestModelInfoBounded(t *testing.T) {
+	const bound = 4 << 20
+	gzipped := func(body []byte) []byte {
+		var b bytes.Buffer
+		w := gzip.NewWriter(&b)
+		_, _ = w.Write(body)
+		_ = w.Close()
+		return b.Bytes()
+	}
+	deflated := func(n int) []byte {
+		var b bytes.Buffer
+		w := zlib.NewWriter(&b)
+		_, _ = w.Write(make([]byte, n))
+		_ = w.Close()
+		return b.Bytes()
+	}
+	for _, c := range []struct {
+		name, encoding, location string
+		body                     []byte
+		size                     int
+	}{
+		{name: "plain", body: make([]byte, bound), size: bound},
+		{name: "gzip", encoding: "gzip", body: gzipped(make([]byte, bound)), size: bound},
+		{name: "deflate", encoding: "deflate", body: deflated(bound), size: bound},
+		{name: "redirect", location: "/end", body: make([]byte, bound), size: 2},
+		{name: "plain over", body: make([]byte, bound+1), size: -1},
+		{name: "gzip over", encoding: "gzip", body: gzipped(make([]byte, bound+1)), size: -1},
+		{name: "deflate over", encoding: "deflate", body: deflated(bound + 1), size: -1},
+		{name: "gzip twice over", encoding: "gzip, gzip", body: gzipped(gzipped(make([]byte, bound+1))), size: -1},
+		{name: "redirect over", location: "/end", body: make([]byte, bound+1), size: -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/end" {
+					_, _ = io.WriteString(w, "{}")
+					return
+				}
+				if c.encoding != "" {
+					w.Header().Set("Content-Encoding", c.encoding)
+				}
+				if c.location != "" {
+					w.Header().Set("Location", c.location)
+					w.WriteHeader(http.StatusFound)
+				}
+				_, _ = w.Write(c.body)
+			}))
+			defer srv.Close()
+			resp, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(30)).
+				Send(context.Background(), cost.ServerRequest{Method: http.MethodGet, URL: srv.URL + "/start"})
+			if c.size < 0 {
+				if err == nil {
+					t.Errorf("read %d bytes, want an error", len(resp.Body))
+				}
+				return
+			}
+			if err != nil || len(resp.Body) != c.size {
+				t.Errorf("%v, %d bytes, want %d", err, len(resp.Body), c.size)
+			}
+		})
+	}
+}
+
+// TestModelInfoDeadline: the timeout holds for the lookup as a whole, however often the server sends
+// something meanwhile.
+func TestModelInfoDeadline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		if n, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/redirect/")); err == nil {
+			<-tick.C
+			w.Header().Set("Location", "/redirect/"+strconv.Itoa(n+1))
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		for range 40 {
+			_, _ = io.WriteString(w, " ")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-tick.C:
+			}
+		}
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	for _, path := range []string{"/drip", "/redirect/0"} {
+		_, err := upstream.NewModelInfoClient(http.DefaultTransport, upstream.ModelInfoTimeoutOf(0.5)).
+			Send(context.Background(), cost.ServerRequest{Method: http.MethodGet, URL: srv.URL + path})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v, want the deadline", path, err)
 		}
 	}
 }
