@@ -1,0 +1,280 @@
+package config
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/pyyaml"
+)
+
+const includeKey = "include"
+
+// readDocument reads the config b of the file at path as LiteLLM does: as YAML 1.1 (see pyyaml), with the
+// configs its include names merged into it.
+func readDocument(b []byte, path string) (*yaml.Node, error) {
+	root, err := pyyaml.Load(b)
+	if err != nil {
+		return nil, err
+	}
+	if root == nil || root.Tag == "!!null" {
+		return nil, errors.New("the config is empty")
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return nil, err
+	}
+	if err := topLevel(root); err != nil {
+		return nil, err
+	}
+	if err := mergeIncludes(root, path); err != nil {
+		return nil, err
+	}
+	if err := checkStrings(root); err != nil {
+		return nil, err
+	}
+	pythonText(root)
+	return root, nil
+}
+
+// topLevel refuses a config that is not a mapping by names.
+func topLevel(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return errors.New("the config is not a YAML mapping")
+	}
+	for i := 0; i < len(n.Content); i += 2 {
+		if k := n.Content[i]; k.Tag != "!!str" {
+			return fmt.Errorf("line %d: the key %s is not a string", k.Line, k.Value)
+		}
+	}
+	return nil
+}
+
+// included is an entry of an include, and the config it is in.
+type included struct{ file, declaredIn string }
+
+// mergeIncludes merges the configs root's include names, and those theirs name after them, into root: a list
+// extends the one of its name, any other value replaces it. No config is read twice (LiteLLM's
+// resolve_includes).
+func mergeIncludes(root *yaml.Node, path string) error {
+	pending, err := takeIncludes(root, path)
+	if err != nil {
+		return err
+	}
+	loaded := map[string]bool{path: true}
+	for ; len(pending) > 0; pending = pending[1:] {
+		file := includedPath(pending[0], path)
+		if loaded[file] {
+			continue
+		}
+		loaded[file] = true
+		n, err := readIncluded(file)
+		if err != nil {
+			return err
+		}
+		more, err := takeIncludes(n, file)
+		if err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		pending = append(pending, more...)
+		for i := 0; i < len(n.Content); i += 2 {
+			merge(root, n.Content[i], n.Content[i+1])
+		}
+	}
+	return nil
+}
+
+func merge(root, key, value *yaml.Node) {
+	at := indexOf(root, key.Value)
+	switch {
+	case at < 0:
+		root.Content = append(root.Content, key, value)
+	case value.Kind == yaml.SequenceNode && root.Content[at+1].Kind == yaml.SequenceNode:
+		root.Content[at+1].Content = append(root.Content[at+1].Content, value.Content...)
+	default:
+		root.Content[at+1] = value
+	}
+}
+
+// indexOf is where the key is in the mapping, -1 without it.
+func indexOf(mapping *yaml.Node, key string) int {
+	for i := 0; i < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// field is the value of the key of a mapping, nil without one.
+func field(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	if at := indexOf(n, key); at >= 0 {
+		return n.Content[at+1]
+	}
+	return nil
+}
+
+// takeIncludes removes the include of the config at path from it.
+func takeIncludes(n *yaml.Node, path string) ([]included, error) {
+	at := indexOf(n, includeKey)
+	if at < 0 {
+		return nil, nil
+	}
+	list := n.Content[at+1]
+	n.Content = slices.Delete(n.Content, at, at+2)
+	if list.Kind != yaml.SequenceNode || slices.ContainsFunc(list.Content, func(e *yaml.Node) bool { return e.Tag != "!!str" }) {
+		return nil, fmt.Errorf("line %d: include must be a list of file paths", list.Line)
+	}
+	var files []included
+	for _, e := range list.Content {
+		files = append(files, included{e.Value, path})
+	}
+	return files, nil
+}
+
+// includedPath is the file an include names: next to the config it is in, else next to the root config.
+func includedPath(i included, root string) string {
+	if filepath.IsAbs(i.file) {
+		return filepath.Clean(i.file)
+	}
+	near, far := filepath.Join(filepath.Dir(i.declaredIn), i.file), filepath.Join(filepath.Dir(root), i.file)
+	if near == far || !exists(far) {
+		return near
+	}
+	if exists(near) {
+		slog.Warn("an included config is next to the config that includes it and next to the root config: the first is read",
+			"include", i.file, "in", i.declaredIn, "read", near, "skipped", far)
+		return near
+	}
+	slog.Warn("an included config is not next to the config that includes it: the one next to the root config is read",
+		"include", i.file, "in", i.declaredIn, "read", far)
+	return far
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func readIncluded(path string) (*yaml.Node, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("the included config: %w", err)
+	}
+	n, err := pyyaml.Load(b)
+	if err != nil {
+		return nil, fmt.Errorf("the included config %s: %w", path, err)
+	}
+	if n == nil || n.Tag == "!!null" {
+		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, nil
+	}
+	if err := topLevel(n); err != nil {
+		return nil, fmt.Errorf("the included config %s: %w", path, err)
+	}
+	return n, nil
+}
+
+// The settings that are strings of litellm_params and cost_queue.
+var modelStrings, queueStrings = stringFields[ModelParams](), stringFields[CostQueue]()
+
+func stringFields[T any]() []string {
+	var out []string
+	for f := range reflect.TypeFor[T]().Fields() {
+		if f.Type.Kind() == reflect.String {
+			out = append(out, f.Tag.Get("yaml"))
+		}
+	}
+	return out
+}
+
+// checkStrings refuses a value LiteLLM takes only as a string and that YAML reads as something else, such as
+// an api_version of 2024-10-21, which is a date: LiteLLM leaves the deployment out or fails its calls. What
+// was read may not be what is written (0123 is 83), so it is not used as a string either. The error does not
+// show the value, which may be a key.
+func checkStrings(root *yaml.Node) error {
+	var errs []error
+	check := func(name string, n *yaml.Node, allowed ...string) {
+		if n == nil || n.Kind != yaml.ScalarNode || n.Tag == "!!str" || slices.Contains(allowed, n.Tag) {
+			return
+		}
+		what := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!timestamp": "a date", "!!null": "null"}[n.Tag]
+		errs = append(errs, fmt.Errorf("line %d: YAML reads the %s as %s: quote it", n.Line, name, cmp.Or(what, n.Tag)))
+	}
+	if models := field(root, "model_list"); models != nil {
+		for i, m := range models.Content {
+			at := fmt.Sprintf("model_list[%d].", i)
+			params, info := field(m, "litellm_params"), field(m, "model_info")
+			for _, name := range modelStrings {
+				check(at+"litellm_params."+name, field(params, name), "!!null")
+			}
+			if headers := field(params, "extra_headers"); headers != nil && headers.Kind == yaml.MappingNode {
+				for j := 0; j < len(headers.Content); j += 2 {
+					check(at+"litellm_params.extra_headers."+headers.Content[j].Value, headers.Content[j+1])
+				}
+			}
+			check(at+"model_info.id", field(info, "id"), "!!null", "!!int", "!!bool")
+			check(at+"model_info.base_model", field(info, "base_model"), "!!null")
+		}
+	}
+	general := field(root, "general_settings")
+	for _, name := range queueStrings {
+		check("general_settings.cost_queue."+name, field(field(general, "cost_queue"), name), "!!null")
+	}
+	if keys := field(general, "master_key"); keys != nil {
+		check("general_settings.master_key", keys, "!!null")
+		for _, k := range keys.Content {
+			check("general_settings.master_key", k)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// pythonText makes strings of the names and ids of the deployments, as LiteLLM does, and of dates, which Go
+// would write with a time.
+func pythonText(root *yaml.Node) {
+	if models := field(root, "model_list"); models != nil {
+		for _, m := range models.Content {
+			for _, n := range []*yaml.Node{field(m, "model_name"), field(field(m, "model_info"), "id")} {
+				switch {
+				case n == nil || n.Kind != yaml.ScalarNode:
+				case n.Tag == "!!bool":
+					// str(True)
+					asString(n, strings.ToUpper(n.Value[:1])+n.Value[1:])
+				case n.Tag == "!!int" || n.Tag == "!!float":
+					asString(n, n.Value)
+				}
+			}
+		}
+	}
+	goValues(root)
+}
+
+// goValues makes the values of n that yaml.Node decodes otherwise, or not at all, ones it does.
+func goValues(n *yaml.Node) {
+	switch n.Tag {
+	case "!!timestamp":
+		asString(n, n.Value)
+	case "!!int":
+		if v, ok := new(big.Int).SetString(n.Value, 10); ok && !v.IsInt64() && !v.IsUint64() {
+			n.Tag = "!!float"
+		}
+	}
+	for _, c := range n.Content {
+		goValues(c)
+	}
+}
+
+func asString(n *yaml.Node, value string) {
+	n.Tag, n.Style, n.Value = "!!str", yaml.DoubleQuotedStyle, value
+}
