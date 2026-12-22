@@ -20,9 +20,13 @@ import (
 // PayloadInput is what a StandardLoggingPayload is built from.
 type PayloadInput struct {
 	Request *hook.Request
-	// Sent, if set, is the request as the provider's gateway translated it: LiteLLM logs its messages,
-	// system prompt and parameters in place of Request's.
+	// Sent, if set, is the request as it was translated or mapped for the provider: LiteLLM logs its
+	// messages, system prompt and parameters in place of Request's. Without messages and input, it is
+	// logged with Request's, which LiteLLM was called with, and no system prompt.
 	Sent map[string]any
+	// Translated says the provider was sent the call in another API than the client's: LiteLLM logs the
+	// parameters of the call it made, without the defaults of the client's API.
+	Translated bool
 	// Response is the response (assembled, for a stream), if there is one.
 	Response map[string]any
 	// Err is the error the call failed with; nil on success.
@@ -118,44 +122,68 @@ func loggedParam(k string, v any) bool {
 	return v != nil && k != "model" && loggedParams[k]
 }
 
-// LoggedParameters are the fields of a request that model_parameters logs of it.
-func LoggedParameters(request map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range request {
-		if loggedParam(k, v) {
-			out[k] = LoggedValue(k, v)
-		}
-	}
-	return out
-}
-
-// entryCredentials are the fields of an entry of tools or mcp_servers that carry credentials.
+// entryCredentials are the fields LiteLLM logs as REDACTED in an entry of tools or mcp_servers, null or not
+// (_without_entry_credentials).
 var entryCredentials = map[string]bool{"authorization": true, "authorization_token": true, "headers": true}
 
-// LoggedValue is the value v of the request field k as model_parameters has it: without the credentials the
-// entries of tools and mcp_servers carry (_without_entry_credentials).
-func LoggedValue(k string, v any) any {
-	entries, ok := v.([]any)
-	if !ok || k != "tools" && k != "mcp_servers" {
+// credentialName is a name of another field that carries a credential, at any depth of a parameter. LiteLLM
+// logs these, and entryCredentials deeper down, as they are; this proxy does not, as it never logs a credential.
+var credentialName = regexp.MustCompile(`(?i)authorization|cookie|passw(or)?d|secret|credential|(^|[-_])token$|(^|[-_])api[-_]?key$|[-_]key$`)
+
+// schemaNames are the fields of a JSON schema whose fields are schemas by a name the user chose: a property may
+// well be called token. The schema's other fields are read as any, as a translation may put a tool's there.
+var schemaNames = map[string]bool{"properties": true, "patternProperties": true, "$defs": true, "definitions": true, "dependentSchemas": true}
+
+// LoggedValue is the value v of a request's parameter as model_parameters has it: without the credentials its
+// fields and URLs carry, those of an MCP server above all. v is not changed.
+func LoggedValue(v any) any {
+	if _, ok := v.(string); ok {
 		return v
 	}
-	out := make([]any, len(entries))
-	for i, e := range entries {
-		out[i] = e
-		entry, ok := e.(map[string]any)
-		if !ok {
-			continue
+	return withoutCredentials(v, false)
+}
+
+// withoutCredentials is LoggedValue of v; named is whether v is the value of one of schemaNames.
+func withoutCredentials(v any, named bool) any {
+	switch v := v.(type) {
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = withoutCredentials(e, false)
 		}
-		redacted := make(map[string]any, len(entry))
-		for name, value := range entry {
-			if entryCredentials[name] {
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for name, value := range v {
+			schema, isObject := value.(map[string]any)
+			switch {
+			case named && isObject:
+				value = withoutCredentials(schema, false)
+			case entryCredentials[name] || value != nil && credentialName.MatchString(name):
 				value = "REDACTED"
+			default:
+				value = withoutCredentials(value, schemaNames[name])
 			}
-			redacted[name] = value
+			out[name] = value
 		}
-		out[i] = redacted
+		return out
+	case string:
+		if strings.Contains(v, "://") && !strings.ContainsAny(v, " \n") {
+			return redactedURL(v)
+		}
 	}
-	return out
+	return v
+}
+
+// withLoggedTools is m, an input item or a response that may list tools, with those as they are logged.
+func withLoggedTools(m map[string]any) map[string]any {
+	tools, ok := m["tools"].([]any)
+	if !ok {
+		return m
+	}
+	m = maps.Clone(m)
+	m["tools"] = LoggedValue(tools)
+	return m
 }
 
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
@@ -177,6 +205,11 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	logged := req.Body
 	if in.Sent != nil {
 		logged = in.Sent
+	}
+	prompt := logged
+	if in.Sent != nil && in.Sent["messages"] == nil && in.Sent["input"] == nil {
+		prompt = maps.Clone(req.Body)
+		delete(prompt, "system")
 	}
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
@@ -220,7 +253,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(logged),
+		Messages:           messages(prompt),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -263,8 +296,12 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
-		p.ModelParameters = LoggedParameters(logged)
-		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
+		for k, v := range logged {
+			if loggedParam(k, v) {
+				p.ModelParameters[k] = LoggedValue(v)
+			}
+		}
+		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate && !in.Translated &&
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
 		}
@@ -280,7 +317,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	p.StatusFields = StatusFields{LLMAPIStatus: StatusSuccess, GuardrailStatus: AggregateGuardrailStatus(req.GuardrailInformation)}
 
 	if in.Response != nil {
-		p.Response = in.Response
+		p.Response = withLoggedTools(in.Response) // the Responses API's names the request's tools
 		if req.CallType == hook.CallTypeCompletion {
 			p.Response = chatLoggedResponse(in.Response)
 		}
@@ -481,7 +518,18 @@ func messages(body map[string]any) any {
 	if s, ok := body["input"].(string); ok {
 		return []any{map[string]any{"role": "user", "content": s}}
 	}
-	return body["input"]
+	items, ok := body["input"].([]any)
+	if !ok {
+		return body["input"]
+	}
+	out := make([]any, len(items))
+	for i, item := range items {
+		if m, ok := item.(map[string]any); ok {
+			item = withLoggedTools(m) // a tool search's output lists the tools it found
+		}
+		out[i] = item
+	}
+	return out
 }
 
 func intOf(v any) int {

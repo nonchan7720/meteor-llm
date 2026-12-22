@@ -77,8 +77,8 @@ func TestLogsMessagesParameters(t *testing.T) {
 		{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
 	})
 	for body, want := range map[string]string{
-		`{"model":"gpt","max_tokens":8,`:                   `{"include":["reasoning.encrypted_content"],"max_output_tokens":8}`,
-		`{"model":"gpt","max_tokens":8,"stream":true,`:     `{"include":["reasoning.encrypted_content"],"max_output_tokens":8,"stream":true}`,
+		`{"model":"gpt","max_tokens":8,`:                   `{"include":["reasoning.encrypted_content"],"max_output_tokens":16}`,
+		`{"model":"gpt","max_tokens":8,"stream":true,`:     `{"include":["reasoning.encrypted_content"],"max_output_tokens":16,"stream":true}`,
 		`{"model":"nova","max_tokens":8,"stream":false,`:   `{"max_tokens":8}`,
 		`{"model":"nova","max_tokens":8,"stream":true,`:    `{"max_tokens":8,"stream":true,"stream_options":{"include_usage":true}}`,
 		`{"model":"claude","max_tokens":8,"speed":"fast",`: `{"max_tokens":8,"stream":false}`,
