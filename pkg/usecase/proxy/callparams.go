@@ -2,12 +2,14 @@ package proxy
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/bodysafety"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
 // WithClientParams sets what clients may set for the deployment their call goes to (see CheckBody);
@@ -52,37 +54,35 @@ func (s *Proxy) allowsClientParam(groups []string, param string, value any, vert
 	return true
 }
 
-// withCallParams is d as the call uses it: with the parameters of the client's body, and those params,
-// what a fallback overrides, laid over it (see llm.CallParams).
-func (c *call) withCallParams(d llm.Deployment, params map[string]any) (llm.Deployment, error) {
+// withCallParams is d as the call uses it: with the parameters of the client's body, of the tier an auto
+// router chose, and of the fallbacks the attempt is made for (see llm.Deployment.ForCall).
+func (c *call) withCallParams(ctx context.Context, d llm.Deployment) (llm.Deployment, error) {
 	if c.internal || c.classifies != nil {
 		// made for another call, with the deployment's own parameters
+		if c.sys != nil {
+			c.sys.extraHeaders, c.sys.setsHeaders = c.req.Body["extra_headers"]
+		}
 		return d, nil
 	}
-	c.firstProvider = cmp.Or(c.firstProvider, d.Provider)
-	over := llm.CallParams(c.req.Body, params)
+	asked := c.s.deployments.Group(cmp.Or(c.routedGroup, c.req.Model))
+	own := c.req.Body
+	if c.tierParams != nil {
+		own = c.ownParams
+	}
+	sources := []llm.CallSource{{Params: own, Group: asked, Client: true}, {Params: c.tierParams, Group: asked}}
+	at, _ := router.AttemptingOf(ctx)
+	for _, o := range at.Overrides {
+		sources = append(sources, llm.CallSource{Params: o.Params, Group: c.s.deployments.Group(o.Group), Client: o.Request})
+	}
+	d, over, err := d.ForCall(c.in.CallType, sources...)
+	if err != nil {
+		return d, err
+	}
 	if c.sys != nil {
 		// a System One call has its own reading of extra_headers (systemOneExtraHeaders), and none of headers
+		c.sys.extraHeaders, c.sys.setsHeaders = over["extra_headers"]
 		delete(over, "extra_headers")
 		delete(over, "headers")
 	}
-	if _, ok := params["api_key"]; !ok && !d.KeepsCallerKey(c.callerKeyOwner(d), over) {
-		delete(over, "api_key")
-	}
 	return d.With(c.in.CallType, over)
-}
-
-// callerKeyOwner is the provider the client's own api_key is meant for (_caller_key_owner): that of
-// the model group it asked for; if that has several, the one the call was sent to first, but for its
-// own deployments, which all get the key.
-func (c *call) callerKeyOwner(d llm.Deployment) llm.Provider {
-	group := cmp.Or(c.routedGroup, c.req.Model)
-	deployments := c.s.deployments.Group(group)
-	if len(deployments) > 0 && !slices.ContainsFunc(deployments, func(o llm.Deployment) bool { return o.Provider != deployments[0].Provider }) {
-		return deployments[0].Provider
-	}
-	if d.ModelName == group {
-		return ""
-	}
-	return c.firstProvider
 }

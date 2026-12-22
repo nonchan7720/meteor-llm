@@ -30,10 +30,35 @@ type Gateway struct {
 
 var _ llm.Gateway = (*Gateway)(nil)
 
-// New returns a Gateway that uses client.
+// New returns a Gateway that uses client. A redirect to another host is followed without the headers that
+// may hold credentials (Go, as LiteLLM's httpx, drops the Authorization alone).
 func New(client *http.Client) *Gateway {
-	return &Gateway{client: client}
+	c := *client
+	next := client.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if first := via[0].URL; req.URL.Host != first.Host || req.URL.Scheme != first.Scheme {
+			for k := range req.Header {
+				if !redirectedHeaders[k] {
+					req.Header.Del(k)
+				}
+			}
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	return &Gateway{client: &c}
 }
+
+// maxRedirects is Go's default.
+const maxRedirects = 10
+
+// redirectedHeaders are the headers of a call another host gets.
+var redirectedHeaders = map[string]bool{"Accept": true, "Accept-Encoding": true, "Content-Type": true, "User-Agent": true, "Anthropic-Version": true}
 
 // Send sends req. A provider's error status is a response, not an error; an error is a failure to
 // reach the provider (a context.DeadlineExceeded one when the deployment's timeout passed). The

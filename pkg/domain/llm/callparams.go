@@ -106,6 +106,9 @@ func (d Deployment) With(ct hook.CallType, params map[string]any) (Deployment, e
 			text(k, dst)
 		}
 	}
+	if err == nil && d.Provider == ProviderBedrock {
+		err = invalidRegion(ct, params["aws_region_name"])
+	}
 	if err != nil {
 		return d, err
 	}
@@ -131,6 +134,22 @@ func (d Deployment) With(ct hook.CallType, params map[string]any) (Deployment, e
 		}
 	}
 	return d.withCredentials(ct)
+}
+
+// awsRegionName is LiteLLM's _VALID_AWS_REGION_PATTERN. The region is a part of the host the call goes to.
+var awsRegionName = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+func invalidRegion(ct hook.CallType, v any) error {
+	region, _ := v.(string)
+	if region = strings.TrimSpace(region); region == "" || awsRegionName.MatchString(region) {
+		return nil
+	}
+	if ct == hook.CallTypeAnthropicMessages {
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Refused: hook.RefusedBeforeParams,
+			Detail: fmt.Sprintf("aws_region_name must be lowercase letters, digits, and hyphens, got %q", region)}
+	}
+	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Refused: hook.RefusedBeforeParams,
+		Detail: fmt.Sprintf("Invalid AWS region format: '%s'. Region names must contain only lowercase letters, digits, and hyphens.", region)}
 }
 
 // callHeaders are the headers a call is sent with: extra_headers (the call's in place of the
@@ -271,11 +290,13 @@ func (d Deployment) withCredentials(ct hook.CallType) (Deployment, error) {
 	case d.Provider == ProviderAnthropic:
 		message := "Missing Anthropic API Key - A call is being made to anthropic but no key is set either in the environment " +
 			"variables or via params. Please set `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in your environment vars"
+		refused := hook.RefusedBeforeProvider
 		if ct == hook.CallTypeCompletion {
+			refused = hook.RefusedBeforeParams
 			message += ", or configure workload identity federation via `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, " +
 				"`ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_IDENTITY_TOKEN_FILE` (or `ANTHROPIC_IDENTITY_TOKEN`)"
 		}
-		return d, &hook.HTTPError{StatusCode: http.StatusUnauthorized, Class: "AuthenticationError", Refused: hook.RefusedBeforeParams, Detail: message}
+		return d, &hook.HTTPError{StatusCode: http.StatusUnauthorized, Class: "AuthenticationError", Refused: refused, Detail: message}
 	case d.Provider == ProviderAzure && api == ProviderAzureChat && d.Azure.ADToken == "" && !d.Azure.TokenRefresh &&
 		(d.Azure.TenantID == "" || d.Azure.ClientID == "" || d.Azure.ClientSecret == ""):
 		return d, missing(http.StatusInternalServerError, "APIError", "Missing credentials. Please pass one of `api_key`, "+
@@ -291,41 +312,6 @@ func (d Deployment) setsHeader(name string) bool {
 		}
 	}
 	return false
-}
-
-// anthropicKeyPrefix is how Anthropic's API keys start.
-const anthropicKeyPrefix = "sk-ant-"
-
-// KeepsCallerKey is whether the client's own api_key, meant for a deployment of owner, goes along to
-// d (LiteLLM's leaves_caller_key_behind): a key meant for Anthropic is not sent to Bedrock's own
-// endpoint in place of d's AWS credentials, nor one that is Anthropic's by its looks in place of the
-// API key d has, for Bedrock's or OpenAI's own endpoint. params are the call's (CallParams), d as the
-// config sets it up.
-func (d Deployment) KeepsCallerKey(owner Provider, params map[string]any) bool {
-	key, _ := params["api_key"].(string)
-	if key == "" || owner != ProviderAnthropic || d.setsHeader("authorization") {
-		return true
-	}
-	for _, name := range []string{"headers", "extra_headers"} {
-		if h, err := headerMap(name, params[name]); err != nil || (Deployment{ExtraHeaders: h}).setsHeader("authorization") {
-			return true
-		}
-	}
-	set := func(name string) bool { v, ok := params[name]; return ok && v != nil && v != "" }
-	if d.APIBase != "" || set("api_base") || set("base_url") {
-		return true
-	}
-	anthropic := strings.HasPrefix(key, anthropicKeyPrefix)
-	switch d.Provider {
-	case ProviderBedrock:
-		if d.AWS.RuntimeEndpoint != "" || set("aws_bedrock_runtime_endpoint") {
-			return true
-		}
-		return d.APIKey != "" && !anthropic
-	case ProviderOpenAI:
-		return !anthropic || d.APIKey == ""
-	}
-	return true
 }
 
 // ClientParam is a parameter clients may set for a deployment (an entry of

@@ -283,6 +283,7 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	c.routedGroup = d.Group
 	c.rawModelName = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
+	c.tierParams, c.ownParams = d.Params, llm.CallParams(c.req.Body)
 	pinTierParams(c.in.CallType, c.req.Body, d.Params)
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
 		c.deployment = dep

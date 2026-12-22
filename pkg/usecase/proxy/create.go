@@ -134,8 +134,9 @@ type call struct {
 	// answers with the routed model's own name, not the router's
 	routedGroup  string
 	rawModelName bool
-	// firstProvider is the provider the call was sent to first
-	firstProvider llm.Provider
+	// tierParams are the parameters of the tier it chose, laid over the body, and ownParams what the
+	// client's body set of the llm.CallParams before
+	tierParams, ownParams map[string]any
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -290,7 +291,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 // overrides. A provider's error response is returned as an error, for the router to retry.
 func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
 	// a deployment that cannot take the request was not called: its health is not at stake
-	d, err := c.withCallParams(d, params)
+	d, err := c.withCallParams(ctx, d)
 	if err != nil {
 		c.deployment, c.endpoint = d, ""
 		return nil, router.Unsent(err)

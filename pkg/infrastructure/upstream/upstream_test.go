@@ -279,3 +279,22 @@ func TestSendOrganization(t *testing.T) {
 		}
 	}
 }
+
+// A provider's redirect to another host takes none of the call's credentials there.
+func TestRedirectElsewhere(t *testing.T) {
+	t.Parallel()
+	other, s := server(t, 200, `{}`)
+	from := httptest.NewServer(http.RedirectHandler(other.URL+"/v1/messages", http.StatusTemporaryRedirect))
+	t.Cleanup(from.Close)
+	resp, err := upstream.New(from.Client()).Send(t.Context(), llm.UpstreamRequest{
+		Deployment: llm.Deployment{Provider: llm.ProviderAnthropic, APIBase: from.URL, APIKey: "sk-up", ExtraHeaders: map[string]string{"X-Team": "a"}},
+		Method:     http.MethodPost, Path: "/v1/messages", Body: []byte(`{"model":"m"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if s.body != `{"model":"m"}` || s.header.Get("X-Api-Key") != "" || s.header.Get("X-Team") != "" || s.header.Get("Content-Type") != "application/json" {
+		t.Errorf("redirected %s with %v", s.body, s.header)
+	}
+}

@@ -83,6 +83,16 @@ var known = []knownDiff{
 		tests: []string{"TestCallParams/secret/extra-body"},
 	},
 	{
+		reason: "an endpoint the client chose gets the client's own credentials and headers alone, none of the deployment's",
+		paths:  []string{"$.upstream[*].header.x-team"},
+		tests:  []string{"TestCallParams/open/api-base"},
+	},
+	{
+		reason: "the values of a tier's headers are masked in the log whatever their names; LiteLLM masks those named for a secret",
+		paths:  []string{"$.log[*].metadata.routing_decision.tier_litellm_params.extra_headers.x-team"},
+		tests:  []string{"TestComplexityRouter/responses/tier-credentials"},
+	},
+	{
 		reason: "the credentials of a call's MCP tools are masked in the log; LiteLLM logs them as they came",
 		paths:  []string{"$.log[*].model_parameters.tools[*].authorization", "$.log[*].model_parameters.tools[*].headers.*"},
 		tests:  []string{"TestCallParams/secret/tools"},

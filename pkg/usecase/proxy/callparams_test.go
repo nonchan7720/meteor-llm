@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -110,21 +111,36 @@ func TestAutoRouterTierCredentials(t *testing.T) {
 	}
 }
 
-// A client's key of Anthropic's goes along to a fallback, but not to OpenAI's own endpoint.
-func TestCallerKeyLeftBehind(t *testing.T) {
+// The credentials of a call stay with the endpoint they are meant for as it goes along its fallbacks.
+func TestCredentialsLeftBehind(t *testing.T) {
 	t.Parallel()
-	for key, want := range map[string]string{"sk-ant-1": "dep", "another": "another"} {
-		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{
-			{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIKey: "dep"},
-			{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "dep"},
-		}))
-		e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), reply(200, "application/json", `{"id":"r","output":[]}`))
-		if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}],`+
-			`"num_retries":0,"fallbacks":["gpt"],"api_key":"`+key+`"}`); err != nil {
-			t.Fatal(err)
+	ds := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIKey: "dep"},
+		{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "dep"},
+		{ModelName: "gpt-2", ID: "gpt-2-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "dep"},
+	})
+	const boom = `{"error":{"message":"boom"}}`
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"the client's", `"api_key":"own","extra_headers":{"x":"own"},"fallbacks":["gpt"]`, []string{"own map[x:own]", "dep map[]"}},
+		{"a fallback's", `"fallbacks":[{"model":"gpt","api_key":"hop","extra_headers":{"x":"hop"}},{"model":"gpt-2","temperature":0}]`,
+			[]string{"dep map[]", "hop map[x:hop]", "hop map[x:hop]"}},
+		{"a fallback's, to another provider", `"fallbacks":[{"model":"gpt","api_key":"hop","extra_headers":{"x":"hop"}},{"model":"claude","temperature":0}]`,
+			[]string{"dep map[]", "hop map[x:hop]", "dep map[]"}},
+	} {
+		e := newEnvOf(t, ds)
+		e.gw.reply = reply(500, "application/json", boom)
+		if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}],"num_retries":0,`+tc.body+`}`); err == nil {
+			t.Fatal("served")
 		}
-		if first, last := e.gw.reqs[0].Deployment.APIKey, e.gw.reqs[1].Deployment.APIKey; first != key || last != want {
-			t.Errorf("%s: called with %s then %s, want %s", key, first, last, want)
+		var got []string
+		for _, r := range e.gw.reqs {
+			got = append(got, fmt.Sprint(r.Deployment.APIKey, " ", r.Deployment.ExtraHeaders))
+		}
+		if len(got) < len(tc.want) || !slices.Equal(got[:len(tc.want)], tc.want) {
+			t.Errorf("%s: called with %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

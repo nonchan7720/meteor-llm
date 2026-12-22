@@ -49,7 +49,7 @@ func TestDeploymentWith(t *testing.T) {
 		{"timeout as a string", llm.ProviderOpenAI, chat, `{"timeout":"0.5"}`, func(d *llm.Deployment) { d.Timeout = time.Second / 2 }},
 		{"no timeout", llm.ProviderOpenAI, chat, `{"timeout":0,"request_timeout":2}`, func(d *llm.Deployment) { d.Timeout = 2 * time.Second }},
 		{"stream_timeout", llm.ProviderOpenAI, chat, `{"stream_timeout":2}`, func(d *llm.Deployment) { d.StreamTimeout = 2 * time.Second }},
-		{"AWS keys on Bedrock", llm.ProviderBedrock, messages, `{"aws_secret_access_key":"s","aws_region_name":"r"}`, func(d *llm.Deployment) { d.AWS.SecretAccessKey, d.AWS.Region = "s", "r" }},
+		{"AWS keys on Bedrock", llm.ProviderBedrock, messages, `{"aws_secret_access_key":"s","aws_region_name":"r-1"}`, func(d *llm.Deployment) { d.AWS.SecretAccessKey, d.AWS.Region = "s", "r-1" }},
 		{"AWS keys elsewhere", llm.ProviderOpenAI, chat, `{"aws_secret_access_key":"s"}`, func(*llm.Deployment) {}},
 		{"Azure's on Azure", llm.ProviderAzure, chat, `{"api_version":"v","client_secret":"s"}`, func(d *llm.Deployment) { d.Azure.APIVersion, d.Azure.ClientSecret = "v", "s" }},
 		{"Azure's elsewhere", llm.ProviderOpenAI, chat, `{"api_version":"v","client_secret":"s","azure_ad_token":"t"}`, func(*llm.Deployment) {}},
@@ -140,33 +140,6 @@ func TestWithoutCallParams(t *testing.T) {
 	}
 }
 
-// Anthropic's keys stay with Anthropic: see KeepsCallerKey.
-func TestKeepsCallerKey(t *testing.T) {
-	t.Parallel()
-	own := func(p llm.Provider) llm.Deployment { return llm.Deployment{Provider: p, APIKey: "dep-key"} }
-	custom, signed := own(llm.ProviderOpenAI), own(llm.ProviderBedrock)
-	custom.APIBase, signed.APIKey = "https://custom", ""
-	for _, tc := range []struct {
-		name  string
-		d     llm.Deployment
-		owner llm.Provider
-		key   string
-		want  bool
-	}{
-		{"Anthropic's key, OpenAI", own(llm.ProviderOpenAI), llm.ProviderAnthropic, "sk-ant-1", false},
-		{"Anthropic's key, Bedrock", own(llm.ProviderBedrock), llm.ProviderAnthropic, "sk-ant-1", false},
-		{"another key, OpenAI", own(llm.ProviderOpenAI), llm.ProviderAnthropic, "k", true},
-		{"another key, Bedrock's AWS credentials", signed, llm.ProviderAnthropic, "k", false},
-		{"an endpoint of its own", custom, llm.ProviderAnthropic, "sk-ant-1", true},
-		{"a key meant for OpenAI", own(llm.ProviderBedrock), llm.ProviderOpenAI, "sk-ant-1", true},
-		{"Anthropic", own(llm.ProviderAnthropic), llm.ProviderAnthropic, "sk-ant-1", true},
-	} {
-		if got := tc.d.KeepsCallerKey(tc.owner, map[string]any{"api_key": tc.key}); got != tc.want {
-			t.Errorf("%s: %t, want %t", tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestAllowsClientParam(t *testing.T) {
 	t.Parallel()
 	d := llm.Deployment{ClientParams: []llm.ClientParam{{Name: "base_url"}, {Name: "api_base", Pattern: regexp.MustCompile(`https://ok\.`)}}}
@@ -180,6 +153,17 @@ func TestAllowsClientParam(t *testing.T) {
 	} {
 		if got := d.AllowsClientParam(tc.param, tc.value); got != tc.want {
 			t.Errorf("%s %v: %t, want %t", tc.param, tc.value, got, tc.want)
+		}
+	}
+}
+
+// The region is a part of Bedrock's host: one that is none is refused, as LiteLLM's is.
+func TestDeploymentWithInvalidRegion(t *testing.T) {
+	t.Parallel()
+	for ct, status := range map[hook.CallType]int{messages: 400, chat: 500} {
+		_, err := deployment(llm.ProviderBedrock).With(ct, params(t, `{"aws_region_name":"x.evil.example/#"}`))
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != status {
+			t.Errorf("%s: %v, want a %d", ct, err, status)
 		}
 	}
 }
