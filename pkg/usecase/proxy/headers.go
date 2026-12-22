@@ -249,11 +249,12 @@ func providerHeaders(h, provider http.Header, pass passed) {
 		return
 	}
 	for k, vs := range provider {
-		if callback.IsCredentialResponseHeader(k) {
+		// httpx joins the values of a header sent more than once
+		v := strings.Join(vs, ", ")
+		if callback.IsCredentialResponseHeader(k, v) {
 			continue
 		}
-		// httpx joins the values of a header sent more than once
-		setHeader(h, "llm_provider-"+k, strings.Join(vs, ", "))
+		setHeader(h, "llm_provider-"+k, v)
 	}
 	names := limitHeaders
 	if pass != passLimits {

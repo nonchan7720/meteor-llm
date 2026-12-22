@@ -242,6 +242,8 @@ func TestProviderCredentialHeaders(t *testing.T) {
 	t.Parallel()
 	secrets := []string{"Set-Cookie", "Set-Cookie2", "Cookie", "Authorization", "Proxy-Authorization", "Www-Authenticate",
 		"Proxy-Authenticate", "X-Auth-Token", "X-Api-Key", "X-Amz-Security-Token", "X-Client-Secret"}
+	tallies := map[string]string{"X-Ratelimit-Remaining-Tokens": "9", "X-Amzn-Bedrock-Input-Token-Count": "12",
+		"X-Amzn-Bedrock-Output-Token-Count": "5", "X-Amzn-Bedrock-Cache-Read-Input-Token-Count": "0", "X-Token-Usage": "17.5"}
 	const input = `{"model":"gpt","input":"hi"`
 	for name, tt := range map[string]struct {
 		status            int
@@ -259,7 +261,12 @@ func TestProviderCredentialHeaders(t *testing.T) {
 			for _, k := range secrets {
 				resp.Header.Set(k, "sekret")
 			}
-			resp.Header.Set("X-Ratelimit-Remaining-Tokens", "9")
+			// a name that says a number, whose value is none
+			resp.Header.Set("X-Token-Limit", "sekret")
+			resp.Header.Set("X-Auth-Request-Id", "sekret")
+			for k, v := range tallies {
+				resp.Header.Set(k, v)
+			}
 			return resp, err
 		}
 		w, err := e.create(t, hook.CallTypeResponses, tt.request)
@@ -267,8 +274,13 @@ func TestProviderCredentialHeaders(t *testing.T) {
 		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
 			maps.Copy(h, svc.Header)
 		}
-		if h.Get("llm_provider-x-ratelimit-remaining-tokens") != "9" || h.Get("llm_provider-x-request-id") != "up-1" {
-			t.Errorf("%s: the provider's other headers are missing: %v", name, h)
+		if h.Get("llm_provider-x-request-id") != "up-1" {
+			t.Errorf("%s: the provider's request id is missing: %v", name, h)
+		}
+		for k, v := range tallies {
+			if got := h.Get("llm_provider-" + k); got != v {
+				t.Errorf("%s: %s is %q, want %q", name, k, got, v)
+			}
 		}
 		e.flush(t)
 		logs := e.rec.successes

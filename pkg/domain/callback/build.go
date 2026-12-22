@@ -603,7 +603,7 @@ func isCredentialHeader(name string) bool {
 	if slices.Contains(credentialHeaders, name) {
 		return true
 	}
-	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
+	words := headerWords(name)
 	for i, w := range words {
 		if slices.Contains(credentialWords, w) || w == "key" && i > 0 && words[i-1] == "api" {
 			return true
@@ -617,10 +617,28 @@ var credentialResponseHeaders = []string{"set-cookie", "set-cookie2", "www-authe
 
 // IsCredentialResponseHeader reports whether a provider's response header is about a credential: one
 // that sets or asks for one, or whose name says so by the rule of the logged request headers. Neither
-// the client nor the logs get it.
-func IsCredentialResponseHeader(name string) bool {
+// the client nor the logs get it. A number of tokens is none (Bedrock's
+// X-Amzn-Bedrock-Input-Token-Count).
+func IsCredentialResponseHeader(name, value string) bool {
 	name = strings.ToLower(name)
-	return slices.Contains(credentialResponseHeaders, name) || isCredentialHeader(name)
+	return slices.Contains(credentialResponseHeaders, name) || isCredentialHeader(name) && !isTally(name, value)
+}
+
+// tallyWords are the words of a header's name that say its value is a number of something.
+var tallyWords = []string{"count", "limit", "usage", "remaining"}
+
+var plainNumber = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+// isTally reports whether a header (lowercased name) says how many there are of what it names.
+func isTally(name, value string) bool {
+	return plainNumber.MatchString(value) && slices.ContainsFunc(headerWords(name), func(w string) bool {
+		return slices.Contains(tallyWords, w)
+	})
+}
+
+// headerWords are the words of a header's name.
+func headerWords(name string) []string {
+	return strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
 }
 
 // redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then

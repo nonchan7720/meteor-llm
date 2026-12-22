@@ -58,7 +58,7 @@ router_settings:
   - ルーター: `x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。失敗した呼び出しには `x-litellm-timeout`（秒）が付きます。
   - 時間: `x-litellm-response-duration-ms`、`x-litellm-overhead-duration-ms`（プロバイダを待った時間を除いたもの）。
   - プロバイダのヘッダは、認証情報のものを除いてすべて `llm_provider-<名前>` で返し、そのままの名前で返すのは `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` の一部と `request-id` だけです。`Retry-After` などはそのままの名前では返しません。
-  - プロバイダの Cookie と認証のヘッダは、成功でもエラーでも返しません。`Set-Cookie`、`Set-Cookie2`、`Cookie`、`Authorization`、`Proxy-Authorization`、`WWW-Authenticate`、`Proxy-Authenticate` と、ログのリクエストヘッダと同じ規則で名前から秘密とわかるもの（`X-Auth-Token` や `X-Api-Key` など）です。LiteLLM はこれらも `llm_provider-` を付けて返すので、`api_base` の認証情報と同じく、LiteLLM より厳しくした意図的な違いです。プロバイダの応答ヘッダはログにも残しません。
+  - プロバイダの Cookie と認証のヘッダは、成功でもエラーでも返しません。`Set-Cookie`、`Set-Cookie2`、`Cookie`、`Authorization`、`Proxy-Authorization`、`WWW-Authenticate`、`Proxy-Authenticate` と、ログのリクエストヘッダと同じ規則で名前から秘密とわかるもの（`X-Auth-Token` や `X-Api-Key` など）です。名前に `count`・`limit`・`usage`・`remaining` があり、値がただの数のもの（`X-Amzn-Bedrock-Input-Token-Count` など）は返します。LiteLLM はこれらも `llm_provider-` を付けて返すので、`api_base` の認証情報と同じく、LiteLLM より厳しくした意図的な違いです。プロバイダの応答ヘッダはログにも残しません。
   - Messages API の応答（ストリームでないもの）や、Responses API に変換したストリームなど、LiteLLM が `x-litellm-model-api-base` やプロバイダのヘッダを返さない経路では、meteor-llm も返しません。
   - ストリームには `Cache-Control: no-cache` と `X-Accel-Buffering: no` が付きます。
   - すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
