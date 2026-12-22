@@ -303,6 +303,11 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.ErrorInformation.ErrorClass = cmp.Or(pe.Class, "ProxyException")
 			p.ErrorInformation.LLMProvider = new("")
 		}
+		if se, ok := errors.AsType[*hook.ServiceError](in.Err); ok && se.Unreached {
+			// no status, nor an exception of its own
+			p.ErrorInformation.ErrorClass, p.ErrorInformation.ErrorCode = "Exception", ""
+			p.ErrorInformation.NormalizedError = OptionalString(NormalizedError(0, "", se.Message))
+		}
 	}
 	return p
 }
