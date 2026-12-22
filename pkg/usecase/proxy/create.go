@@ -1367,9 +1367,15 @@ func (c *call) snapshot() *hook.Request {
 
 func (c *call) payloadInput(err error) callback.PayloadInput {
 	if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
-		// no deployment was picked: the log names the group alone
+		// no deployment was picked: the log names the group alone, and LiteLLM adds the system prompt of a
+		// Messages call to the messages it logs for the deployment only
+		req := *c.req
+		if c.in.CallType == hook.CallTypeAnthropicMessages {
+			req.Body = maps.Clone(req.Body)
+			delete(req.Body, "system")
+		}
 		return callback.PayloadInput{
-			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
+			Request: &req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
 			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
 		}
 	}
