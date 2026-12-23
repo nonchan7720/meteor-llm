@@ -52,8 +52,8 @@ func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Req
 	return nil
 }
 
-func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, calls bool) error {
-	return guardAnswer(ctx, g, req, guardrail.PostCall, slots, calls)
+func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, resp map[string]any, calls bool) error {
+	return guardAnswer(ctx, g, req, guardrail.PostCall, slots, resp, calls)
 }
 
 func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
@@ -67,7 +67,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 			}
 		}
 	}
-	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
+	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), s.Response, false); err != nil {
 		return err
 	}
 	unreadOf(req).in(s.Response)
@@ -171,7 +171,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	if joined := strings.Join(texts, ""); joined != "" {
 		slots = append(slots, Slot{Text: joined, Set: func(v string) { changed, text = true, &v }})
 	}
-	err := guardAnswer(ctx, g, req, guardrail.PostCall, slots, !masks && len(asList(s.Response["content"])) > 0)
+	err := guardAnswer(ctx, g, req, guardrail.PostCall, slots, s.Response, !masks && len(asList(s.Response["content"])) > 0)
 	if block, ok := errors.AsType[*hook.HTTPError](err); ok && masks {
 		message, _ := block.MessageAndFields()
 		s.Events = []sse.Event{guardrailErrorEvent(message)}
@@ -369,8 +369,12 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		outside = append(outside, Slot{Text: slot.Text, Set: func(string) { rs.dropped = true }})
 	}
 
+	calls := []map[string]any{envelope, nil, nil}
+	if g.Base().Tools.Calls {
+		calls[2] = callsOutside(rs.streamed(0, len(rs.events)), envelope)
+	}
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
-		if err := guardStreamed(ctx, g, req, slots, i == 0 && callsTools(req.CallType, envelope)); err != nil {
+		if err := guardStreamed(ctx, g, req, slots, calls[i], i == 0 && callsTools(req.CallType, envelope)); err != nil {
 			return err
 		}
 	}

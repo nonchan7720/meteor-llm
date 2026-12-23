@@ -123,6 +123,33 @@ func (a answer) texts() []string {
 	return texts
 }
 
+// allTexts are the texts of the outputs, with the empty ones.
+func (a answer) allTexts() []string {
+	var texts []string
+	for o := range objects(a.outputs()) {
+		s, _ := o["text"].(string)
+		texts = append(texts, s)
+	}
+	return texts
+}
+
+// keeps is whether what Bedrock made of the texts of calls can be written back to them.
+func (a answer) keeps(calls []callText) bool {
+	if !a.intervened() {
+		return true
+	}
+	made := a.allTexts()
+	if len(made) != len(calls) {
+		return false
+	}
+	for i, t := range calls {
+		if !t.keeps(made[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // guardedImages is how many images Bedrock says it checked.
 func (a answer) guardedImages() int {
 	coverage, _ := a["guardrailCoverage"].(map[string]any)

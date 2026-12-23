@@ -237,6 +237,25 @@ guardrails:
 	}
 }
 
+// The descriptions of tools are checked where the request is.
+func TestGuardrailTools(t *testing.T) {
+	t.Parallel()
+	const scans = "scan_tool_calls_as_text: true, scan_tool_descriptions_as_text: true"
+	for params, want := range map[string]guardrail.ToolScans{
+		"mode: pre_call": {}, "mode: pre_call, " + scans: {Calls: true, Descriptions: true}, "mode: post_call, " + scans: {Calls: true},
+		"mode: logging_only, " + scans:                             {Calls: true, Descriptions: true},
+		"mode: logging_only, logging_only_scope: output, " + scans: {Calls: true},
+	} {
+		cfg, err := config.Parse([]byte("guardrails:\n  - {guardrail_name: g, litellm_params: {guardrail: bedrock, " + params + "}}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Guardrails[0].Base(cfg.LiteLLMSettings).Tools; got != want {
+			t.Errorf("%s: %+v", params, got)
+		}
+	}
+}
+
 func TestScannedTextsTTL(t *testing.T) {
 	t.Parallel()
 	for v, want := range map[string]time.Duration{"": guardrail.ScannedTTL, " ": guardrail.ScannedTTL, "x": guardrail.ScannedTTL, "1.5": guardrail.ScannedTTL, " 60 ": time.Minute, "0": 0} {

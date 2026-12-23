@@ -123,3 +123,21 @@ func TestAssembleAnthropicStreamWithoutMessageStart(t *testing.T) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
 }
+
+// The calls of tools are joined from their deltas, of each kind, and one without arguments has none of them.
+func TestAssembleChatStreamCalls(t *testing.T) {
+	t.Parallel()
+	chunk := func(delta, finish string) string {
+		return `{"id":"c","choices":[{"index":0,"delta":` + delta + `,"finish_reason":` + finish + `}]}`
+	}
+	got := assemble(t, hook.CallTypeCompletion,
+		chunk(`{"role":"assistant","function_call":{"name":"old","arguments":""}}`, `null`), chunk(`{"function_call":{"arguments":"{\"a\":"}}`, `null`), chunk(`{"function_call":{"arguments":"1}"}}`, `null`),
+		chunk(`{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"f","arguments":""}}]}`, `null`),
+		chunk(`{"tool_calls":[{"index":1,"id":"b","type":"custom","custom":{"name":"cu","input":"fr"}}]}`, `null`), chunk(`{"tool_calls":[{"index":1,"custom":{"input":"ee"}}]}`, `"stop"`))
+	want := jsonMap(t, `{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"function_call":{"name":"old","arguments":"{\"a\":1}"},
+		"tool_calls":[{"id":"a","type":"function","function":{"name":"f","arguments":"{}"}},{"id":"b","type":"custom","custom":{"name":"cu","input":"free"}}]}}`)
+	want["index"] = 0
+	if choices := got["choices"].([]any); !reflect.DeepEqual(choices[0], any(want)) {
+		t.Errorf("got %v", choices[0])
+	}
+}

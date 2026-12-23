@@ -135,13 +135,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 			index = int(f)
 		}
 		ch := a.chatChoice(index)
-		if f, ok := choice["finish_reason"]; ok && f != nil {
-			ch.finish = f
-		}
-		delta, ok := asMap(choice["delta"])
-		if !ok {
-			continue
-		}
+		delta, _ := asMap(choice["delta"])
 		for k, v := range delta {
 			switch k {
 			case "content", "reasoning_content", "refusal":
@@ -164,11 +158,27 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 				if s, ok := v.(string); ok && s != "" {
 					ch.message["role"] = s
 				}
+			case "function_call":
+				if f, ok := asMap(v); ok {
+					called, ok := asMap(ch.message[k])
+					if !ok {
+						called = map[string]any{"name": f["name"], "arguments": ""}
+						ch.message[k] = called
+					}
+					appendString(called, "arguments", f["arguments"])
+				}
 			default:
 				if v != nil {
 					ch.message[k] = v
 				}
 			}
+		}
+		a.called = a.called || len(ch.calls) > 0
+		if f := choice["finish_reason"]; f == "stop" && a.called {
+			// some providers do not tell that the model stopped to call a tool
+			ch.finish = "tool_calls"
+		} else if f != nil {
+			ch.finish = f
 		}
 	}
 	a.response["choices"] = a.chatChoices()
@@ -189,17 +199,24 @@ func (a *StreamAssembler) chatChoice(index int) *chatChoice {
 func (ch *chatChoice) addToolCall(i int, delta map[string]any) {
 	call, ok := ch.calls[i]
 	if !ok {
-		call = map[string]any{"type": "function", "function": map[string]any{}}
+		call = map[string]any{"type": "function"}
 		ch.calls[i] = call
 	}
 	for k, v := range delta {
 		switch k {
 		case "index":
-		case "function":
-			fn, _ := asMap(v)
-			dst, _ := asMap(call["function"])
+		case "function", "custom":
+			fn, ok := asMap(v)
+			if !ok {
+				continue
+			}
+			dst, ok := asMap(call[k])
+			if !ok {
+				dst = map[string]any{}
+				call[k] = dst
+			}
 			for fk, fv := range fn {
-				if fk == "arguments" || fk == "name" {
+				if fk == "arguments" || fk == "name" || fk == "input" {
 					appendString(dst, fk, fv)
 				} else if fv != nil {
 					dst[fk] = fv
@@ -237,7 +254,15 @@ func (a *StreamAssembler) chatChoices() []any {
 			sort.Ints(ci)
 			calls := make([]any, 0, len(ci))
 			for _, j := range ci {
-				calls = append(calls, ch.calls[j])
+				call := ch.calls[j]
+				if fn, _ := asMap(call["function"]); fn["name"] != nil && (fn["arguments"] == nil || fn["arguments"] == "") {
+					// LiteLLM joins no arguments to an empty object
+					fn = maps.Clone(fn)
+					fn["arguments"] = "{}"
+					call = maps.Clone(call)
+					call["function"] = fn
+				}
+				calls = append(calls, call)
 			}
 			msg["tool_calls"] = calls
 		}

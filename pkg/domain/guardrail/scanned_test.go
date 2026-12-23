@@ -59,6 +59,8 @@ func TestScannedTexts(t *testing.T) {
 		}
 	}
 
+	check("tool calls", scanned.OfToolCalls(), inSession("s"), "one", "two")
+
 	unknown := func(name string, s *guardrail.ScannedTexts, req *hook.Request) {
 		t.Helper()
 		if _, known := s.New(t.Context(), req, guardrail.PreCall, []string{"one"}); known {
@@ -67,6 +69,7 @@ func TestScannedTexts(t *testing.T) {
 	}
 	unknown("no session", scanned, &hook.Request{})
 	unknown("not set", nil, inSession("s"))
+	unknown("not set, for tool calls", (*guardrail.ScannedTexts)(nil).OfToolCalls(), inSession("s"))
 	store.err = errors.New("down")
 	unknown("the store is down", scanned, inSession("s"))
 	store.err = nil

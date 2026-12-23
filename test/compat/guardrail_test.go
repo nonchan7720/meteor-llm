@@ -190,7 +190,8 @@ func responsesEvents(output ...obj) reply {
 				add("response.reasoning_summary_part.done", with(at(), "part", p))
 			}
 		} else {
-			for ci, p := range item["content"].([]any) {
+			content, _ := item["content"].([]any)
+			for ci, p := range content {
 				text := p.(obj)["text"].(string)
 				at := func() obj { return obj{"output_index": i, "content_index": ci, "item_id": item["id"]} }
 				add("response.content_part.added", with(at(), "part", obj{"type": "output_text", "text": "", "annotations": []any{}}))
@@ -270,6 +271,9 @@ func messagesEvents(blocks ...obj) reply {
 			for _, d := range halves(text) {
 				deltas = append(deltas, obj{"type": "text_delta", "text": d})
 			}
+		} else if input := block["input"]; input != nil {
+			opened = with(maps.Clone(block), "input", obj{})
+			deltas = append(deltas, obj{"type": "input_json_delta", "partial_json": js(input)})
 		} else {
 			opened = obj{"type": "thinking", "thinking": "", "signature": ""}
 			deltas = append(deltas, obj{"type": "thinking_delta", "thinking": block["thinking"]},
