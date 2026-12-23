@@ -37,6 +37,8 @@
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
 
+Responses API で Claude の思考（`encrypted_content` の thinking ブロック）を伏せ字にしたときは、そのブロックの署名を空にします。署名は元の文章のものなので、伏せ字のブロックを次のリクエストで送り返すと Anthropic が断るためです。meteor-llm は署名のないブロックを Anthropic に送りません。ツールの結果を返して同じターンを続けるときは、思考トークンの予算を指定するモデルに限り、そのリクエストの思考を切って送ります（ブロックなしでは断られるため）。
+
 ### 応答キャッシュのヒット
 
 ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。
