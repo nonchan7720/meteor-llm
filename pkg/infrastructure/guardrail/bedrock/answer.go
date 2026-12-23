@@ -88,11 +88,19 @@ func (a answer) intervened() bool { return a["action"] == "GUARDRAIL_INTERVENED"
 // (BedrockGuardrail._should_raise_guardrail_blocked_exception).
 func (a answer) blocks() bool { return a.intervened() && len(a.blockedAssessments()) > 0 }
 
-// failed reports whether a 200 answer carries an AWS exception.
-func (a answer) failed() bool {
+// failure is why a 200 answer is no verdict: the AWS exception it carries, or that it names no action; "" when
+// it is one.
+func (a answer) failure() string {
 	output, _ := a["Output"].(map[string]any)
-	kind, _ := output["__type"].(string)
-	return strings.Contains(kind, "Exception")
+	for _, m := range []map[string]any{output, a} {
+		if kind, _ := m["__type"].(string); strings.Contains(kind, "Exception") {
+			return kind
+		}
+	}
+	if action, _ := a["action"].(string); action == "" {
+		return "the answer has no verdict"
+	}
+	return ""
 }
 
 // outputs are the outputs under either of their names.

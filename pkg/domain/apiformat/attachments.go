@@ -38,29 +38,16 @@ func RequestAttachments(callType hook.CallType, body map[string]any) []guardrail
 	switch callType {
 	case hook.CallTypeAnthropicMessages:
 		classify = classifyAnthropicBlock
-		for block := range contentBlocks(body["messages"]) {
-			blocks = appendDocument(blocks, attachmentBlock{block: block})
-			switch block["type"] {
-			case "tool_result", "mcp_tool_result":
-				for inner := range objects(block["content"]) {
-					blocks = appendDocument(blocks, attachmentBlock{block: inner})
-				}
-			}
-		}
+		blocks = messageBlocks(body["messages"])
 	case hook.CallTypeCompletion:
-		for block := range contentBlocks(body["messages"]) {
-			blocks = appendDocument(blocks, attachmentBlock{block: block})
-		}
+		blocks = messageBlocks(body["messages"])
 	case hook.CallTypeResponses:
 		for item := range objects(body["input"]) {
 			content := item["content"]
 			if t, _ := item["type"].(string); toolOutputAttachmentTypes[t] {
 				content = item["output"]
-				if one, ok := asMap(content); ok {
-					content = []any{one}
-				}
 			}
-			for block := range objects(content) {
+			for block := range objects(blocksOf(content)) {
 				blocks = appendDocument(blocks, attachmentBlock{block: block})
 			}
 		}
@@ -94,17 +81,24 @@ func classified(blocks []attachmentBlock, classify func(map[string]any) (guardra
 	return out
 }
 
-// contentBlocks are the blocks of the content of each of messages.
-func contentBlocks(messages any) func(func(map[string]any) bool) {
-	return func(yield func(map[string]any) bool) {
-		for msg := range objects(messages) {
-			for block := range objects(msg["content"]) {
-				if !yield(block) {
-					return
-				}
-			}
+// messageBlocks are the blocks of the content of each of messages, and those in the results of tools.
+func messageBlocks(messages any) []attachmentBlock {
+	var blocks []attachmentBlock
+	for msg := range objects(messages) {
+		blocks = appendContent(blocks, msg["content"])
+	}
+	return blocks
+}
+
+// appendContent appends the blocks of content, and for the result of a tool those in it, at any depth.
+func appendContent(blocks []attachmentBlock, content any) []attachmentBlock {
+	for block := range objects(blocksOf(content)) {
+		blocks = appendDocument(blocks, attachmentBlock{block: block})
+		if !unread(block) {
+			blocks = appendContent(blocks, block["content"])
 		}
 	}
+	return blocks
 }
 
 // objects are the objects of the list v.
