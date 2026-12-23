@@ -49,12 +49,15 @@ func (s *Store) AddItems(ctx context.Context, items []responseid.Item) error {
 	return nil
 }
 
-// Items are the stored items with the hashes, but those from before since.
+// aFile is a record that is kept for good.
+var aFile = entresponseitem.ItemHashHasPrefix(responseid.FilePrefix)
+
+// Items are the stored items with the hashes, but those from before since that are no files.
 func (s *Store) Items(ctx context.Context, hashes []string, since time.Time) ([]responseid.Item, error) {
 	var out []responseid.Item
 	for chunk := range slices.Chunk(hashes, itemsAtOnce) {
 		rows, err := s.client.ResponseItem.Query().
-			Where(entresponseitem.ItemHashIn(chunk...), entresponseitem.CreatedAtGTE(since.UTC())).All(ctx)
+			Where(entresponseitem.ItemHashIn(chunk...), entresponseitem.Or(entresponseitem.CreatedAtGTE(since.UTC()), aFile)).All(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +68,7 @@ func (s *Store) Items(ctx context.Context, hashes []string, since time.Time) ([]
 	return out, nil
 }
 
-// DeleteItems deletes the items from before the time. Several processes may do so at once.
+// DeleteItems deletes the items from before the time that are no files. Several processes may do so at once.
 func (s *Store) DeleteItems(ctx context.Context, before time.Time) (int, error) {
-	return s.client.ResponseItem.Delete().Where(entresponseitem.CreatedAtLT(before.UTC())).Exec(ctx)
+	return s.client.ResponseItem.Delete().Where(entresponseitem.CreatedAtLT(before.UTC()), entresponseitem.Not(aFile)).Exec(ctx)
 }

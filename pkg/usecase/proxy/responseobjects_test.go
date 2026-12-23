@@ -1,0 +1,253 @@
+package proxy_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+const (
+	interpreted = `{"id":"resp_up","object":"response","model":"gpt-4o","status":"completed","output":[{"type":"code_interpreter_call","id":"ci_1","status":"completed","code":"1","container_id":"cntr_1","outputs":null},` +
+		`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"a","annotations":[{"type":"container_file_citation","container_id":"cntr_1","file_id":"cfile_1"}]}]}],` +
+		`"tools":[{"type":"code_interpreter","container":"cntr_echoed"}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	executed = `{"id":"msg_up","type":"message","role":"assistant","model":"claude","container":{"id":"container_1","expires_at":"2027-01-01T00:00:00Z"},"stop_reason":"end_turn","content":[{"type":"text","text":"a"},` +
+		`{"type":"bash_code_execution_tool_result","tool_use_id":"t","content":{"type":"bash_code_execution_result","stdout":"","stderr":"","return_code":0,"content":[{"type":"bash_code_execution_output","file_id":"file_made"}]}}],` +
+		`"usage":{"input_tokens":1,"output_tokens":1}}`
+)
+
+// asks sends the body as a call of the type.
+func (e *ownedEnv) asks(t *testing.T, ct hook.CallType, who hook.UserAPIKeyAuth, body string) (*httptest.ResponseRecorder, error) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	return w, e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Header: http.Header{}, Auth: who}, w)
+}
+
+func TestContainersOfResponses(t *testing.T) {
+	t.Parallel()
+	inTool := func(id string) string {
+		return `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"` + id + `"}]}`
+	}
+	history := `[{"type":"code_interpreter_call","id":"ci_1","code":"1","container_id":"cntr_1","outputs":null},{"role":"user","content":"more"}]`
+	for _, streamed := range []bool{false, true} {
+		e, store := newItemsEnv(t)
+		ask := `{"model":"gpt","input":"x","store":false}`
+		e.gw.reply = reply(200, "application/json", interpreted)
+		if streamed {
+			ask = strings.Replace(ask, "{", `{"stream":true,`, 1)
+			e.gw.reply = reply(200, "text/event-stream", sseBody(`{"type":"response.created","response":{"id":"resp_up","status":"in_progress","output":[]}}`,
+				`{"type":"response.output_item.added","item":{"type":"code_interpreter_call","id":"ci_1","container_id":"cntr_1"}}`,
+				`{"type":"response.completed","response":`+interpreted+`}`))
+		}
+		if _, err := e.asks(t, hook.CallTypeResponses, aliceKey, ask); err != nil {
+			t.Fatal(err)
+		}
+		if w, r := store.counts(); w != 1 || r != 0 {
+			t.Errorf("%d writes, %d reads", w, r)
+		}
+		e.gw.reply = reply(200, "application/json", storedReply)
+		before := e.sent()
+		for _, body := range []string{
+			inTool("cntr_1"), inTool("cntr_unknown"), inTool("cntr_echoed"),
+			`{"model":"gpt","input":"x","tools":[{"type":"shell","environment":{"type":"container_reference","container_id":"cntr_1"}}]}`,
+			`{"model":"gpt","input":"x","extra_body":{"tools":[{"type":"code_interpreter","container":"cntr_1"}]}}`,
+			`{"model":"gpt","input":"x","fallbacks":[{"model":"gpt","tools":[{"type":"code_interpreter","container":"cntr_1"}]}]}`,
+			`{"model":"claude","input":"x","extra_body":{"container":"cntr_1"}}`,
+			`{"model":"none","input":"x","container":"cntr_1"}`,
+		} {
+			if w, err := e.asks(t, hook.CallTypeResponses, bobKey, body); !isForbidden(err) {
+				t.Errorf("%s: %v, %s", body, err, w.Body)
+			}
+		}
+		if e.sent() != before {
+			t.Errorf("%d refused calls were sent", e.sent()-before)
+		}
+		if _, err := e.asks(t, hook.CallTypeResponses, aliceKey, inTool("cntr_1")); err != nil {
+			t.Error(err)
+		}
+		// the next call would run in the container of an earlier one: another's is not named
+		for who, kept := range map[*hook.UserAPIKeyAuth]bool{&aliceKey: true, &bobKey: false, &adminKey: true} {
+			for _, body := range []string{`{"model":"gpt","input":` + history + `}`, `{"model":"gpt","input":"x","extra_body":{"input":` + history + `}}`} {
+				if _, err := e.asks(t, hook.CallTypeResponses, *who, body); err != nil {
+					t.Fatal(err)
+				}
+				_, sent := e.gw.last(t)
+				if b, _ := json.Marshal(sent); strings.Contains(string(b), "cntr_1") != kept || strings.Count(string(b), `"container_id":"cntr_`) != 1 {
+					t.Errorf("%s: sent %s", who.APIKeyHash, b)
+				}
+			}
+		}
+	}
+}
+
+func TestContainersOfMessages(t *testing.T) {
+	t.Parallel()
+	const start = `{"type":"message_start","message":{"id":"msg_up","type":"message","role":"assistant","model":"claude","content":[],"container":null,"usage":{"input_tokens":1,"output_tokens":1}}}`
+	streams := map[string]string{
+		"": "",
+		"whole": sseBody(start,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"bash_code_execution_tool_result","tool_use_id":"t","content":{"type":"bash_code_execution_result","content":[{"type":"bash_code_execution_output","file_id":"file_made"}]}}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn","container":{"id":"container_1","expires_at":"x"}},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`),
+		"cut": sseBody(strings.Replace(start, `"container":null`, `"container":{"id":"container_1"}`, 1),
+			`{"type":"content_block_start","index":0,"content_block":{"type":"bash_code_execution_tool_result","tool_use_id":"t","content":{"type":"bash_code_execution_result","content":[{"type":"bash_code_execution_output","file_id":"file_made"}]}}}`),
+	}
+	const ask = `{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":"x"}]`
+	for name, stream := range streams {
+		e, store := newItemsEnv(t)
+		e.gw.reply = reply(200, "application/json", executed)
+		first := ask + `}`
+		if stream != "" {
+			e.gw.reply, first = reply(200, "text/event-stream", stream), ask+`,"stream":true}`
+		}
+		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, aliceKey, first); err != nil {
+			t.Fatal(name, err)
+		}
+		if w, _ := store.counts(); w != 1 || len(store.items) != 2 {
+			t.Errorf("%s: %d writes of %+v", name, w, store.items)
+		}
+		e.gw.reply = reply(200, "application/json", strings.NewReplacer("container_1", "container_new", "file_made", "file_new").Replace(executed))
+		for body, want := range map[string]bool{
+			ask + `,"container":"container_1"}`:                                                                                                                 false,
+			ask + `,"container":{"id":"container_1","skills":[]}}`:                                                                                              false,
+			ask + `,"container":"container_unknown"}`:                                                                                                           false,
+			ask + `,"extra_body":{"container":"container_1"}}`:                                                                                                  false,
+			ask + `,"fallbacks":[{"model":"claude","container":"container_1"}]}`:                                                                                false,
+			ask + `,"container":{"skills":[{"type":"anthropic","skill_id":"pptx"}]}}`:                                                                           true,
+			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"container_upload","file_id":"file_made"}]}]}`:                      false,
+			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_made"}}]}]}`:     false,
+			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_uploaded"}}]}]}`: true,
+		} {
+			for _, ct := range []hook.CallType{hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens} {
+				before := e.sent()
+				if _, err := e.asks(t, ct, bobKey, body); (err == nil) != want || !want && (!isForbidden(err) || e.sent() != before) {
+					t.Errorf("%s: %s: %v", name, body, err)
+				}
+				if _, err := e.asks(t, ct, aliceKey, strings.ReplaceAll(body, "container_unknown", "container_1")); err != nil {
+					t.Errorf("%s: %s of its owner: %v", name, body, err)
+				}
+			}
+		}
+		// what another API is asked for
+		for _, field := range []string{"file_id", "file_url"} {
+			before := e.sent()
+			body := `{"model":"claude","input":[{"role":"user","content":[{"type":"input_file","` + field + `":"file_made"}]}]}`
+			if _, err := e.asks(t, hook.CallTypeResponses, bobKey, body); !isForbidden(err) || e.sent() != before {
+				t.Errorf("%s: %s: err = %v", name, field, err)
+			}
+		}
+		if _, err := e.asks(t, hook.CallTypeCompletion, bobKey, `{"model":"gpt","messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"file_made"}}]}]}`); !isForbidden(err) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// What a call only named is not its own: with allow_unmanaged_response_ids, or as the admin, a caller names a container
+// or a file of nobody known, which stays that.
+func TestNamedObjectsAreNotRecorded(t *testing.T) {
+	t.Parallel()
+	for _, who := range []hook.UserAPIKeyAuth{aliceKey, adminKey} {
+		store := &itemStore{}
+		security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})
+		e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+		e.gw.reply = reply(200, "application/json", executed)
+		body := `{"model":"claude","max_tokens":9,"container":"container_1","messages":[{"role":"user","content":[{"type":"container_upload","file_id":"file_made"}]}]}`
+		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, who, body); err != nil {
+			t.Fatal(err)
+		}
+		if len(store.items) != 0 {
+			t.Errorf("%s: recorded %+v", who.APIKeyHash, store.items)
+		}
+		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bobKey, body); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// A cached answer with a container is its owner's alone: another gets one of its own.
+func TestCachedContainers(t *testing.T) {
+	t.Parallel()
+	const claude, gpt = `{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":"x"}]}`, `{"model":"gpt","input":"x"}`
+	streamed := func(body string) string { return strings.Replace(body, "{", `{"stream":true,`, 1) }
+	for name, tt := range map[string]struct {
+		ct          hook.CallType
+		body, reply string
+	}{
+		"messages":           {hook.CallTypeAnthropicMessages, claude, executed},
+		"responses":          {hook.CallTypeResponses, gpt, interpreted},
+		"streamed responses": {hook.CallTypeResponses, streamed(gpt), sseBody(`{"type":"response.created","response":{"id":"resp_up","output":[]}}`, `{"type":"response.completed","response":`+interpreted+`}`)},
+		"streamed messages": {hook.CallTypeAnthropicMessages, streamed(claude), sseBody(`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"claude","content":[],"container":{"id":"container_1"},"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a"}}`, `{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn","container":{"id":"container_1"}},"usage":{"output_tokens":1}}`, `{"type":"message_stop"}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cache := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+			settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes, MaxMessages: responsecache.DefaultMaxMessages, TTL: time.Minute}
+			e, store := newItemsEnv(t, proxy.WithResponseCache(settings, cache, 0))
+			one, two := hook.UserAPIKeyAuth{APIKeyHash: "k", UserID: "u1"}, hook.UserAPIKeyAuth{APIKeyHash: "k", UserID: "u2"}
+			answer := func(who hook.UserAPIKeyAuth, id string, calls int) {
+				t.Helper()
+				kind := "application/json"
+				if strings.HasPrefix(name, "streamed") {
+					kind = "text/event-stream"
+				}
+				mine := strings.NewReplacer("container_1", "container_"+id, "cntr_1", "cntr_"+id, "file_made", "file_"+id).Replace(tt.reply)
+				e.gw.reply = reply(200, kind, mine)
+				w, err := e.asks(t, tt.ct, who, tt.body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if e.sent() != calls || !strings.Contains(w.Body.String(), "_"+id+`"`) {
+					t.Errorf("%s: %d calls: %s", who.UserID, e.sent(), w.Body)
+				}
+			}
+			stored := func(id string) {
+				t.Helper()
+				for range 100 {
+					cache.mu.Lock()
+					for _, v := range cache.m {
+						if text := strings.ReplaceAll(string(v), `\`, ""); strings.Contains(text, "_"+id+`"`) {
+							cache.mu.Unlock()
+							return
+						}
+					}
+					cache.mu.Unlock()
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Fatalf("the answer of %s is not stored", id)
+			}
+			answer(one, "a", 1)
+			stored("a")
+			writes, _ := store.counts()
+			answer(one, "a", 1) // a hit
+			if w, _ := store.counts(); name[len(name)-8:] == "messages" && w != writes {
+				t.Errorf("a hit wrote %d records", w-writes)
+			}
+			answer(two, "b", 2)
+			stored("b")
+			answer(two, "b", 2)
+			// the store is down: no one is given what may be another's
+			store.err = errors.New("down")
+			answer(two, "c", 3)
+		})
+	}
+}
+
+func TestObjectStoreDown(t *testing.T) {
+	t.Parallel()
+	e, store := newItemsEnv(t)
+	store.err = errors.New("down")
+	_, err := e.asks(t, hook.CallTypeAnthropicMessages, aliceKey, `{"model":"claude","max_tokens":9,"container":"container_1","messages":[]}`)
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusServiceUnavailable || e.sent() != 0 {
+		t.Errorf("err = %v after %d calls", err, e.sent())
+	}
+}

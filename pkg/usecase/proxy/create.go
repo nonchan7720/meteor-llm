@@ -135,9 +135,11 @@ type call struct {
 	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
 	// answers with the routed model's own name, not the router's
 	routedGroup string
-	// items are the items the client gets, until they are recorded; itemsRefusal is why the call may not
-	// send the items of its input, to a deployment that stores any
-	items        responseid.OutputItems
+	// items is what the client gets of the provider's objects, until it is recorded, unproven the objects the
+	// request names that may be others'; itemsRefusal is why the call may not send the items of its input, to a
+	// deployment that stores any
+	items        responseid.Output
+	unproven     map[string]bool
 	itemsRefusal error
 	rawModelName bool
 }
@@ -187,7 +189,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		// LiteLLM's hooks run before it looks the model up and what the call misses
-		return cmp.Or(c.authorizeResponses(ctx), err)
+		return cmp.Or(c.authorize(ctx), err)
 	}
 	if c.sys == nil {
 		// a System One call names its deployment once it is prepared for it
@@ -634,7 +636,7 @@ func (c *call) runPreCall(ctx context.Context) error {
 		}
 	}
 	// LiteLLM's own hooks run after those of the config
-	return c.authorizeResponses(ctx)
+	return c.authorize(ctx)
 }
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
@@ -689,11 +691,10 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		if err != nil {
 			return nil, err
 		}
-		if c.bridge.path == upstreamPath(hook.CallTypeResponses) {
-			// what the client's body names its items by is only known now
-			if err := c.authorizeItems(ctx, translated); err != nil {
-				return nil, router.Final(err)
-			}
+		// what the client's body names its items by is only known now, and a file it named as a URL
+		responses := c.bridge.path == upstreamPath(hook.CallTypeResponses)
+		if items, err := c.authorizeNamed(ctx, translated, responses); cmp.Or(err, items) != nil {
+			return nil, router.Final(cmp.Or(err, items))
 		}
 		body = translated
 		c.translated = translated

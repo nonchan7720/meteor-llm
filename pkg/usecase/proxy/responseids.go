@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"maps"
 
@@ -16,29 +17,28 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 	return func(p *Proxy) { p.responseIDs = s }
 }
 
-// authorizeResponses refuses a Responses call that continues, or compares with, a response its caller may
-// not address (see responseid.Security), and keeps one that continues a response on its deployment. What
-// extra_body names is checked as well: a provider, or the gateway it is, lays it over the request.
-func (c *call) authorizeResponses(ctx context.Context) (err error) {
-	if c.in.CallType != hook.CallTypeResponses {
-		return nil
-	}
-	body := c.req.Body
-	if err := c.s.responseIDs.AuthorizeComparison(body, c.req.Auth); err != nil {
-		return err
-	}
-	c.addressed, err = c.authorizeFields(body)
-	if err != nil {
-		return err
-	}
-	if c.addressed.ID != "" {
-		c.continues(c.addressed.ID)
+// authorize refuses a call that names what its caller may not have (see responseid.Security): a response a Responses
+// call continues, or compares with, an item, a container, or a file that was made for others. It keeps a call that
+// continues a response on its deployment. What extra_body names is checked as well: a provider, or the gateway it
+// is, lays it over the request.
+func (c *call) authorize(ctx context.Context) (err error) {
+	body, responses := c.req.Body, c.in.CallType == hook.CallTypeResponses
+	if responses {
+		if err := c.s.responseIDs.AuthorizeComparison(body, c.req.Auth); err != nil {
+			return err
+		}
+		if c.addressed, err = c.authorizeFields(body); err != nil {
+			return err
+		}
+		if c.addressed.ID != "" {
+			c.continues(c.addressed.ID)
+		}
 	}
 	// a deployment of another API stores no items: its translation leaves the references out
-	if c.itemsRefusal = c.authorizeItems(ctx, body); c.deployment.StoresResponses() {
+	if c.itemsRefusal, err = c.authorizeNamed(ctx, body, responses); err == nil && c.deployment.StoresResponses() {
 		return c.itemsRefusal
 	}
-	return nil
+	return err
 }
 
 // authorizeFields authorizes the response the fields of a Responses request continue, names it in them as
@@ -87,18 +87,19 @@ func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, e
 	return addressed, err
 }
 
-// authorizeHop is authorizeResponses for the parameters a fallback of the client's overrides.
+// authorizeHop is authorize for the parameters a fallback of the client's overrides.
 func (c *call) authorizeHop(ctx context.Context, params map[string]any) error {
-	if c.in.CallType != hook.CallTypeResponses {
-		return nil
+	responses := c.in.CallType == hook.CallTypeResponses
+	if responses {
+		if err := c.s.responseIDs.AuthorizeComparison(params, c.req.Auth); err != nil {
+			return err
+		}
+		if _, err := c.authorizeFields(params); err != nil {
+			return err
+		}
 	}
-	if err := c.s.responseIDs.AuthorizeComparison(params, c.req.Auth); err != nil {
-		return err
-	}
-	if _, err := c.authorizeFields(params); err != nil {
-		return err
-	}
-	return c.authorizeItems(ctx, params)
+	items, err := c.authorizeNamed(ctx, params, responses)
+	return cmp.Or(err, items)
 }
 
 // continues keeps the call that continues the response prev on the deployment that holds the

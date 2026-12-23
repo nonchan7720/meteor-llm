@@ -91,6 +91,10 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		if !ok {
 			return false, nil
 		}
+		if !c.mayGet(ctx, body) {
+			c.response, c.encodedID, c.cache.bridged = nil, "", false
+			return false, nil
+		}
 		c.cache.hit, c.cache.store = true, false
 		c.giveItems(ctx, body)
 		return true, c.serveCachedStream(ctx, w, body, events)
@@ -100,7 +104,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		return false, nil
 	}
 	body, ok := decodeBody(e.Response)
-	if !ok || !hasOutput(c.in.CallType, body) {
+	if !ok || !hasOutput(c.in.CallType, body) || !c.mayGet(ctx, body) {
 		return false, nil
 	}
 	raw = e.Response
