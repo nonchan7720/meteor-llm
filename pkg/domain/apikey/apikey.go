@@ -24,6 +24,8 @@ type Key struct {
 	UserID   string
 	TeamID   string
 	Metadata map[string]any
+	// ObjectPermission is what the key may name of the providers' objects.
+	ObjectPermission ObjectPermission
 	// ExpiresAt is when the key stops working; nil for never.
 	ExpiresAt *time.Time
 	// Blocked keys do not authenticate; nil for a key never blocked or unblocked (LiteLLM's null).
@@ -33,6 +35,16 @@ type Key struct {
 	CreatedBy string
 	UpdatedBy string
 }
+
+// ObjectPermission is the objects of the providers a key may name by their ids (LiteLLM's object_permission); a nil
+// list was never set.
+type ObjectPermission struct {
+	VectorStores []string
+	Files        []string
+}
+
+// Set reports whether any of the lists was.
+func (p ObjectPermission) Set() bool { return p.VectorStores != nil || p.Files != nil }
 
 // Expired reports whether the key has expired at now.
 func (k Key) Expired(now time.Time) bool {
@@ -200,6 +212,8 @@ type Change struct {
 	TeamID   *string
 	// Metadata replaces the metadata when not nil.
 	Metadata map[string]any
+	// ObjectPermission replaces those of its lists that are not nil.
+	ObjectPermission ObjectPermission
 	// ExpiresAt sets when the key expires; ClearExpiresAt makes it never expire.
 	ExpiresAt      *time.Time
 	ClearExpiresAt bool
@@ -221,6 +235,12 @@ func (c Change) Apply(k Key) Key {
 	}
 	if c.Metadata != nil {
 		k.Metadata = maps.Clone(c.Metadata)
+	}
+	if c.ObjectPermission.VectorStores != nil {
+		k.ObjectPermission.VectorStores = slices.Clone(c.ObjectPermission.VectorStores)
+	}
+	if c.ObjectPermission.Files != nil {
+		k.ObjectPermission.Files = slices.Clone(c.ObjectPermission.Files)
 	}
 	switch {
 	case c.ClearExpiresAt:
