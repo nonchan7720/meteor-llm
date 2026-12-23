@@ -18,13 +18,16 @@ import (
 // GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS says.
 const ScannedTTL = 24 * time.Hour
 
+// maxScanned is how many texts of a session are remembered. Those past it are checked each time.
+const maxScanned = 5000
+
 // TextStore keeps values under keys for a while: in the process, or in a Redis the proxies share.
 type TextStore interface {
 	Get(ctx context.Context, key string) ([]byte, bool, error)
 	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
 }
 
-// ScannedTexts remembers the texts of each session that a guardrail let through, by their hashes, so that it
+// ScannedTexts remembers the texts of each session of a key that a guardrail let through, by their hashes, so that it
 // checks only the new ones of the session's next request (only_scan_new_messages). A nil one remembers none.
 type ScannedTexts struct {
 	store     TextStore
@@ -48,7 +51,8 @@ func (s *ScannedTexts) New(ctx context.Context, req *hook.Request, event EventHo
 	if err != nil {
 		return nil, false
 	}
-	return slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return slices.Contains(scanned, hash(text)) }), true
+	known := setOf(scanned)
+	return slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return known[hash(text)] }), true
 }
 
 // Passed remembers that the guardrail let texts through. A store that does not keep them has them checked
@@ -62,9 +66,10 @@ func (s *ScannedTexts) Passed(ctx context.Context, req *hook.Request, event Even
 	if err != nil {
 		return
 	}
+	known := setOf(scanned)
 	for _, text := range texts {
-		if h := hash(text); !slices.Contains(scanned, h) {
-			scanned = append(scanned, h)
+		if h := hash(text); !known[h] && len(scanned) < maxScanned {
+			known[h], scanned = true, append(scanned, h)
 		}
 	}
 	if value, err := json.Marshal(scanned); err == nil {
@@ -76,7 +81,12 @@ func (s *ScannedTexts) session(req *hook.Request, event EventHook) string {
 	if s == nil || req == nil {
 		return ""
 	}
-	return SessionOf(req, event)
+	session := SessionOf(req, event)
+	if session == "" {
+		return ""
+	}
+	// the client chooses the id: with that of another key's it must not learn what was sent there
+	return req.Auth.APIKeyHash + ":" + session
 }
 
 func (s *ScannedTexts) key(session string) string {
@@ -93,6 +103,14 @@ func (s *ScannedTexts) scanned(ctx context.Context, session string) ([]string, e
 		return nil, nil
 	}
 	return hashes, nil
+}
+
+func setOf(hashes []string) map[string]bool {
+	set := make(map[string]bool, len(hashes))
+	for _, h := range hashes {
+		set[h] = true
+	}
+	return set
 }
 
 func hash(text string) string {

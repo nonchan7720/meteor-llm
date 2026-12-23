@@ -135,7 +135,7 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 
 `only_scan_new_messages: true` のガードレールは、同じセッションで前に検査を通った文章をもう一度検査しません。会話が続くたびに全文を検査する費用と時間を省けます。
 
-- **覚えるもの**: 検査を通った文章の SHA-256 を、ガードレールとセッションごとに 24 時間覚えます。環境変数 `GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS` で秒数を変えられます（0 以下なら覚えません）。Redis を設定していればプロキシの間で共有し、なければプロセスのメモリに置きます。
+- **覚えるもの**: 検査を通った文章の SHA-256 を、ガードレール・仮想キー・セッションごとに 24 時間覚えます。セッションの ID はクライアントが決めるため、別のキーと同じ ID を送っても、そのキーで検査した文章は検査し直します。覚えるのは 1 つのセッションにつき 5,000 件までで、それを超えた文章は毎回検査します。Bedrock が何かを見つけた文章は、伏せ字もブロックもしなかったときでも覚えません。環境変数 `GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS` で秒数を変えられます（0 以下なら覚えません）。Redis を設定していればプロキシの間で共有し、なければプロセスのメモリに置きます。
 - **セッション**: `x-litellm-trace-id` などのヘッダ、`metadata.user_id`（Claude Code の形式）、`litellm_session_id`、`baggage` ヘッダの `session.id`、`metadata.session_id` の順に探します。`logging_only` は `litellm_session_id` を使いません。
 - **すべて検査するとき**: セッションがわからないとき、保存先が応答しないとき、`mask_request_content` か `mask_response_content` が true のとき。新しい文章に伏せ字にするものがあったときも、リクエスト全体を検査し直します。
 - ブロックした文章と伏せ字にした文章は覚えないので、毎回検査します。

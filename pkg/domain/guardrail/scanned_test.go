@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func (s *texts) Set(_ context.Context, key string, value []byte, ttl time.Durati
 }
 
 func inSession(id string) *hook.Request {
-	return &hook.Request{Headers: http.Header{"X-Litellm-Session-Id": {id}}}
+	return &hook.Request{Auth: hook.UserAPIKeyAuth{APIKeyHash: "k"}, Headers: http.Header{"X-Litellm-Session-Id": {id}}}
 }
 
 func TestScannedTexts(t *testing.T) {
@@ -49,12 +50,15 @@ func TestScannedTexts(t *testing.T) {
 	scanned.Passed(t.Context(), inSession("s"), guardrail.PreCall, []string{"two"})
 	check("both passed", scanned, inSession("s"))
 	check("another session", scanned, inSession("s2"), "one", "two")
+	other := inSession("s")
+	other.Auth.APIKeyHash = "k2"
+	check("another key", scanned, other, "one", "two")
 	check("another guardrail", guardrail.NewScannedTexts(store, time.Hour, "g2"), inSession("s"), "one", "two")
 	if store.ttl != time.Hour {
 		t.Errorf("kept for %s", store.ttl)
 	}
 	for key, value := range store.values {
-		if key != "guardrail_scanned_texts:g:s" || slices.Contains([]string{"one", "two"}, string(value)) {
+		if key != "guardrail_scanned_texts:g:k:s" || slices.Contains([]string{"one", "two"}, string(value)) {
 			t.Errorf("stored %s: %s", key, value)
 		}
 	}
@@ -74,8 +78,25 @@ func TestScannedTexts(t *testing.T) {
 	// nothing is kept for no time, which the stores take for their own default
 	guardrail.NewScannedTexts(store, 0, "g3").Passed(t.Context(), inSession("s"), guardrail.PreCall, []string{"one"})
 	check("no time", guardrail.NewScannedTexts(store, 0, "g3"), inSession("s"), "one", "two")
-	store.values["guardrail_scanned_texts:g:broken"] = []byte("x")
+	store.values["guardrail_scanned_texts:g:k:broken"] = []byte("x")
 	check("a value of another's", scanned, inSession("broken"), "one", "two")
+}
+
+// A session remembers so many texts, not more: the rest is checked each time.
+func TestScannedTextsAreLimited(t *testing.T) {
+	t.Parallel()
+	store := &texts{values: map[string][]byte{}}
+	scanned := guardrail.NewScannedTexts(store, time.Hour, "g")
+	var many []string
+	for i := range 5001 {
+		many = append(many, strconv.Itoa(i))
+	}
+	for range 2 {
+		scanned.Passed(t.Context(), inSession("s"), guardrail.PreCall, many)
+		if got, known := scanned.New(t.Context(), inSession("s"), guardrail.PreCall, many); !known || !slices.Equal(got, []string{"5000"}) {
+			t.Fatalf("%d texts are new, %v", len(got), known)
+		}
+	}
 }
 
 func TestSessionOf(t *testing.T) {

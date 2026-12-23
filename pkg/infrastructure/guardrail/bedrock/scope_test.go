@@ -36,6 +36,8 @@ func maskingBedrock(t *testing.T) (string, *[]string) {
 		case strings.Contains(all, "BLOCKME"):
 			out = map[string]any{"action": "GUARDRAIL_INTERVENED", "outputs": []any{map[string]string{"text": "no"}},
 				"assessments": []any{map[string]any{"wordPolicy": map[string]any{"customWords": []any{map[string]string{"match": "BLOCKME", "action": "BLOCKED"}}}}}}
+		case strings.Contains(all, "FLAGME"):
+			out["action"] = "GUARDRAIL_INTERVENED"
 		case strings.Contains(all, "MASKME"):
 			out = map[string]any{"action": "GUARDRAIL_INTERVENED", "outputs": outputs, "assessments": []any{map[string]any{
 				"sensitiveInformationPolicy": map[string]any{"piiEntities": []any{map[string]string{"match": "MASKME", "type": "NAME", "action": "ANONYMIZED"}}}}}}
@@ -85,6 +87,8 @@ func TestOnlyNewMessages(t *testing.T) {
 			{[]string{"one"}, "one", "one"},
 			{[]string{"one", "as", "two"}, "as|two", "as|two"},
 			{[]string{"one", "as", "two"}, "", ""},
+			{[]string{"one", "x FLAGME"}, "x FLAGME", "x FLAGME"},
+			{[]string{"one", "x FLAGME"}, "x FLAGME", "x FLAGME"},
 			{[]string{"one", "x MASKME"}, "x MASKME;one|x MASKME", "x MASKME;one|x MASKME"},
 			{[]string{"MASKME"}, "MASKME;MASKME", "MASKME"},
 			{[]string{"one", "x BLOCKME"}, "x BLOCKME", "x BLOCKME"},
