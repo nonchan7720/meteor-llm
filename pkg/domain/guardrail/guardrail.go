@@ -146,6 +146,11 @@ type Base struct {
 	// can.
 	MaskRequestContent  bool
 	MaskResponseContent bool
+	// LoggingOnlyScope is what a guardrail checks on logging_only: "input", "output", or both when
+	// empty.
+	LoggingOnlyScope string
+	// LoggingOnlyContinue has it check the response though it refused the request, or failed to check it.
+	LoggingOnlyContinue bool
 }
 
 // Validate checks that the mode only names events the implementation supports.
@@ -157,6 +162,9 @@ func (b Base) Validate(supported []EventHook) error {
 		if !slices.Contains(supported, h) {
 			return fmt.Errorf("guardrail %s: mode %s is not supported (supported: %v)", b.Name, h, supported)
 		}
+	}
+	if b.LoggingOnlyScope != "" && b.LoggingOnlyScope != "input" && b.LoggingOnlyScope != "output" {
+		return fmt.Errorf("guardrail %s: logging_only_scope is input or output, not %q", b.Name, b.LoggingOnlyScope)
 	}
 	return nil
 }
@@ -215,6 +223,18 @@ func requestedEntries(req *hook.Request) []any {
 		out = append(out, v...)
 	}
 	return out
+}
+
+// Named are the guardrails the request asks for by their names alone, whether they exist or not:
+// LiteLLM reports them as applied once the pre_call guardrails ran.
+func Named(req *hook.Request) []string {
+	var names []string
+	for _, entry := range requestedEntries(req) {
+		if name, ok := entry.(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func requestedNames(req *hook.Request) []string {

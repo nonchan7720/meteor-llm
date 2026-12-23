@@ -393,6 +393,8 @@ type GuardrailParams struct {
 	DefaultOn           Flag           `yaml:"default_on"`
 	MaskRequestContent  Flag           `yaml:"mask_request_content"`
 	MaskResponseContent Flag           `yaml:"mask_response_content"`
+	LoggingOnlyScope    string         `yaml:"logging_only_scope"`
+	LoggingOnlyContinue Flag           `yaml:"logging_only_continue_on_input_failure"`
 	Params              map[string]any `yaml:",inline"`
 }
 
@@ -405,6 +407,8 @@ func (g GuardrailEntry) Base() guardrail.Base {
 		DefaultOn:           bool(g.LiteLLMParams.DefaultOn),
 		MaskRequestContent:  bool(g.LiteLLMParams.MaskRequestContent),
 		MaskResponseContent: bool(g.LiteLLMParams.MaskResponseContent),
+		LoggingOnlyScope:    g.LiteLLMParams.LoggingOnlyScope,
+		LoggingOnlyContinue: bool(g.LiteLLMParams.LoggingOnlyContinue),
 	}
 }
 

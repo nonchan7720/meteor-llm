@@ -63,6 +63,8 @@ type call struct {
 	endpoint string
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
+	// preRefused is set when a pre_call guardrail or hook refused the call.
+	preRefused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
@@ -189,6 +191,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		if err := c.preCall(ctx); err != nil {
+			c.preRefused = true
 			return c.blockOr(ctx, w, err)
 		}
 		if err := c.autoRoute(ctx, w); err != nil {
@@ -613,6 +616,12 @@ func (c *call) preCall(ctx context.Context) error {
 }
 
 func (c *call) runPreCall(ctx context.Context) error {
+	defer func() {
+		// LiteLLM reports every guardrail the request names, once those of pre_call ran
+		for _, name := range guardrail.Named(c.req) {
+			c.req.AddAppliedGuardrail(name)
+		}
+	}()
 	for _, g := range c.s.guardrailsFor(c.req, guardrail.PreCall) {
 		if err := apiformat.GuardRequest(ctx, g, c.req, guardrail.PreCall); err != nil {
 			return err
@@ -1071,6 +1080,9 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	c.response = resp
 	// LiteLLM names the guardrails only on a block that replaces a stream
 	c.replaced = !c.blockedStream
+	if c.replaced {
+		unrouted(w.Header())
+	}
 	if c.req.Stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
@@ -1087,6 +1099,12 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	w.Flush()
 	c.logSuccess(ctx)
 	return nil
+}
+
+// unrouted drops the headers that say how the router served an answer a guardrail refused.
+func unrouted(h http.Header) {
+	h.Del("x-litellm-attempted-retries")
+	h.Del("x-litellm-attempted-fallbacks")
 }
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
@@ -1146,7 +1164,14 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
-		setHeaders(w.Header(), cost.StreamHeaders())
+		c.streamCostHeaders(w.Header())
+	case c.whole:
+		// a post_call guardrail refused the answer, after it was priced
+		unrouted(w.Header())
+		setHeaders(w.Header(), cost.FailedHeaders())
+		if c.in.CallType != hook.CallTypeAnthropicMessages {
+			c.costHeaders(w.Header())
+		}
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
 	}
@@ -1267,12 +1292,18 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 // payload is the logging payload of in: without the router's parameters, which the router spent,
 // and without the stream flag on a failure, as LiteLLM logs them.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
+	guardrail.Price(in.Request.GuardrailInformation, c.s.costs)
 	p := callback.NewPayload(in)
 	for _, k := range routerFields {
 		delete(p.ModelParameters, k)
 	}
 	if in.Err != nil {
 		p.Stream = false
+	}
+	if c.in.CallType == hook.CallTypeCompletion && (c.preRefused || c.cache.hit && len(c.s.guardrailsFor(c.req, guardrail.PreCall)) > 0) {
+		// LiteLLM's Chat Completions logs name none of a request refused so early, nor of one a
+		// pre_call guardrail passed and the cache answered
+		p.Metadata.AppliedGuardrails = []string{}
 	}
 	return p
 }
@@ -1296,6 +1327,8 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	if c.streamFailed {
 		p.CostBreakdown = cost.UnpricedBreakdown()
 	}
+	p.ResponseCost = c.guardrailCost()
+	p.CostBreakdown = p.CostBreakdown.Guarded(p.ResponseCost)
 	c.logFailure(ctx, in, p, failedAttempt)
 }
 
@@ -1335,7 +1368,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	p := c.payload(in)
 	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
-	p.CostBreakdown = c.countedBreakdown(in.Counted)
+	p.ResponseCost, p.CostBreakdown = c.guardrailCost(), c.countedBreakdown(in.Counted)
 	return in, p
 }
 
@@ -1386,6 +1419,10 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
 		c.s.callbacks.LogFailure(ctx, ev)
+		return
+	}
+	if scan := c.scanLogged(ev); scan != nil {
+		c.s.callbacks.LogSuccessAfter(ctx, ev, scan)
 		return
 	}
 	c.s.callbacks.LogSuccess(ctx, ev)

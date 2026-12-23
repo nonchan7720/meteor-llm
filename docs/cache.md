@@ -73,7 +73,7 @@ pre-call のガードレールやフックがボディを書き換えたとき�
   - `x-litellm-cache-key` が付きます。
   - `x-litellm-response-cost` と内訳はすべて `0.0` です（[請求](#ヒットの請求)を設定したときを除く）。プロバイダが答えていたらキャッシュの読み書きや推論の行があった呼び出しでは、その行も `0.0` で入ります（LiteLLM と同じ）。
   - プロバイダのヘッダ（`llm_provider-*`）は付きません。
-- post-call のガードレールとフックは、ヒットにも LiteLLM と同じく実行します。
+- ガードレール（`pre_call`・`during_call`・`post_call`）と post-call のフックは、ヒットにも LiteLLM と同じく実行します。
 - ログ:
   - `cache_hit: true`、`response_cost: 0`、`saved_cache_cost`（プロバイダが答えていたらかかった額）を記録します。
   - `cache_key` は、ストリームと Messages API では LiteLLM と同じく `null` です。

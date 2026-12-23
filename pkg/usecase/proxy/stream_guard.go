@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
@@ -27,13 +26,14 @@ func (e *StreamError) Unwrap() error { return e.Err }
 // replayed from the cache). Nothing of the stream was sent.
 func (cs *clientStream) refuse(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
-		c.blockedStream = true
-		return c.blockOr(ctx, cs.w, err)
-	}
 	cs.guarded = nil
 	if h != nil {
 		cs.routedHeaders(h)
+	}
+	if _, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
+		c.blockedStream = true
+		c.streamCostHeaders(cs.w.Header())
+		return c.blockOr(ctx, cs.w, err)
 	}
 	if c.in.CallType != hook.CallTypeResponses {
 		return &StreamError{Err: err}
@@ -179,7 +179,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	if !cs.started {
 		cs.started = true
-		setHeaders(cs.w.Header(), cost.StreamHeaders())
+		cs.c.streamCostHeaders(cs.w.Header())
 		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
 	}
 	for _, ev := range cs.guarded {

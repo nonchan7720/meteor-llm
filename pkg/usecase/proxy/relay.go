@@ -587,7 +587,11 @@ func (cs *clientStream) start(h *hop) {
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}
-	setHeaders(cs.w.Header(), cost.StreamHeaders())
+	if len(cs.postCall) > 0 {
+		cs.c.streamCostHeaders(cs.w.Header())
+	} else {
+		setHeaders(cs.w.Header(), cost.StreamHeaders())
+	}
 	cs.c.writeHeader(context.Background(), cs.w, h.resp.Header, nil, http.StatusOK)
 }
 
