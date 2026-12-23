@@ -1315,6 +1315,10 @@ type logReceiver struct {
 	// of the cases before it
 	since          time.Time
 	calls, earlier map[string]bool
+	// LiteLLM logs a deletion as null, which names no call: the nulls are of the deletions in their
+	// order. deletions are the ids of those answered, nulls how many payloads were null.
+	deletions []string
+	nulls     int
 }
 
 func newLogReceiver() *logReceiver {
@@ -1333,7 +1337,13 @@ func (l *logReceiver) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	l.mu.Lock()
-	l.payloads = append(l.payloads, batch...)
+	for _, p := range batch {
+		if p == nil {
+			l.nulls++
+			continue
+		}
+		l.payloads = append(l.payloads, p)
+	}
 	l.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 }
@@ -1357,6 +1367,21 @@ func (l *logReceiver) called(id string) {
 	l.calls[id] = true
 }
 
+// deleted notes the id of an answered deletion of a response.
+func (l *logReceiver) deleted(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deletions = append(l.deletions, id)
+}
+
+// nullsOf is how many null payloads the call logged; l.mu is held.
+func (l *logReceiver) nullsOf(id string) int {
+	if i := slices.Index(l.deletions, id); i >= 0 && i < l.nulls {
+		return 1
+	}
+	return 0
+}
+
 // own returns the payloads of the case's calls so far. One of a call no answer named (an auto
 // router's call to its classifier, one whose client left, one an SDK made) is the case's when that
 // call started within it.
@@ -1370,6 +1395,9 @@ func (l *logReceiver) own() []map[string]any {
 		if l.calls[id] || !l.earlier[id] && started >= float64(l.since.UnixNano())/1e9 {
 			own = append(own, p)
 		}
+	}
+	for id := range l.calls {
+		own = append(own, make([]map[string]any, l.nullsOf(id))...)
 	}
 	return own
 }
@@ -1446,7 +1474,11 @@ func (p *proxy) do(ctx context.Context, req clientRequest) (clientResponse, erro
 		return clientResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	p.logs.called(resp.Header.Get("x-litellm-call-id"))
+	id := resp.Header.Get("x-litellm-call-id")
+	p.logs.called(id)
+	if method == http.MethodDelete && resp.StatusCode == http.StatusOK {
+		p.logs.deleted(id)
+	}
 	b, err := io.ReadAll(resp.Body)
 	return clientResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, err
 }
