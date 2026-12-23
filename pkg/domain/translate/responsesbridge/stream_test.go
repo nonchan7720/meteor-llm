@@ -709,7 +709,8 @@ func TestResponsesBridgeStreamReasoningThenText(t *testing.T) {
 		"item_id": "rs_uuid-2", "output_index": 0, "summary_index": 0, "part": {"type": "summary_text", "text": "let me think"}}`)
 	testEqualJSON(t, out[6].data, `{"type": "response.output_item.done", "sequence_number": 6, "output_index": 0,
 		"item": {"id": "rs_uuid-2", "type": "reasoning", "summary": [{"type": "summary_text", "text": "let me think"}]}}`)
-	testEqualJSON(t, testItem(out[2].data), `{"id": "rs_uuid-2", "type": "reasoning", "status": "in_progress", "summary": null}`)
+	// the item opens without a summary (LiteLLM leaves the null out)
+	testEqualJSON(t, testItem(out[2].data), `{"id": "rs_uuid-2", "type": "reasoning", "status": "in_progress"}`)
 
 	var addedIDs, addedTypes []any
 	for i, e := range testOfType(out, "response.output_item.added") {
@@ -910,6 +911,11 @@ func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T)
 		testMessageStop,
 	)...)
 	streamed := testFinal(t, out)
+	// the stream's response also carries the chunks' provider_specific_fields: the last thinking
+	// block chunk, its signature
+	testEqualJSON(t, streamed["provider_specific_fields"],
+		`{"thinking_blocks": [{"type": "thinking", "thinking": "", "signature": "sig", "index": 0}]}`)
+	delete(streamed, "provider_specific_fields")
 
 	testFixIDs(t)
 	resp := testDecode(t, `{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
@@ -1297,4 +1303,32 @@ func TestResponsesBridgeStreamJSONAnswerBesideAClientTool(t *testing.T) {
 	if last := chunks[len(chunks)-1]; last.finishReason != "length" {
 		t.Errorf("finish_reason = %q", last.finishReason)
 	}
+}
+
+// Converse puts a guardrail's trace on the chunk itself, not on its delta: response.completed carries it
+// (the delta's fields win), while the message of the stored chat response keeps the deltas' alone.
+func TestChatStreamKeepsChunkProviderFields(t *testing.T) {
+	stream := NewChatStream(testDecode(t, `{"input":"hi","stream":true}`), testModel)
+	var events []testStreamEvent
+	emit := testCollector(t, &events)
+	for _, chunk := range []string{
+		`{"choices":[{"delta":{"content":"Hi","provider_specific_fields":{"a":"delta"}}}],"provider_specific_fields":{"a":"chunk"}}`,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}],"provider_specific_fields":{}}`,
+		`{"choices":[{"delta":{}}],"provider_specific_fields":{"trace":{"guardrail":"ok"}}}`,
+	} {
+		stream.Chunk(testDecode(t, chunk), emit)
+	}
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	last := events[len(events)-1]
+	if last.name != "response.completed" {
+		t.Fatalf("last event = %s", last.name)
+	}
+	response, _ := jsonvalue.Object(last.data["response"])
+	testEqualJSON(t, response["provider_specific_fields"], `{"a":"delta","trace":{"guardrail":"ok"}}`)
+	choices, _ := jsonvalue.Array(stream.s.completion["choices"])
+	choice, _ := jsonvalue.Object(choices[0])
+	message, _ := jsonvalue.Object(choice["message"])
+	testEqualJSON(t, message["provider_specific_fields"], `{"a":"delta"}`)
 }
