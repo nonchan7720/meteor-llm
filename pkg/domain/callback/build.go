@@ -220,6 +220,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false
 		}
+		// LiteLLM logs no parameter that is null
+		maps.DeleteFunc(p.ModelParameters, func(_ string, v any) bool { return v == nil })
 		if req.CallType == hook.CallTypeCompletion && req.Stream {
 			// the proxy asks a Chat Completions stream for its usage (stream_usage_tracking_updates)
 			p.ModelParameters["stream_options"] = ChatStreamOptions(req.Body["stream_options"])

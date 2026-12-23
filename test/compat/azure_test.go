@@ -131,6 +131,18 @@ func TestAzure(t *testing.T) {
 			allow: []string{"$.header.x-litellm-*"},
 		},
 		{
+			name:    "messages/stream-false",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":false}`},
+			replies: []reply{jsonReply(azureChatText)},
+			logs:    1,
+		},
+		{
+			name:    "messages/stream-null",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":null}`},
+			replies: []reply{jsonReply(azureChatText)},
+			logs:    1,
+		},
+		{
 			// the Messages API reaches Azure through its Chat Completions, as LiteLLM sends it
 			name:    "messages/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},

@@ -272,6 +272,25 @@ func TestStreamFlagUpstream(t *testing.T) {
 	}
 }
 
+// TestNullParameters: a parameter that is null reaches neither the provider nor the log.
+func TestNullParameters(t *testing.T) {
+	t.Parallel()
+	for ct, model := range map[hook.CallType]string{hook.CallTypeAnthropicMessages: "claude", hook.CallTypeResponses: "gpt", hook.CallTypeCompletion: "gpt"} {
+		e := newEnv(t)
+		_, _ = e.create(t, ct, `{"model":"`+model+`","max_tokens":9,"messages":[{"role":"user","content":null}],"input":"hi","temperature":null,"stream":null,"unknown":null}`)
+		e.flush(t)
+		_, body := e.gw.last(t)
+		params := append(e.rec.successes, e.rec.failures...)[0].Payload.ModelParameters
+		for _, k := range []string{"temperature", "stream", "unknown"} {
+			_, sent := body[k]
+			_, logged := params[k]
+			if sent || logged {
+				t.Errorf("%s: %s sent %v, logged %v", ct, k, sent, logged)
+			}
+		}
+	}
+}
+
 func TestPreCallGuardrailMasks(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
