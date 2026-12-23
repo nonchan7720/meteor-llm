@@ -145,6 +145,25 @@ func TestDynamicRequestBodyParams(t *testing.T) {
 	}
 }
 
+// The texts of tools are checked neither in a during_call nor with the latest message of the user alone.
+func TestValidateToolScans(t *testing.T) {
+	t.Parallel()
+	events := []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall}
+	for _, scans := range []guardrail.ToolScans{{Calls: true}, {Descriptions: true}} {
+		b := guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}, Tools: scans}
+		if err := b.Validate(events); err != nil {
+			t.Errorf("%+v: %v", scans, err)
+		}
+		during, latest := b, b
+		during.Mode, latest.Scope.LatestUser = events, true
+		for _, b := range []guardrail.Base{during, latest} {
+			if err := b.Validate(events); err == nil || !strings.Contains(err.Error(), "as_text is only supported by") {
+				t.Errorf("%+v: %v", b, err)
+			}
+		}
+	}
+}
+
 // A scope that leaves nothing to check is a mistake.
 func TestValidateScope(t *testing.T) {
 	t.Parallel()

@@ -50,7 +50,7 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 			g.base.Name, strings.Join(slices.Compact(unscannable), ", "))}
 	}
 
-	out, err := g.scan(ctx, inputType, content, req)
+	out, err := g.scan(ctx, inputType, content, req, nil)
 	if err != nil {
 		if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.StatusCode == http.StatusBadRequest {
 			return &guardrail.ImageNotScannedError{Detail: fmt.Sprintf("Guardrail '%s' could not evaluate the image: %s", g.base.Name, svc.Message)}
@@ -94,7 +94,7 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 		return g.unscannable(ctx, unscannable, req)
 	}
 	if len(documents) > 0 {
-		out, err := g.scan(ctx, guardrail.InputRequest, documents, req)
+		out, err := g.scan(ctx, guardrail.InputRequest, documents, req, nil)
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 		}
 	}
 	for chunk := range slices.Chunk(images, maxImagesPerCall) {
-		out, err := g.scan(ctx, guardrail.InputRequest, chunk, req)
+		out, err := g.scan(ctx, guardrail.InputRequest, chunk, req, nil)
 		if err != nil {
 			return err
 		}

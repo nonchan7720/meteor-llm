@@ -91,6 +91,10 @@ type Inputs struct {
 	// neither (a file, audio, a document that is not text, an image given by file id), which a
 	// guardrail cannot check. What a guardrail changes of them is not written back.
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Tools are the descriptions of the tools a request offers, and ToolCalls the calls of tools in it or in
+	// the response, for a guardrail that checks them (Base.Tools). As with Texts, it returns the same number.
+	Tools     []ToolTexts `json:"tools,omitempty"`
+	ToolCalls []ToolCall  `json:"tool_calls,omitempty"`
 	// Model is the model the client asked for.
 	Model string `json:"model,omitempty"`
 	// Latest are the positions of those of Texts that are of the user's last message, for a guardrail that
@@ -163,6 +167,8 @@ type Base struct {
 	LoggingOnlyContinue bool
 	// Scope narrows what of a request it checks.
 	Scope Scope
+	// Tools has it check the texts of tools too.
+	Tools ToolScans
 	// Scanned remembers the texts of a session it let through, so that it checks only the new ones; nil to
 	// check them all.
 	Scanned *ScannedTexts
@@ -205,6 +211,9 @@ func (b Base) Validate(supported []EventHook) error {
 	}
 	if b.LoggingOnlyScope != "" && b.LoggingOnlyScope != "input" && b.LoggingOnlyScope != "output" {
 		return fmt.Errorf("guardrail %s: logging_only_scope is input or output, not %q", b.Name, b.LoggingOnlyScope)
+	}
+	if err := b.Tools.validate(b); err != nil {
+		return err
 	}
 	return b.Scope.validate(b.Name)
 }

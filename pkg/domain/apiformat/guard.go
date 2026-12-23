@@ -34,12 +34,15 @@ func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request,
 		// LiteLLM's moderation hook reads a Messages request's messages, then what they leave out
 		slices.SortStableFunc(slots, func(a, b Slot) int { return cmp.Compare(a.part, b.part) })
 	}
-	if had && len(slots) == 0 && len(files) == 0 && event == guardrail.PreCall && req.CallType == hook.CallTypeCompletion {
-		guardrail.NotRun(g, req, nothingInScope, event)
-		return nil
-	}
+	toolSlots := checkedTools(g, req.CallType, req.Body, event)
 	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Attachments: files, Latest: latest, Model: req.Model}
-	return guard(ctx, g, req, guardrail.InputRequest, event, slots, inputs, false)
+	if err := guard(ctx, g, req, guardrail.InputRequest, event, slots, toolSlots, inputs, false); err != nil {
+		return err
+	}
+	if had && len(slots) == 0 && len(files) == 0 && len(toolSlots.calls) == 0 && event == guardrail.PreCall && req.CallType == hook.CallTypeCompletion {
+		guardrail.NotRun(g, req, nothingInScope, event)
+	}
+	return nil
 }
 
 // nothingInScope is what LiteLLM logs of a guardrail whose scope leaves nothing of a Chat Completions request.
@@ -59,11 +62,11 @@ func pick(slots []Slot, positions []int) []Slot {
 // OpenAIResponsesHandler scans it. What no guardrail reads of an answer that was masked is masked too (see
 // unreadMask).
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
-	if err := guardAnswer(ctx, g, req, event, ResponseSlots(req.CallType, resp), callsTools(req.CallType, resp)); err != nil {
+	if err := guardAnswer(ctx, g, req, event, ResponseSlots(req.CallType, resp), resp, callsTools(req.CallType, resp)); err != nil {
 		return err
 	}
 	if req.CallType == hook.CallTypeResponses {
-		if err := guardAnswer(ctx, g, req, event, distinct(reasoningSlots(resp, nil)), false); err != nil {
+		if err := guardAnswer(ctx, g, req, event, distinct(reasoningSlots(resp, nil)), nil, false); err != nil {
 			return err
 		}
 	}
@@ -74,16 +77,24 @@ func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request
 // ClassUnappliableRewrite is LiteLLM's exception for masked texts that cannot be put back in a request.
 const ClassUnappliableRewrite = "UnappliableRequestRewrite"
 
-// guardAnswer runs g over the texts of an answer.
-func guardAnswer(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook, slots []Slot, calls bool) error {
-	return guard(ctx, g, req, guardrail.InputResponse, event, slots, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, calls)
+// guardAnswer runs g over the texts of an answer, and over the calls of tools in resp when it checks them.
+func guardAnswer(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook, slots []Slot, resp map[string]any, calls bool) error {
+	var tools toolSlots
+	if g.Base().Tools.Calls {
+		tools.calls = answerCalls(req.CallType, resp)
+		for i := range tools.calls {
+			tools.calls[i].Set = nil // a mask of an answer's call is a block
+		}
+	}
+	return guard(ctx, g, req, guardrail.InputResponse, event, slots, tools, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, calls)
 }
 
-// guard runs g over inputs, the texts of which are those of slots. calls is whether the answer calls tools: g
-// is then asked, and its run logged, though it may have no text to check.
+// guard runs g over inputs, the texts of which are those of slots, and over tools. calls is whether the
+// answer calls tools: g is then asked, and its run logged, though it may have no text to check.
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
-	slots []Slot, inputs guardrail.Inputs, calls bool) error {
-	if len(slots) == 0 && len(inputs.Images) == 0 && len(inputs.Attachments) == 0 && !calls {
+	slots []Slot, tools toolSlots, inputs guardrail.Inputs, calls bool) error {
+	inputs.ToolCalls, inputs.Tools = callsOf(tools.calls), tools.tools
+	if len(slots) == 0 && !tools.any() && len(inputs.Images) == 0 && len(inputs.Attachments) == 0 && !calls {
 		req.AddAppliedGuardrail(g.Base().Name)
 		return nil
 	}
@@ -91,7 +102,7 @@ func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputT
 	if err != nil {
 		return err
 	}
-	if len(out.Texts) != len(slots) {
+	if len(out.Texts) != len(slots) || !tools.write(out) {
 		if event == guardrail.DuringCall {
 			// the call was sent as it is, whatever is masked
 			req.SentUnmasked = true

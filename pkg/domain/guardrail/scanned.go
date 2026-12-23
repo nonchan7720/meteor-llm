@@ -30,11 +30,23 @@ type ScannedTexts struct {
 	store     TextStore
 	ttl       time.Duration
 	guardrail string
+	// what it remembers: texts, or tool_calls
+	what string
 }
 
 // NewScannedTexts remembers in store for ttl the texts the named guardrail let through.
 func NewScannedTexts(store TextStore, ttl time.Duration, guardrail string) *ScannedTexts {
-	return &ScannedTexts{store: store, ttl: ttl, guardrail: guardrail}
+	return &ScannedTexts{store: store, ttl: ttl, guardrail: guardrail, what: "texts"}
+}
+
+// OfToolCalls is s for the calls of tools, which are remembered apart from the texts.
+func (s *ScannedTexts) OfToolCalls() *ScannedTexts {
+	if s == nil {
+		return nil
+	}
+	calls := *s
+	calls.what = "tool_calls"
+	return &calls
 }
 
 // New returns those of texts that were not let through before in the session of req. It is false when that
@@ -80,7 +92,7 @@ func (s *ScannedTexts) session(req *hook.Request, event EventHook) string {
 }
 
 func (s *ScannedTexts) key(session string) string {
-	return "guardrail_scanned_texts:" + s.guardrail + ":" + session
+	return "guardrail_scanned_" + s.what + ":" + s.guardrail + ":" + session
 }
 
 func (s *ScannedTexts) scanned(ctx context.Context, session string) ([]string, error) {

@@ -10,12 +10,12 @@
 // The images and documents of a request are checked before its texts, in calls of their own; what
 // Bedrock cannot check (a file, audio, an image by URL) blocks it (see scanAttachments).
 //
-// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`), contextual grounding,
-// scan_tool_calls_as_text and scan_tool_descriptions_as_text. Not ported yet, and ignored: splitting
-// inputs that are too large and per-request extra_body.
+// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`) and contextual grounding. Not
+// ported yet, and ignored: splitting inputs that are too large and per-request extra_body.
 package bedrock
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,10 +71,8 @@ type Params struct {
 	APIKey string `json:"api_key"`
 	// Checks selects LiteLLM's InvokeGuardrailChecks mode, which is not supported.
 	Checks any `json:"checks"`
-	// The options that have LiteLLM check more than the texts, which are not supported: a guardrail that
-	// ignored them would let through what it is meant to check.
-	ScanToolCallsAsText             bool `json:"scan_tool_calls_as_text"`
-	ScanToolDescriptionsAsText      bool `json:"scan_tool_descriptions_as_text"`
+	// ContextualGroundingFromMessages has LiteLLM check more than the texts, which is not supported: a
+	// guardrail that ignored it would let through what it is meant to check.
 	ContextualGroundingFromMessages bool `json:"contextual_grounding_from_messages"`
 }
 
@@ -83,10 +81,6 @@ func (p Params) unsupported() string {
 	switch {
 	case p.Checks != nil:
 		return "checks"
-	case p.ScanToolCallsAsText:
-		return "scan_tool_calls_as_text"
-	case p.ScanToolDescriptionsAsText:
-		return "scan_tool_descriptions_as_text"
 	case p.ContextualGroundingFromMessages:
 		return "contextual_grounding_from_messages"
 	}
@@ -167,6 +161,122 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 			return inputs, err
 		}
 	}
+	// a log has the descriptions checked last, and each part of a call though another did not pass
+	logged := inputs.Event == guardrail.LoggingOnly
+	if !logged {
+		if err := g.scanDescriptions(ctx, &inputs, req); err != nil {
+			return inputs, err
+		}
+	}
+	callsErr := g.scanToolCalls(ctx, &inputs, req, inputType)
+	if callsErr != nil && !logged {
+		return inputs, callsErr
+	}
+	out, err := g.applyToTexts(ctx, inputs, req, inputType)
+	if logged {
+		err = cmp.Or(callsErr, err, g.scanDescriptions(ctx, &out, req))
+	}
+	return out, err
+}
+
+// scanDescriptions has Bedrock check the descriptions of each tool that a request offers, in a call of its
+// own (scanned_request_tools), and writes what it masked into them.
+func (g *Guardrail) scanDescriptions(ctx context.Context, inputs *guardrail.Inputs, req *hook.Request) error {
+	tools := slices.Clone(inputs.Tools)
+	tooDeep := false
+	err := guardrail.Concurrently(ctx, len(tools), maxToolCalls, func(ctx context.Context, i int) error {
+		if tools[i].TooDeep {
+			return nil
+		}
+		out, err := g.applyToTexts(ctx, guardrail.Inputs{Texts: tools[i].Texts, Event: inputs.Event}, req, guardrail.InputRequest)
+		if err == nil && len(out.Texts) != len(tools[i].Texts) {
+			return contentBlocked("the guardrail returned a different number of tool descriptions than it was given")
+		}
+		if err == nil {
+			tools[i].Texts = out.Texts
+		}
+		return err
+	})
+	for _, tool := range tools {
+		tooDeep = tooDeep || tool.TooDeep
+	}
+	switch {
+	case err != nil:
+		return err
+	case tooDeep:
+		return contentBlocked("a tool definition exceeds the maximum nesting depth of 100 and cannot be scanned by the configured guardrail")
+	}
+	inputs.Tools = tools
+	return nil
+}
+
+// maxToolCalls is how many tools have their descriptions checked at a time.
+const maxToolCalls = 8
+
+func contentBlocked(why string) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "Content blocked: " + why}}
+}
+
+// scanToolCalls has Bedrock check the calls of tools (_scan_tool_calls_as_text). What it masked of the values
+// of a request's calls is written into them. A mask that nothing can take, of a name, a key or a call the model
+// made, blocks.
+func (g *Guardrail) scanToolCalls(ctx context.Context, inputs *guardrail.Inputs, req *hook.Request, inputType guardrail.InputType) error {
+	of := make([][]callText, len(inputs.ToolCalls))
+	tooDeep := 0
+	for i, call := range inputs.ToolCalls {
+		texts, ok := callTexts(call)
+		if !ok {
+			tooDeep++
+		}
+		of[i] = texts
+	}
+	if tooDeep > 0 {
+		guardrail.Record(ctx, guardrail.Finding{Status: hook.GuardrailIntervened, Response: map[string]any{"unscannable_tool_calls": tooDeep}, Start: time.Now()})
+		return contentBlocked("tool call arguments exceed the maximum nesting depth of 100 and cannot be scanned by the configured guardrail")
+	}
+	var scanned *guardrail.ScannedTexts
+	if inputType == guardrail.InputRequest {
+		scanned = g.base.Scanned.OfToolCalls()
+	}
+	keys := make([]string, len(of))
+	for i, texts := range of {
+		keys[i] = callKey(texts)
+	}
+	fresh, known := scanned.New(ctx, req, inputs.Event, keys)
+	var texts []callText
+	for i := range of {
+		if known && !slices.Contains(fresh, keys[i]) {
+			of[i] = nil
+		}
+		texts = append(texts, of[i]...)
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	content := make([]types.GuardrailContentBlock, len(texts))
+	for i, t := range texts {
+		t.value = t.value && inputType == guardrail.InputRequest
+		content[i], texts[i] = textBlock(t.text), t
+	}
+	out, err := g.scan(ctx, inputType, content, req, texts)
+	if err != nil {
+		return err
+	}
+	if !out.intervened() {
+		scanned.Passed(ctx, req, inputs.Event, keys)
+		return nil
+	}
+	made := out.allTexts()
+	inputs.ToolCalls = slices.Clone(inputs.ToolCalls)
+	for i, texts := range of {
+		inputs.ToolCalls[i] = masked(inputs.ToolCalls[i], texts, made[:len(texts)])
+		made = made[len(texts):]
+	}
+	return nil
+}
+
+// applyToTexts checks the texts of inputs (_apply_guardrail_to_texts).
+func (g *Guardrail) applyToTexts(ctx context.Context, inputs guardrail.Inputs, req *hook.Request, inputType guardrail.InputType) (guardrail.Inputs, error) {
 	// LiteLLM has an empty text of a request checked, but none of an answer
 	if len(inputs.Texts) == 0 || inputType == guardrail.InputResponse && strings.Join(inputs.Texts, "") == "" {
 		return inputs, nil
@@ -243,7 +353,7 @@ func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType
 	for i, text := range texts {
 		content[i] = textBlock(text)
 	}
-	out, err := g.scan(ctx, inputType, content, req)
+	out, err := g.scan(ctx, inputType, content, req, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -254,8 +364,9 @@ func textBlock(text string) types.GuardrailContentBlock {
 	return &types.GuardrailContentBlockMemberText{Value: types.GuardrailTextBlock{Text: aws.String(text)}}
 }
 
-// scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so.
-func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request) (answer, error) {
+// scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so. calls are the
+// texts of content when these are of calls of tools: a mask that cannot be written back to them blocks too.
+func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request, calls []callText) (answer, error) {
 	start := time.Now()
 	out, err := g.call(ctx, inputType, content)
 	finding := guardrail.Finding{Status: hook.GuardrailSuccess, Start: start}
@@ -270,7 +381,7 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 	finding.Detail.Region = g.client.Options().Region
 	if out.blocks() {
 		finding.Status = hook.GuardrailIntervened
-		return nil, g.blockError(out, req)
+		return nil, g.blockError(out, strings.Join(out.texts(), ""), req)
 	}
 	if why := out.failure(); why != "" {
 		// nothing was checked, so nothing may pass
@@ -285,6 +396,10 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 		logged := maps.Clone(out)
 		logged["output"] = masked
 		finding.Response = map[string]any(logged)
+	}
+	if calls != nil && !out.keeps(calls) {
+		finding.Status = hook.GuardrailIntervened
+		return nil, g.blockError(out, strings.Join(out.allTexts(), "\n"), req)
 	}
 	return out, nil
 }
@@ -361,8 +476,8 @@ func cause(err error) string {
 	return err.Error()
 }
 
-func (g *Guardrail) blockError(out answer, req *hook.Request) error {
-	message := strings.Join(out.texts(), "")
+// blockError is the block of a call that out intervened in, with what it says.
+func (g *Guardrail) blockError(out answer, message string, req *hook.Request) error {
 	if g.params.DisableExceptionOnBlock {
 		return g.reply(message, req)
 	}
