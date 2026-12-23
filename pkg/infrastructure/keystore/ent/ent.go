@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/responseitem"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
@@ -76,10 +77,11 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			costbatch.Table:  costbatch.ValidColumn,
-			costlimit.Table:  costlimit.ValidColumn,
-			costspend.Table:  costspend.ValidColumn,
-			virtualkey.Table: virtualkey.ValidColumn,
+			costbatch.Table:    costbatch.ValidColumn,
+			costlimit.Table:    costlimit.ValidColumn,
+			costspend.Table:    costspend.ValidColumn,
+			responseitem.Table: responseitem.ValidColumn,
+			virtualkey.Table:   virtualkey.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

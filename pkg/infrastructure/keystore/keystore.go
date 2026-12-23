@@ -30,6 +30,8 @@ import (
 // Store is an apikey.Repository in a database.
 type Store struct {
 	client *ent.Client
+	// driver is the client's, for the statements ent does not write
+	driver *entsql.Driver
 	// pruned is when the IDs of old spend batches were last deleted (Unix nanoseconds)
 	pruned atomic.Int64
 }
@@ -57,12 +59,13 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 			return nil, fmt.Errorf("create the schema %q: %w", t.schema, err)
 		}
 	}
-	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialects[t.driver], db)))
+	drv := entsql.OpenDB(dialects[t.driver], db)
+	client := ent.NewClient(ent.Driver(drv))
 	if err := client.Schema.Create(ctx); err != nil {
 		_ = client.Close()
 		return nil, fmt.Errorf("migrate the database: %w", err)
 	}
-	return &Store{client: client}, nil
+	return &Store{client: client, driver: drv}, nil
 }
 
 var dialects = map[string]string{"sqlite": dialect.SQLite, "mysql": dialect.MySQL, "pgx": dialect.Postgres}

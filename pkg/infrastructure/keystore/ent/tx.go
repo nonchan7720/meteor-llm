@@ -18,6 +18,8 @@ type Tx struct {
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
 	CostSpend *CostSpendClient
+	// ResponseItem is the client for interacting with the ResponseItem builders.
+	ResponseItem *ResponseItemClient
 	// VirtualKey is the client for interacting with the VirtualKey builders.
 	VirtualKey *VirtualKeyClient
 
@@ -154,6 +156,7 @@ func (tx *Tx) init() {
 	tx.CostBatch = NewCostBatchClient(tx.config)
 	tx.CostLimit = NewCostLimitClient(tx.config)
 	tx.CostSpend = NewCostSpendClient(tx.config)
+	tx.ResponseItem = NewResponseItemClient(tx.config)
 	tx.VirtualKey = NewVirtualKeyClient(tx.config)
 }
 

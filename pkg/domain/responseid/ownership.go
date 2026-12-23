@@ -53,18 +53,23 @@ type Settings struct {
 	// AllowUnmanaged lets every caller address a response by an id the proxy did not encrypt
 	// (general_settings.allow_unmanaged_response_ids).
 	AllowUnmanaged bool
+	// Items records whom the items of the responses were given to. Without it nobody but the admin may
+	// reference one, unless AllowUnmanaged.
+	Items ItemStore
 }
 
 // Security checks the ids callers send and makes those they get.
 type Security struct {
-	sealer         sealer
+	sealer sealer
+	// items records whom the items were given to, nil without a database
+	items          ItemStore
 	disabled       bool
 	allowUnmanaged bool
 }
 
 // New returns the Security of the settings.
 func New(s Settings) *Security {
-	return &Security{sealer: newSealer(s.SigningKeys, s.AESGCM), disabled: s.Disabled, allowUnmanaged: s.AllowUnmanaged}
+	return &Security{sealer: newSealer(s.SigningKeys, s.AESGCM), items: s.Items, disabled: s.Disabled, allowUnmanaged: s.AllowUnmanaged}
 }
 
 // Owner is whom a response made for the caller belongs to (resolve_resource_owner_id): its user, or
