@@ -172,7 +172,7 @@ func (s *Proxy) newCall(in CallInput) *call {
 func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
 	c := s.newCall(in)
 	c.holding = true
-	defer c.release()
+	defer c.release(ctx)
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
 	err := c.run(ctx, w)
 	if err != nil {
@@ -1488,14 +1488,10 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	}
 	ev := &callback.LogEvent{Request: in.Request, Response: in.Response, Err: in.Err, Reply: c.replied, StartTime: in.StartTime, EndTime: in.EndTime, Payload: p}
 	if in.Err != nil {
-		c.hold(ev, func() { c.s.callbacks.LogFailure(ctx, ev) })
+		c.hold(ctx, heldLog{ev: ev, send: func() { c.s.callbacks.LogFailure(ctx, ev) }})
 		return
 	}
-	if scan := c.scanLogged(ev); scan != nil {
-		c.hold(ev, func() { c.s.callbacks.LogSuccessAfter(ctx, ev, scan) })
-		return
-	}
-	c.hold(ev, func() { c.s.callbacks.LogSuccess(ctx, ev) })
+	c.hold(ctx, heldLog{ev: ev, scan: c.scanLogged(ev), send: func() { c.s.callbacks.LogSuccess(ctx, ev) }})
 }
 
 // apiBase is where the call was sent, for the log: none when it was refused.

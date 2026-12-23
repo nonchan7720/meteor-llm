@@ -101,12 +101,15 @@ type Request struct {
 	// Block is the refusal of the request, or of its answer, by a guardrail; nil when none refused it.
 	// Nothing the client or the model wrote in a refused call is logged (see callback.Manager).
 	Block *Block
+	// LogRefusals are what the logging_only guardrails refused of the call, on the copy they check: the first
+	// refusal of the request and the first of the answer. They do not stop the call (see LoggedBlock).
+	LogRefusals []Block
 }
 
 // Block is a guardrail's refusal of a request or of its answer.
 type Block struct {
 	GuardrailName string
-	// Mode is when the guardrail ran: pre_call, during_call or post_call.
+	// Mode is when the guardrail ran: pre_call, during_call, post_call or logging_only.
 	Mode string
 	// Answer is whether it refused the answer, not the request.
 	Answer bool
@@ -121,6 +124,27 @@ func (r *Request) Refuse(b Block) {
 	if r.Block == nil {
 		r.Block = &b
 	}
+}
+
+// RefuseLog records the block b of a logging_only guardrail.
+func (r *Request) RefuseLog(b Block) {
+	if !slices.ContainsFunc(r.LogRefusals, func(of Block) bool { return of.Answer == b.Answer }) {
+		r.LogRefusals = append(r.LogRefusals, b)
+	}
+}
+
+// LoggedBlock is the block of a call in its log, of which logging_only guardrails refused refusals: the first of
+// them, with the texts of all. It is nil when they refused nothing.
+func LoggedBlock(refusals []Block) *Block {
+	if len(refusals) == 0 {
+		return nil
+	}
+	b := refusals[0]
+	b.Texts = nil
+	for _, refusal := range refusals {
+		b.Texts = append(b.Texts, refusal.Texts...)
+	}
+	return &b
 }
 
 // AddAppliedGuardrail records that the named guardrail ran.

@@ -205,7 +205,7 @@ func TestLoggedMessages(t *testing.T) {
 	}
 }
 
-// logGuard is a logging_only guardrail that keeps what it is asked, masks "secret" and blocks "bad".
+// logGuard is a logging_only guardrail that keeps what it is asked, masks "secret" and blocks "so bad" (a call id may hold "bad").
 type logGuard struct {
 	base  guardrail.Base
 	asked []string
@@ -215,7 +215,7 @@ func (l *logGuard) Base() *guardrail.Base { return &l.base }
 
 func (l *logGuard) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, t guardrail.InputType) (guardrail.Inputs, error) {
 	l.asked = append(l.asked, string(t)+" "+in.Texts[0])
-	if strings.Contains(in.Texts[0], "bad") {
+	if strings.Contains(in.Texts[0], "so bad") {
 		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: hook.ClassHTTPException, Detail: "no"}
 	}
 	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "secret", "***")}}, nil
@@ -362,4 +362,39 @@ func (e *events) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error
 	e.costs = append(e.costs, ev.Payload.ResponseCost)
 	e.messages = append(e.messages, ev.Payload.Messages)
 	return nil
+}
+
+// What a logging_only guardrail refuses of a call is nowhere in its log, whatever repeats it; the client gets its
+// answer all the same.
+func TestLoggingOnlyRefusal(t *testing.T) {
+	t.Parallel()
+	const said = "so bad a thing to say"
+	for _, scope := range []string{"", "input", "output"} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			var logged *callback.LogEvent
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+			l := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}, LoggingOnlyScope: scope}}
+			s := applyguardrail.New([]guardrail.Guardrail{l, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			body, err := s.Apply(t.Context(), applyguardrail.Input{
+				GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said, "tags": []any{said}},
+				Headers: http.Header{"X-Note": {said}, "User-Agent": {said}, "X-Litellm-Tags": {said}, "X-Litellm-Trace-Id": {said}},
+			})
+			if answer, _ := body.(map[string]any); err != nil || answer["response_text"] != said {
+				t.Fatalf("the client got %v, %v", body, err)
+			}
+			_ = callbacks.Close(t.Context())
+			all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(all), said) || strings.Contains(string(all), "so bad") {
+				t.Errorf("logged %s", all)
+			}
+			if !strings.Contains(string(all), string(hook.GuardrailIntervened)) {
+				t.Errorf("the log lacks the refusal: %s", all)
+			}
+		})
+	}
 }
