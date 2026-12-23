@@ -12,18 +12,18 @@ import (
 func chatRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
 	var images []string
-	for _, m := range asList(body["messages"]) {
+	for i, m := range asList(body["messages"]) {
 		msg, ok := asMap(m)
 		if !ok {
 			continue
 		}
 		texts, pictures := contentSlots(msg, "content")
-		slots, images = append(slots, texts...), append(images, pictures...)
-		slots = append(append(slots, nonEmpty(msg, "refusal")...), stringSlots(msg["search_results"])...)
+		texts = append(append(texts, nonEmpty(msg, "refusal")...), stringSlots(msg["search_results"])...)
+		slots, images = append(slots, ofMessage(i, msg, texts)...), append(images, pictures...)
 	}
 	if prediction, ok := asMap(body["prediction"]); ok {
 		texts, _ := contentSlots(prediction, "content")
-		slots = append(slots, texts...)
+		slots = append(slots, ofMessage(noMessage, nil, texts)...)
 	}
 	return slots, images
 }

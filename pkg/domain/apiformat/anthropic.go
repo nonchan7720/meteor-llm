@@ -15,12 +15,12 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 	if s, ok := fieldSlot(body, "system"); !ok || s.Text != "" {
 		slots, _ = contentSlots(body, "system")
 	}
-	ofPart(partSystem, slots)
+	systemPrompt(ofPart(partSystem, slots))
 	var images []string
-	for _, m := range asList(body["messages"]) {
+	for i, m := range asList(body["messages"]) {
 		if msg, ok := asMap(m); ok {
 			texts, pictures := contentSlots(msg, "content")
-			slots, images = append(slots, texts...), append(images, pictures...)
+			slots, images = append(slots, ofMessage(i, msg, texts)...), append(images, pictures...)
 		}
 	}
 	return slots, images

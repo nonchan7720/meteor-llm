@@ -13,14 +13,45 @@ import (
 
 // GuardRequest runs g over the texts, images and attachments of req.Body and writes the texts it returns back
 // (LiteLLM's UnifiedLLMGuardrails on the request). g is applied to a request with nothing to check too,
-// though it is not asked.
+// though it is not asked. What its scope leaves out is neither checked nor written to.
 func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook) error {
+	scope := g.Base().Scope
 	slots, images := RequestSlots(req.CallType, req.Body)
+	had := len(slots) > 0
+	slots = inScope(req.CallType, slots, scope, event)
+	files := attachmentsInScope(req.CallType, req.Body, scope)
+	if len(files) == 0 {
+		images = nil
+	}
+	var latest []int
+	if scope.LatestUser {
+		latest = latestUser(req.CallType, req.Body, slots, event)
+	}
 	if event == guardrail.DuringCall {
+		if scope.LatestUser {
+			slots, latest = pick(slots, latest), nil
+		}
 		// LiteLLM's moderation hook reads a Messages request's messages, then what they leave out
 		slices.SortStableFunc(slots, func(a, b Slot) int { return cmp.Compare(a.part, b.part) })
 	}
-	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body), false)
+	if had && len(slots) == 0 && len(files) == 0 && event == guardrail.PreCall && req.CallType == hook.CallTypeCompletion {
+		guardrail.NotRun(g, req, nothingInScope, event)
+		return nil
+	}
+	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Attachments: files, Latest: latest, Model: req.Model}
+	return guard(ctx, g, req, guardrail.InputRequest, event, slots, inputs, false)
+}
+
+// nothingInScope is what LiteLLM logs of a guardrail whose scope leaves nothing of a Chat Completions request.
+const nothingInScope = "no scannable content after message scoping"
+
+// pick are the slots at positions.
+func pick(slots []Slot, positions []int) []Slot {
+	picked := make([]Slot, len(positions))
+	for i, p := range positions {
+		picked[i] = slots[p]
+	}
+	return picked
 }
 
 // GuardResponse runs g over the texts of resp and writes the texts it returns back. What the model
@@ -28,11 +59,11 @@ func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request,
 // OpenAIResponsesHandler scans it. What no guardrail reads of an answer that was masked is masked too (see
 // unreadMask).
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
-	if err := guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil, callsTools(req.CallType, resp)); err != nil {
+	if err := guardAnswer(ctx, g, req, event, ResponseSlots(req.CallType, resp), callsTools(req.CallType, resp)); err != nil {
 		return err
 	}
 	if req.CallType == hook.CallTypeResponses {
-		if err := guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil, false); err != nil {
+		if err := guardAnswer(ctx, g, req, event, distinct(reasoningSlots(resp, nil)), false); err != nil {
 			return err
 		}
 	}
@@ -43,15 +74,19 @@ func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request
 // ClassUnappliableRewrite is LiteLLM's exception for masked texts that cannot be put back in a request.
 const ClassUnappliableRewrite = "UnappliableRequestRewrite"
 
-// guard runs g over what there is to check. calls is whether the answer calls tools: g is then asked, and
-// its run logged, though it may have no text to check.
+// guardAnswer runs g over the texts of an answer.
+func guardAnswer(ctx context.Context, g guardrail.Guardrail, req *hook.Request, event guardrail.EventHook, slots []Slot, calls bool) error {
+	return guard(ctx, g, req, guardrail.InputResponse, event, slots, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, calls)
+}
+
+// guard runs g over inputs, the texts of which are those of slots. calls is whether the answer calls tools: g
+// is then asked, and its run logged, though it may have no text to check.
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
-	slots []Slot, images []string, attachments []guardrail.Attachment, calls bool) error {
-	if len(slots) == 0 && len(images) == 0 && len(attachments) == 0 && !calls {
+	slots []Slot, inputs guardrail.Inputs, calls bool) error {
+	if len(slots) == 0 && len(inputs.Images) == 0 && len(inputs.Attachments) == 0 && !calls {
 		req.AddAppliedGuardrail(g.Base().Name)
 		return nil
 	}
-	inputs := guardrail.Inputs{Texts: Texts(slots), Images: images, Attachments: attachments, Model: req.Model}
 	out, err := guardrail.Apply(ctx, g, inputs, req, inputType, event)
 	if err != nil {
 		return err
