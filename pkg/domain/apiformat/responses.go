@@ -219,6 +219,7 @@ func reasoningSlots(resp map[string]any, to deliver) []Slot {
 	for i, b := range asList(fields["thinking_blocks"]) {
 		if block, ok := asMap(b); ok {
 			if s, ok := fieldSlot(block, "thinking"); ok && s.Text != "" {
+				s.Set = func(v string) { thinking.SetText(block, v) }
 				slots = append(slots, s.placed(place{placeProvider, -1, i}, to))
 			}
 		}
