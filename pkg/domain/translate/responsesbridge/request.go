@@ -46,6 +46,7 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	if err := checkMessageRoles(req["input"]); err != nil {
 		return nil, err
 	}
+	dropUnsignedThinking(req, model)
 	plan, err := planTools(req["tools"])
 	if err != nil {
 		return nil, err
