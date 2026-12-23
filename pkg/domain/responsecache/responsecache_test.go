@@ -29,12 +29,12 @@ func TestReadControls(t *testing.T) {
 		{name: "body over header", header: "no-cache",
 			body: map[string]any{"cache": map[string]any{"no-cache": false}}, want: responsecache.Controls{MaxAge: -1}},
 		{name: "every control", body: map[string]any{"caching": false, "cache": map[string]any{
-			"no-cache": true, "no-store": true, "ttl": json.Number("5"), "s-maxage": "10", "namespace": "ns1", "use-cache": true,
-		}}, want: responsecache.Controls{NoCache: true, NoStore: true, TTL: 5 * time.Second, MaxAge: 10 * time.Second,
+			"no-cache": true, "no-store": true, "s-maxage": "10", "namespace": "ns1", "use-cache": true,
+		}}, want: responsecache.Controls{NoCache: true, NoStore: true, MaxAge: 10 * time.Second,
 			Namespace: "ns1", UseCache: true, NoCaching: true}},
 		{name: "s-max-age wins", body: map[string]any{"cache": map[string]any{"s-maxage": 10.0, "s-max-age": 2.0}},
 			want: responsecache.Controls{MaxAge: 2 * time.Second}},
-		{name: "a ttl that is not positive", body: map[string]any{"cache": map[string]any{"ttl": -3.0, "use-cache": "yes"}},
+		{name: "use-cache that is not true", body: map[string]any{"cache": map[string]any{"use-cache": "yes"}},
 			want: responsecache.Controls{MaxAge: -1}},
 	}
 	for _, c := range cases {

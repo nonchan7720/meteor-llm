@@ -13,7 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -79,8 +78,6 @@ type Controls struct {
 	NoCache bool
 	// NoStore leaves the response out of the cache.
 	NoStore bool
-	// TTL is how long to keep the response (0 for the settings').
-	TTL time.Duration
 	// MaxAge is the age an entry may have at most to be served; negative for any.
 	MaxAge time.Duration
 	// Namespace replaces the settings' namespace in the key.
@@ -109,9 +106,6 @@ func ReadControls(body map[string]any, header http.Header) Controls {
 	}
 	if v, ok := cache["no-store"]; ok {
 		c.NoStore = v == true
-	}
-	if ttl, ok := seconds(cache["ttl"]); ok && ttl > 0 {
-		c.TTL = ttl
 	}
 	// the async lookup prefers s-max-age to s-maxage (response_cache_max_age)
 	for _, k := range []string{"s-maxage", "s-max-age"} {
@@ -176,14 +170,6 @@ func (s Settings) Stores(ct hook.CallType, body map[string]any, c Controls) bool
 	return !c.NoStore && s.Uses(ct, body, c)
 }
 
-// TTLFor is how long the call's response is kept: the request's ttl, else the settings'.
-func (s Settings) TTLFor(c Controls) time.Duration {
-	if c.TTL > 0 {
-		return c.TTL
-	}
-	return s.TTL
-}
-
 // MessageCount is how many messages a request carries (_request_message_count): its messages, or
 // the conversation items of a Responses API input (every item but a file or a text).
 func MessageCount(body map[string]any) int {
@@ -226,14 +212,22 @@ func (e Entry) Fresh(now time.Time, maxAge time.Duration) bool {
 
 // Store keeps the entries.
 type Store interface {
-	// Get returns the value under key, and whether there is one.
-	Get(ctx context.Context, key string) ([]byte, bool, error)
-	// Set keeps value under key for ttl (0 for the store's default).
-	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
+	// Get returns the value under key, and whether there is one. A value the store copies from Redis
+	// into the process is kept there for fill.
+	Get(ctx context.Context, key string, fill TTL) ([]byte, bool, error)
+	// Set keeps a value.
+	Set(ctx context.Context, w Write) error
 }
 
-// ErrTooLarge is a value a store does not keep.
-var ErrTooLarge = errors.New("responsecache: value too large")
+// Write is an entry to keep.
+type Write struct {
+	Key   string
+	Value []byte
+	TTL   TTL
+	// RedisOnly leaves the process's layer over Redis as it is, as LiteLLM's Messages API writes a
+	// response: the process has the entry once a lookup copied it from Redis.
+	RedisOnly bool
+}
 
 // EntryKey is the key of an entry: the request's key as LiteLLM computes it (the hex SHA-256 of its
 // keyed parameters), scoped to the virtual key that made the call (its hash, "" without one), and

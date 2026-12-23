@@ -489,6 +489,29 @@ func TestProxyEdges(t *testing.T) {
 }
 
 // TestBedrockClaude compares the Messages API sent to Bedrock's InvokeModel for Claude.
+// TestAPIKeys compares the key each provider is sent when the deployment's has blanks around it, is
+// blanks alone, or is the environment's. (HTTP drops the blanks at the end of a header.)
+func TestAPIKeys(t *testing.T) {
+	var cases []compatCase
+	for provider, call := range map[string]struct{ path, body, reply string }{
+		"openai":    {"/v1/responses", `,"input":"hi"}`, openAIText},
+		"anthropic": {"/v1/messages", `,"max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`, anthropicText},
+		"azure":     {"/v1/responses", `,"input":"hi"}`, openAIText},
+		"typesafe":  {"/v1/systemone", strings.TrimPrefix(systemOne("m", ""), `{"model":"m"`), jevAnswer},
+	} {
+		for _, key := range []string{"blank", "padded", "env"} {
+			cases = append(cases, compatCase{
+				name:    provider + "/" + key,
+				req:     clientRequest{Path: call.path, Body: `{"model":"key-` + key + "-" + provider + `"` + call.body},
+				replies: []reply{jsonReply(call.reply)},
+				logs:    1,
+			})
+		}
+	}
+	slices.SortFunc(cases, func(a, b compatCase) int { return strings.Compare(a.name, b.name) })
+	mainPair(t).runCases(t, cases)
+}
+
 func TestBedrockClaude(t *testing.T) {
 	pr := mainPair(t)
 	pr.runCases(t, []compatCase{

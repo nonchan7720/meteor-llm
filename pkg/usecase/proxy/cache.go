@@ -40,7 +40,9 @@ type cacheCall struct {
 	// key is the call's entry; store is set when its answer is to be stored, for ttl
 	key   string
 	store bool
-	ttl   time.Duration
+	ttl   responsecache.TTL
+	// read is set when the entry was looked up
+	read bool
 	// hit is set when the call was served from the cache; bridged when the entry is a chat response
 	// its Responses API stream was replayed from through the bridge to Chat Completions
 	hit, bridged bool
@@ -67,12 +69,12 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		key: responsecache.EntryKey(
 			responsecache.ResolveNamespace(controls.Namespace, redisNamespace(c.req.Body), rc.settings.Namespace),
 			c.in.Auth.APIKeyHash, requestKey),
-		store: stores, ttl: rc.settings.TTLFor(controls),
+		store: stores, ttl: rc.settings.TTLFor(c.req.Body), read: reads,
 	}
 	if !reads {
 		return false, nil
 	}
-	raw, found, err := rc.store.Get(ctx, c.cache.key)
+	raw, found, err := rc.store.Get(ctx, c.cache.key, responsecache.BodyTTL(c.req.Body))
 	if err != nil {
 		// a cache that fails is a miss (async_get_cache)
 		slog.WarnContext(ctx, "reading the response cache", "err", err)
@@ -301,7 +303,9 @@ func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
 
 // storeStream keeps what a stream that ended well answered: the response it assembled, or the
 // frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
-func (c *call) storeStream(ctx context.Context, frames []string, chat map[string]any) {
+// LiteLLM finds the process's layer for a native Messages stream through the handler the lookup
+// made: the stream of a call that did not look the entry up (no-cache) goes to Redis alone.
+func (c *call) storeStream(ctx context.Context, frames []string, bridged bool, chat map[string]any) {
 	if !c.cache.store || !hasOutput(c.in.CallType, c.response) {
 		return
 	}
@@ -320,7 +324,7 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 	if err != nil {
 		return
 	}
-	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), value))
+	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), value), c.in.CallType == hook.CallTypeAnthropicMessages && !bridged && !c.cache.read)
 }
 
 // serveCached answers the call with a stored response, which the post-call hooks check as they
@@ -380,18 +384,21 @@ func (c *call) storeAnswer(ctx context.Context, body map[string]any, raw []byte)
 	if !c.cache.store || !hasOutput(c.in.CallType, body) {
 		return
 	}
-	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), raw))
+	// anthropic_messages' own writer passes no dual cache: its responses go to Redis alone
+	c.storeEntry(ctx, responsecache.NewEntry(time.Now(), raw), c.in.CallType == hook.CallTypeAnthropicMessages)
 }
 
-func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
+// storeEntry writes the call's entry in the background; redisOnly leaves the process's layer over
+// Redis alone.
+func (c *call) storeEntry(ctx context.Context, e responsecache.Entry, redisOnly bool) {
 	value, err := json.Marshal(e)
 	if err != nil {
 		return
 	}
-	key, ttl, store := c.cache.key, c.cache.ttl, c.s.cache.store
+	w, store := responsecache.Write{Key: c.cache.key, Value: value, TTL: c.cache.ttl, RedisOnly: redisOnly}, c.s.cache.store
 	ctx = context.WithoutCancel(ctx)
 	go func() {
-		if err := store.Set(ctx, key, value, ttl); err != nil {
+		if err := store.Set(ctx, w); err != nil {
 			slog.WarnContext(ctx, "writing the response cache", "err", err)
 		}
 	}()

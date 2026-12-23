@@ -5,20 +5,20 @@ package responsecache
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
 	domain "github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 )
 
-// InMemoryCache's limits.
+// InMemoryCache's limits. (Its limit on an item's size, 1 MiB, measures the entry's dict without what
+// it refers to, so no entry reaches it.)
 const (
 	// MemoryMaxEntries is how many entries the process keeps (max_size_in_memory).
 	MemoryMaxEntries = 200
-	// MemoryTTL is how long an entry is kept when the call names no ttl (default_ttl).
+	// MemoryTTL is how long an entry is kept when nothing names a ttl (default_ttl).
 	MemoryTTL = 600 * time.Second
-	// MemoryMaxValue is the largest value kept (MAX_SIZE_PER_ITEM_IN_MEMORY_CACHE_IN_KB).
-	MemoryMaxValue = 1024 * 1024
 )
 
 // Memory keeps entries in the process, as LiteLLM's InMemoryCache does: at most MemoryMaxEntries,
@@ -28,77 +28,100 @@ type Memory struct {
 	mu         sync.Mutex
 	entries    map[string]memoryEntry
 	maxEntries int
-	ttl        time.Duration
+	seq        int
 	now        func() time.Time
 }
 
 type memoryEntry struct {
-	value   []byte
-	expires time.Time
+	value []byte
+	// expires is the time the entry expires, in Unix seconds, when expiring is set: an entry whose ttl
+	// could not be read has none. NaN never comes.
+	expires  float64
+	expiring bool
+	// seq orders the entries as they were first kept
+	seq int
 }
 
-// NewMemory is an empty in-process store whose entries live ttl by default (MemoryTTL for 0).
-func NewMemory(ttl time.Duration) *Memory {
-	if ttl <= 0 {
-		ttl = MemoryTTL
-	}
-	return &Memory{entries: map[string]memoryEntry{}, maxEntries: MemoryMaxEntries, ttl: ttl, now: time.Now}
+// tracked reports whether the entry has an expiry to be evicted by.
+func (e memoryEntry) tracked() bool { return e.expiring && !math.IsNaN(e.expires) }
+
+// NewMemory is an empty in-process store.
+func NewMemory() *Memory {
+	return &Memory{entries: map[string]memoryEntry{}, maxEntries: MemoryMaxEntries, now: time.Now}
 }
+
+// unix is the time in seconds, as Python's time.time().
+func (m *Memory) unix() float64 { return float64(m.now().UnixMicro()) / 1e6 }
 
 // Get returns the value under key, if it has not expired.
-func (m *Memory) Get(_ context.Context, key string) ([]byte, bool, error) {
+func (m *Memory) Get(_ context.Context, key string, _ domain.TTL) ([]byte, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.entries[key]
 	if !ok {
 		return nil, false, nil
 	}
-	if !m.now().Before(e.expires) {
+	if e.expiring && m.unix() > e.expires {
 		delete(m.entries, key)
 		return nil, false, nil
 	}
 	return e.value, true, nil
 }
 
-// Set keeps value under key. A ttl of 0 keeps a live entry's expiry and gives a new one the
-// default ttl; a ttl replaces the expiry (set_cache with replace_ttl).
-func (m *Memory) Set(_ context.Context, key string, value []byte, ttl time.Duration) error {
-	if len(value) > MemoryMaxValue {
-		return domain.ErrTooLarge
-	}
+// Set keeps a value (set_cache). A live entry keeps its expiry unless the ttl replaces it. A ttl
+// that cannot be read is an error, and leaves the value with no expiry: it stays until it is
+// written again or evicted.
+func (m *Memory) Set(_ context.Context, w domain.Write) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := m.now()
+	now := m.unix()
 	m.evict(now)
-	old, live := m.entries[key]
-	live = live && now.Before(old.expires)
-	expires := old.expires
-	switch {
-	case ttl > 0:
-		expires = now.Add(ttl)
-	case !live:
-		expires = now.Add(m.ttl)
+	e, ok := m.entries[w.Key]
+	if !ok {
+		m.seq++
+		e.seq = m.seq
 	}
-	m.entries[key] = memoryEntry{value: value, expires: expires}
+	e.value = w.Value
+	m.entries[w.Key] = e
+	if e.expiring && !(e.expires < now) && !w.TTL.Replace {
+		return nil
+	}
+	seconds, err := w.TTL.InProcess(MemoryTTL)
+	if err != nil {
+		return err
+	}
+	e.expires, e.expiring = now+seconds, true
+	m.entries[w.Key] = e
 	return nil
 }
 
 // evict drops the expired entries, then the ones that expire soonest until there is room for one
-// more (evict_cache).
-func (m *Memory) evict(now time.Time) {
+// more; the ones that never expire, the oldest first, once no other is left (evict_cache).
+func (m *Memory) evict(now float64) {
 	for k, e := range m.entries {
-		if !now.Before(e.expires) {
+		if e.tracked() && e.expires <= now {
 			delete(m.entries, k)
 		}
 	}
 	for len(m.entries) >= m.maxEntries {
-		var soonest string
-		var at time.Time
+		var next string
+		var at memoryEntry
 		for k, e := range m.entries {
-			if soonest == "" || e.expires.Before(at) {
-				soonest, at = k, e.expires
+			if next == "" || sooner(e, at) {
+				next, at = k, e
 			}
 		}
-		delete(m.entries, soonest)
+		delete(m.entries, next)
 	}
+}
+
+// sooner reports whether a is evicted before b.
+func sooner(a, b memoryEntry) bool {
+	switch {
+	case a.tracked() != b.tracked():
+		return a.tracked()
+	case a.tracked() && a.expires != b.expires:
+		return a.expires < b.expires
+	}
+	return a.seq < b.seq
 }

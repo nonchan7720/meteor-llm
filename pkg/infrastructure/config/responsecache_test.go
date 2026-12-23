@@ -23,7 +23,7 @@ func TestResponseCache(t *testing.T) {
 		env            map[string]string
 		want           *responsecache.Settings
 		redis          *redisstore.Options
-		defaultTTL     time.Duration
+		inProcess, ttl time.Duration
 	}{
 		{name: "off", settings: "cache: false"},
 		{name: "unset"},
@@ -50,8 +50,10 @@ func TestResponseCache(t *testing.T) {
 			env: map[string]string{"REDIS_URL": "redis://ignored"},
 			want: &responsecache.Settings{Mode: responsecache.ModeDefaultOff, TTL: 120 * time.Second, Namespace: "litellm.caching",
 				CallTypes: []string{"anthropic_messages", "aresponses"}, MaxMessages: -1},
-			redis:      &redisstore.Options{Addr: "cache:6390", Password: "secret", Namespace: "litellm.caching"},
-			defaultTTL: 30 * time.Second},
+			redis: &redisstore.Options{Addr: "cache:6390", Password: "secret", Namespace: "litellm.caching"},
+			ttl:   30 * time.Second},
+		{name: "redis with the process's ttl", settings: "cache: true\n  cache_params: {type: redis, host: r, default_in_memory_ttl: 90}",
+			want: &defaults, redis: &redisstore.Options{Addr: "r:6379"}, inProcess: 90 * time.Second},
 		{name: "redis URL from the environment", settings: "cache: true\n  cache_params: {type: redis}",
 			env:  map[string]string{"REDIS_URL": "rediss://u:p@r:1/3", "REDIS_PASSWORD": "dropped"},
 			want: &defaults, redis: &redisstore.Options{URL: "rediss://u:p@r:1/3"}},
@@ -70,8 +72,8 @@ func TestResponseCache(t *testing.T) {
 			continue
 		}
 		if got == nil || !reflect.DeepEqual(got.Settings, *c.want) || !reflect.DeepEqual(got.Redis, c.redis) ||
-			got.DefaultTTL != c.defaultTTL {
-			t.Errorf("%s: %+v (redis %+v), want %+v (redis %+v, default ttl %v)", c.name, got, redisOf(got), *c.want, c.redis, c.defaultTTL)
+			got.InProcessTTL != c.inProcess || got.RedisTTL != c.ttl {
+			t.Errorf("%s: %+v (redis %+v), want %+v (redis %+v, default ttls %v and %v)", c.name, got, redisOf(got), *c.want, c.redis, c.inProcess, c.ttl)
 		}
 	}
 }
