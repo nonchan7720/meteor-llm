@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
 )
 
 // Names are the callback names (s3 is the same logger as s3_v2 here).
@@ -78,6 +79,7 @@ type element struct {
 type S3Logger struct {
 	cfg         settings
 	client      API
+	shown       redact.Endpoint // the endpoint in the log
 	concurrency int
 	logger      *slog.Logger
 	batch       *batch.Batcher[element]
@@ -108,7 +110,8 @@ func New(s callback.Settings, logger *slog.Logger) (*S3Logger, error) {
 			o.UsePathStyle = !cfg.UseVirtualHostedStyle.Bool()
 		}
 	})
-	return newLogger(cfg, client, logger), nil
+	// the endpoint may also come from the AWS environment or profile
+	return newLogger(cfg, client, aws.ToString(client.Options().BaseEndpoint), logger), nil
 }
 
 // NewWithS3 builds the callback with an S3 client.
@@ -117,7 +120,7 @@ func NewWithS3(s callback.Settings, client API, logger *slog.Logger) (*S3Logger,
 	if err != nil {
 		return nil, err
 	}
-	return newLogger(cfg, client, logger), nil
+	return newLogger(cfg, client, cfg.EndpointURL, logger), nil
 }
 
 func decode(s callback.Settings) (settings, error) {
@@ -139,11 +142,12 @@ func decode(s callback.Settings) (settings, error) {
 	return cfg, nil
 }
 
-func newLogger(cfg settings, client API, logger *slog.Logger) *S3Logger {
+func newLogger(cfg settings, client API, endpoint string, logger *slog.Logger) *S3Logger {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	l := &S3Logger{cfg: cfg, client: client, logger: logger.With("callback", "s3")}
+	l := &S3Logger{cfg: cfg, client: client, logger: logger.With("callback", "s3"),
+		shown: redact.New(endpoint, cfg.SecretAccessKey, cfg.SessionToken)}
 	if cfg.UseTeamPrefix.Bool() {
 		l.logger.Warn("s3_use_team_prefix is not supported: the object keys have no team alias, as teams are not stored (keys carry a team id only)")
 	}
@@ -257,7 +261,7 @@ func (l *S3Logger) upload(ctx context.Context, items []element) []element {
 				return
 			}
 			transient := isTransient(err)
-			l.logger.Error("upload failed", "key", e.key, "error", err, "retry", transient)
+			l.logger.Error("upload failed", "key", e.key, "error", l.shown.Error(err), "retry", transient)
 			if transient {
 				mu.Lock()
 				retry = append(retry, e)

@@ -1,8 +1,10 @@
 package genericapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -263,6 +265,107 @@ func TestDepthCappedAsLiteLLM(t *testing.T) {
 			}
 			if capped := strings.Contains(got[0].body, `"a":"MaxDepthExceeded"`); capped != tt.capped {
 				t.Errorf("capped = %v, want %v", capped, tt.capped)
+			}
+		})
+	}
+}
+
+// A redirect is followed as LiteLLM follows it; the configured headers stay with the host they are for.
+func TestRedirect(t *testing.T) {
+	t.Parallel()
+	for code, method := range map[int]string{
+		http.StatusMovedPermanently: http.MethodGet, http.StatusFound: http.MethodGet, http.StatusSeeOther: http.MethodGet,
+		http.StatusTemporaryRedirect: http.MethodPost, http.StatusPermanentRedirect: http.MethodPost,
+	} {
+		for _, elsewhere := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%d elsewhere=%t", code, elsewhere), func(t *testing.T) {
+				t.Parallel()
+				final := &server{}
+				var methods []string
+				record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					methods = append(methods, r.Method)
+					final.ServeHTTP(w, r)
+				})
+				other := httptest.NewServer(record)
+				defer other.Close()
+				to := ""
+				if elsewhere {
+					to = other.URL
+				}
+				mux := http.NewServeMux()
+				mux.Handle("/old", http.RedirectHandler(to+"/new", code))
+				mux.Handle("/new", record)
+				from := httptest.NewServer(mux)
+				defer from.Close()
+				l := newLogger(t, callback.Settings{
+					"endpoint": from.URL + "/old?token=in-url",
+					"headers":  map[string]any{"Authorization": "Bearer t", "X-Api-Key": "k", "X-Team": "a"},
+				})
+				_ = l.LogSuccessEvent(t.Context(), event("1", callback.StatusSuccess))
+				_ = l.Close(t.Context())
+				got := final.got()
+				if len(got) != 1 || methods[0] != method {
+					t.Fatalf("requests %d by %v, want one %s", len(got), methods, method)
+				}
+				if method == http.MethodPost && (len(ids(t, got[0].body)) != 1 || got[0].header.Get("Content-Type") != "application/json") {
+					t.Errorf("body %q as %q", got[0].body, got[0].header.Get("Content-Type"))
+				}
+				for _, k := range []string{"Authorization", "X-Api-Key", "X-Team"} {
+					if sent := got[0].header.Get(k) != ""; sent == elsewhere {
+						t.Errorf("%s sent: %t", k, sent)
+					}
+				}
+				if elsewhere && got[0].header.Get("Referer") != "" {
+					t.Errorf("the endpoint is quoted: %s", got[0].header.Get("Referer"))
+				}
+			})
+		}
+	}
+}
+
+// The log never quotes a credential of the endpoint: not where it names the endpoint on a retry, nor in an
+// error, also of the host a redirect leads to, nor one that an answer repeats.
+func TestCredentialsInTheLog(t *testing.T) {
+	t.Parallel()
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	answers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, closed.URL+"/there?sig=other-signature", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"url": r.URL.String(), "headers": r.Header})
+	}))
+	t.Cleanup(answers.Close) // after the parallel subtests
+	for name, c := range map[string]struct{ base, format, want string }{
+		"an answer":     {answers.URL + "/logs", genericapi.FormatJSONArray, "status 500: {"},
+		"one by one":    {answers.URL + "/logs", genericapi.FormatSingle, "status 500: {"},
+		"a redirect":    {answers.URL + "/redirect", genericapi.FormatJSONArray, closed.URL + "/there?sig=REDACTED"},
+		"no connection": {closed.URL + "/logs", genericapi.FormatNDJSON, "REDACTED@" + strings.TrimPrefix(closed.URL, "http://") + "/logs?token=REDACTED"},
+		"no URL":        {"http://a:b:c/logs", genericapi.FormatJSONArray, "not a valid URL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var log bytes.Buffer
+			l, err := genericapi.New(callback.Settings{
+				"endpoint":   strings.Replace(c.base, "://", "://url-user:url-pass@", 1) + "?token=url-token%26&url-bare",
+				"headers":    map[string]any{"Authorization": "Bearer header-token", "X-Custom": "header-value"},
+				"log_format": c.format, "max_retries": 1,
+			}, slog.New(slog.NewJSONHandler(&log, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = l.LogSuccessEvent(t.Context(), event("1", callback.StatusSuccess))
+			_ = l.Close(t.Context())
+			got := log.String()
+			for _, secret := range []string{"url-user", "url-pass", "url-token", "url-bare", "header-token", "header-value", "other-signature"} {
+				if strings.Contains(got, secret) {
+					t.Errorf("%s in %s", secret, got)
+				}
+			}
+			if !strings.Contains(got, "retrying") || !strings.Contains(got, "failed") || !strings.Contains(got, c.want) {
+				t.Errorf("log %s, want %s", got, c.want)
 			}
 		})
 	}

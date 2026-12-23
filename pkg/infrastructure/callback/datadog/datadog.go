@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -28,6 +27,8 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
 )
 
@@ -59,6 +60,7 @@ type Entry struct {
 // DataDogLogger is the datadog callback.
 type DataDogLogger struct {
 	url    string
+	shown  redact.Endpoint // url in the log
 	apiKey string
 	client *http.Client
 	logger *slog.Logger
@@ -79,10 +81,12 @@ func New(_ callback.Settings, logger *slog.Logger) (*DataDogLogger, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	intake := IntakeURL()
 	l := &DataDogLogger{
-		url:    IntakeURL(),
+		url:    intake,
+		shown:  redact.New(intake, apiKey),
 		apiKey: apiKey,
-		client: &http.Client{Timeout: requestTimeout},
+		client: &http.Client{Timeout: requestTimeout, CheckRedirect: redirect.WithoutHeaders},
 		logger: logger.With("callback", Name),
 	}
 	l.batch = batch.New(l.send, batch.Options{Size: batchSize()})
@@ -285,7 +289,7 @@ func (l *DataDogLogger) sendSplit(ctx context.Context, entries []Entry) []Entry 
 	code, detail, err := l.post(ctx, body)
 	switch {
 	case err != nil:
-		l.logger.Error("sending batch failed, will retry", "entries", len(entries), "error", err)
+		l.logger.Error("sending batch failed, will retry", "entries", len(entries), "error", l.shown.Error(err))
 		return entries
 	case code == http.StatusRequestEntityTooLarge && len(entries) == 1:
 		l.logger.Error("dropping an entry larger than the intake takes (413)")
@@ -322,6 +326,5 @@ func (l *DataDogLogger) post(ctx context.Context, body []byte) (int, string, err
 		return 0, "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	detail, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-	return resp.StatusCode, string(detail), nil
+	return resp.StatusCode, l.shown.Answer(resp.Body), nil
 }

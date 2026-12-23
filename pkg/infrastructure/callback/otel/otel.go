@@ -21,9 +21,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +42,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
 )
 
 // Name is the callback name.
@@ -127,22 +130,56 @@ func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
 	endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), os.Getenv("OTEL_ENDPOINT"))
 	exporter := exporterName(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER")), endpoint)
 	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
+	shown := shownEndpoint(endpoint, headers)
 	switch exporter {
 	case "otlp_http", "http/protobuf", "http/json":
-		opts := []otlptracehttp.Option{otlptracehttp.WithHeaders(headers)}
+		client := newHTTPClient()
+		opts := []otlptracehttp.Option{otlptracehttp.WithHeaders(headers), otlptracehttp.WithHTTPClient(client)}
 		if endpoint != "" {
 			opts = append(opts, otlptracehttp.WithEndpointURL(TracesEndpoint(endpoint)))
 		}
-		return otlptracehttp.New(ctx, opts...)
+		exp, err := otlptracehttp.New(ctx, opts...)
+		if err != nil {
+			return nil, shown.Error(err)
+		}
+		return redactingExporter{timedExporter{exp, client.Timeout}, shown}, nil
 	case "otlp_grpc", "grpc":
 		opts := []otlptracegrpc.Option{otlptracegrpc.WithHeaders(headers)}
 		if endpoint != "" {
 			opts = append(opts, otlptracegrpc.WithEndpointURL(endpoint))
 		}
-		return otlptracegrpc.New(ctx, opts...)
+		exp, err := otlptracegrpc.New(ctx, opts...)
+		if err != nil {
+			return nil, shown.Error(err)
+		}
+		return redactingExporter{exp, shown}, nil
 	default:
 		return stdouttrace.New()
 	}
+}
+
+// shownEndpoint is the collector in the log. Without an endpoint of LiteLLM's variables the exporter
+// takes the one of the traces.
+func shownEndpoint(endpoint string, headers map[string]string) redact.Endpoint {
+	sent := slices.Collect(maps.Values(headers))
+	for _, v := range Headers(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")) {
+		sent = append(sent, v)
+	}
+	return redact.New(cmp.Or(endpoint, os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")), sent...)
+}
+
+// redactingExporter keeps the collector's credentials out of the errors, which OpenTelemetry logs.
+type redactingExporter struct {
+	sdktrace.SpanExporter
+	shown redact.Endpoint
+}
+
+func (e redactingExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	return e.shown.Error(e.SpanExporter.ExportSpans(ctx, spans))
+}
+
+func (e redactingExporter) Shutdown(ctx context.Context) error {
+	return e.shown.Error(e.SpanExporter.Shutdown(ctx))
 }
 
 // TracesEndpoint points an OTLP/HTTP endpoint at /v1/traces (LiteLLM's _normalize_otel_endpoint).
