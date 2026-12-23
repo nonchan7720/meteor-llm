@@ -119,7 +119,9 @@ func TestContainersOfOthers(t *testing.T) {
 			}
 		}
 		for path, made := range map[string][2]string{"/v1/responses": {responses(""), interpreted}, "/v1/messages": {messages("", `"Say hello"`), executed}} {
-			if resp, _ := send(maker, path, made[0], jsonReply(made[1])); resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), "_made") {
+			// LiteLLM wraps the id of a code interpreter's container for its containers API, and sends one it is given on as it is
+			resp, _ := send(maker, path, made[0], jsonReply(made[1]))
+			if resp.Status != http.StatusOK || p == meteorDB && !strings.Contains(string(resp.Body), "_made") {
 				t.Fatalf("%s: %d %s", p.name, resp.Status, resp.Body)
 			}
 		}
