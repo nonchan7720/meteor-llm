@@ -29,6 +29,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/bedrockinvoke"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -267,11 +268,11 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 		}
 	}
 	relayed := newRelayedBody(cancel)
-	go func() {
+	safego.Go(func() {
 		defer cancel()
 		defer func() { _ = events.Close() }()
 		relayed.end(relayBedrockStream(first, events.Events(), events.Err, watch.failure, relayed))
-	}()
+	})
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(header, "text/event-stream"),

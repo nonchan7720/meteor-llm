@@ -11,6 +11,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Tracker records the spend of calls in the background and checks calls against their budgets.
@@ -123,12 +124,12 @@ func NewTracker(repo Repository, opts ...TrackerOption) *Tracker {
 		t.queue = t.local
 		ctx, cancel := context.WithCancel(context.Background())
 		t.cancel, t.consumed = cancel, make(chan struct{})
-		go func() {
+		safego.Go(func() {
 			defer close(t.consumed)
 			_ = t.local.Consume(ctx, t.apply)
-		}()
+		})
 	}
-	go t.run()
+	safego.Go(t.run)
 	return t
 }
 

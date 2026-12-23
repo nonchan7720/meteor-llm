@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Contract checks what every Repository does. key prefixes the keys it writes, so that a database
@@ -165,7 +166,7 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 				{Key: team, Value: "a", Amount: 1}, {Key: team, Value: "c", Amount: 1},
 			}}
 			for range 2 {
-				go func() { errs <- repo.Apply(context.WithoutCancel(ctx), b) }()
+				safego.Go(func() { errs <- repo.Apply(context.WithoutCancel(ctx), b) })
 			}
 		}
 		for range 2 * n {
@@ -185,9 +186,9 @@ func Contract(t *testing.T, repo spend.Repository, key string) {
 		const n = 20
 		errs := make(chan error, n)
 		for i := range n {
-			go func() {
+			safego.Go(func() {
 				errs <- repo.AddSpend(context.WithoutCancel(ctx), s, 0.5, at.Add(time.Duration(i)*time.Millisecond))
-			}()
+			})
 		}
 		for range n {
 			must(t, <-errs)

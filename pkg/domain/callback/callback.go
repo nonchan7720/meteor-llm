@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
@@ -115,10 +116,10 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 // caller. Close waits for both.
 func (m *Manager) After(ctx context.Context, complete func(context.Context), log func()) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() {
+	m.wg.Go(safego.Guarded(func() {
 		m.run("log event", func() error { complete(ctx); return nil })
 		log()
-	})
+	}))
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
@@ -156,7 +157,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
-		m.wg.Go(func() { m.run(name, send) })
+		m.wg.Go(safego.Guarded(func() { m.run(name, send) }))
 	}
 }
 
@@ -177,10 +178,10 @@ func (m *Manager) run(name string, send func() error) {
 func (m *Manager) Close(ctx context.Context) error {
 	var errs []error
 	done := make(chan struct{})
-	go func() {
+	safego.Go(func() {
 		m.wg.Wait()
 		close(done)
-	}()
+	})
 	select {
 	case <-done:
 	case <-ctx.Done():
