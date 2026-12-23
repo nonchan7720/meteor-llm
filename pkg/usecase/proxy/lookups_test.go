@@ -30,6 +30,8 @@ type sequence struct {
 	failing map[string]bool
 	// held are the models whose server answers once their channel is closed
 	held map[string]chan struct{}
+	// broken are the models whose lookup panics
+	broken map[string]bool
 }
 
 func (s *sequence) add(v string) {
@@ -66,6 +68,9 @@ func (s *sequence) Send(_ context.Context, req cost.ServerRequest) (cost.ServerR
 	s.add("ask " + model)
 	if held := s.held[model]; held != nil {
 		<-held
+	}
+	if s.broken[model] {
+		panic("lookup of " + model)
 	}
 	if s.failing[model] {
 		return cost.ServerResponse{StatusCode: http.StatusInternalServerError, Body: []byte(`{}`)}, nil
@@ -406,6 +411,27 @@ func autoRouterLookupDeployments() *llm.Deployments {
 
 // An auto router's first routing decision asks for the base models of its hardest tier (its savings
 // baseline), once; the group it routes to is no fallback, and is not judged; a fallback is.
+// A panic in the lookups of a router's savings baseline, which run apart from the call that starts them,
+// ends neither the process nor the calls that wait for them, nor holds up the next lookup of the model.
+func TestCallLookupsBaselinePanics(t *testing.T) {
+	t.Parallel()
+	svc, seq := newLookupEnvOf(t, autoRouterLookupDeployments(), router.DefaultSettings())
+	seq.take()
+	seq.broken = map[string]bool{"t-hard": true}
+	const call = "call /chat/completions"
+	for range 2 {
+		lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}]}`)
+	}
+	if got, want := seq.take(), []string{"ask t-hard", call, "ask t-s", call}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	seq.broken = nil
+	lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"t-hard","messages":[]}`)
+	if got, want := seq.take(), []string{"ask t-hard", call}; !slices.Equal(got, want) {
+		t.Errorf("after the panic: %v, want %v", got, want)
+	}
+}
+
 func TestCallLookupsAutoRouter(t *testing.T) {
 	t.Parallel()
 	deps := autoRouterLookupDeployments()

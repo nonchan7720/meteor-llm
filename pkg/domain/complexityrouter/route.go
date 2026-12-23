@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"slices"
@@ -204,6 +205,12 @@ func (r *Router) decision(ctx context.Context, group, cause string, cont bool, p
 		r.baseline.Do(func() {
 			go func() {
 				defer close(r.baselined)
+				defer func() {
+					// it is no call's own: the calls go on without it, and the process does too
+					if p := recover(); p != nil {
+						slog.Error("deriving the savings baseline of a complexity router panicked", "router", r.Name, "panic", p)
+					}
+				}()
 				r.env.Baseline(r.baselineGroups())
 			}()
 		})
