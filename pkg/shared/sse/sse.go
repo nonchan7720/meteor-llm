@@ -16,6 +16,9 @@ type Event struct {
 	Data string
 	// Raw is the event as it was read, including the blank line that ends it.
 	Raw []byte
+	// OpensRead is whether the event is the first of the transport's read that began it, EndsRead
+	// whether nothing after it had arrived with it: an event with both came alone.
+	OpensRead, EndsRead bool
 }
 
 // Reader reads events from a stream.
@@ -31,7 +34,7 @@ func NewReader(r io.Reader) *Reader {
 // Next returns the next event. At the end of the stream it returns an event that was not ended by a
 // blank line, if any, and then io.EOF.
 func (r *Reader) Next() (Event, error) {
-	var ev Event
+	ev := Event{OpensRead: r.r.Buffered() == 0}
 	var raw bytes.Buffer
 	var data []string
 	for {
@@ -45,6 +48,7 @@ func (r *Reader) Next() (Event, error) {
 			// a blank line ends the event
 			ev.Raw = raw.Bytes()
 			ev.Data = strings.Join(data, "\n")
+			ev.EndsRead = r.r.Buffered() == 0
 			return ev, nil
 		}
 		if trimmed != "" {
@@ -63,6 +67,7 @@ func (r *Reader) Next() (Event, error) {
 			}
 			ev.Raw = raw.Bytes()
 			ev.Data = strings.Join(data, "\n")
+			ev.EndsRead = r.r.Buffered() == 0
 			return ev, nil
 		}
 	}

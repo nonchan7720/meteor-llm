@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -317,6 +318,12 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
   - model_name: claude-native
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  # a deployment the provider knows no model of (a 404 cools one down for the calls after it)
+  - model_name: router-missing-claude
     litellm_params:
       model: anthropic/claude-upstream
       api_base: {{.Upstream}}
@@ -1178,26 +1185,34 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, rep.Body)
 		return
 	}
-	// a stream goes out event by event; the pseudo-events "compat:stall <duration>" (nothing is sent
-	// for that long) and "compat:drop" (the connection is closed mid-body) break it
-	flusher, _ := w.(http.Flusher)
+	// a stream goes out in one write, so that the proxies read its events together; the pseudo-events
+	// "compat:stall <duration>" (nothing is sent for that long) and "compat:drop" (the connection is
+	// closed mid-body) break it, and what is on either side is read apart
+	var together strings.Builder
+	send := func() {
+		_, _ = io.WriteString(w, together.String())
+		together.Reset()
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
 	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
 		if d, ok := strings.CutPrefix(ev, "compat:stall "); ok {
+			send()
 			pause, _ := time.ParseDuration(d)
 			time.Sleep(pause)
 			continue
 		}
 		if ev == "compat:drop" {
+			send()
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
 			}
 			return
 		}
-		_, _ = io.WriteString(w, ev+"\n\n")
-		if flusher != nil {
-			flusher.Flush()
-		}
+		together.WriteString(ev + "\n\n")
 	}
+	send()
 }
 
 // eventStreamType is Bedrock's stream: a reply of this type is written as Bedrock's event stream,
@@ -1327,15 +1342,21 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 	}
 }
 
-// logReceiver is the generic_api endpoint.
+// logReceiver is the generic_api endpoint. A proxy logs a call after it answered it, so the payloads of
+// a case's last calls may arrive during the case after it, also one of another test: each payload is
+// told by its call, not by when it arrives.
 type logReceiver struct {
 	srv      *httptest.Server
 	mu       sync.Mutex
 	payloads []map[string]any
+	// since is when the case began; calls are the ids of its calls (x-litellm-call-id), earlier those
+	// of the cases before it
+	since          time.Time
+	calls, earlier map[string]bool
 }
 
 func newLogReceiver() *logReceiver {
-	l := &logReceiver{}
+	l := &logReceiver{calls: map[string]bool{}, earlier: map[string]bool{}}
 	l.srv = httptest.NewServer(http.HandlerFunc(l.serve))
 	return l
 }
@@ -1355,19 +1376,47 @@ func (l *logReceiver) serve(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// reset begins a case: only the payloads of the calls made from now on are its own.
 func (l *logReceiver) reset() {
 	l.mu.Lock()
-	l.payloads = nil
-	l.mu.Unlock()
+	defer l.mu.Unlock()
+	maps.Copy(l.earlier, l.calls)
+	clear(l.calls)
+	l.payloads, l.since = nil, time.Now()
 }
 
-// wait returns the payloads logged once n have arrived, or what arrived by the timeout.
+// called notes the id a proxy answered a call of the case with; an answer may name none.
+func (l *logReceiver) called(id string) {
+	if id == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls[id] = true
+}
+
+// own returns the payloads of the case's calls so far. One of a call no answer named (an auto
+// router's call to its classifier, one whose client left, one an SDK made) is the case's when that
+// call started within it.
+func (l *logReceiver) own() []map[string]any {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var own []map[string]any
+	for _, p := range l.payloads {
+		id, _ := p["litellm_call_id"].(string)
+		started, _ := p["startTime"].(float64)
+		if l.calls[id] || !l.earlier[id] && started >= float64(l.since.UnixNano())/1e9 {
+			own = append(own, p)
+		}
+	}
+	return own
+}
+
+// wait returns the case's payloads once n have arrived, or what arrived by the timeout.
 func (l *logReceiver) wait(n int, timeout time.Duration) []map[string]any {
 	deadline := time.Now().Add(timeout)
 	for {
-		l.mu.Lock()
-		got := append([]map[string]any(nil), l.payloads...)
-		l.mu.Unlock()
+		got := l.own()
 		if len(got) >= n || time.Now().After(deadline) {
 			return got
 		}
@@ -1375,14 +1424,12 @@ func (l *logReceiver) wait(n int, timeout time.Duration) []map[string]any {
 	}
 }
 
-// settle returns the payloads logged once none came for quiet, or by the timeout.
+// settle returns the case's payloads once none came for quiet, or by the timeout.
 func (l *logReceiver) settle(timeout, quiet time.Duration) []map[string]any {
 	deadline := time.Now().Add(timeout)
 	count, since := -1, time.Now()
 	for {
-		l.mu.Lock()
-		got := append([]map[string]any(nil), l.payloads...)
-		l.mu.Unlock()
+		got := l.own()
 		if len(got) != count {
 			count, since = len(got), time.Now()
 		}
@@ -1437,6 +1484,7 @@ func (p *proxy) do(ctx context.Context, req clientRequest) (clientResponse, erro
 		return clientResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	p.logs.called(resp.Header.Get("x-litellm-call-id"))
 	b, err := io.ReadAll(resp.Body)
 	return clientResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, err
 }

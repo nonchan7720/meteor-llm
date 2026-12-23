@@ -32,6 +32,8 @@ type Failure struct {
 	routerCooldown bool
 	// beforeOutput is a stream that failed before it sent any output (see BeforeOutput).
 	beforeOutput bool
+	// answered is a stream that failed once the router had answered with it (see AnsweredStream).
+	answered bool
 }
 
 // classParents are LiteLLM's exception hierarchy (litellm/exceptions.py over the openai SDK's): the
@@ -132,12 +134,35 @@ func BeforeOutput(err error) error {
 	return beforeOutputError{err}
 }
 
+// answeredError wraps the failure of a stream the router had answered with.
+type answeredError struct{ error }
+
+func (e answeredError) Unwrap() error { return e.error }
+
+// AnsweredStream marks err as the failure, before any output, of a stream LiteLLM's router had
+// answered the call with: the call ends with what the retries and fallbacks of the stream's own level
+// make of it, and the levels above go on no further.
+func AnsweredStream(err error) error {
+	if err == nil {
+		return nil
+	}
+	return answeredError{err}
+}
+
 // IsFinal is whether err ends the call as it is (see Final): a verdict on the call, not a failure
 // of the attempt.
 func IsFinal(err error) bool { return FailureOf(err).final }
 
 // FailureOf reads a failed attempt's error.
 func FailureOf(err error) Failure {
+	if _, ok := err.(finalError); ok {
+		return Failure{final: true}
+	}
+	if ae, ok := errors.AsType[answeredError](err); ok {
+		f := FailureOf(ae.error)
+		f.answered = true
+		return f
+	}
 	if be, ok := errors.AsType[beforeOutputError](err); ok {
 		f := FailureOf(be.error)
 		f.beforeOutput = true

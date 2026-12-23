@@ -30,7 +30,9 @@ type chatChunk struct {
 	thinkingBlocks   []map[string]any
 	reasoningContent *string
 	// fields are the delta's provider_specific_fields; nil when there are none.
-	fields       map[string]any
+	fields map[string]any
+	// chunkFields are the chunk's own provider_specific_fields (Converse's trace).
+	chunkFields  map[string]any
 	refusal      string
 	finishReason string
 }

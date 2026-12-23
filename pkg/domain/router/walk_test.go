@@ -30,6 +30,40 @@ func TestFallbackChainsNest(t *testing.T) {
 	}
 }
 
+// A level that answered with a stream ends the walk with that stream's failure: its own retries and
+// fallbacks are tried, the levels above go on no further. A refusal goes on as ever.
+func TestAnsweredStreamEndsTheWalk(t *testing.T) {
+	t.Parallel()
+	stream := router.AnsweredStream(router.BeforeOutput(fail(500)))
+	for _, tt := range []struct {
+		name      string
+		fallbacks string
+		retries   int
+		errs      []error
+		want      []string
+	}{
+		{"a fallback's stream", `[{"a": ["b", "c"]}, {"b": ["a"]}]`, 0, []error{fail(500), stream}, []string{"a", "b"}},
+		{"its retry refused", `[{"a": ["b", "c"]}, {"b": ["a"]}]`, 1, []error{fail(500), fail(500), stream, fail(500)}, []string{"a", "a", "b", "b"}},
+		{"its retry a stream", `[{"a": ["b", "c"]}, {"b": ["a"]}]`, 1, []error{fail(500), fail(500), fail(500), stream}, []string{"a", "a", "b", "b"}},
+		{"its own fallback", `[{"a": ["b", "c"]}, {"b": ["d"]}, {"d": ["a"]}]`, 0, []error{fail(500), stream, fail(500)}, []string{"a", "b", "d"}},
+		// a group without fallbacks of its own goes on along those of the group asked for
+		{"the call's fallbacks", `[{"a": ["b", "c"]}]`, 0, []error{fail(500), stream}, []string{"a", "b", "c"}},
+		{"the first level's", `[{"a": ["b", "c"]}]`, 0, []error{stream, fail(500)}, []string{"a", "b", "c"}},
+		{"refused", `[{"a": ["b", "c"]}]`, 0, []error{fail(500), fail(500)}, []string{"a", "b", "c"}},
+		{"before the answer", `[{"a": ["b", "c"]}]`, 0, []error{fail(500), router.BeforeOutput(fail(500))}, []string{"a", "b", "c"}},
+	} {
+		s := router.DefaultSettings()
+		s.DisableCooldowns = true
+		s.Fallbacks = list(t, tt.fallbacks)
+		r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c"), dep("d", "d")}, s)
+		sc := &script{errs: tt.errs}
+		_, err := r.Run(context.Background(), router.Call{Group: "a", NumRetries: new(tt.retries)}, sc.attempt)
+		if !slices.Equal(sc.got, tt.want) || (err == nil) != (len(tt.errs) < len(tt.want)) {
+			t.Errorf("%s: %v, %v; want the attempts %v", tt.name, sc.got, err, tt.want)
+		}
+	}
+}
+
 // The request's num_retries of 0 returns the failure at once, without the last wait.
 func TestNoRetriesNoWait(t *testing.T) {
 	t.Parallel()
