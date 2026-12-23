@@ -114,9 +114,9 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 	if err != nil {
 		idle.cancel()
 		if idle.expired() {
-			return nil, fmt.Errorf("no answer within %s: %w", req.Deployment.ReadTimeout(req.Stream), context.DeadlineExceeded)
+			err = fmt.Errorf("no answer within %s: %w", req.Deployment.ReadTimeout(req.Stream), context.DeadlineExceeded)
 		}
-		return nil, err
+		return nil, &llm.SendError{URL: logged, Err: llm.SafeURLError(err)}
 	}
 	provider := providerHeader(resp)
 	header, answer := decoded(resp)
