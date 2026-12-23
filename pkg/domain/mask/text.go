@@ -230,7 +230,7 @@ type span struct{ start, end int32 }
 // find is where the words are in r.
 func (m *Mask) find(r reading, longOnly bool) []span {
 	var found []span
-	m.finder.scan(r.chars, func(w word, start, end int) {
+	m.scan(r.chars, func(w word, start, end int) {
 		if longOnly && !w.long {
 			return
 		}
