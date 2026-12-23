@@ -176,16 +176,28 @@ func TestGuardrailCalls(t *testing.T) {
 		"questions": obj{"q": obj{"type": "noul", "instructions": "BLOCKME?"}}})}, 1,
 		jsonReply(`{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.25}},"usage":{"input_tokens":42,"output_tokens":1}}`))
 
-	// the guardrail alone: a call it refuses before it checks anything
-	apply := func(name string, body obj) {
-		add("apply/"+name, clientRequest{Path: "/guardrails/apply_guardrail", Body: js(body)}, 0)
+	// the guardrail alone
+	apply := func(name string, logs int, body obj) {
+		add("apply/"+name, clientRequest{Path: "/guardrails/apply_guardrail", Body: js(body)}, logs)
 	}
-	apply("bad-entity", obj{"guardrail_name": "guard-pre", "text": "hi", "entities": []any{"US_SSN", "nope"}, "language": 1})
-	apply("unknown", obj{"guardrail_name": "nope", "text": "hi"})
-	apply("no-name", obj{"text": "hi"})
-	apply("no-text", obj{"guardrail_name": "guard-pre"})
-	apply("bad-format", obj{"guardrail_name": "guard-pre", "text": "hi", "response_format": "xml"})
-	apply("two-images", obj{"guardrail_name": "guard-pre", "images": []any{onePixel, onePixel}})
+	for _, text := range []string{"clean", "MASKME"} {
+		apply(strings.ToLower(text), 1, obj{"guardrail_name": "guard-pre", "text": "a " + text})
+		apply(strings.ToLower(text)+"-native", 1, obj{"guardrail_name": "guard-pre", "text": "a " + text, "response_format": "native"})
+	}
+	apply("response", 1, obj{"guardrail_name": "guard-post", "text": "a MASKME"})
+	apply("messages", 1, obj{"guardrail_name": "guard-pre", "text": "a clean", "messages": []any{hello}})
+	apply("image", 1, obj{"guardrail_name": "guard-pre", "images": []any{onePixel}})
+	apply("image-text", 1, obj{"guardrail_name": "guard-pre", "text": "a clean", "images": []any{onePixel}})
+	apply("image-url", 1, obj{"guardrail_name": "guard-pre", "images": []any{"https://example.com/cat.png"}})
+	apply("empty", 1, obj{"guardrail_name": "guard-pre", "text": ""})
+	apply("empty-native", 1, obj{"guardrail_name": "guard-pre", "text": "", "response_format": "native"})
+	// refused before it checks anything
+	apply("bad-entity", 0, obj{"guardrail_name": "guard-pre", "text": "hi", "entities": []any{"US_SSN", "nope"}, "language": 1})
+	apply("unknown", 0, obj{"guardrail_name": "nope", "text": "hi"})
+	apply("no-name", 0, obj{"text": "hi"})
+	apply("no-text", 0, obj{"guardrail_name": "guard-pre"})
+	apply("bad-format", 0, obj{"guardrail_name": "guard-pre", "text": "hi", "response_format": "xml"})
+	apply("two-images", 0, obj{"guardrail_name": "guard-pre", "images": []any{onePixel, onePixel}})
 
 	pair{litellmDB, meteorDB}.runCases(t, cases)
 }

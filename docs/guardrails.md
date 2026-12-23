@@ -50,9 +50,16 @@
 
 System One の呼び出しは、LiteLLM と同じく検査しません（[System One](systemone.md#ガードレールとフック)）。`x-litellm-applied-guardrails` には名前が載るので注意してください。
 
+## LiteLLM と意図して変えているところ
+
+- **伏せ字にした文章は、ログでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした入力でも元の文章をログの `messages` に残すことがあります（Responses API、`during_call`、`/guardrails/apply_guardrail`）。meteor-llm はどのログにも伏せ字にした後の文章を載せます。
+- **検査の範囲は LiteLLM より広い**: LiteLLM が見落とす文章（ツールの実行結果の一部、途中で切れて続きを書いたストリームの全文など）も検査します。
+
 ## ログ
 
 ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。
+
+`/guardrails/apply_guardrail` の呼び出しは、検査した文章と画像を 1 件のユーザーのメッセージとして `messages` に載せます（リクエストに `messages` があればそれを載せます）。伏せ字にしたときは、リクエストの `messages` に元の文章が残っていることがあるため、伏せ字にした後の文章だけを載せます。ブロックした文章は載せません。
 
 `messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
 
