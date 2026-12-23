@@ -12,6 +12,20 @@ func (r *Router) recoverable(w *walk, lv level, d llm.Deployment, res Result) bo
 	return r.canRetry(w, d, lv, res) || r.canFallBack(w, lv)
 }
 
+// retryOnly is whether only a retry may take over a call whose attempt on d, as res, fails: its
+// retries are not spent, and it has no fallback, content policy chain or context window chain.
+func (r *Router) retryOnly(w *walk, lv level, d llm.Deployment, res Result) bool {
+	if !r.canRetry(w, d, lv, res) || r.canFallBack(w, lv) {
+		return false
+	}
+	if w.call.DisableFallbacks {
+		return true
+	}
+	_, contextWindow, _ := w.lists(r.settings)
+	_, ok := contextWindow.Lookup(w.lookup(lv)...)
+	return !ok
+}
+
 // canRetry is whether the level's retries are not spent: the budget of its first failure once one
 // failed, else the most any failure could get.
 func (r *Router) canRetry(w *walk, d llm.Deployment, lv level, res Result) bool {

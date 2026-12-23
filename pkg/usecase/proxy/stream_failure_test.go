@@ -19,7 +19,7 @@ func failingAfter(events string, err error) func(context.Context, llm.UpstreamRe
 		return &llm.UpstreamResponse{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"text/event-stream"}},
-			Body:       io.NopCloser(io.MultiReader(strings.NewReader(events), failReader{err})),
+			Body:       io.NopCloser(io.MultiReader(apart(events), failReader{err})),
 		}, nil
 	}
 }

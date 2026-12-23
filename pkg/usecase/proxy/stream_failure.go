@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -16,10 +19,12 @@ import (
 type nativeStream struct {
 	ct    hook.CallType
 	model string
-	// of a Responses stream: the response's id and creation time, the last sequence number
+	// of a Responses stream: the response's id and creation time, the last sequence number, and
+	// whether a response named its model
 	id        string
 	createdAt any
 	sequence  any
+	modeled   bool
 }
 
 func (n *nativeStream) see(data string) {
@@ -30,6 +35,7 @@ func (n *nativeStream) see(data string) {
 		Sequence json.RawMessage `json:"sequence_number"`
 		Response *struct {
 			ID        string          `json:"id"`
+			Model     string          `json:"model"`
 			CreatedAt json.RawMessage `json:"created_at"`
 		} `json:"response"`
 	}
@@ -39,9 +45,16 @@ func (n *nativeStream) see(data string) {
 	if ev.Sequence != nil {
 		n.sequence = ev.Sequence
 	}
-	// the latest response's: a fallback that continued the stream sent its own
-	if ev.Response != nil && ev.Response.ID != "" {
-		n.id, n.createdAt = ev.Response.ID, ev.Response.CreatedAt
+	// the latest response's: a fallback that continued the stream sent its own (as LiteLLM's
+	// ResponsesStreamErrorState, a value an event leaves out keeps the one before)
+	if r := ev.Response; r != nil {
+		if r.ID != "" {
+			n.id = r.ID
+		}
+		if r.CreatedAt != nil && string(r.CreatedAt) != "null" {
+			n.createdAt = r.CreatedAt
+		}
+		n.modeled = n.modeled || r.Model != ""
 	}
 }
 
@@ -59,19 +72,26 @@ func (n *nativeStream) failure(status int, message, providerCode string) sse.Eve
 	var event any = messagesbridge.AnthropicError(status, message)
 	if n.ct == hook.CallTypeResponses {
 		name = "response.failed"
-		event = map[string]any{
-			"type":            name,
-			"sequence_number": nextSequence(n.sequence),
-			"response": map[string]any{
-				"id": n.id, "object": "response", "created_at": n.createdAt, "status": "failed", "output": []any{},
-				"error": map[string]any{"code": responsesbridge.FailureCode(status), "message": message},
-				"model": n.model,
-			},
-		}
+		errObj := map[string]any{"code": responsesbridge.FailureCode(status), "message": message}
 		if providerCode != "" {
-			errObj := event.(map[string]any)["response"].(map[string]any)["error"].(map[string]any)
 			errObj["provider_specific_fields"] = map[string]any{"code": providerCode}
 		}
+		// the response the client's events named; before any did, LiteLLM names one of its own, made
+		// now, with no model (format_failure leaves out what is None)
+		response := map[string]any{
+			"id": n.id, "object": "response", "created_at": n.createdAt, "status": "failed", "output": []any{},
+			"error": errObj,
+		}
+		if n.id == "" {
+			response["id"] = "resp_" + strings.ReplaceAll(ids.UUID(), "-", "")
+		}
+		if n.createdAt == nil {
+			response["created_at"] = time.Now().Unix()
+		}
+		if n.modeled {
+			response["model"] = n.model
+		}
+		event = map[string]any{"type": name, "sequence_number": nextSequence(n.sequence), "response": response}
 	}
 	data, _ := translate.Marshal(event)
 	return sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)}

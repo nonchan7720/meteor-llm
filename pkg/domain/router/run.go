@@ -72,6 +72,16 @@ type Result struct {
 	router *Router
 	walk   *walk
 	level  level
+	// answered is set on a failure once an attempt at the level answered with a stream, which failed
+	// (see AnsweredStream)
+	answered bool
+}
+
+// SameLevel is whether o was served at the level r was: an attempt at o is a retry of r's, not a
+// fallback from it.
+func (r Result) SameLevel(o Result) bool {
+	return r.Group == o.Group && r.Fallbacks == o.Fallbacks && r.level.depth == o.level.depth &&
+		(r.level.order == nil) == (o.level.order == nil) && (r.level.order == nil || *r.level.order == *o.level.order)
 }
 
 // Outcome is how the deployment's response to a call ended.
@@ -120,6 +130,10 @@ type Attempting struct {
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
+	// RetryOnly is whether only a retry within the level may take over, no fallback of any kind
+	// (LiteLLM's stream policy: can_retry, and neither can_fall_back nor a content policy or context
+	// window fallback): a Messages stream then sends its message_start at once.
+	RetryOnly bool
 }
 
 type attemptingKey struct{}
@@ -211,12 +225,20 @@ func (r *Router) maxFallbacks(w *walk) int {
 }
 
 // withFallbacks serves one level: its retries, then its fallbacks if every attempt failed.
+//
+// A level whose attempt answered with a stream answered the walk, for LiteLLM: the stream recovers
+// from its own failure, along the retries and the fallbacks of its level, and whatever ends that
+// ends the call. The levels above, whose fallback it was, do not go on to their next.
 func (r *Router) withFallbacks(ctx context.Context, w *walk, lv level) (Result, error) {
 	res, err := r.withRetries(ctx, w, lv)
 	if err == nil {
 		return res, nil
 	}
-	return r.fallBack(ctx, w, lv, err)
+	served, err := r.fallBack(ctx, w, lv, err)
+	if err != nil && res.answered {
+		err = Final(err)
+	}
+	return served, err
 }
 
 // fallBack walks the level's fallbacks after its failure err.
@@ -388,6 +410,7 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 		return res, nil
 	}
 	f := FailureOf(err)
+	res.answered = f.answered
 	if f.final || f.hopeless {
 		return res, err
 	}
@@ -422,7 +445,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 			res.Deployment, res.done = d, done
 			return res, nil
 		}
-		if f = FailureOf(err); f.final || f.hopeless {
+		f = FailureOf(err)
+		res.answered = res.answered || f.answered
+		if f.final || f.hopeless {
 			return res, err
 		}
 	}
@@ -460,7 +485,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	}
 	start := r.now()
 	res.Deployment = d
-	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), RetryOnly: r.retryOnly(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)

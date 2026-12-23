@@ -625,6 +625,42 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-sonnet-4-5
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  # streams that fail before their output, retried and falling back (cooldown_time 0: every case
+  # fails a deployment; the weights make both proxies pick the same one)
+  - model_name: router-early
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 1
+    model_info:
+      id: router-early-a
+      cooldown_time: 0
+  - model_name: router-early
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 0
+    model_info:
+      id: router-early-b
+      cooldown_time: 0
+  - model_name: router-early-solo
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-early-solo
+      cooldown_time: 0
+  - model_name: router-early-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+    model_info:
+      id: router-early-claude
+      cooldown_time: 0
   - model_name: router-cool
     litellm_params:
       model: openai/gpt-upstream
@@ -832,7 +868,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"router-early-solo": ["router-backup"]}, {"router-early-claude": ["claude-sonnet"]}, {"tier-simple": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}
@@ -1151,26 +1187,34 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, rep.Body)
 		return
 	}
-	// a stream goes out event by event; the pseudo-events "compat:stall <duration>" (nothing is sent
-	// for that long) and "compat:drop" (the connection is closed mid-body) break it
-	flusher, _ := w.(http.Flusher)
+	// a stream goes out in one write, so that the proxies read its events together; the pseudo-events
+	// "compat:stall <duration>" (nothing is sent for that long) and "compat:drop" (the connection is
+	// closed mid-body) break it, and what is on either side is read apart
+	var together strings.Builder
+	send := func() {
+		_, _ = io.WriteString(w, together.String())
+		together.Reset()
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
 	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
 		if d, ok := strings.CutPrefix(ev, "compat:stall "); ok {
+			send()
 			pause, _ := time.ParseDuration(d)
 			time.Sleep(pause)
 			continue
 		}
 		if ev == "compat:drop" {
+			send()
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
 			}
 			return
 		}
-		_, _ = io.WriteString(w, ev+"\n\n")
-		if flusher != nil {
-			flusher.Flush()
-		}
+		together.WriteString(ev + "\n\n")
 	}
+	send()
 }
 
 // eventStreamType is Bedrock's stream: a reply of this type is written as Bedrock's event stream,
