@@ -36,7 +36,7 @@ func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request
 			return err
 		}
 	}
-	unreadOf(req, maskToolArguments).in(resp)
+	unreadOf(req).in(resp)
 	return nil
 }
 

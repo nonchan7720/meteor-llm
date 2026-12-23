@@ -59,7 +59,8 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 - **伏せ字にした文章は、どこでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした元の文章を残すことがあります。meteor-llm は次のどこにも残しません。
   - **ログ**: `messages` と応答には伏せ字にした後の文章を載せます。`logging_only` のガードレールが伏せ字にした文章も同じです。伏せ字にした語がほかの場所（ツールの引数、モデルの考え、`user`・`metadata`・タグ、`User-Agent` などのヘッダ）に出てきたときは、その語を `[REDACTED]` にします。
-  - **応答の引用**: `post_call` で応答を伏せ字にしたら、ガードレールが読まない引用（`citations`・`annotations`・検索やツールの結果）の中の同じ語も `[REDACTED]` にします。単語ごとの確率（`logprobs`）は元の文章が分かるため、空にします。ツールの引数とモデルの考えは、クライアントには元のまま返します。
+  - **応答の引用**: `post_call` で応答を伏せ字にしたら、ガードレールが読まない引用（`citations`・`annotations`・検索やツールの結果）の中の同じ語も `[REDACTED]` にします。単語ごとの確率（`logprobs`）は元の文章が分かるため、空にします。モデルの考えは、クライアントには元のまま返します。
+  - **ツールの引数**: `post_call` で応答を伏せ字にしたら、同じ応答のツールの引数（関数の `arguments`、Messages の `input`、コード、シェルのコマンド、検索の語など）にある同じ語も `[REDACTED]` にします。語が複数の差分に分かれたストリームでも同じです。引数は JSON のまま返し、クライアントには項目の名前を変えません。応答の文章に伏せ字がなければ、引数は変えません。
   - **エラー**: `during_call` では、プロバイダがエラーの中で元の文章を引用することがあります。その語を `[REDACTED]` にしてからクライアントに返し、ログに載せます。
   - **ストリーム**: `mask_response_content` を設定しなくても、途中のイベントまで伏せ字にします（LiteLLM は設定したときだけ）。
   - **応答キャッシュ**: 伏せ字にした応答は保存しません（[応答キャッシュのヒット](#応答キャッシュのヒット)）。
@@ -86,6 +87,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
   - **コマンドやツールの出力**: コード実行・シェル・パッチ・コンピュータ操作（`computer_call_output`）・MCP の出力とエラー
   - **ふつうと違う形の `content`**: 文字列のリスト、リストではない 1 つのブロック、文章を取り出せないオブジェクト（JSON の文字列として検査）
   - **そのほか**: アシスタントの `refusal`、Chat Completions の `prediction`、`mcp_approval_response` の `reason`
+- **評価されなかった画像は通さない**: Bedrock が画像を評価しなかったリクエストは、`skip_unscannable_attachments: true` を設定していなければブロックします。
 - **判定のない応答は失敗にする**: Bedrock が 200 で例外や判定のない応答を返したら、その呼び出しを 500 にします（[ガードレールに届かないとき](#ガードレールに届かないとき)）。
 
 ## ログ
@@ -106,6 +108,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。
 
 - リクエストの画像は、テキストより先に Bedrock で検査します（20 枚ずつ）。Bedrock が検査できないもの（URL やファイル ID で渡した画像、PNG / JPEG でないもの、4 MB や 8000 px を超えるもの、`input_file` / `input_audio` などのファイルや音声、テキストでない `document`）が含まれるリクエストは、検査しないまま通さずにブロックします。アシスタントの `web_fetch_tool_result` に入った PDF も同じです。クライアントはそこにどんな PDF でも書けるためです。Web ページの取得で PDF を読んだ会話は、続きのリクエストもブロックされます（エラーに、どのブロックかが出ます）。`skip_unscannable_attachments: true` で、それらを検査せずに通せます。テキストの `document` は中身をテキストとして検査します（マスクも書き戻します）。
+- Bedrock が画像を評価しなかったリクエスト（Image モダリティを有効にしたコンテンツフィルタが無いとき）も、同じ 400 でブロックします。LiteLLM は通します。`skip_unscannable_attachments: true` なら通し、ログの状態は `not_run` になります。
 - `/guardrails/apply_guardrail` の `images`（base64 の PNG / JPEG の data URL）も検査します。画像を検査できないガードレールや、Bedrock が画像を評価しなかった場合（Image モダリティを有効にしたコンテンツフィルタが無いとき）は 422 にします。
 
 ### 対応していない設定

@@ -62,15 +62,14 @@ func quotedEvents(t *testing.T) []string {
 	return append(events, `{"type":"response.completed","response":{"id":"r","output":`+quotedOutput+`}}`)
 }
 
-// checkQuotes checks got, an answer whose text was masked: of "Zoe Doe" it holds only what a tool was called with
-// and what the model thought.
+// checkQuotes checks got, an answer whose text was masked: of "Zoe Doe" it holds only what the model thought.
 func checkQuotes(t *testing.T, got string) {
 	t.Helper()
-	left := strings.NewReplacer("args Zoe Doe", "", "thought Zoe Doe", "", "args Zo", "").Replace(got)
+	left := strings.ReplaceAll(got, "thought Zoe Doe", "")
 	if lower := strings.ToLower(left); strings.Contains(lower, "zoe") || strings.Contains(left, "MASKME") {
 		t.Errorf("left in %s", left)
 	}
-	if !strings.Contains(got, "{NAME}") || !strings.Contains(got, "[REDACTED]") || !strings.Contains(got, "args Zoe Doe") || !strings.Contains(got, "thought Zoe Doe") {
+	if !strings.Contains(got, "{NAME}") || !strings.Contains(got, "args [REDACTED]") || !strings.Contains(got, "thought Zoe Doe") {
 		t.Errorf("got %s", got)
 	}
 }
@@ -109,7 +108,7 @@ func TestMaskedAnswerQuotes(t *testing.T) {
 		if err := s.Guard(t.Context(), recordingGuard{marker(masks)}, &hook.Request{CallType: hook.CallTypeResponses}); err != nil {
 			t.Fatal(err)
 		}
-		checkQuotes(t, strings.ReplaceAll(sent(s), `e Doe\"}"`, ""))
+		checkQuotes(t, sent(s))
 		b, _ := json.Marshal(s.Response)
 		checkQuotes(t, string(b))
 
@@ -141,38 +140,102 @@ func TestMaskedAnswerKeepsOpaque(t *testing.T) {
 		{"type":"web_search_tool_result","tool_use_id":"Will","content":[{"type":"web_search_result","title":"[REDACTED]","encrypted_content":"a+Will/","page_age":"will"}]},
 		{"type":"web_fetch_tool_result","content":{"content":{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"a+Will/"}}}},
 		{"type":"text","text":"x","citations":[{"type":"web_search_result_location","encrypted_index":"Will","title":"about [REDACTED]","cited_text":"it will"}]}]}`)
-	if apiformat.MaskUnread(req, resp, false); !reflect.DeepEqual(resp, want) {
+	if apiformat.MaskUnread(req, resp); !reflect.DeepEqual(resp, want) {
 		t.Errorf("got %v", resp)
 	}
 	// what a tool was called with is masked, but not what says which call it is
 	req.Masked = []string{"search"}
 	resp = jsonMap(t, `{"output":[{"type":"web_search_call","action":{"type":"search","query":"search"}}]}`)
 	want = jsonMap(t, `{"output":[{"type":"web_search_call","action":{"type":"search","query":"[REDACTED]"}}]}`)
-	if apiformat.MaskUnread(req, resp, true); !reflect.DeepEqual(resp, want) {
+	if apiformat.MaskUnread(req, resp); !reflect.DeepEqual(resp, want) {
 		t.Errorf("got %v", resp)
 	}
 }
 
-// With the switch for them the arguments of the tool calls are masked too, in the deltas that split a word as well.
-func TestMaskedToolArguments(t *testing.T) {
+// The arguments of the tool calls are masked in the deltas that split a word too: of each call on its own, and of each
+// answer of a stream that a fallback continued.
+func TestMaskedToolDeltas(t *testing.T) {
 	t.Parallel()
-	req := &hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe"}}
-	for _, answer := range []string{quotedChat, quotedMessage, `{"output":` + quotedOutput + `}`} {
-		resp := jsonMap(t, answer)
-		if !apiformat.MaskUnread(req, resp, true) {
-			t.Error("nothing changed")
-		}
-		b, _ := json.Marshal(resp)
-		if got := string(b); strings.Contains(got, "args Zoe") || !strings.Contains(got, "args [REDACTED]") || !strings.Contains(got, "thought Zoe Doe") {
-			t.Errorf("got %s", got)
-		}
-	}
-	s := streamOf(hook.CallTypeResponses, quotedEvents(t)...)
-	apiformat.MaskUnreadEvents(req, s, true)
-	if got := sent(s); strings.Contains(got, "args Zo") || strings.Contains(got, "e Doe\\\"}") {
-		t.Errorf("sent %s", got)
-	}
-	if got := deltas(t, s, "response.function_call_arguments.delta"); !slices.Equal(got, []string{`{"to":"args [REDACTED]"}`, ""}) {
+	s := streamOf(hook.CallTypeResponses,
+		`{"type":"response.created","response":{"id":"r"}}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"to\": \"Zo"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":2,"delta":"{\"a\":\"Zo\","}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"e"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":" Do"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":2,"delta":"\"b\":\"e Doe\"}"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"e\", \"Zoe Doe\": 1}"}`,
+		`{"type":"response.function_call_arguments.done","output_index":1,"arguments":"{\"to\": \"Zoe Doe\", \"Zoe Doe\": 1}"}`,
+		`{"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"Zoe Doe"}`,
+		`{"type":"response.created","response":{"id":"r"}}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{\"to\":\"Zo"}`,
+		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"e Doe"}`,
+	)
+	apiformat.MaskUnreadEvents(&hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe"}}, s)
+	want := []string{`{"to": "[REDACTED]", "Zoe Doe": 1}`, `{"a":"Zo",`, "", "", `"b":"e Doe"}`, "", `{"to":"[REDACTED]`, ""}
+	if got := deltas(t, s, "response.function_call_arguments.delta"); !slices.Equal(got, want) {
 		t.Errorf("deltas %q", got)
+	}
+	if got := s.Events[7].Data; jsonMap(t, got)["arguments"] != want[0] {
+		t.Errorf("done %s", got)
+	}
+	if got := deltas(t, s, "response.reasoning_summary_text.delta"); !slices.Equal(got, []string{"Zoe Doe"}) {
+		t.Errorf("reasoning %q", got)
+	}
+}
+
+// Every kind of tool is one: those that the provider runs, whose commands, code and patches are arguments, and what
+// they put out.
+func TestMaskedToolEvents(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ first, second, done string }{
+		"mcp": {
+			`{"type":"response.mcp_call_arguments.delta","item_id":"i","delta":"{\"q\":\"Zoe"}`, `{"type":"response.mcp_call_arguments.delta","item_id":"i","delta":" Doe\"}"}`,
+			`{"type":"response.mcp_call_arguments.done","item_id":"i","arguments":"{\"q\":\"Zoe Doe\"}"}`,
+		},
+		"custom": {
+			`{"type":"response.custom_tool_call_input.delta","output_index":0,"delta":"to Zoe"}`, `{"type":"response.custom_tool_call_input.delta","output_index":0,"delta":" Doe"}`,
+			`{"type":"response.custom_tool_call_input.done","output_index":0,"input":"to Zoe Doe"}`,
+		},
+		"code": {
+			`{"type":"response.code_interpreter_call_code.delta","output_index":0,"delta":"print('Zoe"}`, `{"type":"response.code_interpreter_call_code.delta","output_index":0,"delta":" Doe')"}`,
+			`{"type":"response.code_interpreter_call_code.done","output_index":0,"code":"print('Zoe Doe')"}`,
+		},
+		"shell": {
+			`{"type":"response.shell_call_command.delta","output_index":0,"command_index":1,"delta":"mail Zoe"}`, `{"type":"response.shell_call_command.delta","output_index":0,"command_index":1,"delta":" Doe"}`,
+			`{"type":"response.shell_call_command.done","output_index":0,"command_index":1,"command":"mail Zoe Doe"}`,
+		},
+		"patch": {
+			`{"type":"response.apply_patch_call_operation_diff.delta","output_index":0,"delta":"+Zoe"}`, `{"type":"response.apply_patch_call_operation_diff.delta","output_index":0,"delta":" Doe"}`,
+			`{"type":"response.apply_patch_call_operation_diff.done","output_index":0,"diff":"+Zoe Doe"}`,
+		},
+		"output": {
+			`{"type":"response.shell_call_output_content.delta","output_index":0,"command_index":0,"delta":{"stdout":"Zoe"}}`,
+			`{"type":"response.shell_call_output_content.delta","output_index":0,"command_index":0,"delta":{"stdout":" Doe","stderr":"no Zoe Doe"}}`,
+			`{"type":"response.shell_call_output_content.done","output_index":0,"command_index":0,"output":[{"outcome":{"type":"exit","exit_code":0},"stdout":"Zoe Doe","stderr":"no Zoe Doe"}]}`,
+		},
+	} {
+		s := streamOf(hook.CallTypeResponses, c.first, c.second, c.done)
+		apiformat.MaskUnreadEvents(&hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe"}}, s)
+		if got := sent(s); strings.Contains(got, "Zoe") || strings.Contains(got, `" Doe`) || strings.Count(got, "[REDACTED]") < 2 {
+			t.Errorf("%s: sent %s", name, got)
+		}
+	}
+	req := &hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe", "click"}}
+	resp := jsonMap(t, `{"output":[
+		{"type":"shell_call","action":{"commands":["mail Zoe Doe"],"timeout_ms":5}},
+		{"type":"apply_patch_call","operation":{"type":"update_file","path":"Zoe Doe.txt","diff":"+Zoe Doe"}},
+		{"type":"computer_call","actions":[{"type":"click","x":1},{"type":"type","text":"Zoe Doe"}]},
+		{"type":"code_interpreter_call","code":"Zoe Doe"},{"type":"file_search_call","queries":["Zoe Doe"]},
+		{"type":"function_call","name":"f","arguments":"{\"Zoe Doe\":\"Zoe Doe\"}"}],
+		"choices":[{"message":{"function_call":{"name":"f","arguments":"{\"n\":\"Zoe Doe\"}"},"tool_calls":[{"type":"custom","custom":{"name":"f","input":"Zoe Doe"}}]}}]}`)
+	want := jsonMap(t, `{"output":[
+		{"type":"shell_call","action":{"commands":["mail [REDACTED]"],"timeout_ms":5}},
+		{"type":"apply_patch_call","operation":{"type":"update_file","path":"[REDACTED].txt","diff":"+[REDACTED]"}},
+		{"type":"computer_call","actions":[{"type":"click","x":1},{"type":"type","text":"[REDACTED]"}]},
+		{"type":"code_interpreter_call","code":"[REDACTED]"},{"type":"file_search_call","queries":["[REDACTED]"]},
+		{"type":"function_call","name":"f","arguments":"{\"Zoe Doe\":\"[REDACTED]\"}"}],
+		"choices":[{"message":{"function_call":{"name":"f","arguments":"{\"n\":\"[REDACTED]\"}"},"tool_calls":[{"type":"custom","custom":{"name":"f","input":"[REDACTED]"}}]}}]}`)
+	if apiformat.MaskUnread(req, resp); !reflect.DeepEqual(resp, want) {
+		t.Errorf("got %v", resp)
 	}
 }

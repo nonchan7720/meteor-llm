@@ -223,97 +223,132 @@ func DropLogprobs(v any) bool {
 }
 
 // jsonText is s without the words, still JSON when it is.
-func (m *Mask) jsonText(s string) string {
-	out := m.Text(s)
-	if out == s || !strings.HasPrefix(s, "{") && !strings.HasPrefix(s, "[") || !json.Valid([]byte(s)) {
-		return out
+func (m *Mask) jsonText(s string) string { return m.textOf(s, true) }
+
+// textOf is jsonText. With rename the names of the fields of JSON are masked too.
+func (m *Mask) textOf(s string, rename bool) string {
+	found := m.spans(s, false)
+	if len(found) == 0 {
+		return s
 	}
-	if uniqueNames(out) {
-		return out
+	holds := strings.IndexAny(strings.TrimSpace(s), "{[") == 0
+	if rename && !holds || !json.Valid([]byte(s)) {
+		// a text of its own, as a number is
+		return without(s, found)
 	}
-	// a number is masked, or two fields have one name now
+	j := jsonMask{m: m, text: s, found: found, rename: rename, dec: json.NewDecoder(strings.NewReader(s))}
+	j.dec.UseNumber()
+	j.value()
+	return j.out.String() + s[j.copied:]
+}
+
+// Arguments is a copy of v, what a tool is called with, without the words: an object, its JSON or a text. The names
+// of its fields are the tool's, so they stay.
+func (m *Mask) Arguments(v any) any {
+	if m == nil {
+		return v
+	}
+	if s, ok := v.(string); ok {
+		return m.textOf(s, false)
+	}
 	var b strings.Builder
-	dec := json.NewDecoder(strings.NewReader(s))
+	if write(&b, v) != nil {
+		return v
+	}
+	masked := m.textOf(b.String(), false)
+	if masked == b.String() {
+		return v
+	}
+	dec := json.NewDecoder(strings.NewReader(masked))
 	dec.UseNumber()
-	if m.rewrite(&b, dec) != nil || m.Text(b.String()) != b.String() {
-		// a word runs over several values
-		return `"` + Redacted + `"`
+	var out any
+	if dec.Decode(&out) != nil {
+		return Redacted
 	}
-	return b.String()
+	return out
 }
 
-// uniqueNames is whether s is JSON in which no object has two fields of one name with Redacted in it.
-func uniqueNames(s string) bool {
-	if !json.Valid([]byte(s)) {
-		return false
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.UseNumber()
-	return readNames(dec)
+// jsonMask masks JSON value by value, so that it stays JSON, and leaves the rest of it as it is written.
+type jsonMask struct {
+	m *Mask
+	// text is the JSON, and found where the words are in the rest of it
+	text   string
+	found  []span
+	rename bool
+	dec    *json.Decoder
+	out    strings.Builder
+	// copied is how much of text is in out
+	copied int
 }
 
-// readNames reads the next value of dec for uniqueNames.
-func readNames(dec *json.Decoder) bool {
-	t, err := dec.Token()
-	delim, ok := t.(json.Delim)
-	if err != nil || !ok {
-		return true
+// next is the next token of the JSON, and where it is.
+func (j *jsonMask) next() (json.Token, int, int) {
+	start := int(j.dec.InputOffset())
+	t, _ := j.dec.Token()
+	for strings.IndexByte(" \t\r\n,:", j.text[start]) >= 0 {
+		start++
 	}
-	unique, seen := true, map[string]bool{}
-	for dec.More() {
-		if delim == '{' {
-			name, _ := dec.Token()
-			text, _ := name.(string)
-			unique = unique && (!seen[text] || !strings.Contains(text, Redacted))
-			seen[text] = true
-		}
-		unique = readNames(dec) && unique
-	}
-	_, _ = dec.Token()
-	return unique
+	return t, start, int(j.dec.InputOffset())
 }
 
-// rewrite writes the next value of dec to b, without the words.
-func (m *Mask) rewrite(b *strings.Builder, dec *json.Decoder) error {
-	t, err := dec.Token()
-	if err != nil {
-		return err
-	}
-	delim, ok := t.(json.Delim)
-	if !ok {
-		return write(b, m.value(t, free))
-	}
-	b.WriteString(delim.String())
-	names := map[string]bool{}
-	for i := 0; dec.More(); i++ {
-		if i > 0 {
-			b.WriteByte(',')
+// value masks the next value.
+func (j *jsonMask) value() {
+	t, start, end := j.next()
+	switch v := t.(type) {
+	case json.Delim:
+		names := map[string]bool{}
+		for j.dec.More() {
+			if v == '{' {
+				j.name(names)
+			}
+			j.value()
 		}
-		if delim == '{' {
-			name, err := dec.Token()
-			if err != nil {
-				return err
-			}
-			text, _ := name.(string)
-			if masked := m.Text(text); masked != text {
-				text = Unused(masked, names)
-			}
-			names[text] = true
-			if err := write(b, text); err != nil {
-				return err
-			}
-			b.WriteByte(':')
+		j.next()
+	case string:
+		masked := j.m.jsonText(v)
+		if masked == v && j.touched(start, end) {
+			masked = Redacted
 		}
-		if err := m.rewrite(b, dec); err != nil {
-			return err
+		if masked != v {
+			j.put(masked, start, end)
+		}
+	case json.Number:
+		if j.touched(start, end) {
+			j.put(Redacted, start, end)
 		}
 	}
-	end, err := dec.Token()
-	if err != nil {
-		return err
+}
+
+// name masks the next name of a field of an object that has names already.
+func (j *jsonMask) name(names map[string]bool) {
+	t, start, end := j.next()
+	name, _ := t.(string)
+	if j.rename {
+		masked := j.m.Text(name)
+		if masked == name && j.touched(start, end) {
+			masked = Redacted
+		}
+		if masked != name {
+			name = Unused(masked, names)
+			j.put(name, start, end)
+		}
 	}
-	b.WriteString(end.(json.Delim).String())
-	return nil
+	names[name] = true
+}
+
+// touched is whether a word is in the token from start to end, whole or in part: it may run over several.
+func (j *jsonMask) touched(start, end int) bool {
+	for len(j.found) > 0 && int(j.found[0].end) <= start {
+		j.found = j.found[1:]
+	}
+	return len(j.found) > 0 && int(j.found[0].start) < end
+}
+
+// put writes s in the place of what is from start to end.
+func (j *jsonMask) put(s string, start, end int) {
+	j.out.WriteString(j.text[j.copied:start])
+	_ = write(&j.out, s)
+	j.copied = end
 }
 
 // write writes the JSON of v to b.

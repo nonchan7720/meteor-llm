@@ -161,26 +161,37 @@ func (m *Mask) Text(s string) string { return m.without(s, false) }
 // ID is s, an id or the name of a field, without the words that none has by chance: the long ones.
 func (m *Mask) ID(s string) string { return m.without(s, true) }
 
-func (m *Mask) without(s string, longOnly bool) string {
+func (m *Mask) without(s string, longOnly bool) string { return without(s, m.spans(s, longOnly)) }
+
+// spans is where the words are in s, in order; words that run into each other are one.
+func (m *Mask) spans(s string, longOnly bool) []span {
 	if m == nil || s == "" {
-		return s
+		return nil
 	}
 	found := m.find(readAsIs(s), longOnly)
 	if strings.ContainsAny(s, `\%&`) {
 		found = append(found, m.find(readEscaped(s), longOnly)...)
-		slices.SortFunc(found, func(a, b span) int { return int(a.start - b.start) })
 	}
+	slices.SortFunc(found, func(a, b span) int { return int(a.start - b.start) })
+	merged := found[:0]
+	for _, f := range found {
+		if last := len(merged) - 1; last >= 0 && f.start < merged[last].end {
+			merged[last].end = max(merged[last].end, f.end)
+			continue
+		}
+		merged = append(merged, f)
+	}
+	return merged
+}
+
+// without is s without what is in found.
+func without(s string, found []span) string {
 	if len(found) == 0 {
 		return s
 	}
 	var out strings.Builder
 	done := int32(0)
-	for i, f := range found {
-		if i > 0 && f.start < done {
-			// it runs into the one before
-			done = max(done, f.end)
-			continue
-		}
+	for _, f := range found {
 		out.WriteString(s[done:f.start])
 		out.WriteString(Redacted)
 		done = f.end
