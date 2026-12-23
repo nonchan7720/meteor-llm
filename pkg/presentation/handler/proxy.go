@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -130,6 +131,10 @@ func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
 // writeError writes err unless the client is gone.
 func writeError(ctx context.Context, w http.ResponseWriter, write errorWriter, err error) {
 	if ctx.Err() != nil {
+		return
+	}
+	if se, ok := errors.AsType[*proxy.StreamError](err); ok {
+		apierror.WriteStream(w, se.Err)
 		return
 	}
 	write(w, err)

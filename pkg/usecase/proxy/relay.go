@@ -617,6 +617,11 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		h.held = nil
 	}
 	_ = h.flush()
+	if cs.failsGuarded() {
+		err = h.tr.classify(err)
+		cs.res.Done(router.Outcome{Err: err})
+		return cs.failGuarded(ctx, h, err)
+	}
 	h.ending = true
 	re, read := errors.AsType[*llm.ReadError](h.readErr)
 	switch {
@@ -639,7 +644,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	err = h.tr.classify(err)
 	cs.res.Done(router.Outcome{Err: err})
 	if blocked := cs.guard(ctx); blocked != nil {
-		return c.blockOr(ctx, cs.w, blocked)
+		return cs.refuse(ctx, h, blocked)
 	}
 	cs.writeGuarded()
 	c.logStream(ctx, h, err)
@@ -663,30 +668,6 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 	_ = cs.send(h, cs.ending.failure(status, message, ""))
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)
-}
-
-// guard runs the post_call guardrails on the stream the client gets: the streams a fallback
-// continued, then the last's. It returns their verdict, nil when they let it through, masked as they
-// want it; the call is logged with the response as the client gets it.
-func (cs *clientStream) guard(ctx context.Context) error {
-	c := cs.c
-	if len(cs.postCall) == 0 || (c.response == nil && c.continuation == nil) {
-		return nil
-	}
-	stream := &apiformat.Stream{Events: cs.guarded}
-	if c.response != nil {
-		stream.Response = deepCopy(c.response)
-	}
-	if c.continuation != nil {
-		stream.Earlier = c.continuation.Text()
-	}
-	for _, g := range cs.postCall {
-		if err := stream.Guard(ctx, g, c.req); err != nil {
-			return err
-		}
-	}
-	cs.guarded, c.response = stream.Events, stream.Response
-	return nil
 }
 
 // left ends a call whose client went away. The provider goes on and bills the whole response, so the
@@ -809,10 +790,16 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		h.gone = err
 		return cs.left(ctx, h)
 	}
+	if cs.failsGuarded() {
+		if err := cmp.Or(h.tr.classify(h.failure), cs.unended(h)); err != nil {
+			cs.res.Done(router.Outcome{Err: err})
+			return cs.failGuarded(ctx, h, err)
+		}
+	}
 	c.whole = h.failure == nil
 	answer := c.response
 	if err := cs.guard(ctx); err != nil {
-		return c.blockOr(ctx, cs.w, err)
+		return cs.refuse(ctx, h, err)
 	}
 	cs.start(h)
 	cs.writeGuarded()
@@ -826,23 +813,6 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	cs.res.Done(router.Outcome{Err: failed})
 	c.logStream(ctx, h, failed)
 	return nil
-}
-
-// writeGuarded sends the events held for the post_call guardrails.
-func (cs *clientStream) writeGuarded() {
-	if len(cs.guarded) == 0 {
-		return
-	}
-	if !cs.started {
-		cs.started = true
-		setHeaders(cs.w.Header(), cost.StreamHeaders())
-		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
-	}
-	for _, ev := range cs.guarded {
-		_, _ = cs.w.Write(ev.Raw)
-	}
-	cs.guarded = nil
-	cs.w.Flush()
 }
 
 // attempted sets the headers of an error answer that say what the router tried, as LiteLLM's: the

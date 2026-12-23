@@ -624,26 +624,90 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 	}
 }
 
-// A Responses stream cut off before response.completed is still checked by the post_call
-// guardrails: what it streamed is never released unchecked.
-func TestStreamPostCallChecksAStreamWithoutTheFinalEvent(t *testing.T) {
+// Of a stream cut off before it ended its answer the client gets the failure alone when a post_call
+// guardrail holds it: what it streamed is never released unchecked.
+func TestStreamPostCallRefusesAStreamWithoutTheFinalEvent(t *testing.T) {
 	t.Parallel()
-	var seen []string
-	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
-		seen = append(seen, in.Texts...)
-		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	for _, tc := range []struct {
+		ct     hook.CallType
+		body   string
+		stream string
+		failed bool
+	}{
+		{hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`,
+			`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}` + "\n\n" +
+				`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"secret"}` + "\n\n", true},
+		{hook.CallTypeCompletion, `{"model":"gpt","stream":true,"messages":[{"role":"user","content":"x"}]}`,
+			`data: {"id":"c","choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":null}]}` + "\n\n", false},
+	} {
+		g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+			t.Errorf("checked %v", in.Texts)
+			return in, nil
+		}}
+		e := newEnv(t, g)
+		e.gw.reply = reply(200, "text/event-stream", tc.stream)
+		w, err := e.create(t, tc.ct, tc.body)
+		if body := w.Body.String(); tc.failed != strings.HasPrefix(body, "event: response.failed\n") || strings.Contains(body, "secret") {
+			t.Errorf("%s: body %q", tc.ct, body)
+		}
+		se, ok := errors.AsType[*hook.ServiceError](err)
+		if ok == tc.failed || ok && se.StatusCode != http.StatusInternalServerError {
+			t.Errorf("%s: err = %v", tc.ct, err)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+			t.Errorf("%s: %d failures and %d successes logged", tc.ct, len(e.rec.failures), len(e.rec.successes))
+		}
+	}
+}
+
+// A stream a post_call guardrail blocks is answered as a stream: with one response.failed on the
+// Responses API, else with the error as its only event. A reply in its place is logged once.
+func TestStreamPostCallBlockShapes(t *testing.T) {
+	t.Parallel()
+	block := error(&hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "blocked"}})
+	soft := error(&hook.ModifyResponseError{Message: "no"})
+	for _, tc := range []struct {
+		name string
+		err  error
+		body string
+		// applied: the answer names the guardrail
+		applied bool
+		want    string
+	}{
+		{"block", block, `{"model":"gpt","stream":true,"input":"x"}`, true, `"message":"400: {'error': 'blocked', 'guardrail_name': 'b', 'guardrail_mode': 'post_call'}"`},
+		{"soft", soft, `{"model":"gpt","stream":true,"input":"x"}`, true, `"delta":"no"`},
+		{"soft without a stream", soft, `{"model":"gpt","input":"x"}`, false, `"text":"no"`},
+	} {
+		g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+			return guardrail.Inputs{}, tc.err
+		}}
+		e := newEnv(t, g)
+		answer := `{"id":"resp_1","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"secret"}]}]}`
+		e.gw.reply = reply(200, "text/event-stream", `data: {"type":"response.completed","response":`+answer+"}\n\n")
+		if !strings.Contains(tc.body, "stream") {
+			e.gw.reply = reply(200, "application/json", answer)
+		}
+		w, err := e.create(t, hook.CallTypeResponses, tc.body)
+		if err != nil || !strings.Contains(w.Body.String(), tc.want) || strings.Contains(w.Body.String(), "secret") {
+			t.Errorf("%s: err %v, body %q", tc.name, err, w.Body.String())
+		}
+		if got := w.Header().Get("x-litellm-applied-guardrails") == "b"; got != tc.applied {
+			t.Errorf("%s: applied guardrails %q", tc.name, w.Header().Get("x-litellm-applied-guardrails"))
+		}
+		e.flush(t)
+		if n := len(e.rec.failures) + len(e.rec.successes); n != 1 {
+			t.Errorf("%s: %d logs", tc.name, n)
+		}
+	}
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, block
 	}}
 	e := newEnv(t, g)
-	e.gw.reply = reply(200, "text/event-stream", "event: response.created\n"+
-		`data: {"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`+"\n\n"+
-		"event: response.output_text.delta\n"+
-		`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"secret"}`+"\n\n")
-	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`)
-	if _, ok := errors.AsType[*hook.HTTPError](err); !ok {
-		t.Fatalf("err = %v, body %q", err, w.Body.String())
-	}
-	if strings.Contains(w.Body.String(), "secret") || len(seen) != 1 || seen[0] != "secret" {
-		t.Errorf("body %q seen %v", w.Body.String(), seen)
+	e.gw.reply = reply(200, "text/event-stream", `data: {"id":"c","choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":"stop"}]}`+"\n\n")
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt","stream":true,"messages":[{"role":"user","content":"x"}]}`)
+	if _, ok := errors.AsType[*proxy.StreamError](err); !ok || !guardrail.IsBlock(err) || w.Body.Len() != 0 {
+		t.Errorf("err %v, body %q", err, w.Body.String())
 	}
 }
 
