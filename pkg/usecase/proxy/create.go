@@ -101,6 +101,9 @@ type call struct {
 	reportedTotal int
 	// answeredModel is the model the upstream's translated response named, if the bridge tells it
 	answeredModel string
+	// loggedModel, if set, is the model the logged response names in place of response's (see
+	// loggedResponseModel)
+	loggedModel string
 	// billStamped is set once the usage chunk of a Chat Completions stream carries the bill
 	// (stampCost); upstreamCost is the cost the provider stated there before, if any, which is what
 	// the call is priced by from then on
@@ -603,7 +606,7 @@ func (c *call) useWith(d llm.Deployment, params map[string]any) error {
 	}
 	c.bridge = b
 	c.deployment = d
-	c.answeredModel, c.billStamped, c.upstreamCost = "", false, nil
+	c.answeredModel, c.billStamped, c.upstreamCost, c.loggedModel = "", false, nil, ""
 	return nil
 }
 
@@ -983,6 +986,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		return nil
 	}
 	changed := false
+	upstreamModel, _ := body["model"].(string)
 	if c.bridge != nil {
 		if c.bridge.reportedTotal != nil {
 			c.reportedTotal = c.bridge.reportedTotal(body)
@@ -1001,6 +1005,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
 	c.response, c.whole = body, true
+	c.loggedModel = c.loggedResponseModel(upstreamModel)
 	changed = c.encodeResponseID(body) || changed
 
 	if c.cache.store {
@@ -1186,6 +1191,10 @@ func (c *call) logSuccess(ctx context.Context) {
 func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	in.Response = c.response
+	if _, named := c.response["model"]; named && c.loggedModel != "" {
+		in.Response = maps.Clone(c.response)
+		in.Response["model"] = c.loggedModel
+	}
 	in.ReportedTotal = c.reportedTotal
 	if err != nil {
 		in.Counted = c.counted

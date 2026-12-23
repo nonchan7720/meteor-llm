@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strings"
@@ -213,6 +214,52 @@ func (c *call) replayedBridgeModel() string {
 	return c.newStreamModel(router.Result{}).translatedModel(c, router.Result{})
 }
 
+// The model the log's response names is that of the object LiteLLM's call returned, as it stands
+// once the proxy restamped what the client gets (litellm_logging.py builds the standard logging
+// payload after the response went out):
+//
+//   - a Chat Completions response, a Responses API response from a provider of that API, and a
+//     response served from the cache: the proxy restamps that object in place
+//     (_override_openai_response_model), so the log names the public model (see publicModel);
+//   - a Messages API response from a provider of that API: the provider's;
+//   - a translated response: LiteLLM's own type of it (a chat completion, a Responses API
+//     response), which names the provider's model (or, from Converse, the model id it was given),
+//     not the one the client's translation names;
+//   - a Responses API stream: the model the proxy stamped the client's events with last, which it
+//     leaves with the call's logging object (client_facing_stream_model);
+//   - a Messages API stream: the model LiteLLM called (see calledModel), not the one the
+//     provider's message_start names; translated to Azure's Chat Completions, the model its chunks
+//     name, as LiteLLM's stream wrapper keeps it;
+//   - a stream replayed from the cache: a Responses API one, the model its events name; a Messages
+//     API one, the deployment's model with its provider, which LiteLLM's cache layer is called with;
+//   - a Chat Completions stream: the model its chunks name; of one the proxy does not restamp, the
+//     first Azure named that differs from its first chunk's (see chatstream.Wrapper.Answered).
+
+// loggedResponseModel is the model the log of a call that is not streamed names, "" for the one
+// its response names; upstream is the model the provider's answer named.
+func (c *call) loggedResponseModel(upstream string) string {
+	switch {
+	case c.in.CallType == hook.CallTypeCompletion, c.in.CallType == hook.CallTypeResponses && c.bridge == nil:
+		return c.publicModel()
+	case c.bridge != nil:
+		return c.bridgedModel(upstream)
+	}
+	return ""
+}
+
+// bridgedModel is the model of LiteLLM's own type of a translated answer (see loggedResponseModel):
+// the one the provider named ("" for none), but the model id LiteLLM's Converse transformation was
+// given, and, for a Messages API call LiteLLM sends to the Responses API, the model it called
+// (its Responses API to chat completion transformation names that one).
+func (c *call) bridgedModel(named string) string {
+	switch {
+	case c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse,
+		c.in.CallType == hook.CallTypeAnthropicMessages && c.bridge.path == upstreamPath(hook.CallTypeResponses):
+		return calledModel(c.deployment, c.in.CallType)
+	}
+	return named
+}
+
 // calledModel is the model LiteLLM calls d's provider with for a call of ct, without the provider:
 // the one its stream wrapper names (CustomStreamWrapper.model), the Converse model id, Azure's
 // deployment name.
@@ -224,4 +271,27 @@ func calledModel(d llm.Deployment, ct hook.CallType) string {
 		return llm.AzureDeploymentName(d.UpstreamModel)
 	}
 	return d.UpstreamModel
+}
+
+// loggedModel is the model the log of the stream h ended names, "" for the one its assembled
+// response names.
+func (cs *clientStream) loggedModel(h *hop) string {
+	c := cs.c
+	switch c.in.CallType {
+	case hook.CallTypeCompletion:
+		if m, ok := h.tr.stream.(loggedModeler); ok {
+			return m.LoggedModel()
+		}
+	case hook.CallTypeResponses:
+		if cs.model != nil {
+			return cs.model.named()
+		}
+	case hook.CallTypeAnthropicMessages:
+		if !h.bridged() {
+			return h.deployment.UpstreamModel
+		}
+		// the chunks of Azure's Chat Completions name the model LiteLLM's stream wrapper keeps
+		return cmp.Or(h.tr.providerModel, calledModel(h.deployment, c.in.CallType))
+	}
+	return ""
 }

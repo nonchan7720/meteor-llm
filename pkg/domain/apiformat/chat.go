@@ -7,10 +7,10 @@ import (
 
 // The OpenAI Chat Completions API (POST /v1/chat/completions).
 
-// chatRequestSlots: each message's string content and the texts of its content parts (a refusal's
+// chatRequestSlots: `system` (see passedSystemSlots), then each message's string content and the texts of its content parts (a refusal's
 // refusal), as LiteLLM's OpenAIChatCompletionsHandler reads them; the images of its image_url parts.
 func chatRequestSlots(body map[string]any) ([]Slot, []string) {
-	var slots []Slot
+	slots := passedSystemSlots(body)
 	var images []string
 	for _, m := range asList(body["messages"]) {
 		msg, ok := asMap(m)
