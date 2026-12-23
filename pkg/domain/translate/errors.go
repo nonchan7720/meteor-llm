@@ -30,6 +30,12 @@ func Internal(message string) error {
 	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Detail: message}
 }
 
+// APIError is a call LiteLLM's client for the provider fails on before it sends it: LiteLLM answers it 500,
+// as an error of the provider's API.
+func APIError(message string) error {
+	return &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIError", Detail: message}
+}
+
 // ServerError is a request LiteLLM's proxy fails on before any provider is involved (a field of an
 // unexpected JSON type, for one): it answers 500.
 func ServerError(message string) error {

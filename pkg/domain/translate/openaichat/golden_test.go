@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
@@ -28,6 +30,7 @@ type requestCase struct {
 	Messages   []any          `json:"messages"`
 	Params     map[string]any `json:"params"`
 	DropParams bool           `json:"drop_params"`
+	ModelInfo  map[string]any `json:"model_info"`
 	BaseModel  string         `json:"base_model"`
 	Stream     bool           `json:"stream"`
 	Want       struct {
@@ -61,7 +64,8 @@ func TestGoldenRequests(t *testing.T) {
 			if c.Stream {
 				params["stream"] = true
 			}
-			call, err := Request(c.Model, c.Messages, params, Options{BaseModel: c.BaseModel, DropParams: c.DropParams})
+			call, err := Request(c.Model, c.Messages, params, Options{BaseModel: c.BaseModel, DropParams: c.DropParams,
+				Levels: effortlevels.Of(llm.Deployment{Info: c.ModelInfo})})
 			if c.Want.Error != nil {
 				if err == nil {
 					t.Fatalf("want error %s, got %s", c.Want.Error.Message, jsonText(t, call.Body))

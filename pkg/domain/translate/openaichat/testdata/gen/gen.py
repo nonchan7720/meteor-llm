@@ -115,6 +115,8 @@ def _kwargs(case):
         kwargs["base_model"] = case["base_model"]
     if case.get("drop_params"):
         kwargs["drop_params"] = True
+    if case.get("model_info") is not None:
+        kwargs["model_info"] = copy.deepcopy(case["model_info"])
     return kwargs
 
 

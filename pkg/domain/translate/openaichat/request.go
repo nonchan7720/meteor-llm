@@ -7,6 +7,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -19,6 +20,8 @@ type Options struct {
 	BaseModel string
 	// DropParams leaves out what the model does not take, instead of refusing the call.
 	DropParams bool
+	// Levels are the reasoning effort levels the deployment declares, nil for none.
+	Levels *effortlevels.Levels
 }
 
 // Call is what LiteLLM sends OpenAI for a Chat Completions call.
@@ -48,16 +51,23 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 		chat["tools"] = withoutAnthropicOnlyToolKeys(tools)
 	}
 	supported := supportedParams(model, opts.BaseModel)
+	sendsEffort, err := opts.Levels.Settle(chat, opts.DropParams)
+	if err != nil {
+		return Call{}, err
+	}
+	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
+		// reasoning_effort_needs_allowing
+		chatparams.Allow(chat, "reasoning_effort")
+	}
 	if msg := chatparams.Unsupported("OpenAI", model, chat, supported); msg != "" {
 		if !opts.DropParams {
 			return Call{}, translate.UnsupportedParams(msg)
 		}
 		chatparams.DropUnsupported(chat, supported)
 	}
-	m := &mapper{model: model, drop: opts.DropParams, optional: map[string]any{}}
+	m := &mapper{model: model, drop: opts.DropParams, levels: opts.Levels, optional: map[string]any{}}
 	m.names = chatparams.NonDefault(chat)
 	m.chat = chat
-	var err error
 	f := familyOf(model)
 	switch f {
 	case oSeries:
@@ -72,6 +82,7 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 		return Call{}, err
 	}
 	optional := m.optional
+	chatparams.AddAllowed(optional, chat, m.names)
 	settleReasoningEffort(f, optional, opts.DropParams)
 	delete(optional, "max_retries")
 	delete(optional, "extra_headers")
@@ -151,6 +162,7 @@ func withoutAnthropicOnlyToolKeys(tools []any) []any {
 type mapper struct {
 	model    string
 	drop     bool
+	levels   *effortlevels.Levels
 	names    []string
 	chat     map[string]any
 	optional map[string]any
@@ -218,7 +230,7 @@ func (m *mapper) gpt5() error {
 		return nil
 	}
 	requested, hasEffort := m.requestedEffort()
-	if hasEffort && g5RefusesEffort(m.model, requested) {
+	if hasEffort && !m.levels.Declares(requested) && g5RefusesEffort(m.model, requested) {
 		if !m.drop {
 			return m.unsupportedEffort(requested)
 		}
@@ -269,7 +281,7 @@ func (m *mapper) gpt5() error {
 // oSeries is OpenAIOSeriesConfig.map_openai_params.
 func (m *mapper) oSeries() error {
 	requested, hasEffort := m.requestedEffort()
-	refused := hasEffort && oDisablesEffort(m.model, requested)
+	refused := hasEffort && !m.levels.Declares(requested) && !slices.Contains(chatparams.Allowed(m.chat), "reasoning_effort") && oDisablesEffort(m.model, requested)
 	if refused && !m.drop {
 		return m.unsupportedEffort(requested)
 	}
