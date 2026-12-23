@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/shared/registry"
@@ -56,15 +57,22 @@ func GuardrailTypes() *GuardrailRegistry {
 	return r
 }
 
-// Guardrails builds the guardrails of cfg, in config order.
-func Guardrails(cfg *config.Config, reg *GuardrailRegistry) ([]guardrail.Guardrail, error) {
+// Guardrails builds the guardrails of cfg, in config order. Those with only_scan_new_messages remember in
+// scanned, for as long as the config says, what they let through.
+func Guardrails(cfg *config.Config, reg *GuardrailRegistry, scanned guardrail.TextStore) ([]guardrail.Guardrail, error) {
+	ttl := config.ScannedTextsTTL(os.LookupEnv)
 	out := make([]guardrail.Guardrail, 0, len(cfg.Guardrails))
 	for _, e := range cfg.Guardrails {
 		newGuardrail, err := reg.Lookup(e.LiteLLMParams.Guardrail)
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}
-		g, err := newGuardrail(e.Base(cfg.LiteLLMSettings), guardrail.Params(e.LiteLLMParams.Params))
+		base := e.Base(cfg.LiteLLMSettings)
+		// what is masked cannot be written back to a text that is left out, so one that masks checks them all
+		if bool(e.LiteLLMParams.OnlyNewMessages) && !base.MaskRequestContent && !base.MaskResponseContent {
+			base.Scanned = guardrail.NewScannedTexts(scanned, ttl, base.Name)
+		}
+		g, err := newGuardrail(base, guardrail.Params(e.LiteLLMParams.Params))
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}
