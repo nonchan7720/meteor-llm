@@ -4,8 +4,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -51,6 +53,14 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
 			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 		}
 		found.refused = req.LogRefusals
+		of := req
+		if ev != nil {
+			of = ev.Request
+		}
+		if of.Block == nil {
+			// a call that another guardrail stopped is stored as such
+			blockedtext.Keep(c.s.blocked, req, time.Now(), found.refused...)
+		}
 		if ev == nil {
 			return found
 		}

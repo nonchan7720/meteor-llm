@@ -3,10 +3,15 @@ package proxy
 import (
 	"context"
 	"slices"
+	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 )
+
+// WithBlockedTexts stores the texts of the calls a guardrail refuses, which are in no log, with w.
+func WithBlockedTexts(w blockedtext.Store) Option { return func(s *Proxy) { s.blocked = w } }
 
 // heldLog is a log that waits for the end of its call.
 type heldLog struct {
@@ -33,7 +38,8 @@ func (c *call) hold(ctx context.Context, l heldLog) {
 	of.sendLogs(ctx, []heldLog{l})
 }
 
-// release sends the logs held, which know by now whether a guardrail refused the call, and what one masked of it.
+// release sends the logs held, which know by now whether a guardrail refused the call, and what one masked of
+// it, and stores the texts of one that was refused.
 func (c *call) release(ctx context.Context) {
 	held := c.held
 	c.holding, c.held = false, nil
@@ -44,6 +50,9 @@ func (c *call) release(ctx context.Context) {
 		}
 	}
 	c.sendLogs(ctx, held)
+	if c.req.Block != nil {
+		blockedtext.Keep(c.s.blocked, c.req, time.Now(), *c.req.Block)
+	}
 }
 
 // sendLogs sends logs in their order. When logging_only guardrails check one of them first, what they find is kept

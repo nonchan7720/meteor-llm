@@ -180,7 +180,7 @@ func TestStoredHoldsNoOtherText(t *testing.T) {
 func TestBounded(t *testing.T) {
 	t.Parallel()
 	small := Texts{Refused: []string{"a"}, Request: []any{map[string]any{"role": "user", "content": []any{"a", json.Number("1"), nil, true}}}}
-	if got := small.Bounded(); !reflect.DeepEqual(got, small) {
+	if got, _ := small.Bounded(); !reflect.DeepEqual(got, small) {
 		t.Errorf("a small text became %+v", got)
 	}
 	long := strings.Repeat("あ", MaxBytes)
@@ -195,7 +195,7 @@ func TestBounded(t *testing.T) {
 		"many values":  {Refused: []string{"first"}, Request: many},
 		"deep":         {Refused: []string{"first"}, Request: nested},
 	} {
-		got := texts.Bounded()
+		got, _ := texts.Bounded()
 		b, err := json.Marshal(got)
 		if err != nil || !got.Truncated || got.Refused[0] != "first" || len(b) > MaxBytes+1024 || !utf8.Valid(b) {
 			t.Errorf("%s: %d bytes, truncated %v, %v", name, len(b), got.Truncated, err)

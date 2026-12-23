@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -394,6 +395,137 @@ func TestAllowedTextIsLogged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// blockedTexts keeps what it is given to store.
+type blockedTexts struct {
+	calls []blockedtext.Call
+	texts []blockedtext.Texts
+}
+
+func (b *blockedTexts) Add(c blockedtext.Call, texts blockedtext.Texts) {
+	b.calls, b.texts = append(b.calls, c), append(b.texts, texts)
+}
+
+// newStoringEnv is newEnv with the refused texts stored in stored.
+func newStoringEnv(t *testing.T, stored *blockedTexts, gs ...guardrail.Guardrail) *env {
+	t.Helper()
+	e := newEnv(t)
+	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = proxy.New(deployments, e.gw, gs, e.cbs, proxy.WithRouter(r), proxy.WithBlockedTexts(stored))
+	return e
+}
+
+// What no log says of a refused call is stored: once a call, with what tells it from others in the clear.
+func TestBlockedTextIsStored(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+			for _, soft := range []bool{false, true} {
+				for _, stream := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/soft=%v/stream=%v", ct, mode, soft, stream), func(t *testing.T) {
+						t.Parallel()
+						stored := &blockedTexts{}
+						e := newStoringEnv(t, stored, refuser(mode, soft))
+						body, answer := markedCall(ct, stream)
+						e.gw.reply = answer
+						w, _ := e.create(t, ct, body)
+						if len(stored.calls) != 1 {
+							t.Fatalf("%d calls stored", len(stored.calls))
+						}
+						c, texts := stored.calls[0], stored.texts[0]
+						direction := blockedtext.Input
+						if mode == guardrail.PostCall {
+							direction = blockedtext.Output
+						}
+						want := blockedtext.Call{ID: w.Header().Get("x-litellm-call-id"), At: c.At, KeyHash: "h", GuardrailName: "g", Mode: string(mode),
+							Direction: direction, CallType: string(ct), Model: map[bool]string{true: "claude", false: "gpt"}[ct == hook.CallTypeAnthropicMessages]}
+						// LiteLLM names no call on some of these answers
+						if want.ID == "" {
+							want.ID = c.ID
+						}
+						if c != want || c.ID == "" {
+							t.Errorf("stored as %+v, want %+v", c, want)
+						}
+						if refused := strings.Join(texts.Refused, "\n"); !strings.Contains(refused, marker) || strings.Contains(refused, "out ") != (direction == blockedtext.Output) {
+							t.Errorf("texts %q", texts.Refused)
+						}
+						if b, _ := json.Marshal(texts.Request); !strings.Contains(string(b), marker) {
+							t.Errorf("request %s", b)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// A call that no guardrail refused is not stored, nor is the hash of a master key. A model that is none of the
+// proxy's, which is the client's own word, is refused before a guardrail runs.
+func TestStoredInTheClear(t *testing.T) {
+	t.Parallel()
+	stored := &blockedTexts{}
+	e := newStoringEnv(t, stored, refuser(guardrail.PreCall, false))
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","output":[]}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"fine"}`); err != nil || len(stored.calls) != 0 {
+		t.Errorf("err %v, %d calls stored", err, len(stored.calls))
+	}
+	for _, model := range []string{marker, "gpt"} {
+		_ = e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Header: http.Header{}, Body: []byte(`{"model":"` + model + `","input":"MARKER-7f3a"}`),
+			Auth: hook.UserAPIKeyAuth{APIKeyHash: "hash of the master key", UserRole: hook.RoleProxyAdmin}}, httptest.NewRecorder())
+	}
+	if len(stored.calls) != 1 || stored.calls[0].KeyHash != callback.MasterKeyHash || stored.calls[0].Model != "gpt" {
+		t.Errorf("stored %+v", stored.calls)
+	}
+}
+
+// What a logging_only guardrail refuses is stored too: the request and the answer each as a call refused. The call
+// that another guardrail stopped is stored once.
+func TestLoggingOnlyRefusalIsStored(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for name, c := range map[string]struct {
+			base guardrail.Base
+			also []guardrail.Guardrail
+			want string
+		}{
+			"request": {want: "logging_only input"},
+			"both":    {base: guardrail.Base{LoggingOnlyContinue: true}, want: "logging_only input, logging_only output"},
+			"answer":  {base: guardrail.Base{LoggingOnlyScope: "output"}, want: "logging_only output"},
+			"stopped": {also: []guardrail.Guardrail{refuser(guardrail.PostCall, false)}, want: "post_call output"},
+		} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, name, stream), func(t *testing.T) {
+					t.Parallel()
+					stored := &blockedTexts{}
+					g := refuser(guardrail.LoggingOnly, false)
+					g.base.Name, g.base.LoggingOnlyContinue, g.base.LoggingOnlyScope = "l", c.base.LoggingOnlyContinue, c.base.LoggingOnlyScope
+					e := newStoringEnv(t, stored, append(c.also, g)...)
+					body, answer := markedCall(ct, stream)
+					e.gw.reply = answer
+					_, _ = e.create(t, ct, body)
+					e.flush(t)
+					var got []string
+					for i, call := range stored.calls {
+						got = append(got, call.Mode+" "+string(call.Direction))
+						refused := strings.Join(stored.texts[i].Refused, "\n")
+						if !strings.Contains(refused, marker) || strings.Contains(refused, "out ") != (call.Direction == blockedtext.Output) {
+							t.Errorf("texts %q", refused)
+						}
+						if b, _ := json.Marshal(stored.texts[i].Request); !strings.Contains(string(b), marker) || call.ID == "" || call.KeyHash != "h" {
+							t.Errorf("stored %+v with the request %s", call, b)
+						}
+					}
+					if strings.Join(got, ", ") != c.want {
+						t.Errorf("stored %q, want %s", got, c.want)
+					}
+				})
+			}
+		}
 	}
 }
 

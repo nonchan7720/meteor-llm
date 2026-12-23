@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -60,6 +61,7 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 			b.Texts = texts(messages)
 		}
 	}
+	blockedtext.Keep(s.blocked, &req, ev.StartTime, req.LogRefusals...)
 	if req.Block = hook.LoggedBlock(req.LogRefusals); req.Block != nil {
 		req.Block.Texts = append(texts(messages), texts(answer)...)
 	}
