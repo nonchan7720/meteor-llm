@@ -27,7 +27,7 @@ func Messages(stored []byte, model string) ([]sse.Event, error) {
 	if !ok {
 		return nil, errors.New("the stored entry has no " + MessagesEventsKey)
 	}
-	armed := model != ""
+	restamp := NewMessagesRestamper(model)
 	out := make([]sse.Event, 0, len(frames))
 	for _, f := range frames {
 		frame, ok := f.(string)
@@ -35,15 +35,7 @@ func Messages(stored []byte, model string) ([]sse.Event, error) {
 			// get_cached_stream_events keeps only the events that are text
 			continue
 		}
-		if armed {
-			switch {
-			case strings.Contains(frame, "message_start"):
-				frame = restampFrame(frame, model)
-				armed = false
-			case strings.Contains(frame, "data:") && !isPingFrame(frame):
-				armed = false
-			}
-		}
+		frame = restamp.Frame(frame)
 		ev, _ := sse.NewReader(strings.NewReader(frame)).Next()
 		ev.Raw = []byte(frame)
 		out = append(out, ev)
