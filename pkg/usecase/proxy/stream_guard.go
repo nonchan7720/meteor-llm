@@ -193,7 +193,7 @@ func (cs *clientStream) guard(ctx context.Context) error {
 			return err
 		}
 	}
-	cs.guarded, c.response = stream.Events, stream.Response
+	cs.guarded, c.response, cs.refusedAnswer = stream.Events, stream.Response, stream.Refused
 	return nil
 }
 
