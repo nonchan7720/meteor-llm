@@ -719,11 +719,11 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		// the provider's failure of a Responses or Chat Completions stream, or one that could not be
 		// translated
 		status, message := failureOf(err)
-		code := ""
+		var of reportedError
 		if h.cutEvent != nil {
-			code = inBandCode([]byte(h.cutEvent.Data))
+			of = inBandError([]byte(h.cutEvent.Data))
 		}
-		_ = cs.send(h, cs.ending.failure(status, message, code))
+		_ = cs.send(h, cs.ending.failure(status, message, of))
 	}
 	err = h.tr.classify(err)
 	cs.res.Done(router.Outcome{Err: err})
@@ -754,7 +754,7 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 		_ = h.flush()
 	}
 	cs.failing = true
-	_ = cs.send(h, cs.ending.failure(status, message, ""))
+	_ = cs.send(h, cs.ending.failure(status, message, reportedError{}))
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)
 }

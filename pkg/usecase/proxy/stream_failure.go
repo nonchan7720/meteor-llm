@@ -61,12 +61,11 @@ func (n *nativeStream) see(data string) {
 	}
 }
 
-// failure is the event ending the client's stream with the exception of status and message: the
+// failure is the event that ends the client's stream with the failure of status and message: the
 // Messages API's error event, the Responses API's response.failed (as LiteLLM's proxy formats an
-// exception raised while it relays a Responses stream).
-// failure is the event that ends the client's stream with the failure of status and message;
-// providerCode is the code of the provider's own failure event, if one came with one.
-func (n *nativeStream) failure(status int, message, providerCode string) sse.Event {
+// exception raised while it relays a Responses stream). of is the error of the provider's own failure
+// event, zero without one.
+func (n *nativeStream) failure(status int, message string, of reportedError) sse.Event {
 	if n.ct == hook.CallTypeCompletion {
 		data, _ := translate.Marshal(chatError(status, message))
 		return sse.Event{Data: string(data), Raw: append(sse.Encode("", data), sse.Encode("", chatDone)...)}
@@ -75,12 +74,9 @@ func (n *nativeStream) failure(status int, message, providerCode string) sse.Eve
 	var event any = messagesbridge.AnthropicError(status, message)
 	if n.ct == hook.CallTypeResponses {
 		name = "response.failed"
-		errObj := map[string]any{"code": responsesbridge.FailureCode(status), "message": message}
-		if _, err := strconv.Atoi(providerCode); providerCode != "" && err != nil {
-			if !uncoded[providerCode] {
-				errObj["code"] = clientCode(status, providerCode)
-			}
-			errObj["provider_specific_fields"] = map[string]any{"code": providerCode}
+		errObj := map[string]any{"code": of.clientCode(status), "message": message}
+		if of.named() {
+			errObj["provider_specific_fields"] = map[string]any{"code": of.code}
 		}
 		// the response the client's events named; before any did, LiteLLM names one of its own, made
 		// now, with no model (format_failure leaves out what is None)
@@ -342,12 +338,34 @@ const unknownCode = "unknown_error"
 // the code of its status.
 var uncoded = map[string]bool{"context_length_exceeded": true, "vector_store_timeout": true}
 
-// clientCode is the code the client's failure event names for a provider's (_response_error_code).
-func clientCode(status int, code string) string {
-	if strings.HasPrefix(code, "rate_limit") || code == unknownCode && status == http.StatusTooManyRequests {
-		return "rate_limit_exceeded"
+// reportedError is the code and the type of the error a provider's failure event reports.
+type reportedError struct{ code, typ string }
+
+// named is whether the code is a name, not a status.
+func (e reportedError) named() bool {
+	_, err := strconv.Atoi(e.code)
+	return e.code != "" && err != nil
+}
+
+// clientCode is the code the client's failure event names (_response_error_code): that of a quota or a
+// rate limit if the provider's code or, else, its type is one, else the provider's code, else the
+// status's.
+func (e reportedError) clientCode(status int) string {
+	if uncoded[e.code] {
+		return responsesbridge.FailureCode(status)
 	}
-	return code
+	for _, v := range []string{e.code, e.typ} {
+		switch {
+		case v == "insufficient_quota":
+			return v
+		case v == "429" || strings.HasPrefix(v, "rate_limit"):
+			return "rate_limit_exceeded"
+		}
+	}
+	if e.named() {
+		return e.code
+	}
+	return responsesbridge.FailureCode(status)
 }
 
 // errorCodeText is an error's code, a string or an integer, as text; "" for another value.
@@ -358,8 +376,8 @@ func errorCodeText(v any) string {
 	return codeOf(v)
 }
 
-// inBandCode is the code of a Responses stream's failure event, "" when it has none.
-func inBandCode(data []byte) string {
+// inBandError is the error a Responses stream's failure event reports, zero when it has none.
+func inBandError(data []byte) reportedError {
 	var ev struct {
 		Code     any          `json:"code"`
 		Error    *streamError `json:"error"`
@@ -368,17 +386,17 @@ func inBandCode(data []byte) string {
 		} `json:"response"`
 	}
 	if json.Unmarshal(data, &ev) != nil {
-		return ""
+		return reportedError{}
 	}
 	switch {
 	case ev.Response != nil && ev.Response.Error != nil:
-		return codeOf(ev.Response.Error.Code)
+		return reportedError{errorCodeText(ev.Response.Error.Code), ev.Response.Error.Type}
 	case ev.Error != nil && ev.Error.Code == nil:
-		return unknownCode
+		return reportedError{unknownCode, ev.Error.Type}
 	case ev.Error != nil:
-		return codeOf(ev.Error.Code)
+		return reportedError{errorCodeText(ev.Error.Code), ev.Error.Type}
 	}
-	return codeOf(ev.Code)
+	return reportedError{code: errorCodeText(ev.Code)}
 }
 
 func codeOf(v any) string {

@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"encoding/json"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
@@ -34,6 +36,41 @@ func TestReadResponsesFailure(t *testing.T) {
 	for _, data := range []string{`{"type":"response.completed","response":{"error":null}}`, `{`} {
 		if f := readResponsesFailure(llm.ProviderOpenAI, []byte(data)); f != nil {
 			t.Errorf("%s: %+v", data, f)
+		}
+	}
+}
+
+// TestFailureCodeOfTheClient: the code and the provider's own code of the failure event the client
+// gets, for the error the provider's reports.
+func TestFailureCodeOfTheClient(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		data   string
+		status int
+		want   string
+	}{
+		{`{"type":"response.failed","response":{"error":{"code":"odd"}}}`, 500, `{"code":"odd","message":"m","provider_specific_fields":{"code":"odd"}}`},
+		{`{"type":"response.failed","response":{"error":{"code":"odd","type":"rate_limit_error"}}}`, 429, `{"code":"rate_limit_exceeded","message":"m","provider_specific_fields":{"code":"odd"}}`},
+		{`{"type":"error","error":{"code":"odd","type":"insufficient_quota"}}`, 429, `{"code":"insufficient_quota","message":"m","provider_specific_fields":{"code":"odd"}}`},
+		{`{"type":"response.failed","response":{"error":{"type":"insufficient_quota"}}}`, 429, `{"code":"insufficient_quota","message":"m"}`},
+		{`{"type":"response.failed","response":{"error":{"code":500,"type":"insufficient_quota"}}}`, 429, `{"code":"insufficient_quota","message":"m"}`},
+		{`{"type":"error","error":{"type":"rate_limit_error"}}`, 429, `{"code":"rate_limit_exceeded","message":"m","provider_specific_fields":{"code":"unknown_error"}}`},
+		{`{"type":"response.failed","response":{"error":{"code":"insufficient_quota","type":"rate_limit_error"}}}`, 429, `{"code":"insufficient_quota","message":"m","provider_specific_fields":{"code":"insufficient_quota"}}`},
+		{`{"type":"response.failed","response":{"error":{"code":"404"}}}`, 404, `{"code":"not_found_error","message":"m"}`},
+		{`{"type":"error","code":"vector_store_timeout"}`, 504, `{"code":"server_error","message":"m","provider_specific_fields":{"code":"vector_store_timeout"}}`},
+		{`{"type":"response.failed","response":{"error":null}}`, 500, `{"code":"server_error","message":"m"}`},
+	} {
+		n := nativeStream{ct: hook.CallTypeResponses}
+		var got struct {
+			Response struct {
+				Error json.RawMessage `json:"error"`
+			} `json:"response"`
+		}
+		if err := json.Unmarshal([]byte(n.failure(tt.status, "m", inBandError([]byte(tt.data))).Data), &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Response.Error) != tt.want {
+			t.Errorf("%s: %s, want %s", tt.data, got.Response.Error, tt.want)
 		}
 	}
 }
