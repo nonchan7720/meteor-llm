@@ -134,7 +134,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 	if a.response == nil {
 		a.response = map[string]any{"object": "chat.completion", "system_fingerprint": nil}
 	}
-	for _, k := range []string{"id", "created", "model", "system_fingerprint"} {
+	for _, k := range []string{"id", "created", "model", "system_fingerprint", "service_tier"} {
 		if v, ok := ev[k]; ok && v != nil && v != "" {
 			a.response[k] = v
 		}
