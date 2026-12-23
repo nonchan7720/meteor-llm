@@ -28,7 +28,11 @@ const (
 func (e *ownedEnv) asks(t *testing.T, ct hook.CallType, who hook.UserAPIKeyAuth, body string) (*httptest.ResponseRecorder, error) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	return w, e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Header: http.Header{}, Auth: who}, w)
+	call := e.svc.Create
+	if ct == hook.CallTypeAnthropicCountTokens {
+		call = e.svc.CountTokens
+	}
+	return w, call(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Header: http.Header{}, Auth: who}, w)
 }
 
 func TestContainersOfResponses(t *testing.T) {
@@ -127,6 +131,10 @@ func TestContainersOfMessages(t *testing.T) {
 			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_uploaded"}}]}]}`: true,
 		} {
 			for _, ct := range []hook.CallType{hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens} {
+				if ct == hook.CallTypeAnthropicCountTokens && strings.Contains(body, "fallbacks") {
+					// it has none, and sends none on
+					continue
+				}
 				before := e.sent()
 				if _, err := e.asks(t, ct, bobKey, body); (err == nil) != want || !want && (!isForbidden(err) || e.sent() != before) {
 					t.Errorf("%s: %s: %v", name, body, err)
