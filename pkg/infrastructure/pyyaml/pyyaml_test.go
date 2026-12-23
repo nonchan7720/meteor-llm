@@ -13,8 +13,13 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/pyyaml"
 )
 
-// lenient are the documents PyYAML refuses and Load reads: go.yaml.in/yaml takes a tab between tokens.
-var lenient = []string{"a:\tb\n", "[a,\tb]\n"}
+// refused are the documents PyYAML reads and Load does not.
+var refused = []string{
+	// half a surrogate pair is no text in UTF-8
+	`a: "\ud83d\u0041"` + "\n",
+	// go.yaml.in/yaml takes no indentation indicator above 9, which a block scalar that starts with a tab needs
+	"k:\n  |\n              \tx\n",
+}
 
 // TestLoad compares Load with PyYAML itself (testdata/gen/documents.py).
 func TestLoad(t *testing.T) {
@@ -41,8 +46,14 @@ func TestLoad(t *testing.T) {
 		}
 		n, err := pyyaml.Load(doc)
 		if c.Error != "" {
-			if (err == nil) != slices.Contains(lenient, c.Document) {
+			if err == nil {
 				t.Errorf("%q: %v, PyYAML: %s", doc, err, c.Error)
+			}
+			continue
+		}
+		if slices.Contains(refused, c.Document) {
+			if err == nil {
+				t.Errorf("%q: read", doc)
 			}
 			continue
 		}

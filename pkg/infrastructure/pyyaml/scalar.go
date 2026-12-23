@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -49,7 +51,8 @@ func resolve(value string) string {
 	return tagStr
 }
 
-// construct is the canonical text of the value of a scalar with the tag (see Load).
+// construct is the canonical text of the value of a scalar with the tag (see Load). Its errors do not quote the
+// value or the tag, which may be a secret written without its quotes.
 func construct(tag, text string) (string, error) {
 	switch tag {
 	case tagStr:
@@ -63,17 +66,17 @@ func construct(tag, text string) (string, error) {
 		case "no", "false", "off":
 			return "false", nil
 		}
-		return "", fmt.Errorf("%q is not a boolean", text)
+		return "", errors.New("not a boolean")
 	case tagInt:
 		if v, ok := integer(text); ok {
 			return v.String(), nil
 		}
-		return "", fmt.Errorf("%q is not an integer", text)
+		return "", errors.New("not an integer")
 	case tagFloat:
 		v, ok := float(text)
 		switch {
 		case !ok:
-			return "", fmt.Errorf("%q is not a number", text)
+			return "", errors.New("not a number")
 		case math.IsNaN(v):
 			return ".nan", nil
 		case math.IsInf(v, 1):
@@ -87,7 +90,7 @@ func construct(tag, text string) (string, error) {
 	case tagTimestamp:
 		return timestamp(text)
 	}
-	return "", fmt.Errorf("could not determine a constructor for the tag %q", tag)
+	return "", errors.New("could not determine a constructor for the tag")
 }
 
 // signed splits the sign off a number written without its underscores.
@@ -134,12 +137,27 @@ func integer(text string) (*big.Int, bool) {
 	return v, true
 }
 
+// decimal is text with the decimal digits of every script as ASCII's, as Python reads a number.
+func decimal(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf || !unicode.Is(unicode.Nd, r) {
+			return r
+		}
+		// the digits of a script follow each other from its zero, and no two scripts share a block of ten
+		value := rune(0)
+		for d := r - 1; unicode.Is(unicode.Nd, d); d-- {
+			value++
+		}
+		return '0' + value%10
+	}, text)
+}
+
 // maxDigits is the longest decimal number Python reads (sys.int_info.default_max_str_digits).
 const maxDigits = 4300
 
 // pyInt is Python's int(text, base) of text without underscores.
 func pyInt(text string, base int) (*big.Int, bool) {
-	negative, digits := signed(pytext.Strip(text))
+	negative, digits := signed(pytext.Strip(decimal(text)))
 	if prefix := map[int]string{2: "0b", 8: "0o", 16: "0x"}[base]; prefix != "" && len(digits) > 2 && strings.EqualFold(digits[:2], prefix) {
 		digits = digits[2:]
 	}
@@ -190,7 +208,7 @@ func float(text string) (float64, bool) {
 
 // pyFloat is Python's float(text) of text without underscores.
 func pyFloat(text string) (float64, bool) {
-	text = pytext.Strip(text)
+	text = pytext.Strip(decimal(text))
 	if _, digits := signed(text); strings.HasPrefix(digits, "0x") {
 		return 0, false
 	}
@@ -207,20 +225,20 @@ var timestampForm = regexp.MustCompile(`^([0-9]{4})-([0-9][0-9]?)-([0-9][0-9]?)`
 func timestamp(text string) (string, error) {
 	m := timestampForm.FindStringSubmatch(text)
 	if m == nil {
-		return "", fmt.Errorf("%q is not a date", text)
+		return "", errors.New("not a date")
 	}
 	n := func(i int) int { v, _ := strconv.Atoi(m[i]); return v }
 	year, month, day := n(1), n(2), n(3)
 	d := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 	if year < 1 || d.Year() != year || int(d.Month()) != month || d.Day() != day {
-		return "", fmt.Errorf("%q is not a date that exists", text)
+		return "", errors.New("not a date that exists")
 	}
 	out := d.Format("2006-01-02")
 	if m[4] == "" {
 		return out, nil
 	}
 	if n(4) > 23 || n(5) > 59 || n(6) > 59 {
-		return "", fmt.Errorf("%q is not a time that exists", text)
+		return "", errors.New("not a time that exists")
 	}
 	out += fmt.Sprintf(" %02d:%02d:%02d", n(4), n(5), n(6))
 	if fraction := (m[7] + "000000")[:6]; fraction != "000000" {
@@ -230,7 +248,7 @@ func timestamp(text string) (string, error) {
 	case m[9] != "":
 		minutes := n(10)*60 + n(11)
 		if minutes >= 24*60 {
-			return "", fmt.Errorf("%q is not a time zone that exists", text)
+			return "", errors.New("not a time zone that exists")
 		}
 		sign := m[9]
 		if minutes == 0 {
@@ -261,6 +279,11 @@ func identity(key *yaml.Node) string {
 			return "number " + i.String()
 		}
 		return "float " + key.Value
+	case tagTimestamp:
+		// times with a zone are equal when they are the same instant
+		if t, err := time.Parse("2006-01-02 15:04:05.999999-07:00", key.Value); err == nil {
+			return "instant " + t.UTC().Format(time.RFC3339Nano)
+		}
 	}
 	return key.Tag + " " + key.Value
 }

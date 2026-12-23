@@ -46,22 +46,26 @@ func Load(b []byte) (*yaml.Node, error) {
 	if err := checkText(b); err != nil {
 		return nil, err
 	}
-	dec := yaml.NewDecoder(strings.NewReader(knownDirectives(string(b))))
+	s, err := scan(string(b))
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(strings.NewReader(knownDirectives(s.edited())))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, nil
 		}
-		return nil, err
+		return nil, unquoted(err)
 	}
 	var next yaml.Node
 	switch err := dec.Decode(&next); {
 	case err == nil:
 		return nil, at(&next, "expected a single document in the stream, but found another document")
 	case !errors.Is(err, io.EOF):
-		return nil, err
+		return nil, unquoted(err)
 	}
-	l := &loader{lines: strings.Split(string(b), "\n"), anchors: map[string]bool{}, open: map[*yaml.Node]bool{}}
+	l := &loader{nonSpecific: s.nonSpecific, anchors: map[string]bool{}, open: map[*yaml.Node]bool{}}
 	root := doc.Content[0]
 	if err := l.checkAnchors(root); err != nil {
 		return nil, err
@@ -119,13 +123,23 @@ func checkText(b []byte) error {
 	return nil
 }
 
-func at(n *yaml.Node, format string, args ...any) error {
-	return fmt.Errorf("line %d: "+format, append([]any{n.Line}, args...)...)
+// unquoted is an error of go.yaml.in/yaml without the text of the document some quote.
+func unquoted(err error) error {
+	if strings.Contains(err.Error(), "'") && strings.Contains(err.Error(), "anchor") {
+		return errors.New("found undefined alias")
+	}
+	return err
+}
+
+func at(n *yaml.Node, what string) error {
+	return fmt.Errorf("line %d, column %d: %s", n.Line, n.Column, what)
 }
 
 type loader struct {
-	lines   []string
-	anchors map[string]bool
+	// nonSpecific are the places of the nodes with the tag "!", which PyYAML then reads as plain ones and
+	// which yaml.Node does not tell
+	nonSpecific map[position]bool
+	anchors     map[string]bool
 	// open are the collections being read: an alias in one to itself has no value here
 	open  map[*yaml.Node]bool
 	nodes int
@@ -135,7 +149,7 @@ type loader struct {
 func (l *loader) checkAnchors(n *yaml.Node) error {
 	if n.Kind != yaml.AliasNode && n.Anchor != "" {
 		if l.anchors[n.Anchor] {
-			return at(n, "found duplicate anchor %q", n.Anchor)
+			return at(n, "found duplicate anchor")
 		}
 		l.anchors[n.Anchor] = true
 	}
@@ -158,31 +172,10 @@ func (l *loader) tag(n *yaml.Node) string {
 	case yaml.MappingNode:
 		return tagMap
 	}
-	if n.Style != 0 && !l.nonSpecific(n) {
+	if n.Style != 0 && !l.nonSpecific[position{n.Line, n.Column}] {
 		return tagStr
 	}
 	return resolve(n.Value)
-}
-
-// nonSpecific reports whether the quoted or block scalar n is written with the tag "!", which PyYAML then
-// reads as a plain one and which yaml.Node does not tell.
-func (l *loader) nonSpecific(n *yaml.Node) bool {
-	if n.Line < 1 || n.Line > len(l.lines) {
-		return false
-	}
-	text := []rune(strings.TrimPrefix(l.lines[n.Line-1], "\ufeff"))
-	if n.Column < 1 || n.Column > len(text) {
-		return false
-	}
-	for property := range strings.FieldsSeq(string(text[n.Column-1:])) {
-		if property == "!" {
-			return true
-		}
-		if property[0] != '&' {
-			break
-		}
-	}
-	return false
 }
 
 // value is the canonical node of n.
@@ -215,7 +208,7 @@ func (l *loader) value(n *yaml.Node) (*yaml.Node, error) {
 	}
 	value, err := construct(tag, text)
 	if err != nil {
-		return nil, at(n, "%v", err)
+		return nil, at(n, err.Error())
 	}
 	out := &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value, Line: n.Line, Column: n.Column}
 	if tag == tagStr {
@@ -300,7 +293,8 @@ func (l *loader) mapping(n *yaml.Node, tag string) (*yaml.Node, error) {
 }
 
 // flatten is the content of a mapping after that of the mappings it merges, which its own keys follow
-// and so replace (flatten_mapping).
+// and so replace (flatten_mapping). Of the pairs that are merged, one whose key is the same object as that of a
+// pair before it is left out, so that the first of them counts; of keys that are only equal, the last does.
 func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 	if n.Kind != yaml.MappingNode {
 		return nil, at(n, "expected a mapping")
@@ -309,16 +303,24 @@ func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 		return nil, at(n, "the document is too large")
 	}
 	var merged, own []*yaml.Node
-	merge := func(from *yaml.Node) ([]*yaml.Node, error) {
+	seen := map[any]bool{}
+	merge := func(from *yaml.Node) error {
 		if from.Kind != yaml.MappingNode {
-			return nil, at(from, "expected a mapping for merging")
+			return at(from, "expected a mapping for merging")
 		}
 		if from == n || l.open[from] && !slices.Contains(n.Content, from) {
-			return nil, at(from, "an anchor that refers to itself is not supported")
+			return at(from, "an anchor that refers to itself is not supported")
 		}
 		l.open[from] = true
 		defer delete(l.open, from)
-		return l.flatten(from)
+		content, err := l.flatten(from)
+		for i := 0; i+1 < len(content); i += 2 {
+			if id := object(alias(content[i])); !seen[id] {
+				seen[id] = true
+				merged = append(merged, content[i], content[i+1])
+			}
+		}
+		return err
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := alias(n.Content[i]), alias(n.Content[i+1])
@@ -328,19 +330,24 @@ func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 		}
 		from := []*yaml.Node{v}
 		if v.Kind == yaml.SequenceNode {
-			// the first of a list replaces the others
-			from = slices.Clone(v.Content)
-			slices.Reverse(from)
+			from = v.Content
 		}
 		for _, f := range from {
-			content, err := merge(alias(f))
-			if err != nil {
+			if err := merge(alias(f)); err != nil {
 				return nil, err
 			}
-			merged = append(merged, content...)
 		}
 	}
 	return append(merged, own...), nil
+}
+
+// object tells the values of two keys apart as Python's id() does: a node has its own, but for a text of at
+// most one character up to U+00FF, which Python has only one object of.
+func object(key *yaml.Node) any {
+	if r := []rune(key.Value); key.Kind == yaml.ScalarNode && (len(r) == 0 || len(r) == 1 && r[0] <= 0xff) {
+		return key.Value
+	}
+	return key
 }
 
 // pairs are the pairs of an ordered map, as lists of two.

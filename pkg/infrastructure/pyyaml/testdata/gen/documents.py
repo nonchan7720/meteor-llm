@@ -1,17 +1,18 @@
 r"""Writes testdata/documents.json: what PyYAML's safe_load makes of YAML documents, read as LiteLLM reads its
 config file (text, in UTF-8).
 
-Run it inside the pinned LiteLLM image, from the repository root:
+Run it, from the repository root, with a Python that has PyYAML 6.0.4, the version LITELLM_RESOLVED_AT of
+pkg/domain/cost/testdata/gen/litellm.env resolves (LiteLLM's own image still has 6.0.3, whose merges of
+mappings with the same keys differ):
 
-    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/pkg/infrastructure/pyyaml:/pkg" --entrypoint python \
-      ghcr.io/berriai/litellm@sha256:fa0193a7d76e0c23df25d7dc1012724a18e833267242572001a7b470f4e1c982 \
-      -I /pkg/testdata/gen/documents.py
+    uv run --isolated --no-project --with pyyaml==6.0.4 python pkg/infrastructure/pyyaml/testdata/gen/documents.py
 """
 
 import base64
 import datetime
 import io
 import json
+import pathlib
 
 import yaml
 
@@ -31,7 +32,8 @@ yes Yes YES yES no No NO on On ON oN off Off OFF y Y n N true True TRUE tRue fal
 TAGGED = ["!!str 010", "!!str", "!!int '010'", '!!int "x"', "!!float 1e3", "!!float 5", "!!float abc", '!!bool "Yes"', "!!bool y", "!!bool 1",
           "!!null x", "!!binary aGk=", "!!binary é", "!!timestamp 2024-10-21", "!!timestamp x", "! 010", '! "010"', "!foo x", "!!foo x",
           "!!python/name:os.system", "!!python/object/apply:os.system [x]", "!!map {a: 1}", "!!seq [1]", "!!set {a, b}", "!!omap [a: 1, b: 2]",
-          "!!pairs [a: 1, a: 2]", "!!map [1]", "!!seq {a: 1}", "!!str [1]", "2024-10-21 10:11:12", "2024-10-21 10:11:12 +09:00"]
+          "!!pairs [a: 1, a: 2]", "!!int '１２'", "!!int '٣_٠'", "!!int '0b١'", "!!int '0x１f'", "!!int '٠'", "!!int '１:30'", "!!int ' 5 '", "!!int '5²'",
+          "!!float '１.５'", "!!float '1e٣'", "!!float '１:30'", "!!float '٠x1'", "!!float infinity", "!!float '1_0'", "!!map [1]", "!!seq {a: 1}", "!!str [1]", "2024-10-21 10:11:12", "2024-10-21 10:11:12 +09:00"]
 
 MERGES = """a: &a {x: 1, y: 2}
 b: &b {y: 3, z: 4}
@@ -42,10 +44,15 @@ d: {%s}
 DOCUMENTS = [
     *(f"k: {s}\n" for s in SCALARS + TAGGED),
     *(f"{s}: v\n" for s in ("yes", "no", "null", "~", "010", "1.0", "2024-10-21", "=", "<<", '"<<"', "'010'", "[a]", "{a: 1}", "? a\n", "''")),
-    *(MERGES % s for s in ("<<: *a", "<<: [*a, *b]", "<<: [*b, *a]", "<<: *a, <<: *b", "x: 9, <<: *a", "<<: *a, x: 9", "<<: *c, y: 0",
+    *(MERGES % s for s in ("<<: *a", "<<: [*a, *b]", "<<: [*b, *a]", "<<: *a, <<: *b", "<<: *b, <<: *a", "<<: *a, x: 7, <<: *b", "<<: [*a, *b], <<: {x: 5}", "<<: {x: 5}, <<: [*a, *b]", "x: 9, <<: *a", "<<: *a, x: 9", "<<: *c, y: 0",
                            "<<: [*c, *b]", "<<: []", "<<: 1", "<<: [1]", "<<: ", '"<<": *a', "<<: {q: 1}", "*a : 1", "k: *a, <<: *a", "=: 1")),
     # keys that are written twice
     "a: 1\nb: 2\na: 3\n", "a: {x: 1}\na: {y: 2}\n", "1: a\n1.0: b\ntrue: c\n01: d\n", "0: a\nno: b\n", "yes: a\n'yes': b\ntrue: c\n", "~: a\nnull: b\n'': c\n",
+    "2024-10-21T10:00:00Z: a\n2024-10-21T19:00:00+09:00: b\n", "2024-10-21T10:00:00Z: a\n2024-10-21T10:00:00: b\n2024-10-21: c\n2024-10-21T10:00:00-00:00: d\n",
+    "2024-10-21: a\n2024-10-21T00:00:00: b\n2024-10-21: c\n", "0001-01-01T00:00:00+01:00: a\n0001-01-01T00:00:00Z: b\n",
+    "a: &a {one: 1, two: 2}\nb: &b {two: 3, é: 4}\nc: {<<: [*a, *b]}\nd: {<<: *a, <<: *b}\ne: {<<: [*b, *a, *b], one: 0}\nf: &f {<<: *a, two: 5}\ng: {<<: *f, <<: *a}\n",
+    "a: &a {<<: {x: 1}, x: 2}\nb: {<<: *a}\n", "<<: {é: 1, '': 1, 日: 1}\n? <<\n: {é: 2, '': 2, 日: 2}\n", "a: {<<: {? [1] : 1}}\n",
+    "{<<: {a: 1}, a: 2, <<: {a: 3, b: 4}}\n", "<<: {a: 1}\nb: 2\n<<: {a: 3, b: 4}\n", "<<: [{a: 1}, {a: 2}]\n<<: [{a: 3}, {a: 4}]\n",
     # anchors
     "a: &x 1\nb: *x\n", "a: &x {k: [1, 2]}\nb: *x\nc: *x\n", "a: *x\n", "a: &x 1\nb: &x 2\nc: *x\n", "b: *x\na: &x 1\n", "a: &x yes\nb: *x\n",
     # streams
@@ -56,11 +63,19 @@ DOCUMENTS = [
     "a: 1\r\nb: |\r\n  x\r\n  y\r\n", "a: 1\rb: 2\r", "k: >\n  010\n", "k: a # c\n", "k: a#c\n", "k: 'a' #c\n",
     # tabs
     "a:\n\tb: 1\n", "a:\tb\n", "- a\n-\tb\n", "a: |\n  x\ty\n", "a: 'x\ty'\n", "a: 1\n\t\nb: 2\n", "[a,\tb]\n",
+    "a: 1\t# c\n", "a: \t\n", "a: 1\t\n", "a: x\ty\n", "a:\t\n", "a: 1\n\t# c\n", "a: 'x'\t# c\n", "a: 'x'#\tc\n", "a: x#\tc\n", "a: x # \tc\n", "a:\n  b\n\tc\n",
+    "a: |\t\n  x\n", "a: | #\tc\n  x\n", "a: |\n\tx\n", "a: |\n  x\n\t\nb: 1\n", "a: |\n  x\n \ty\n", "a: |\n  x\n  \ty\n", "a: |2\n  x\n\t\n", "a: >\n x\n \t\n x\n", "a: |\nb: 1\t\n",
+    "- a: |\n   \tx\n", "- |\n \tx\n-\t\n", "k:\n    |\n  \tx\n", "k:\n- |\n \tx\n", "|-\n \tx\n", "k: >+\n\n    \tx\n    y\n", "k:\n  |\n              \tx\n", "'a':\n - |2-\n   \tx\n", '"a\t\n \tb": 1\n', "'a\t\n\tb'\n", "a: [1\t]\n", "a: [\n\t1]\n", "a: {b: 1,\n\tc: 2}\n",
+    "a: [x,#\tc\n b]\n", "a: x,#\tc\n", "a: &x\t1\n", "a: !!str\t1\n", "a: &x 1\nb: *x\t\n", "? a\t\n: b\n", "?\ta\n", "---\t\na: 1\n", "--- \t\n", "a: 1\n...\t\n", "a: 1\n---\ta\n",
+    "%YAML 1.1\t\n---\na: 1\n", "%YAML 1.1 #\tc\n---\na: 1\n", "%FOO \tx\n---\na: 1\n", "\t\n", "a: 1\n\t", "a: -\tb\n", "a: b\\\tc\n", 'a: "\\\t"\n',
     # structure
-    "- a\n- b: 1\n  c: 2\n- - d\n", "a:\n- 1\n- 2\n", "a: [1, two, 3.0, yes, ]\n", "{a: 1, b, c: }\n", "[a: 1, b: 2]\n", "a: {b: [c, {d: e}]}\n", "a: b: c\n", "a: 1\n b: 2\n", "a\nb: 1\n",
+    "- a\n- b: 1\n  c: 2\n- - d\n", "a:\n- 1\n- 2\n", "a: [1, two, 3.0, yes, ]\n", "{a: 1, b, c: }\n", "{a:}\n", "[a:, b:]\n", "{a:, b: {c:}, d: [e:[1], ! '010']}\n", "{a:{b: 1}, 'c':}\n", "[a:b, http://x:]\n", "[a: 1, b: 2]\n", "a: {b: [c, {d: e}]}\n", "a: b: c\n", "a: 1\n b: 2\n", "a\nb: 1\n",
     "a: [1\n", "a: }\n", "{\"a\":1}\n", "? a\n: b\n? c\n", "- \n- ~\n- ''\n", "a: @x\n", "a: `x`\n", "a: %x\n", "plain\n", "- [a, b]: c\n",
     # characters
     "\ufeffa: 1\n", "\ufeff# c\na: yes\n", "a: \ufeffb\n", "a: 日本\n", "a: \u00a0\n", "a: x\u0085b: 2\n", "a: x\u2028y\n", "a: \x01\n", "a: \x7f\n", "a: \U0001f600\n", 'a: "\\u65e5\\U0001F600"\n',
+    'a: "\\/"\n', 'a: "\\ud83d\\ude00"\n', '{"x \\uD83D\\uDE00\\ud83d\\ude00 y": ! "010", b: "\\\\ud83d"}\n', 'a: "\\ud83d\\ude00\n  b": ! "010"\n', "a: '\\ud83d\\ude00'\nb: \\ud83d\\ude00\n",
+    '{"\\/\\/": ! "010", "\\\\/": "\\/\\ud83d\\ude00"}\n', "'\\/': 1\n",
+    'a: "\\ud83d\\u0041"\n', "\ufeff\ufeffa: 1\n", "\ufeff\ufeff# c\n", "\ufeff\ufeff\n", "a: 1\n\ufeff\n", "a: 1\n---\n\ufeffb: 1\n", "\ufeff---\na: 1\n", "\ufeff%YAML 1.1\n---\na: 1\n", "- \ufeff\n", "\ufeff \ufeffa\n",
 ]
 BYTES = [b"a: \xff\n", "a: é\n".encode("latin-1"), "a: 1\n".encode("utf-16"), "a: 1\n".encode("utf-16-le")]
 
@@ -105,7 +120,7 @@ for d in [*(d.encode() for d in DOCUMENTS), *BYTES]:
     except UnicodeDecodeError:
         name = {"base64": base64.b64encode(d).decode()}
     cases.append({**name, **read(d)})
-with open("/pkg/testdata/documents.json", "w", encoding="utf-8") as f:
+with open(pathlib.Path(__file__).parent.parent / "documents.json", "w", encoding="utf-8") as f:
     f.write('{"pyyaml": %s, "cases": [\n' % json.dumps(yaml.__version__))
     f.write(",\n".join(json.dumps(c, ensure_ascii=True) for c in cases))
     f.write("\n]}\n")
