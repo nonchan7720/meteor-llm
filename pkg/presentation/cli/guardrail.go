@@ -7,7 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	cachestore "github.com/nonchan7720/meteor-llm/pkg/infrastructure/responsecache"
 )
 
 func newGuardrailCommand() *cobra.Command {
@@ -47,7 +49,7 @@ func newGuardrailServeCommand() *cobra.Command {
 
 // guardrailHandler builds the guardrail server of cfg.
 func guardrailHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger) (http.Handler, func(context.Context) error, error) {
-	a, err := newApp(ctx, cfg, logger)
+	a, err := newApp(ctx, cfg, cachestore.NewMemory(guardrail.ScannedTTL), logger)
 	if err != nil {
 		return nil, nil, err
 	}

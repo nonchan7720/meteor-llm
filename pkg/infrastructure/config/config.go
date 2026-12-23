@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -404,7 +405,26 @@ type GuardrailParams struct {
 	SkipTool        *Flag          `yaml:"skip_tool_message_in_guardrail"`
 	OnlyToolResults Flag           `yaml:"scan_only_tool_results"`
 	OnlyLatestUser  Flag           `yaml:"experimental_use_latest_role_message_only"`
+	OnlyNewMessages Flag           `yaml:"only_scan_new_messages"`
 	Params          map[string]any `yaml:",inline"`
+}
+
+// envScannedTTL is the variable that says for how many seconds only_scan_new_messages remembers a text.
+const envScannedTTL = "GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS"
+
+// ScannedTextsTTL is how long the texts of a session that a guardrail let through are remembered; env looks a
+// variable up. As in LiteLLM, one that is no number is ignored.
+func ScannedTextsTTL(env func(string) (string, bool)) time.Duration {
+	v, _ := env(envScannedTTL)
+	if v = strings.TrimSpace(v); v == "" {
+		return guardrail.ScannedTTL
+	}
+	seconds, err := strconv.Atoi(v)
+	if err != nil {
+		slog.Warn(envScannedTTL + " is not a whole number: the default is used")
+		return guardrail.ScannedTTL
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // Base is the configuration every guardrail shares, with what it leaves unset from s.

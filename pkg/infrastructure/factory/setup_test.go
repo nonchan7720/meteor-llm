@@ -27,7 +27,7 @@ guardrails:
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes())
+	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,19 @@ guardrails:
 		t.Errorf("guardrails: %+v", gs)
 	}
 
+	// one that masks the request checks all of it each time
+	params := &cfg.Guardrails[0].LiteLLMParams
+	params.OnlyNewMessages = true
+	for _, masks := range []config.Flag{false, true} {
+		params.MaskRequestContent = masks
+		gs, err := factory.Guardrails(cfg, factory.GuardrailTypes(), nil)
+		if err != nil || (gs[0].Base().Scanned == nil) != bool(masks) {
+			t.Errorf("mask_request_content %v: %v, %+v", masks, err, gs[0].Base())
+		}
+	}
+
 	cfg.Guardrails[0].LiteLLMParams.Guardrail = "nope"
-	if _, err := factory.Guardrails(cfg, factory.GuardrailTypes()); err == nil {
+	if _, err := factory.Guardrails(cfg, factory.GuardrailTypes(), nil); err == nil {
 		t.Error("unknown guardrail type accepted")
 	}
 }

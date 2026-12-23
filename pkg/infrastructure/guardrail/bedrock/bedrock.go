@@ -171,6 +171,11 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 	if len(inputs.Texts) == 0 || inputType == guardrail.InputResponse && strings.Join(inputs.Texts, "") == "" {
 		return inputs, nil
 	}
+	if inputType == guardrail.InputRequest {
+		if out, settled, err := g.scanNew(ctx, inputs, req); settled || err != nil {
+			return out, err
+		}
+	}
 	if inputs.Latest == nil {
 		masked, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
 		if len(masked) > 0 {
@@ -201,6 +206,33 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 		inputs.Texts[at] = masked[i]
 	}
 	return inputs, nil
+}
+
+// scanNew checks only those texts of a request that its session has not had checked before
+// (_scanned_only_new_texts). It is not settled when all of them must be checked: that is not known, or something
+// was masked, which could not be written back to a text left out.
+func (g *Guardrail) scanNew(ctx context.Context, inputs guardrail.Inputs, req *hook.Request) (out guardrail.Inputs, settled bool, err error) {
+	texts, during := inputs.Texts, inputs.Event == guardrail.DuringCall
+	fresh, known := g.base.Scanned.New(ctx, req, inputs.Event, texts)
+	if !known {
+		return inputs, false, nil
+	}
+	if len(fresh) == 0 {
+		guardrail.Record(ctx, guardrail.Finding{Response: "allow", Own: !during})
+		return inputs, true, nil
+	}
+	masked, err := g.scanTexts(ctx, guardrail.InputRequest, fresh, req)
+	switch {
+	case err != nil:
+		return inputs, false, err
+	case len(masked) == 0:
+		g.base.Scanned.Passed(ctx, req, inputs.Event, texts)
+		return inputs, true, nil
+	case during && len(fresh) == len(texts):
+		inputs.Texts = masked
+		return inputs, true, nil
+	}
+	return inputs, false, nil
 }
 
 // scanTexts has Bedrock check texts, and returns them as it masked them, none when it did not. LiteLLM takes an

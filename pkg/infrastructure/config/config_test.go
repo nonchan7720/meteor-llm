@@ -237,6 +237,15 @@ guardrails:
 	}
 }
 
+func TestScannedTextsTTL(t *testing.T) {
+	t.Parallel()
+	for v, want := range map[string]time.Duration{"": guardrail.ScannedTTL, " ": guardrail.ScannedTTL, "x": guardrail.ScannedTTL, "1.5": guardrail.ScannedTTL, " 60 ": time.Minute, "0": 0} {
+		if got := config.ScannedTextsTTL(func(string) (string, bool) { return v, true }); got != want {
+			t.Errorf("%q: %s, want %s", v, got, want)
+		}
+	}
+}
+
 func TestGuardrailMode(t *testing.T) {
 	t.Parallel()
 	cfg, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, mode: during_call}\n"))

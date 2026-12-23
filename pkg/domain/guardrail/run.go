@@ -18,6 +18,7 @@ import (
 // matched (see Redact), since it ends up in the logs of every callback.
 func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, inputType InputType, event EventHook) (Inputs, error) {
 	var out Inputs
+	inputs.Event = event
 	err := record(ctx, g, req, inputType, event, func(ctx context.Context) (string, error) {
 		var err error
 		out, err = g.ApplyGuardrail(ctx, inputs, req, inputType)
