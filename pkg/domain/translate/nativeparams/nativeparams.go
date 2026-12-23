@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -70,6 +71,15 @@ func ExtraBody(body map[string]any) map[string]any {
 	delete(extra, "model")
 	delete(extra, "stream")
 	return extra
+}
+
+// CheckExtraBody refuses an extra_body, given as v, that is no object: response_api_handler fails on it
+// before it sends the call, once the parameters are mapped. An empty value counts as none.
+func CheckExtraBody(v any) error {
+	if _, ok := jsonvalue.Object(v); ok || !jsonvalue.Truthy(v) {
+		return nil
+	}
+	return translate.Internal("extra_body must be an object, not " + jsonvalue.JSONType(v) + ".")
 }
 
 // Reasoning is the reasoning litellm.responses() sends for the client's body: the client's own, else
