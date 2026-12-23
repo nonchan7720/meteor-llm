@@ -18,6 +18,8 @@ import (
 type Router struct {
 	settings Settings
 	groups   map[string][]llm.Deployment
+	// unserved are the model groups the model_list names whose deployments are all left out
+	unserved map[string]bool
 	state    State
 	load     *load
 	// latencies and usage are what latency- and usage-based routing learn of the calls served.
@@ -37,6 +39,16 @@ func WithRandom(f func() float64) Option { return func(r *Router) { r.random = f
 // WithState keeps the deployments' health in state (by default in the process).
 func WithState(state State) Option { return func(r *Router) { r.state = state } }
 
+// WithUnserved makes known the model groups of entries no call reaches: a call to one that has no other
+// deployment fails and may go to its fallbacks.
+func WithUnserved(entries []llm.Unserved) Option {
+	return func(r *Router) {
+		for _, u := range entries {
+			r.unserved[u.Group] = true
+		}
+	}
+}
+
 // WithClock makes the router read the time from now and wait with sleep.
 func WithClock(now func() time.Time, sleep func(context.Context, time.Duration) error) Option {
 	return func(r *Router) { r.now, r.sleep = now, sleep }
@@ -50,6 +62,7 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 	r := &Router{
 		settings:  settings,
 		groups:    map[string][]llm.Deployment{},
+		unserved:  map[string]bool{},
 		state:     NewMemoryState(),
 		load:      newLoad(),
 		latencies: newLatencies(),
@@ -100,7 +113,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 }
 
 // Has is whether a model group of this name exists.
-func (r *Router) Has(group string) bool { return len(r.groups[group]) > 0 }
+func (r *Router) Has(group string) bool { return len(r.groups[group]) > 0 || r.unserved[group] }
 
 // ids are the ids of the deployments.
 func ids(deps []llm.Deployment) []string {
@@ -168,6 +181,9 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 // returns the function that ends the call there. It fails with the 429 of a group with no
 // deployment left, of a deployment with no slot left, or of the limits of the strategy.
 func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, func(), error) {
+	if len(r.groups[in.group]) == 0 {
+		return llm.Deployment{}, nil, unservedError{NotServed(in.group)}
+	}
 	healthy, cooling := r.candidates(ctx, in)
 	if len(healthy) == 0 {
 		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)
@@ -279,6 +295,12 @@ func valueOr[T any](p *T, def T) T {
 		return def
 	}
 	return *p
+}
+
+// NotServed is the failure of a call to a model group the model_list names and no deployment serves.
+func NotServed(group string) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError",
+		Detail: "litellm.BadRequestError: You passed in model=" + group + ". There are no healthy deployments for this model"}
 }
 
 // noDeployments is the 429 of a group none of whose deployments may take the call.

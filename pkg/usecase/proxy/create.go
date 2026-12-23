@@ -176,7 +176,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.parse(); err != nil {
 		return err
 	}
-	if c.sys == nil {
+	if c.sys == nil && c.deployment.ID != "" {
 		// a System One call names its deployment once it is prepared for it
 		w.Header().Set("x-litellm-model-id", c.deployment.ID)
 	}
@@ -518,6 +518,10 @@ func (c *call) parse() error {
 	}
 
 	dep, ok := c.deployments().Find(model)
+	if !ok && c.deployments().Unserved(model) {
+		// the router refuses it, unless a fallback serves the call
+		dep, ok = llm.Deployment{ModelName: model}, true
+	}
 	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
 		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
 		c.deployment = dep
@@ -711,6 +715,11 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		DropParams: c.dropsParams(),
 	}
 	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
+		if c.sys == nil {
+			if err := misconfigured(c.deployment, c.in.CallType, c.req.Stream); err != nil {
+				return nil, router.Unsent(err)
+			}
+		}
 		return c.gatewaySend(ctx, upstreamReq)
 	})
 }

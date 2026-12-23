@@ -131,7 +131,7 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	c.sys.hop = body
 	extra, err := c.systemOneExtraHeaders(d, params)
 	if err != nil {
-		return err
+		return unprepared(d.Provider, err)
 	}
 	req, err := body.Validate(decisions.Options{
 		Deployment: decisions.Deployment{
@@ -171,6 +171,17 @@ func (c *call) systemOneExtraHeaders(d llm.Deployment, params map[string]any) (a
 	}
 	if v, ok := c.req.Body["extra_headers"]; ok {
 		return v, nil
+	}
+	if h := d.BadExtraHeaders; h != nil && !h.Empty && !c.dropsParamsWith(params) {
+		what := "a header value must be a string, got " + h.Type
+		switch {
+		case h.BadName:
+			what = "a header name must be a string, got " + h.Type
+		case h.Header == "":
+			what = "expected an object of header names and values, got " + h.Type
+		}
+		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError",
+			Detail: "Invalid Decisions request: extra_headers: " + what}
 	}
 	if len(d.ExtraHeaders) == 0 {
 		return nil, nil

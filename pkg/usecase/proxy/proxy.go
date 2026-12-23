@@ -94,7 +94,7 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 	}
 	if s.router == nil {
 		// the default strategy is always valid
-		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
+		s.router, _ = router.New(deployments.All(), router.DefaultSettings(), router.WithUnserved(deployments.AllUnserved()))
 	}
 	s.buildAutoRouters()
 	return s
