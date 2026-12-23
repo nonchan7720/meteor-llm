@@ -219,7 +219,7 @@ func (pr pair) runCases(t *testing.T, cases []compatCase) {
 
 func TestNative(t *testing.T) {
 	pr := mainPair(t)
-	pr.runCases(t, []compatCase{
+	pr.runCases(t, append([]compatCase{
 		{
 			name:    "responses/text",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
@@ -334,7 +334,115 @@ func TestNative(t *testing.T) {
 			// overtakes content_block_start (read together, they keep their order)
 			allow: []string{"$.body[1].*", "$.body[2].*"},
 		},
-	})
+	}, countTokensCases()...))
+}
+
+// countTokensCases are the counts of POST /v1/messages/count_tokens on an Anthropic deployment: LiteLLM's
+// AnthropicTokenCounter rebuilds the request for Anthropic's count_tokens API (with the betas it needs, none of
+// the client's headers) and answers with the provider's count, and every failure in its Anthropic envelope.
+func countTokensCases() []compatCase {
+	counted := []reply{jsonReply(`{"input_tokens":10}`)}
+	count := func(name, body string, header map[string]string, replies []reply) compatCase {
+		return compatCase{name: "messages/count-tokens-" + name, req: clientRequest{Path: "/v1/messages/count_tokens", Header: header, Body: body}, replies: replies}
+	}
+	const hi = `"messages":[{"role":"user","content":"hi"}]`
+	return []compatCase{
+		// only the counted fields are sent; the client's betas, version and headers are not, nor the
+		// provider's headers and extra reply fields returned
+		count("fields", `{"model":"claude-native","max_tokens":256,"temperature":0.5,"stream":true,"metadata":{"user_id":"u1"},"foo":1,`+
+			`"service_tier":"auto","output_format":{"type":"json_schema","schema":{"type":"object"}},"system":"Be brief","tools":[`+weatherToolAnthropic+`],`+
+			`"tool_choice":{"type":"auto"},"thinking":{"type":"enabled","budget_tokens":1024},`+hi+`}`,
+			map[string]string{"anthropic-beta": "fine-grained-tool-streaming-2025-05-14,oauth-2025-04-20", "anthropic-version": "2023-01-01", "x-custom": "c1"},
+			[]reply{{Status: http.StatusOK, ContentType: "application/json", Body: `{"input_tokens":10,"foo":"bar"}`,
+				Header: map[string]string{"anthropic-ratelimit-requests-limit": "50", "x-ratelimit-limit-requests": "5", "request-id": "req_1", "retry-after": "1"}}}),
+		count("thinking-sonnet", `{"model":"claude-sonnet","thinking":{"type":"enabled","budget_tokens":2048},"tool_choice":{"type":"none"},`+hi+`}`, nil, counted),
+		// the options are reshaped into what the model takes, as for a message
+		count("thinking-adaptive-sonnet", `{"model":"claude-sonnet","thinking":{"type":"adaptive"},"output_config":{"effort":"low"},`+hi+`}`, nil, counted),
+		count("output-config-sonnet", `{"model":"claude-sonnet","output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object"}}},`+hi+`}`, nil, counted),
+		count("effort-unknown-sonnet", `{"model":"claude-sonnet","output_config":{"effort":"nope"},`+hi+`}`, nil, nil),
+		count("tool-custom-drop-params", `{"model":"claude-native","drop_params":true,"tools":[{"name":"t","input_schema":{"type":"object"},"custom":{"defer_loading":true,"x":1}}],`+hi+`}`, nil, counted),
+		count("thinking-disabled", `{"model":"claude-native","thinking":{"type":"disabled"},"context_management":null,`+hi+`}`, nil, counted),
+		// thinking display updates and block binding need their betas
+		count("thinking-display", `{"model":"claude-sonnet","thinking":{"type":"enabled","budget_tokens":2048,"display":"updates"},`+hi+`}`, nil, counted),
+		count("thinking-binding", `{"model":"claude-sonnet","thinking":{"type":"enabled","budget_tokens":2048,"block_binding":"x"},`+hi+`}`, nil, counted),
+		// context_management is sent with edits (OpenAI's list form as Anthropic's), with the betas of its
+		// edits, and the provider's context_management is answered
+		{
+			name: "messages/count-tokens-context-management",
+			req: clientRequest{Path: "/v1/messages/count_tokens",
+				Body: `{"model":"claude-native","context_management":{"edits":[{"type":"clear_tool_uses_20250919"}]},` + hi + `}`},
+			replies: []reply{jsonReply(`{"input_tokens":10,"context_management":{"original_input_tokens":12}}`)},
+		},
+		count("context-management-compact", `{"model":"claude-native","context_management":{"edits":[{"type":"compact_20260112"},{"type":"clear_thinking_20251015"}]},`+hi+`}`, nil, counted),
+		count("context-management-openai", `{"model":"claude-native","context_management":[{"type":"compaction","compact_threshold":50000}],`+hi+`}`, nil, counted),
+		count("context-management-no-edits", `{"model":"claude-native","context_management":{"edits":[]},`+hi+`}`, nil, counted),
+		count("context-management-untyped", `{"model":"claude-native","context_management":{"edits":[{"foo":1},"x"]},`+hi+`}`, nil, counted),
+		// a signed compaction block and a fallback block need their betas
+		count("compaction-block", `{"model":"claude-native","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"compaction","content":"sum","signature":"sig"}]},{"role":"user","content":"again"}]}`, nil, counted),
+		count("fallback-block", `{"model":"claude-native","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"fallback","from":"x"},{"type":"text","text":"ok"}]},{"role":"user","content":"again"}]}`, nil, counted),
+		// the leading system-role messages are counted through system, after the client's own
+		count("system-messages", `{"model":"claude-native","messages":[{"role":"system","content":"S","cache_control":{"type":"ephemeral","ttl":"1h"}},`+
+			`{"role":"system","content":[{"type":"text","text":""},{"type":"text","text":"B","cache_control":{"type":"ephemeral","ttl":"2h"}},{"type":"image","x":1}]},`+
+			`{"role":"user","content":"hi"},{"role":"system","content":"late"}]}`, nil, counted),
+		count("system-and-messages", `{"model":"claude-native","system":"Top","messages":[{"role":"system","content":[{"type":"text","text":"S2"}]},{"role":"user","content":"hi"}]}`, nil, counted),
+		count("system-messages-only", `{"model":"claude-native","messages":[{"role":"system","content":"S"}]}`, nil, counted),
+		count("system-empty", `{"model":"claude-native","system":"","messages":[{"role":"system","content":""},{"role":"user","content":"hi"}]}`, nil, counted),
+		// the blocks are prepared as for /v1/messages: empty texts and unsigned thinking stripped,
+		// provider_specific_fields dropped, tool_use ids renamed
+		count("blocks", `{"model":"claude-native","tools":[{"name":"t","input_schema":{"type":"object"}}],"messages":[`+
+			`{"role":"user","content":[{"type":"text","text":""},{"type":"text","text":"hi"}]},`+
+			`{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"thinking","thinking":"ok","signature":"s1"},{"type":"text","text":"yo","provider_specific_fields":{"a":1}},{"type":"tool_use","id":"call.1","name":"t","input":{}}]},`+
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"call.1","content":"r"}]}]}`, nil, counted),
+		count("only-empty-text", `{"model":"claude-native","messages":[{"role":"user","content":[{"type":"text","text":""}]}]}`, nil, counted),
+		// image_url blocks become Anthropic's image and document blocks
+		count("images", `{"model":"claude-native","tools":[{"name":"t","input_schema":{"type":"object"}}],"messages":[`+
+			`{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}},{"type":"image_url","image_url":{"url":"data:application/pdf;base64,JVBE","format":"application/pdf"}}]},`+
+			`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"t","input":{}}]},`+
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"image_url","image_url":"data:image/jpeg;base64,AAAA","cache_control":{"type":"ephemeral"}}]}]}]}`, nil, counted),
+		// a Claude model's custom.defer_loading is hoisted onto the tool
+		count("tool-custom", `{"model":"claude-native","tools":[{"name":"t","input_schema":{"type":"object"},"custom":{"defer_loading":true,"x":1}}],"tool_choice":null,`+hi+`}`, nil, counted),
+		count("tools-empty", `{"model":"claude-native","tools":[],"system":null,`+hi+`}`, nil, counted),
+		// the provider's count as TokenCountResponse reads it
+		count("reply-no-count", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"other":1,"context_management":null}`)}),
+		count("reply-count-string", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"input_tokens":" 8.00 "}`)}),
+		count("reply-count-float", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"input_tokens":7.0}`)}),
+		count("reply-count-bool", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"input_tokens":true}`)}),
+		count("reply-count-fraction", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"input_tokens":7.5}`)}),
+		count("reply-count-null", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`{"input_tokens":null}`)}),
+		count("reply-not-object", `{"model":"claude-native",`+hi+`}`, nil, []reply{jsonReply(`[1]`)}),
+		count("reply-not-json", `{"model":"claude-native",`+hi+`}`, nil, []reply{{Status: http.StatusOK, ContentType: "application/json", Body: "nope"}}),
+		// the provider's errors, in the Anthropic envelope, with none of its headers
+		count("upstream-400", `{"model":"claude-native",`+hi+`}`, map[string]string{"x-request-id": "rq-1"}, []reply{errorReply(http.StatusBadRequest, anthropicError400, nil)}),
+		count("upstream-429", `{"model":"claude-native",`+hi+`}`, nil,
+			[]reply{errorReply(http.StatusTooManyRequests, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, map[string]string{"retry-after": "3"})}),
+		count("upstream-529", `{"model":"claude-native",`+hi+`}`, nil, []reply{errorReply(529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`, nil)}),
+		count("upstream-503", `{"model":"claude-native",`+hi+`}`, nil, []reply{errorReply(http.StatusServiceUnavailable, `{"message":"down"}`, nil)}),
+		count("upstream-500-text", `{"model":"claude-native",`+hi+`}`, nil, []reply{{Status: http.StatusInternalServerError, ContentType: "text/plain", Body: "boom"}}),
+		count("upstream-503-empty", `{"model":"claude-native",`+hi+`}`, nil, []reply{{Status: http.StatusServiceUnavailable, ContentType: "text/plain"}}),
+		count("upstream-201", `{"model":"claude-native",`+hi+`}`, nil, []reply{{Status: http.StatusCreated, ContentType: "application/json", Body: `{"input_tokens":3}`}}),
+		// requests refused before any provider is called
+		count("no-model", `{`+hi+`}`, nil, nil),
+		count("no-messages", `{"model":"claude-native"}`, map[string]string{"x-request-id": "rq-2"}, nil),
+		count("empty-messages", `{"model":"claude-native","messages":[]}`, nil, nil),
+		count("null-messages", `{"model":"claude-native","messages":null}`, nil, nil),
+		count("unknown-model-no-messages", `{"model":"nope"}`, nil, nil),
+		count("unknown-model-tools-string", `{"model":"nope","tools":"x",`+hi+`}`, nil, nil),
+		count("model-not-string", `{"model":5,`+hi+`}`, nil, nil),
+		// a model without a deployment is estimated
+		count("unknown-model", `{"model":"nope","system":"Be brief","tools":[`+weatherToolAnthropic+`],"tool_choice":{"type":"tool","name":"get_weather"},"messages":[`+
+			`{"role":"user","content":"こんにちは"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"get_weather","input":{"city":"Tokyo","at":[1,null]}}]},`+
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"sunny"}]}]}`, nil, nil),
+		count("unknown-model-o200k", `{"model":"gpt-9","messages":[{"role":"user","content":"こんにちは、世界"}]}`, nil, nil),
+		count("unknown-model-block", `{"model":"nope","messages":[{"role":"user","content":[{"type":"mystery"}]}]}`, nil, nil),
+		count("messages-string", `{"model":"claude-native","messages":"hi"}`, nil, nil),
+		count("message-not-object", `{"model":"claude-native","messages":["hi"]}`, nil, nil),
+		count("tools-object", `{"model":"claude-native","tools":{"a":1},`+hi+`}`, nil, nil),
+		count("no-role", `{"model":"claude-native","messages":[{"content":"hi"}]}`, nil, nil),
+		count("no-content", `{"model":"claude-native","messages":[{"role":"user"}]}`, nil, nil),
+		count("non-string-text", `{"model":"claude-native","messages":[{"role":"user","content":[{"type":"text","text":5}]}]}`, nil, nil),
+		count("non-string-system", `{"model":"claude-native","system":[{"type":"text","text":3}],`+hi+`}`, nil, nil),
+		count("image-not-data-url", `{"model":"claude-native","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"notadataurl"}}]}]}`, nil, nil),
+	}
 }
 
 func TestCrossFormat(t *testing.T) {

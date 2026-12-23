@@ -382,8 +382,8 @@ func isEncryptedReasoningBlock(block any) bool {
 	return isStr && strings.HasPrefix(s, encryptedReasoningPrefix)
 }
 
-// isUnsignableThinkingBlock is is_unsignable_thinking_block.
-func isUnsignableThinkingBlock(block any) bool {
+// IsUnsignableThinkingBlock is is_unsignable_thinking_block.
+func IsUnsignableThinkingBlock(block any) bool {
 	if isEncryptedReasoningBlock(block) {
 		return true
 	}
@@ -470,7 +470,7 @@ func stripUnsignableThinkingForClaude(messages []any, model string) []any {
 		}
 		kept := make([]any, 0, len(content))
 		for _, block := range content {
-			if !isUnsignableThinkingBlock(block) {
+			if !IsUnsignableThinkingBlock(block) {
 				kept = append(kept, block)
 			}
 		}

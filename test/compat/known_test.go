@@ -110,11 +110,6 @@ var known = []knownDiff{
 		paths:  []string{"$.upstream[*].body.stream"},
 	},
 	{
-		reason: "LiteLLM sends the token-counting beta header with count_tokens and litellm_count_source in its answer",
-		paths:  []string{"$.upstream[*].header.anthropic-beta", "$.body.litellm_count_source"},
-		tests:  []string{"TestNative/messages/count-tokens"},
-	},
-	{
 		reason: "response headers: deployment id (LiteLLM hashes the params), model group/name/api base, " +
 			"retry and fallback counts, timeout, security headers, stream cache headers, and which " +
 			"provider headers are passed",

@@ -120,8 +120,8 @@ func TestAzureResponsesOps(t *testing.T) {
 func TestAzureCountTokens(t *testing.T) {
 	t.Parallel()
 	e := newEnvOf(t, azureDeployments)
-	err := e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt-az","messages":[]}`)}, httptest.NewRecorder())
-	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest {
+	err := e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt-az","messages":[{"role":"user","content":"hi"}]}`)}, httptest.NewRecorder())
+	if status, _, _, ok := hook.Describe(err); !ok || status != http.StatusBadRequest {
 		t.Errorf("count_tokens: %v", err)
 	}
 }

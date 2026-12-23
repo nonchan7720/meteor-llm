@@ -77,7 +77,7 @@ func TestProxyRoutes(t *testing.T) {
 		t.Errorf("messages: %d %s", w.Code, w.Body.String())
 	}
 	gw.body = `{"input_tokens":3}`
-	if w := do(h, "POST", "/v1/messages/count_tokens", "sk-1", `{"model":"claude","messages":[]}`); w.Code != 200 || w.Body.String() != `{"input_tokens":3}` {
+	if w := do(h, "POST", "/v1/messages/count_tokens", "sk-1", `{"model":"claude","messages":[{"role":"user","content":"hi"}]}`); w.Code != 200 || w.Body.String() != `{"input_tokens":3,"litellm_count_source":"provider"}` {
 		t.Errorf("count_tokens: %d %s", w.Code, w.Body.String())
 	}
 	gw.body = `{"id":"resp_1","deleted":true}`

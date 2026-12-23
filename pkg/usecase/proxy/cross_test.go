@@ -130,8 +130,8 @@ func TestCountTokensOnOpenAIDeployment(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	w := httptest.NewRecorder()
-	err := e.svc.CountTokens(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt","messages":[]}`)}, w)
-	if httpErr, ok := errors.AsType[*hook.HTTPError](err); !ok || httpErr.StatusCode != http.StatusBadRequest {
+	err := e.svc.CountTokens(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(`{"model":"gpt","messages":[{"role":"user","content":"hi"}]}`)}, w)
+	if status, _, _, ok := hook.Describe(err); !ok || status != http.StatusBadRequest {
 		t.Fatalf("err = %v", err)
 	}
 }
