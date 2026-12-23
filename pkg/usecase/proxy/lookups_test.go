@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -181,7 +182,9 @@ func TestCallLookups(t *testing.T) {
 		}
 	}
 	// what startup asked is not what the listing finds
-	svc.ListedModels()
+	if _, err := svc.ListedModels(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if got := seq.take(); !slices.Contains(got, "ask c-custom") {
 		t.Errorf("listing %v", got)
 	}
@@ -285,6 +288,65 @@ func TestCallLookupsClientGone(t *testing.T) {
 			call(context.Background())
 			if n := len(slices.DeleteFunc(seq.take(), func(v string) bool { return v != "ask "+tc.model })); n != 1 {
 				t.Errorf("asked for %s %d times", tc.model, n)
+			}
+		})
+	}
+}
+
+// A listing that waits for another listing, or for a call's lookup, gives up when its client goes away;
+// the lookup goes on, and no listing asks for the model again.
+func TestListedModelsClientGone(t *testing.T) {
+	t.Parallel()
+	list := func(ctx context.Context, svc *proxy.Proxy) error {
+		_, err := svc.ListedModels(ctx)
+		return err
+	}
+	for name, first := range map[string]func(*proxy.Proxy) error{
+		"behind a listing": func(svc *proxy.Proxy) error { return list(context.Background(), svc) },
+		"behind a call": func(svc *proxy.Proxy) error {
+			return svc.Create(context.Background(), proxy.CallInput{CallType: hook.CallTypeCompletion, Route: "/route",
+				Body: []byte(`{"model":"c-mi","messages":[]}`), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"}}, httptest.NewRecorder())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, seq := newLookupEnv(t, router.DefaultSettings())
+			seq.take()
+			release := make(chan struct{})
+			seq.held = map[string]chan struct{}{"c-mi": release}
+			var holder sync.WaitGroup
+			holder.Go(func() {
+				if err := first(svc); err != nil {
+					t.Error(err)
+				}
+			})
+			for !slices.Contains(seq.peek(), "ask c-mi") {
+				time.Sleep(time.Millisecond)
+			}
+			ctx, leave := context.WithCancel(t.Context())
+			gone := make(chan error, 5)
+			for range cap(gone) {
+				go func() { gone <- list(ctx, svc) }()
+			}
+			leave()
+			timeout := time.After(10 * time.Second)
+			for range cap(gone) {
+				select {
+				case err := <-gone:
+					if !errors.Is(err, context.Canceled) {
+						t.Errorf("a listing whose client went away: %v", err)
+					}
+				case <-timeout:
+					t.Fatal("a listing whose client went away waits for the lookup")
+				}
+			}
+			close(release)
+			holder.Wait()
+			if err := list(context.Background(), svc); err != nil {
+				t.Error(err)
+			}
+			if n := len(slices.DeleteFunc(seq.take(), func(v string) bool { return v != "ask c-mi" })); n != 1 {
+				t.Errorf("asked for c-mi %d times", n)
 			}
 		})
 	}
