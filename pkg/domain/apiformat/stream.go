@@ -20,6 +20,8 @@ type StreamAssembler struct {
 	final  bool
 	// chat are the choices of a Chat Completions stream, by their index
 	chat map[int]*chatChoice
+	// called is whether one of them called a tool
+	called bool
 }
 
 // maxParts bounds the index of a part an event may name.

@@ -204,6 +204,7 @@ func (g *Guardrail) scanDescriptions(ctx context.Context, inputs *guardrail.Inpu
 	case err != nil:
 		return err
 	case tooDeep:
+		guardrail.Record(ctx, guardrail.Finding{Unlogged: true}) // as in LiteLLM, which tells the client alone
 		return contentBlocked("a tool definition exceeds the maximum nesting depth of 100 and cannot be scanned by the configured guardrail")
 	}
 	inputs.Tools = tools

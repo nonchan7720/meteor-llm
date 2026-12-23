@@ -13,7 +13,7 @@
 
 - **リクエスト**（[狭める設定](#検査する範囲を狭める設定)があります）: メッセージ、システムプロンプト、`instructions`、ツールの結果、テキストの `document`（`title` と `context` も）、圧縮の要約（`compaction`）。
 - **応答**: 本文、`refusal`、Responses API の reasoning の `summary` と `content`、`encrypted_content` や `provider_specific_fields` に入っている thinking、Messages API の Web 検索の検索語・題名・URL と MCP ツールの結果。
-- ツールの呼び出し（名前と引数）と、Messages API の `thinking` ブロックは検査しません。
+- ツールの呼び出し（名前と引数）とツールの説明は、[設定](#ツールの呼び出しと説明を検査する)したときだけ検査します。Messages API の `thinking` ブロックは検査しません。
 - 空のテキストも LiteLLM と同じくガードレールに渡します（応答は、すべて空なら検査しません）。
 
 ### ガードレールに届かないとき
@@ -141,12 +141,29 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 
 LiteLLM がツールの結果として扱わない文章は、`skip_tool_message_in_guardrail` でも検査します。例は、ツールの結果のブロックに `content` と並んで書かれた `text` です。
 
+### ツールの呼び出しと説明を検査する
+
+どちらも既定は `false` で、`pre_call`・`post_call`・`logging_only` で使えます。`during_call` や `experimental_use_latest_role_message_only` と一緒に設定すると、LiteLLM と同じく起動時のエラーです。
+
+- **`scan_tool_calls_as_text: true`**: ツールの呼び出しを、リクエストの履歴と応答の両方で検査します。本文とは別の 1 回の呼び出しで、ツールの名前と、引数の値を 1 つずつ `項目: 値` の形で Bedrock に渡します。
+  - リクエストの引数の値にあるマスクは、引数に書き戻します。
+  - 名前や引数の項目名にマスクするものがあるときと、応答の呼び出しにマスクするものがあるときは、ブロックします。モデルが作った引数を書き換えて実行させないためです。
+  - 引数の入れ子が 100 段を超えるときは、検査できないため 400 でブロックします。
+- **`scan_tool_descriptions_as_text: true`**: リクエストのツールの定義にある、すべての `description`（引数の説明も）を検査します。ツールごとに 1 回 Bedrock を呼び（同時に 8 つまで）、マスクは書き戻します。入れ子が 100 段を超える定義はブロックします。リクエストを検査しないガードレール（`post_call` だけなど）に設定すると、起動時にログにエラーを出して無視します。
+
+[検査する範囲を狭める設定](#検査する範囲を狭める設定)を使っていても、ツールの呼び出しと説明は検査します。例外は、`skip_system_message_in_guardrail` と `skip_tool_message_in_guardrail` が外すメッセージの中の呼び出しです。`only_scan_new_messages` は、ツールの呼び出しと説明にも効きます。
+
+**設定しても検査しないもの**は次のとおりです。
+
+- プロバイダが実行するツールの呼び出し: 履歴の `server_tool_use`（検索語は本文として検査します）、`tool_search_call`・`mcp_call`・`shell_call`・`computer_call` など。応答では `mcp_call`・`shell_call`・`computer_call`・コード実行など
+- ツールの定義のうち `description` でないもの: 名前、引数の項目名、`enum` の値、`title` など
+- `logging_only` での、古い形のツールの定義（`functions`）
+
 ### 対応していない設定
 
 次の設定は、無視すると検査するはずのものを検査せずに通すため、起動時のエラーにします。
 
 - `checks`（InvokeGuardrailChecks）
-- `scan_tool_calls_as_text`、`scan_tool_descriptions_as_text`
 - `contextual_grounding_from_messages`
 
 `stream_scope` は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。

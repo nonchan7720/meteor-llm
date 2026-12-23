@@ -71,6 +71,9 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 	}
 	if req != nil {
 		for _, f := range findings {
+			if f.Unlogged {
+				continue
+			}
 			if f.Start.IsZero() {
 				f.Start = start
 			}
@@ -239,6 +242,8 @@ type Finding struct {
 	Response any
 	// Own is whether it is what the guardrail found by itself, not its provider.
 	Own bool
+	// Unlogged is whether the log says nothing of it, not even that of the run.
+	Unlogged bool
 	// Status is the outcome of the call; empty for the outcome of the run.
 	Status hook.GuardrailStatus
 	// Start is when the call started; the zero time for the start of the run.
