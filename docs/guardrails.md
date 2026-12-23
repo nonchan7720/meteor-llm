@@ -37,6 +37,8 @@
 
 ガードレールが `disable_exception_on_block` で返すブロック（LiteLLM の ModifyResponseException）は、`pre_call` でも `during_call` でも 200 の応答として返します。このとき LiteLLM と同じく failure フック（`async_post_call_failure_hook`）を呼びます（フックが返すエラーでは応答を変えません）。LiteLLM はこの応答をどのコールバックにも記録しませんが、meteor-llm は成功として記録します（`status_fields.guardrail_status` が `guardrail_intervened` になります）。ブロックを監査ログから落とさないためです。
 
+Responses API で Claude の思考（`encrypted_content` の thinking ブロック）を伏せ字にしたときは、そのブロックの署名を空にします。署名は元の文章のものなので、伏せ字のブロックを次のリクエストで送り返すと Anthropic が断るためです。meteor-llm は署名のないブロックを Anthropic に送りません。ツールの結果を返して同じターンを続けるときは、思考トークンの予算を指定するモデルに限り、そのリクエストの思考を切って送ります（ブロックなしでは断られるため）。
+
 ### 応答キャッシュのヒット
 
 ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。
@@ -60,7 +62,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 - **伏せ字にした文章は、どこでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした元の文章を残すことがあります。meteor-llm は次のどこにも残しません。
   - **ログ**: `messages` と応答には伏せ字にした後の文章を載せます。`logging_only` のガードレールが伏せ字にした文章も同じです。伏せ字にした語がほかの場所（ツールの引数、モデルの考え、`user`・`metadata`・タグ、`User-Agent` などのヘッダ）に出てきたときは、その語を `[REDACTED]` にします。
   - **応答の引用**: `post_call` で応答を伏せ字にしたら、ガードレールが読まない引用（`citations`・`annotations`・検索やツールの結果）の中の同じ語も `[REDACTED]` にします。単語ごとの確率（`logprobs`）は元の文章が分かるため、空にします。モデルの考えは、クライアントには元のまま返します。
-  - **ツールの引数**: `post_call` で応答を伏せ字にしたら、同じ応答のツールの引数（関数の `arguments`、Messages の `input`、コード、シェルのコマンド、検索の語など）にある同じ語も `[REDACTED]` にします。語が複数の差分に分かれたストリームでも同じです。引数は JSON のまま返し、クライアントには項目の名前を変えません。応答の文章に伏せ字がなければ、引数は変えません。
+  - **ツールの引数**: `post_call` で応答を伏せ字にしたら、同じ応答のツールの引数（関数の `arguments`、Messages の `input`、コード、シェルのコマンド、検索の語など）にある同じ語も `[REDACTED]` にします。語が複数の差分に分かれたストリームでも同じです。引数は JSON のまま返します。項目の名前にある語も伏せ字にしますが、リクエストのツールの定義（`properties`）にある名前は変えません。伏せ字にした名前が重なるときは、2 つ目から番号を付けます（`[REDACTED] 2`）。応答の文章に伏せ字がなければ、引数は変えません。
   - **エラー**: `during_call` では、プロバイダがエラーの中で元の文章を引用することがあります。その語を `[REDACTED]` にしてからクライアントに返し、ログに載せます。
   - **ストリーム**: `mask_response_content` を設定しなくても、途中のイベントまで伏せ字にします（LiteLLM は設定したときだけ）。
   - **応答キャッシュ**: 伏せ字にした応答は保存しません（[応答キャッシュのヒット](#応答キャッシュのヒット)）。
@@ -78,6 +80,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
   - 1 語で 8 文字より短い語は、大文字と小文字も同じときだけ消します（名前の `Will` を伏せ字にしても、`will` は残します）。
   - 漢字やかな 1 文字の語は、ほかの漢字やかなと並んでいるときは残します。
+  - ラテン文字のアクセントの有無は区別します（`José García` を伏せ字にしても、`Jose Garcia` は残します）。
   - ID、種類、`encrypted_content`・`encrypted_index`・`signature`、base64 の `data` は変えません。クライアントが次のリクエストで送り返すためです。
 
   伏せ字にした結果、同じ名前になった項目には番号を付けます（`[REDACTED]`、`[REDACTED] 2`）。引用の位置（`start_index` など）は、LiteLLM と同じく元の文章のままで、直しません。
@@ -132,7 +135,7 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 
 `only_scan_new_messages: true` のガードレールは、同じセッションで前に検査を通った文章をもう一度検査しません。会話が続くたびに全文を検査する費用と時間を省けます。
 
-- **覚えるもの**: 検査を通った文章の SHA-256 を、ガードレールとセッションごとに 24 時間覚えます。環境変数 `GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS` で秒数を変えられます（0 以下なら覚えません）。Redis を設定していればプロキシの間で共有し、なければプロセスのメモリに置きます。
+- **覚えるもの**: 検査を通った文章の SHA-256 を、ガードレール・仮想キー・セッションごとに 24 時間覚えます。セッションの ID はクライアントが決めるため、別のキーと同じ ID を送っても、そのキーで検査した文章は検査し直します。覚えるのは 1 つのセッションにつき 5,000 件までで、それを超えた文章は毎回検査します。Bedrock が何かを見つけた文章は、伏せ字もブロックもしなかったときでも覚えません。環境変数 `GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS` で秒数を変えられます（0 以下なら覚えません）。Redis を設定していればプロキシの間で共有し、なければプロセスのメモリに置きます。
 - **セッション**: `x-litellm-trace-id` などのヘッダ、`metadata.user_id`（Claude Code の形式）、`litellm_session_id`、`baggage` ヘッダの `session.id`、`metadata.session_id` の順に探します。`logging_only` は `litellm_session_id` を使いません。
 - **すべて検査するとき**: セッションがわからないとき、保存先が応答しないとき、`mask_request_content` か `mask_response_content` が true のとき。新しい文章に伏せ字にするものがあったときも、リクエスト全体を検査し直します。
 - ブロックした文章と伏せ字にした文章は覚えないので、毎回検査します。
