@@ -57,6 +57,12 @@ func TestLiteLLMParams(t *testing.T) {
 		c.logs, c.drain = 0, unlogged
 		return c
 	}
+	// a call refused while it is translated is logged with its limit under the client's name, as any
+	// translated call; LiteLLM had mapped it to max_tokens before it refused the call
+	refusedLimit := func(c compatCase) compatCase {
+		c.allow = []string{"$.log[0].model_parameters.max_output_tokens", "$.log[0].model_parameters.max_tokens"}
+		return c
+	}
 	pr.runCases(t, []compatCase{
 		// the Responses API on OpenAI and Azure
 		responses("responses/owned", "gpt-native", ownedParams, jsonReply(openAIText)),
@@ -122,8 +128,8 @@ func TestLiteLLMParams(t *testing.T) {
 			`"extra_body":{"model":"m2","system":"s","messages":[],"tools":[],"stream":true,"foo":1}`, jsonReply(anthropicText)),
 		translated(responses("responses-to-anthropic/extra-body-guarded-dropped", "claude-native",
 			`"drop_params":true,"extra_body":{"model":"m2","system":"s","messages":[],"tools":[],"stream":true,"foo":1}`, jsonReply(anthropicText))),
-		responses("responses-to-anthropic/extra-body-max-tokens", "claude-native", `"max_output_tokens":10,"extra_body":{"max_tokens":11}`,
-			jsonReply(anthropicText)),
+		refusedLimit(responses("responses-to-anthropic/extra-body-max-tokens", "claude-native",
+			`"max_output_tokens":10,"extra_body":{"max_tokens":11}`, jsonReply(anthropicText))),
 		translated(responses("responses-to-anthropic/extra-body-max-tokens-dropped", "claude-native",
 			`"drop_params":true,"max_output_tokens":10,"extra_body":{"max_tokens":11}`, jsonReply(anthropicText))),
 		translated(responses("responses-to-anthropic/extra-body-max-tokens-lower", "claude-native",
