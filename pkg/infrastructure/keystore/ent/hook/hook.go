@@ -9,6 +9,18 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent"
 )
 
+// The BlockedTextFunc type is an adapter to allow the use of ordinary
+// function as BlockedText mutator.
+type BlockedTextFunc func(context.Context, *ent.BlockedTextMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BlockedTextFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BlockedTextMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BlockedTextMutation", m)
+}
+
 // The CostBatchFunc type is an adapter to allow the use of ordinary
 // function as CostBatch mutator.
 type CostBatchFunc func(context.Context, *ent.CostBatchMutation) (ent.Value, error)

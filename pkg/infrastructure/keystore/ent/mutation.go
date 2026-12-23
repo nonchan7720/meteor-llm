@@ -11,6 +11,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
@@ -27,11 +28,938 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeCostBatch  = "CostBatch"
-	TypeCostLimit  = "CostLimit"
-	TypeCostSpend  = "CostSpend"
-	TypeVirtualKey = "VirtualKey"
+	TypeBlockedText = "BlockedText"
+	TypeCostBatch   = "CostBatch"
+	TypeCostLimit   = "CostLimit"
+	TypeCostSpend   = "CostSpend"
+	TypeVirtualKey  = "VirtualKey"
 )
+
+// BlockedTextMutation represents an operation that mutates the BlockedText nodes in the graph.
+type BlockedTextMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *string
+	call_id        *string
+	created_at     *time.Time
+	key_hash       *string
+	key_alias      *string
+	user_id        *string
+	team_id        *string
+	guardrail_name *string
+	guardrail_mode *string
+	direction      *string
+	call_type      *string
+	model          *string
+	sealed_text    *string
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*BlockedText, error)
+	predicates     []predicate.BlockedText
+}
+
+var _ ent.Mutation = (*BlockedTextMutation)(nil)
+
+// blockedtextOption allows management of the mutation configuration using functional options.
+type blockedtextOption func(*BlockedTextMutation)
+
+// newBlockedTextMutation creates new mutation for the BlockedText entity.
+func newBlockedTextMutation(c config, op Op, opts ...blockedtextOption) *BlockedTextMutation {
+	m := &BlockedTextMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeBlockedText,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withBlockedTextID sets the ID field of the mutation.
+func withBlockedTextID(id string) blockedtextOption {
+	return func(m *BlockedTextMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *BlockedText
+		)
+		m.oldValue = func(ctx context.Context) (*BlockedText, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().BlockedText.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withBlockedText sets the old BlockedText of the mutation.
+func withBlockedText(node *BlockedText) blockedtextOption {
+	return func(m *BlockedTextMutation) {
+		m.oldValue = func(context.Context) (*BlockedText, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m BlockedTextMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m BlockedTextMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of BlockedText entities.
+func (m *BlockedTextMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *BlockedTextMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *BlockedTextMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().BlockedText.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCallID sets the "call_id" field.
+func (m *BlockedTextMutation) SetCallID(s string) {
+	m.call_id = &s
+}
+
+// CallID returns the value of the "call_id" field in the mutation.
+func (m *BlockedTextMutation) CallID() (r string, exists bool) {
+	v := m.call_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCallID returns the old "call_id" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldCallID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCallID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCallID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCallID: %w", err)
+	}
+	return oldValue.CallID, nil
+}
+
+// ResetCallID resets all changes to the "call_id" field.
+func (m *BlockedTextMutation) ResetCallID() {
+	m.call_id = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *BlockedTextMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *BlockedTextMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *BlockedTextMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetKeyHash sets the "key_hash" field.
+func (m *BlockedTextMutation) SetKeyHash(s string) {
+	m.key_hash = &s
+}
+
+// KeyHash returns the value of the "key_hash" field in the mutation.
+func (m *BlockedTextMutation) KeyHash() (r string, exists bool) {
+	v := m.key_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyHash returns the old "key_hash" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldKeyHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyHash: %w", err)
+	}
+	return oldValue.KeyHash, nil
+}
+
+// ResetKeyHash resets all changes to the "key_hash" field.
+func (m *BlockedTextMutation) ResetKeyHash() {
+	m.key_hash = nil
+}
+
+// SetKeyAlias sets the "key_alias" field.
+func (m *BlockedTextMutation) SetKeyAlias(s string) {
+	m.key_alias = &s
+}
+
+// KeyAlias returns the value of the "key_alias" field in the mutation.
+func (m *BlockedTextMutation) KeyAlias() (r string, exists bool) {
+	v := m.key_alias
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyAlias returns the old "key_alias" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldKeyAlias(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyAlias is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyAlias requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyAlias: %w", err)
+	}
+	return oldValue.KeyAlias, nil
+}
+
+// ResetKeyAlias resets all changes to the "key_alias" field.
+func (m *BlockedTextMutation) ResetKeyAlias() {
+	m.key_alias = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *BlockedTextMutation) SetUserID(s string) {
+	m.user_id = &s
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *BlockedTextMutation) UserID() (r string, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldUserID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *BlockedTextMutation) ResetUserID() {
+	m.user_id = nil
+}
+
+// SetTeamID sets the "team_id" field.
+func (m *BlockedTextMutation) SetTeamID(s string) {
+	m.team_id = &s
+}
+
+// TeamID returns the value of the "team_id" field in the mutation.
+func (m *BlockedTextMutation) TeamID() (r string, exists bool) {
+	v := m.team_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTeamID returns the old "team_id" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldTeamID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTeamID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTeamID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTeamID: %w", err)
+	}
+	return oldValue.TeamID, nil
+}
+
+// ResetTeamID resets all changes to the "team_id" field.
+func (m *BlockedTextMutation) ResetTeamID() {
+	m.team_id = nil
+}
+
+// SetGuardrailName sets the "guardrail_name" field.
+func (m *BlockedTextMutation) SetGuardrailName(s string) {
+	m.guardrail_name = &s
+}
+
+// GuardrailName returns the value of the "guardrail_name" field in the mutation.
+func (m *BlockedTextMutation) GuardrailName() (r string, exists bool) {
+	v := m.guardrail_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGuardrailName returns the old "guardrail_name" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldGuardrailName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGuardrailName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGuardrailName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGuardrailName: %w", err)
+	}
+	return oldValue.GuardrailName, nil
+}
+
+// ResetGuardrailName resets all changes to the "guardrail_name" field.
+func (m *BlockedTextMutation) ResetGuardrailName() {
+	m.guardrail_name = nil
+}
+
+// SetGuardrailMode sets the "guardrail_mode" field.
+func (m *BlockedTextMutation) SetGuardrailMode(s string) {
+	m.guardrail_mode = &s
+}
+
+// GuardrailMode returns the value of the "guardrail_mode" field in the mutation.
+func (m *BlockedTextMutation) GuardrailMode() (r string, exists bool) {
+	v := m.guardrail_mode
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGuardrailMode returns the old "guardrail_mode" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldGuardrailMode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGuardrailMode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGuardrailMode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGuardrailMode: %w", err)
+	}
+	return oldValue.GuardrailMode, nil
+}
+
+// ResetGuardrailMode resets all changes to the "guardrail_mode" field.
+func (m *BlockedTextMutation) ResetGuardrailMode() {
+	m.guardrail_mode = nil
+}
+
+// SetDirection sets the "direction" field.
+func (m *BlockedTextMutation) SetDirection(s string) {
+	m.direction = &s
+}
+
+// Direction returns the value of the "direction" field in the mutation.
+func (m *BlockedTextMutation) Direction() (r string, exists bool) {
+	v := m.direction
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirection returns the old "direction" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldDirection(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirection is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirection requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirection: %w", err)
+	}
+	return oldValue.Direction, nil
+}
+
+// ResetDirection resets all changes to the "direction" field.
+func (m *BlockedTextMutation) ResetDirection() {
+	m.direction = nil
+}
+
+// SetCallType sets the "call_type" field.
+func (m *BlockedTextMutation) SetCallType(s string) {
+	m.call_type = &s
+}
+
+// CallType returns the value of the "call_type" field in the mutation.
+func (m *BlockedTextMutation) CallType() (r string, exists bool) {
+	v := m.call_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCallType returns the old "call_type" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldCallType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCallType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCallType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCallType: %w", err)
+	}
+	return oldValue.CallType, nil
+}
+
+// ResetCallType resets all changes to the "call_type" field.
+func (m *BlockedTextMutation) ResetCallType() {
+	m.call_type = nil
+}
+
+// SetModel sets the "model" field.
+func (m *BlockedTextMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *BlockedTextMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *BlockedTextMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetSealedText sets the "sealed_text" field.
+func (m *BlockedTextMutation) SetSealedText(s string) {
+	m.sealed_text = &s
+}
+
+// SealedText returns the value of the "sealed_text" field in the mutation.
+func (m *BlockedTextMutation) SealedText() (r string, exists bool) {
+	v := m.sealed_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSealedText returns the old "sealed_text" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldSealedText(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSealedText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSealedText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSealedText: %w", err)
+	}
+	return oldValue.SealedText, nil
+}
+
+// ResetSealedText resets all changes to the "sealed_text" field.
+func (m *BlockedTextMutation) ResetSealedText() {
+	m.sealed_text = nil
+}
+
+// Where appends a list predicates to the BlockedTextMutation builder.
+func (m *BlockedTextMutation) Where(ps ...predicate.BlockedText) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the BlockedTextMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *BlockedTextMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.BlockedText, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *BlockedTextMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *BlockedTextMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (BlockedText).
+func (m *BlockedTextMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *BlockedTextMutation) Fields() []string {
+	fields := make([]string, 0, 12)
+	if m.call_id != nil {
+		fields = append(fields, blockedtext.FieldCallID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, blockedtext.FieldCreatedAt)
+	}
+	if m.key_hash != nil {
+		fields = append(fields, blockedtext.FieldKeyHash)
+	}
+	if m.key_alias != nil {
+		fields = append(fields, blockedtext.FieldKeyAlias)
+	}
+	if m.user_id != nil {
+		fields = append(fields, blockedtext.FieldUserID)
+	}
+	if m.team_id != nil {
+		fields = append(fields, blockedtext.FieldTeamID)
+	}
+	if m.guardrail_name != nil {
+		fields = append(fields, blockedtext.FieldGuardrailName)
+	}
+	if m.guardrail_mode != nil {
+		fields = append(fields, blockedtext.FieldGuardrailMode)
+	}
+	if m.direction != nil {
+		fields = append(fields, blockedtext.FieldDirection)
+	}
+	if m.call_type != nil {
+		fields = append(fields, blockedtext.FieldCallType)
+	}
+	if m.model != nil {
+		fields = append(fields, blockedtext.FieldModel)
+	}
+	if m.sealed_text != nil {
+		fields = append(fields, blockedtext.FieldSealedText)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *BlockedTextMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case blockedtext.FieldCallID:
+		return m.CallID()
+	case blockedtext.FieldCreatedAt:
+		return m.CreatedAt()
+	case blockedtext.FieldKeyHash:
+		return m.KeyHash()
+	case blockedtext.FieldKeyAlias:
+		return m.KeyAlias()
+	case blockedtext.FieldUserID:
+		return m.UserID()
+	case blockedtext.FieldTeamID:
+		return m.TeamID()
+	case blockedtext.FieldGuardrailName:
+		return m.GuardrailName()
+	case blockedtext.FieldGuardrailMode:
+		return m.GuardrailMode()
+	case blockedtext.FieldDirection:
+		return m.Direction()
+	case blockedtext.FieldCallType:
+		return m.CallType()
+	case blockedtext.FieldModel:
+		return m.Model()
+	case blockedtext.FieldSealedText:
+		return m.SealedText()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *BlockedTextMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case blockedtext.FieldCallID:
+		return m.OldCallID(ctx)
+	case blockedtext.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case blockedtext.FieldKeyHash:
+		return m.OldKeyHash(ctx)
+	case blockedtext.FieldKeyAlias:
+		return m.OldKeyAlias(ctx)
+	case blockedtext.FieldUserID:
+		return m.OldUserID(ctx)
+	case blockedtext.FieldTeamID:
+		return m.OldTeamID(ctx)
+	case blockedtext.FieldGuardrailName:
+		return m.OldGuardrailName(ctx)
+	case blockedtext.FieldGuardrailMode:
+		return m.OldGuardrailMode(ctx)
+	case blockedtext.FieldDirection:
+		return m.OldDirection(ctx)
+	case blockedtext.FieldCallType:
+		return m.OldCallType(ctx)
+	case blockedtext.FieldModel:
+		return m.OldModel(ctx)
+	case blockedtext.FieldSealedText:
+		return m.OldSealedText(ctx)
+	}
+	return nil, fmt.Errorf("unknown BlockedText field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BlockedTextMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case blockedtext.FieldCallID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCallID(v)
+		return nil
+	case blockedtext.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case blockedtext.FieldKeyHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyHash(v)
+		return nil
+	case blockedtext.FieldKeyAlias:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyAlias(v)
+		return nil
+	case blockedtext.FieldUserID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case blockedtext.FieldTeamID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTeamID(v)
+		return nil
+	case blockedtext.FieldGuardrailName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGuardrailName(v)
+		return nil
+	case blockedtext.FieldGuardrailMode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGuardrailMode(v)
+		return nil
+	case blockedtext.FieldDirection:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirection(v)
+		return nil
+	case blockedtext.FieldCallType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCallType(v)
+		return nil
+	case blockedtext.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case blockedtext.FieldSealedText:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSealedText(v)
+		return nil
+	}
+	return fmt.Errorf("unknown BlockedText field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *BlockedTextMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *BlockedTextMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *BlockedTextMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown BlockedText numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *BlockedTextMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *BlockedTextMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *BlockedTextMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown BlockedText nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *BlockedTextMutation) ResetField(name string) error {
+	switch name {
+	case blockedtext.FieldCallID:
+		m.ResetCallID()
+		return nil
+	case blockedtext.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case blockedtext.FieldKeyHash:
+		m.ResetKeyHash()
+		return nil
+	case blockedtext.FieldKeyAlias:
+		m.ResetKeyAlias()
+		return nil
+	case blockedtext.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case blockedtext.FieldTeamID:
+		m.ResetTeamID()
+		return nil
+	case blockedtext.FieldGuardrailName:
+		m.ResetGuardrailName()
+		return nil
+	case blockedtext.FieldGuardrailMode:
+		m.ResetGuardrailMode()
+		return nil
+	case blockedtext.FieldDirection:
+		m.ResetDirection()
+		return nil
+	case blockedtext.FieldCallType:
+		m.ResetCallType()
+		return nil
+	case blockedtext.FieldModel:
+		m.ResetModel()
+		return nil
+	case blockedtext.FieldSealedText:
+		m.ResetSealedText()
+		return nil
+	}
+	return fmt.Errorf("unknown BlockedText field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *BlockedTextMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *BlockedTextMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *BlockedTextMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *BlockedTextMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *BlockedTextMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *BlockedTextMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *BlockedTextMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown BlockedText unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *BlockedTextMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown BlockedText edge %s", name)
+}
 
 // CostBatchMutation represents an operation that mutates the CostBatch nodes in the graph.
 type CostBatchMutation struct {

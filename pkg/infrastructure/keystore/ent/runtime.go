@@ -5,6 +5,7 @@ package ent
 import (
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
@@ -16,6 +17,76 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	blockedtextFields := schema.BlockedText{}.Fields()
+	_ = blockedtextFields
+	// blockedtextDescCallID is the schema descriptor for call_id field.
+	blockedtextDescCallID := blockedtextFields[1].Descriptor()
+	// blockedtext.CallIDValidator is a validator for the "call_id" field. It is called by the builders before save.
+	blockedtext.CallIDValidator = blockedtextDescCallID.Validators[0].(func(string) error)
+	// blockedtextDescKeyHash is the schema descriptor for key_hash field.
+	blockedtextDescKeyHash := blockedtextFields[3].Descriptor()
+	// blockedtext.DefaultKeyHash holds the default value on creation for the key_hash field.
+	blockedtext.DefaultKeyHash = blockedtextDescKeyHash.Default.(string)
+	// blockedtext.KeyHashValidator is a validator for the "key_hash" field. It is called by the builders before save.
+	blockedtext.KeyHashValidator = blockedtextDescKeyHash.Validators[0].(func(string) error)
+	// blockedtextDescKeyAlias is the schema descriptor for key_alias field.
+	blockedtextDescKeyAlias := blockedtextFields[4].Descriptor()
+	// blockedtext.DefaultKeyAlias holds the default value on creation for the key_alias field.
+	blockedtext.DefaultKeyAlias = blockedtextDescKeyAlias.Default.(string)
+	// blockedtext.KeyAliasValidator is a validator for the "key_alias" field. It is called by the builders before save.
+	blockedtext.KeyAliasValidator = blockedtextDescKeyAlias.Validators[0].(func(string) error)
+	// blockedtextDescUserID is the schema descriptor for user_id field.
+	blockedtextDescUserID := blockedtextFields[5].Descriptor()
+	// blockedtext.DefaultUserID holds the default value on creation for the user_id field.
+	blockedtext.DefaultUserID = blockedtextDescUserID.Default.(string)
+	// blockedtext.UserIDValidator is a validator for the "user_id" field. It is called by the builders before save.
+	blockedtext.UserIDValidator = blockedtextDescUserID.Validators[0].(func(string) error)
+	// blockedtextDescTeamID is the schema descriptor for team_id field.
+	blockedtextDescTeamID := blockedtextFields[6].Descriptor()
+	// blockedtext.DefaultTeamID holds the default value on creation for the team_id field.
+	blockedtext.DefaultTeamID = blockedtextDescTeamID.Default.(string)
+	// blockedtext.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
+	blockedtext.TeamIDValidator = blockedtextDescTeamID.Validators[0].(func(string) error)
+	// blockedtextDescGuardrailName is the schema descriptor for guardrail_name field.
+	blockedtextDescGuardrailName := blockedtextFields[7].Descriptor()
+	// blockedtext.GuardrailNameValidator is a validator for the "guardrail_name" field. It is called by the builders before save.
+	blockedtext.GuardrailNameValidator = blockedtextDescGuardrailName.Validators[0].(func(string) error)
+	// blockedtextDescGuardrailMode is the schema descriptor for guardrail_mode field.
+	blockedtextDescGuardrailMode := blockedtextFields[8].Descriptor()
+	// blockedtext.GuardrailModeValidator is a validator for the "guardrail_mode" field. It is called by the builders before save.
+	blockedtext.GuardrailModeValidator = blockedtextDescGuardrailMode.Validators[0].(func(string) error)
+	// blockedtextDescDirection is the schema descriptor for direction field.
+	blockedtextDescDirection := blockedtextFields[9].Descriptor()
+	// blockedtext.DirectionValidator is a validator for the "direction" field. It is called by the builders before save.
+	blockedtext.DirectionValidator = blockedtextDescDirection.Validators[0].(func(string) error)
+	// blockedtextDescCallType is the schema descriptor for call_type field.
+	blockedtextDescCallType := blockedtextFields[10].Descriptor()
+	// blockedtext.CallTypeValidator is a validator for the "call_type" field. It is called by the builders before save.
+	blockedtext.CallTypeValidator = blockedtextDescCallType.Validators[0].(func(string) error)
+	// blockedtextDescModel is the schema descriptor for model field.
+	blockedtextDescModel := blockedtextFields[11].Descriptor()
+	// blockedtext.DefaultModel holds the default value on creation for the model field.
+	blockedtext.DefaultModel = blockedtextDescModel.Default.(string)
+	// blockedtext.ModelValidator is a validator for the "model" field. It is called by the builders before save.
+	blockedtext.ModelValidator = blockedtextDescModel.Validators[0].(func(string) error)
+	// blockedtextDescID is the schema descriptor for id field.
+	blockedtextDescID := blockedtextFields[0].Descriptor()
+	// blockedtext.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	blockedtext.IDValidator = func() func(string) error {
+		validators := blockedtextDescID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(id string) error {
+			for _, fn := range fns {
+				if err := fn(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
 	costbatchFields := schema.CostBatch{}.Fields()
 	_ = costbatchFields
 	// costbatchDescBatchID is the schema descriptor for batch_id field.

@@ -6,6 +6,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// BlockedText is the predicate function for blockedtext builders.
+type BlockedText func(*sql.Selector)
+
 // CostBatch is the predicate function for costbatch builders.
 type CostBatch func(*sql.Selector)
 
