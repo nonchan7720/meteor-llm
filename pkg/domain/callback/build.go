@@ -331,20 +331,24 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 		if total == 0 {
 			total = input + output
 		}
-		return map[string]any{
-			"prompt_tokens":     input,
-			"completion_tokens": output,
-			"total_tokens":      total,
-			"prompt_tokens_details": map[string]any{
+		u := map[string]any{
+			"prompt_tokens": input, "completion_tokens": output, "total_tokens": total,
+			"prompt_tokens_details": nil, "completion_tokens_details": nil,
+		}
+		if in != nil {
+			u["prompt_tokens_details"] = map[string]any{
 				"audio_tokens": nil, "cached_tokens": intOf(in["cached_tokens"]), "image_tokens": nil,
 				"initial_prompt_tokens": nil, "text_tokens": nil, "video_tokens": nil,
-			},
-			"completion_tokens_details": map[string]any{
+			}
+		}
+		if out != nil {
+			u["completion_tokens_details"] = map[string]any{
 				"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
 				"reasoning_tokens": intOf(out["reasoning_tokens"]), "rejected_prediction_tokens": nil,
 				"text_tokens": nil, "video_tokens": nil,
-			},
+			}
 		}
+		return u
 	}
 	cacheRead, cacheWrite := intOf(usage["cache_read_input_tokens"]), intOf(usage["cache_creation_input_tokens"])
 	prompt := input + cacheRead + cacheWrite
