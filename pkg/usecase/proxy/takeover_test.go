@@ -217,3 +217,111 @@ func TestTakeoverMessagesRetryDropsMessageStart(t *testing.T) {
 		t.Errorf("headers %s, want 0 0 -", got)
 	}
 }
+
+// clientTypes are the types of the events the client got.
+func clientTypes(t *testing.T, body string) string {
+	t.Helper()
+	var types []string
+	for _, ev := range events(t, body) {
+		types = append(types, fmt.Sprint(ev["type"]))
+	}
+	return strings.Join(types, " ")
+}
+
+// TestAnsweredStreamEndsTheCall: claude's stream fails twice, then that of its fallback claude-b, whose
+// retry is refused. LiteLLM's claude-b answered the call, so gpt, claude's next fallback, is not asked,
+// and the client gets one message_start and the error.
+func TestAnsweredStreamEndsTheCall(t *testing.T) {
+	t.Parallel()
+	const start = `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`
+	const overloaded = `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`
+	const created = `{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-4o","output":[]}}`
+	const failed = `{"type":"error","sequence_number":1,"error":{"type":"server_error","code":"server_error","message":"boom"}}`
+	stream := func(evs ...string) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return replyApart(sseBody(evs...))
+	}
+	refused := reply(500, "application/json", `{"error":{"message":"boom","type":"api_error"}}`)
+	for _, tt := range []struct {
+		name, body, a, b string
+		ct               hook.CallType
+		replies          []func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+		status           int
+		want, headers    string
+	}{
+		{"started", `"max_tokens":5,"messages":[{"role":"user","content":"hi"}]`, "claude", "claude-b", hook.CallTypeAnthropicMessages,
+			[]func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error){stream(start, overloaded), stream(start, overloaded), stream(start, overloaded), refused},
+			200, "message_start error", "0 1 1"},
+		{"first", `"max_tokens":5,"messages":[{"role":"user","content":"hi"}]`, "claude", "claude-b", hook.CallTypeAnthropicMessages,
+			[]func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error){stream(start, overloaded), stream(start, overloaded), stream(overloaded), refused},
+			500, "", "1 0 1"},
+		{"responses", `"input":"hi"`, "gpt", "gpt-b", hook.CallTypeResponses,
+			[]func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error){refused, refused, stream(created, failed), refused},
+			200, "response.created response.failed", "0 1 -"},
+	} {
+		e := takeoverEnv(t)
+		e.gw.reply = replies(append(tt.replies, reply(200, "text/event-stream", anthropicStream))...)
+		w, err := e.create(t, tt.ct, `{"model":"`+tt.a+`","stream":true,"num_retries":1,`+tt.body+
+			`,"fallbacks":[{"`+tt.a+`":["`+tt.b+`","gpt-b"]},{"`+tt.b+`":["`+tt.a+`"]}]}`)
+		if status, _, _, _ := hook.Describe(err); err != nil && status != tt.status || err == nil && tt.status != 200 {
+			t.Errorf("%s: %v, want the status %d", tt.name, err, tt.status)
+		}
+		if len(e.gw.reqs) != 4 {
+			t.Errorf("%s: %d calls upstream, want 4", tt.name, len(e.gw.reqs))
+		}
+		if got := clientTypes(t, w.Body.String()); got != tt.want {
+			t.Errorf("%s: events %q, want %q", tt.name, got, tt.want)
+		}
+		if got := routerHeaders(w.Header()); got != tt.headers {
+			t.Errorf("%s: headers %s, want %s", tt.name, got, tt.headers)
+		}
+	}
+}
+
+// TestPingOvertakes: a ping the transport delivered alone goes out at once, one that came with other
+// frames keeps its place, on the first stream as on one only a retry may take over.
+func TestPingOvertakes(t *testing.T) {
+	t.Parallel()
+	const start = `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`
+	const block = `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`
+	const delta = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`
+	body := sseBody(start, block, `{"type":"ping"}`, delta)
+	for _, tt := range []struct {
+		name, more string
+		reply      func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+		want       string
+	}{
+		{"alone", `"fallbacks":["gpt"]`, replyApart(body), "ping message_start content_block_start content_block_delta"},
+		{"together", `"fallbacks":["gpt"]`, reply(200, "text/event-stream", body), "message_start content_block_start ping content_block_delta"},
+		{"alone, retry only", `"num_retries":1`, replyApart(body), "message_start ping content_block_start content_block_delta"},
+		{"together, retry only", `"num_retries":1`, reply(200, "text/event-stream", body), "message_start content_block_start ping content_block_delta"},
+	} {
+		e := routedEnv(t, router.DefaultSettings())
+		e.gw.reply = tt.reply
+		w, err := e.create(t, hook.CallTypeAnthropicMessages,
+			`{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],`+tt.more+`}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := clientTypes(t, w.Body.String()); !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s: %s, want %s first", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestUntranslatableStreamEnds: a stream the bridge cannot translate ends with the failure event of the
+// client's API.
+func TestUntranslatableStreamEnds(t *testing.T) {
+	t.Parallel()
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = reply(200, "text/event-stream", sseBody(
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-4o","output":[]}}`,
+		`{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"hi"}`)+"data: {\"type\":\n\n")
+	w, err := e.create(t, hook.CallTypeAnthropicMessages,
+		`{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := clientTypes(t, w.Body.String()); !strings.HasSuffix(got, " error") {
+		t.Errorf("events %s, want an error last", got)
+	}
+}

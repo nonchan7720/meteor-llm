@@ -1185,26 +1185,34 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, rep.Body)
 		return
 	}
-	// a stream goes out event by event; the pseudo-events "compat:stall <duration>" (nothing is sent
-	// for that long) and "compat:drop" (the connection is closed mid-body) break it
-	flusher, _ := w.(http.Flusher)
+	// a stream goes out in one write, so that the proxies read its events together; the pseudo-events
+	// "compat:stall <duration>" (nothing is sent for that long) and "compat:drop" (the connection is
+	// closed mid-body) break it, and what is on either side is read apart
+	var together strings.Builder
+	send := func() {
+		_, _ = io.WriteString(w, together.String())
+		together.Reset()
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
 	for ev := range strings.SplitSeq(strings.TrimSpace(rep.Body), "\n\n") {
 		if d, ok := strings.CutPrefix(ev, "compat:stall "); ok {
+			send()
 			pause, _ := time.ParseDuration(d)
 			time.Sleep(pause)
 			continue
 		}
 		if ev == "compat:drop" {
+			send()
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
 			}
 			return
 		}
-		_, _ = io.WriteString(w, ev+"\n\n")
-		if flusher != nil {
-			flusher.Flush()
-		}
+		together.WriteString(ev + "\n\n")
 	}
+	send()
 }
 
 // eventStreamType is Bedrock's stream: a reply of this type is written as Bedrock's event stream,

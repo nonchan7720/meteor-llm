@@ -955,9 +955,6 @@ func (cs *clientStream) writeGuarded() {
 // takeoverHeaders).
 func (cs *clientStream) attempted(fallbacks int) {
 	if cs.c.in.CallType == hook.CallTypeAnthropicMessages && len(cs.chain) > 0 {
-		if first := cs.chain[0].result.Deployment.ID; first != "" {
-			cs.w.Header().Set("x-litellm-model-id", first)
-		}
 		takeoverHeaders(cs.c.in.CallType, cs.chain, false).set(cs.w.Header())
 		return
 	}

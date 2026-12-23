@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"net/http"
 	"strconv"
 
@@ -8,12 +9,18 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
-// servedHeaders are the headers that say how the router served a call: nil for one not sent.
+// servedHeaders are the headers that say how the router served a call, and by which deployment: nil
+// for one not sent.
 type servedHeaders struct {
+	// from is the deployment they name
+	from                           string
 	retries, fallbacks, maxRetries *int
 }
 
 func (r *servedHeaders) set(h http.Header) {
+	if r.from != "" {
+		h.Set("x-litellm-model-id", r.from)
+	}
 	for name, v := range map[string]*int{
 		"x-litellm-attempted-retries":   r.retries,
 		"x-litellm-attempted-fallbacks": r.fallbacks,
@@ -39,6 +46,7 @@ func (r *servedHeaders) retried(attempted, budget int) {
 // merged is r with the headers of o over it.
 func (r *servedHeaders) merged(o *servedHeaders) *servedHeaders {
 	out := *r
+	out.from = cmp.Or(o.from, r.from)
 	for _, f := range []struct{ to, from **int }{
 		{&out.retries, &o.retries}, {&out.fallbacks, &o.fallbacks}, {&out.maxRetries, &o.maxRetries},
 	} {
@@ -55,9 +63,9 @@ func (r *servedHeaders) merged(o *servedHeaders) *servedHeaders {
 func openedHeaders(res router.Result, retry bool) *servedHeaders {
 	retries, budget, fallbacks := res.Retries, res.MaxRetries, res.Fallbacks
 	if retry {
-		return &servedHeaders{retries: &retries, maxRetries: &budget}
+		return &servedHeaders{from: res.Deployment.ID, retries: &retries, maxRetries: &budget}
 	}
-	h := &servedHeaders{retries: &retries, fallbacks: &fallbacks}
+	h := &servedHeaders{from: res.Deployment.ID, retries: &retries, fallbacks: &fallbacks}
 	if retries > 0 {
 		h.maxRetries = &budget
 	}

@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -34,6 +35,16 @@ func TestRouterStreamTakeover(t *testing.T) {
 		return clientRequest{Path: "/v1/messages", Body: `{"model":"` + model + `","max_tokens":64,` +
 			`"messages":[{"role":"user","content":"hi"}],"stream":true,"num_retries":` + strconv.Itoa(retries) + `}`}
 	}
+	// a stream whose pings come alone, after its content_block_start
+	pings := streamReply(strings.Replace(anthropicStream, anthropicPing,
+		"compat:stall 200ms\n\n"+anthropicPing+"compat:stall 200ms\n\n", 1))
+	// the group falls back on another, whose own fallback is the group
+	nested := func(req clientRequest, a, b, c string) clientRequest {
+		req.Body = strings.TrimSuffix(req.Body, "}") + `,"fallbacks":[{"` + a + `":["` + b + `","` + c + `"]},{"` + b + `":["` + a + `"]}]}`
+		return req
+	}
+	refused := reply{Status: 500, ContentType: "application/json", Body: `{"error":{"message":"boom","type":"api_error"}}`}
+	limited := reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"slow","type":"rate_limit_error"}}`}
 	pr.runCases(t, []compatCase{
 		{
 			name:    "responses/retried",
@@ -140,6 +151,64 @@ func TestRouterStreamTakeover(t *testing.T) {
 		{
 			name:    "messages/retry-only-first",
 			req:     messages("router-cut-claude", 1),
+			replies: times(1, claudeFirst, streamReply(anthropicStream)),
+			logs:    2,
+		},
+		{
+			// the fallback answered with a stream: its failure is the end of the call, whatever
+			// becomes of its retry and its fallbacks, and the group's next fallback is not asked
+			name:    "messages/fallback-first-retry-refused",
+			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
+			replies: []reply{claudeStarted, claudeStarted, claudeFirst, refused, streamReply(anthropicStream)},
+			logs:    4,
+		},
+		{
+			name:    "messages/fallback-started-retry-refused",
+			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
+			replies: []reply{claudeStarted, claudeStarted, claudeStarted, refused, streamReply(anthropicStream)},
+			logs:    4,
+		},
+		{
+			name:    "messages/fallback-started-retry-limited",
+			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
+			replies: []reply{claudeStarted, claudeStarted, claudeStarted, limited, streamReply(anthropicStream)},
+			logs:    4,
+		},
+		{
+			name:    "responses/fallback-retry-refused",
+			req:     nested(responses("router-early", 1), "router-early", "router-early-solo", "router-backup"),
+			replies: []reply{refused, refused, held, refused, streamReply(openAIStream)},
+			logs:    1,
+		},
+		{
+			name:    "responses/fallback-first-retry-refused",
+			req:     nested(responses("router-early", 1), "router-early", "router-early-solo", "router-backup"),
+			replies: []reply{refused, refused, first, refused, streamReply(openAIStream)},
+			logs:    1,
+		},
+		{
+			// a ping that comes alone goes out at once, ahead of the content_block_start held
+			name:    "messages/ping-alone",
+			req:     messages("router-early-claude", 0),
+			replies: []reply{pings},
+			logs:    1,
+		},
+		{
+			name:    "messages/ping-together",
+			req:     messages("router-early-claude", 0),
+			replies: []reply{streamReply(anthropicStream)},
+			logs:    1,
+		},
+		{
+			name:    "messages/fallback-ping-alone",
+			req:     messages("router-early-claude", 1),
+			replies: times(2, claudeFirst, pings),
+			logs:    3,
+		},
+		{
+			// read frame by frame: a retry of the fallback could still fall back
+			name:    "messages/fallback-ping-nested",
+			req:     nested(messages("router-early-claude", 0), "router-early-claude", "router-cut-claude", "claude-sonnet"),
 			replies: times(1, claudeFirst, streamReply(anthropicStream)),
 			logs:    2,
 		},
