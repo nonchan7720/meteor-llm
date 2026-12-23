@@ -42,6 +42,18 @@ var anthropicStreamThinking = sse(
 	`message_stop`, `{"type":"message_stop"}`,
 )
 
+// anthropicStreamCited is a streamed answer whose text cites a document twice.
+var anthropicStreamCited = sse(
+	`message_start`, `{"type":"message_start","message":{"id":"msg_up_11","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}`,
+	`content_block_start`, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"","citations":[]}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"char_location","cited_text":"Hello","document_index":0,"document_title":"d","start_char_index":0,"end_char_index":5}}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello from upstream."}}`,
+	`content_block_delta`, `{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"char_location","cited_text":"upstream","document_index":0,"document_title":"d","start_char_index":11,"end_char_index":19}}}`,
+	`content_block_stop`, `{"type":"content_block_stop","index":0}`,
+	`message_delta`, `{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":9}}`,
+	`message_stop`, `{"type":"message_stop"}`,
+)
+
 // anthropicStreamTwoTools is a streamed answer that calls two tools.
 var anthropicStreamTwoTools = sse(
 	`message_start`, `{"type":"message_start","message":{"id":"msg_up_10","type":"message","role":"assistant","model":"claude-upstream","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":40,"output_tokens":1}}}`,
@@ -72,6 +84,8 @@ func TestResponseCache(t *testing.T) {
 	translatedTool := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache tool","stream":true,"cache":{"use-cache":true}}`
 	translatedTools := `{"model":"claude-sonnet","tools":[` + weatherToolOpenAI + `],"input":"cache two tools","stream":true,"cache":{"use-cache":true}}`
 	translatedThinking := `{"model":"claude-sonnet","input":"cache thinking","stream":true,"cache":{"use-cache":true}}`
+	translatedCited := `{"model":"claude-sonnet","input":"cache cited","stream":true,"cache":{"use-cache":true}}`
+	converseTraced := `{"model":"claude-bedrock","input":"cache converse trace","stream":true,"cache":{"use-cache":true}}`
 	converseBody := `{"model":"claude-bedrock","input":"cache converse stream","stream":true,"cache":{"use-cache":true}}`
 	converseTool := `{"model":"claude-bedrock","tools":[` + weatherToolOpenAI + `],"input":"cache converse tool","stream":true,"cache":{"use-cache":true}}`
 	alice := keyOf(keyAlice, "alice")
@@ -119,11 +133,19 @@ func TestResponseCache(t *testing.T) {
 			cachedAs(keyAlice, "/v1/responses", translatedThinking, 1, streamReply(anthropicStreamThinking)),
 			cachedAs(keyAlice, "/v1/responses", translatedThinking, 1),
 		}},
+		// and with citations
+		{name: "responses-anthropic-cited", steps: []keyStep{
+			alice,
+			cachedAs(keyAlice, "/v1/responses", translatedCited, 1, streamReply(anthropicStreamCited)),
+			cachedAs(keyAlice, "/v1/responses", translatedCited, 1),
+		}},
 		// and by a Bedrock one through Converse
 		{name: "responses-bedrock", steps: []keyStep{
 			alice,
 			cachedAs(keyAlice, "/v1/responses", converseBody, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}),
 			cachedAs(keyAlice, "/v1/responses", converseBody, 1),
+			cachedAs(keyAlice, "/v1/responses", converseTraced, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamTraced}),
+			cachedAs(keyAlice, "/v1/responses", converseTraced, 1),
 			cachedAs(keyAlice, "/v1/responses", converseTool, 1, reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamToolUse}),
 			cachedAs(keyAlice, "/v1/responses", converseTool, 1),
 			cachedAs(keyAlice, "/v1/responses", `{"model":"claude-bedrock","input":"cache converse","cache":{"use-cache":true}}`, 1, jsonReply(converseText)),
