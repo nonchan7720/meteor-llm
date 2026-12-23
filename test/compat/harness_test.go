@@ -117,6 +117,10 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
+	// config is the config the proxy runs, configTemplate when nil.
+	config *template.Template
+	// env are more variables the proxy runs with, each a template of the config's data.
+	env []string
 }
 
 var (
@@ -131,6 +135,10 @@ var (
 	litellmRedis *proxy
 	meteorRedis  *proxy
 	redisAddr    string
+	// litellmModels and meteorModels list models whose info their servers (the upstream) give:
+	// modelInfoTemplate's.
+	litellmModels *proxy
+	meteorModels  *proxy
 )
 
 // A pair of proxies runs one test at a time, as its upstreams are scripted case by case; the pairs
@@ -210,7 +218,12 @@ func run(m *testing.M) (int, error) {
 	litellmDB.cache, meteorDB.cache = true, true
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
-	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
+	litellmModels = newProxy("litellm-models", "METEOR_COMPAT_LITELLM_MODELS_URL")
+	meteorModels = newProxy("meteor-llm-models", "")
+	for _, p := range []*proxy{litellmModels, meteorModels} {
+		p.config, p.env = modelInfoTemplate, modelInfoEnv
+	}
+	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis, litellmModels, meteorModels}, litellms...), meteors...) {
 		defer p.close()
 	}
 	redisAddr = os.Getenv("METEOR_COMPAT_REDIS_ADDR")
@@ -228,7 +241,7 @@ func run(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range append(meteors, meteorDB, meteorRedis) {
+	for _, p := range append(meteors, meteorDB, meteorRedis, meteorModels) {
 		stop, err := startMeteor(dir, bin, p)
 		if err != nil {
 			return 0, err
@@ -245,7 +258,7 @@ func run(m *testing.M) (int, error) {
 	}
 	// LiteLLM takes a while to start: both start at once
 	var wg sync.WaitGroup
-	starting := append(litellms, litellmDB, litellmRedis)
+	starting := append(litellms, litellmDB, litellmRedis, litellmModels)
 	errs := make([]error, len(starting))
 	for i, p := range starting {
 		wg.Go(func() {
@@ -898,10 +911,15 @@ general_settings:
   master_key: {{.MasterKey}}
 `))
 
+// configData is what the config of p, and its env, are written of.
+func configData(p *proxy) map[string]any {
+	return map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+}
+
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	data := configData(p)
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -909,7 +927,11 @@ func writeConfig(dir string, p *proxy) (string, error) {
 		}
 		data["Redis"] = map[string]string{"Host": host, "Port": port}
 	}
-	if err := configTemplate.Execute(&buf, data); err != nil {
+	config := configTemplate
+	if p.config != nil {
+		config = p.config
+	}
+	if err := config.Execute(&buf, data); err != nil {
 		return "", err
 	}
 	return path, os.WriteFile(path, buf.Bytes(), 0o644)
@@ -925,6 +947,13 @@ func env(p *proxy) []string {
 	}
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
+	}
+	for _, v := range p.env {
+		var buf bytes.Buffer
+		if err := template.Must(template.New("env").Parse(v)).Execute(&buf, configData(p)); err != nil {
+			panic(err)
+		}
+		e = append(e, buf.String())
 	}
 	return e
 }
@@ -1114,8 +1143,11 @@ type reply struct {
 	Body        string
 	// Delay is how long the upstream waits before it answers.
 	Delay time.Duration
-	// Model, when set, answers only a request for this upstream model.
+	// Model, when set, answers only a request for this upstream model (or, in a request without
+	// one, of this name: what an Ollama server is asked about).
 	Model string
+	// Path, when set, answers only a request for this path.
+	Path string
 }
 
 // received is a request the upstream got.
@@ -1125,6 +1157,9 @@ type received struct {
 	Query  string
 	Header http.Header
 	Body   []byte
+	// Host and Target are the request's Host and its target as sent (its path and query escaped as
+	// the client escaped them).
+	Host, Target string
 }
 
 // upstream is a provider that answers with scripted replies, in order, and records the requests.
@@ -1170,14 +1205,21 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.mu.Lock()
-	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body})
+	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body,
+		Host: r.Host, Target: r.RequestURI})
 	// the first reply scripted for the request's model, or for any
 	var asked struct {
 		Model string `json:"model"`
+		Name  string `json:"name"`
 	}
 	_ = json.Unmarshal(body, &asked)
+	if asked.Model == "" {
+		asked.Model = asked.Name
+	}
 	var rep reply
-	i := slices.IndexFunc(u.replies, func(r reply) bool { return r.Model == "" || r.Model == asked.Model })
+	i := slices.IndexFunc(u.replies, func(rp reply) bool {
+		return (rp.Model == "" || rp.Model == asked.Model) && (rp.Path == "" || rp.Path == r.URL.Path)
+	})
 	ok := i >= 0
 	if ok {
 		rep, u.replies = u.replies[i], slices.Delete(slices.Clone(u.replies), i, i+1)
@@ -1502,3 +1544,125 @@ func (p *proxy) do(ctx context.Context, req clientRequest) (clientResponse, erro
 	b, err := io.ReadAll(resp.Body)
 	return clientResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, err
 }
+
+// modelInfoEnv points litellmModels' and meteorModels' Ollama and Lemonade servers at their
+// upstream (a base with an API path and a slash after it, which get_model_info cuts off), with keys.
+var modelInfoEnv = []string{
+	"OLLAMA_API_BASE={{.Upstream}}/ollama/api/chat/",
+	"OLLAMA_API_KEY=sk-ollama-compat",
+	"LEMONADE_API_BASE={{.Upstream}}/lemonade/api/v1/chat/completions",
+	"LEMONADE_API_KEY=sk-lemonade-compat",
+}
+
+// modelInfoTemplate is the config of litellmModels and meteorModels: groups named after models of
+// ollama and lemonade, whose info get_model_info asks their servers for, and deployments of them
+// as base models. Few enough that every answer stays in get_model_info's cache, and their own: no
+// call shares it.
+var modelInfoTemplate = template.Must(template.New("models").Parse(`model_list:
+  # the cost map has it: no server is asked
+  - model_name: "ollama/llama3"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the first model_info entry named with context_length is the window
+  - model_name: "ollama/mi-ctx"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # an int wider than 64 bits is listed as it is
+  - model_name: "ollama_chat/mi-big"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a str is read by Python's int: other scripts' digits, underscores, spaces
+  - model_name: "ollama/mi-str"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a float is cut to an int
+  - model_name: "ollama/mi-float"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # model_info that is not an object: the cost map, which has not got it
+  - model_name: "ollama/mi-null"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the server's error: chat with no window, kept for a minute
+  - model_name: "ollama/mi-down"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a gzip body
+  - model_name: "ollama/mi-gzip"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a redirect that keeps the method and body
+  - model_name: "ollama/mi-307"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a redirect to a GET
+  - model_name: "ollama/mi-303"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # lemonade asks its server even of a model the cost map has
+  - model_name: "lemonade/Gemma-3-4b-it-GGUF"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the model is quoted into the path
+  - model_name: "lemonade/lm a/b"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # provider_specific_entry's window, output limit as a str
+  - model_name: "lemonade/lm-entry"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # JSON that is not an object: the cost map, which has not got it
+  - model_name: "lemonade/lm-list"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a body that is not JSON: chat with no window
+  - model_name: "lemonade/lm-notjson"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # base models: model_info's, then litellm_params'
+  - model_name: mi-base
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: ollama/mi-base
+  - model_name: lm-base
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      base_model: lemonade/lm-base
+general_settings:
+  master_key: {{.MasterKey}}
+`))

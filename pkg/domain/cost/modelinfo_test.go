@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -52,11 +51,6 @@ func TestLookupGolden(t *testing.T) {
 	failed := 0
 	for _, want := range g.Lookup {
 		model := want[0].(string)
-		// lemonade asks its server for a model's info, which the generator cannot reach (Lookup does
-		// not port it)
-		if strings.HasPrefix(model, "lemonade/") {
-			continue
-		}
 		info, ok := c.Lookup(model)
 		var got []any
 		if ok {
@@ -109,10 +103,10 @@ func TestListingGolden(t *testing.T) {
 					got["mode"] = *listing.Mode
 				}
 				if listing.MaxInputTokens != nil {
-					got["max_input_tokens"] = *listing.MaxInputTokens
+					got["max_input_tokens"] = listing.MaxInputTokens
 				}
 				if listing.MaxOutputTokens != nil {
-					got["max_output_tokens"] = *listing.MaxOutputTokens
+					got["max_output_tokens"] = listing.MaxOutputTokens
 				}
 				if !same(got, want) {
 					t.Errorf("%s:\n got  %s\n want %s", name, js(got), js(want))
