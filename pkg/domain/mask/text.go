@@ -6,85 +6,153 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // Redacted stands for a word that is taken out.
 const Redacted = "[REDACTED]"
 
-// minAnywhere is how long a word is before it is looked for inside other words too, in characters: a shorter one
-// (a first name, an age) is part of unrelated words.
-const minAnywhere = 8
+const (
+	// minAnywhere is how long a word is before it is looked for inside other words too, in characters: a shorter
+	// one (a first name, an age) is part of unrelated words.
+	minAnywhere = 8
+	// minNumber is how many digits a number has before it is looked for however its digits are grouped.
+	minNumber = 7
+)
 
 // Mask takes words out of texts; nil takes none. A word is found
 //
-//   - without regard to case;
-//   - whatever parts it, where it has a space: a run of spaces, a line break, or a sign that names and
-//     addresses put there ("John.Smith"). Between letters of a script written without spaces there may be a space
-//     or not;
-//   - escaped as in a JSON string or in a URL;
+//   - in any of the forms Unicode has for its characters (full-width letters, half-width kana, accents of their
+//     own), and without regard to case;
+//   - whatever parts it, or nothing, where a space or a sign parts it: "John Smith" is "John.Smith" and
+//     "JohnSmith". Between letters of a script written without spaces there may be a space or not, and a number is
+//     found by its digits. Only the signs of an e-mail address are part of it;
+//   - escaped as in a JSON string, a URL or HTML;
 //   - as a word of its own only, when it is short.
 type Mask struct {
 	// words are by their first character, the longest first
 	words map[rune][]word
+	// client is whether the masked text is a client's: see Client
+	client bool
 }
 
 type word struct {
-	// runes are folded; a gap stands for what parts them
-	runes []rune
+	// runes are what the word is looked for by; a gap stands for what parts them
+	runes []char
 	// long is whether it is found inside other words
 	long bool
+	// common is whether it may be a common word too: it is short and has one part
+	common bool
+	// single is whether it is one character of a script written without spaces
+	single bool
+	// number is whether anything may part its digits
+	number bool
+	// address is whether its signs are part of it
+	address bool
 }
 
 const gap = ' '
 
-// New is the mask of words, nil without any.
+// New is the mask of words for a log, nil without any. No log may hold what was masked, so it takes out what
+// may be one of the words.
 func New(words []string) *Mask {
 	m := &Mask{words: map[rune][]word{}}
-	for _, w := range words {
-		folded := foldedWord(w)
-		if len(folded) == 0 {
+	for _, text := range words {
+		w, ok := newWord(text)
+		if !ok {
 			continue
 		}
-		at := m.words[folded[0]]
-		if !slices.ContainsFunc(at, func(known word) bool { return slices.Equal(known.runes, folded) }) {
-			m.words[folded[0]] = append(at, word{folded, len(folded) >= minAnywhere})
+		first := w.runes[0].folded
+		if !slices.ContainsFunc(m.words[first], w.same) {
+			m.words[first] = append(m.words[first], w)
 		}
 	}
 	if len(m.words) == 0 {
 		return nil
 	}
 	for _, at := range m.words {
-		slices.SortFunc(at, func(a, b word) int { return len(b.runes) - len(a.runes) })
+		slices.SortStableFunc(at, func(a, b word) int { return len(b.runes) - len(a.runes) })
 	}
 	return m
 }
 
-// foldedWord is w as it is looked for: a gap for each run of what may part words that has a space in it.
-func foldedWord(w string) []rune {
-	runes := []rune(strings.TrimSpace(w))
-	var out []rune
-	for i := 0; i < len(runes); {
-		end := i
-		for end < len(runes) && parts(runes[end]) {
-			end++
-		}
-		switch {
-		case end == i:
-			out = append(out, fold(runes[i]))
-			i++
-		case i > 0 && end < len(runes) && slices.ContainsFunc(runes[i:end], unicode.IsSpace):
-			out = append(out, gap)
-			i = end
-		default:
-			for ; i < end; i++ {
-				if !unicode.IsSpace(runes[i]) {
-					out = append(out, fold(runes[i]))
-				}
-			}
+// Client is the mask of words for what a client gets, nil without any: a short word, which may be a common one
+// too, is taken out only in its own case, and nothing of the fields that name things or that only the API can read,
+// which the client sends back.
+func Client(words []string) *Mask {
+	m := New(words)
+	if m != nil {
+		m.client = true
+	}
+	return m
+}
+
+// newWord is text as it is looked for, false when there is nothing in it.
+func newWord(text string) (word, bool) {
+	chars := readAsIs(strings.TrimSpace(text)).chars
+	first := slices.IndexFunc(chars, inWord)
+	if first < 0 {
+		// signs alone
+		return word{runes: chars, address: true}, len(chars) > 0
+	}
+	last := len(chars) - 1
+	for !inWord(chars[last]) {
+		last--
+	}
+	digits, spaces, at := true, false, false
+	for _, c := range chars[first : last+1] {
+		if inWord(c) {
+			digits = digits && unicode.IsDigit(c.folded)
+		} else {
+			spaces, at = spaces || unicode.IsSpace(c.folded), at || c.folded == '@'
 		}
 	}
-	return out
+	size := length(chars[first : last+1])
+	w := word{address: at && !spaces, number: digits && size >= minNumber}
+	from, to := first, last+1
+	if !w.number && size < minAnywhere {
+		// the signs around a short word may tell it from another
+		for from > 0 && !encloses(chars[from-1].folded) {
+			from--
+		}
+		for to < len(chars) && !encloses(chars[to].folded) {
+			to++
+		}
+	}
+	for i, c := range chars[from:to] {
+		inside := from+i > first && from+i < last
+		switch {
+		case inWord(c) || w.address || !inside:
+			w.runes = append(w.runes, c)
+		case !w.number && w.runes[len(w.runes)-1].folded != gap:
+			w.runes = append(w.runes, char{folded: gap, start: c.start, end: c.end})
+		}
+	}
+	w.long = length(w.runes) >= minAnywhere
+	w.common = !w.long && !w.address && !slices.ContainsFunc(w.runes, func(c char) bool { return !inWord(c) })
+	w.single = length(w.runes) == 1 && unspaced(w.runes[0].folded)
+	return w, true
+}
+
+// length is how many characters chars are, as they were written: neither an accent nor what one is made of counts.
+func length(chars []char) int {
+	n := 0
+	for i, c := range chars {
+		if !partOfLetter(c.folded) && (i == 0 || c.start != chars[i-1].start) {
+			n++
+		}
+	}
+	return n
+}
+
+// same is whether w and other are looked for in the same way.
+func (w word) same(other word) bool {
+	return w.number == other.number && w.address == other.address &&
+		slices.EqualFunc(w.runes, other.runes, func(a, b char) bool { return a.folded == b.folded && (w.long || a.cased == b.cased) })
+}
+
+// encloses is whether r is a sign that is around a word, not of it.
+func encloses(r rune) bool {
+	return unicode.IsSpace(r) || strings.ContainsRune(`.,;:!?()[]{}<>"'、。「」『』`, r)
 }
 
 // Text is s without the words.
@@ -98,15 +166,15 @@ func (m *Mask) without(s string, longOnly bool) string {
 		return s
 	}
 	found := m.find(readAsIs(s), longOnly)
-	if strings.ContainsAny(s, `\%`) {
+	if strings.ContainsAny(s, `\%&`) {
 		found = append(found, m.find(readEscaped(s), longOnly)...)
-		slices.SortFunc(found, func(a, b span) int { return a.start - b.start })
+		slices.SortFunc(found, func(a, b span) int { return int(a.start - b.start) })
 	}
 	if len(found) == 0 {
 		return s
 	}
 	var out strings.Builder
-	done := 0
+	done := int32(0)
 	for i, f := range found {
 		if i > 0 && f.start < done {
 			// it runs into the one before
@@ -122,61 +190,68 @@ func (m *Mask) without(s string, longOnly bool) string {
 }
 
 // span is where a word is in a text.
-type span struct{ start, end int }
-
-// reading is a text as the words are looked for in it: its characters, folded, and where each starts in the
-// text; one more for where it ends.
-type reading struct {
-	runes []rune
-	at    []int
-}
-
-func readAsIs(s string) reading {
-	r := reading{make([]rune, 0, len(s)), make([]int, 0, len(s)+1)}
-	for i, c := range s {
-		r.runes, r.at = append(r.runes, fold(c)), append(r.at, i)
-	}
-	r.at = append(r.at, len(s))
-	return r
-}
+type span struct{ start, end int32 }
 
 // find is where the words are in r.
 func (m *Mask) find(r reading, longOnly bool) []span {
 	var found []span
-	for i := range r.runes {
-		for _, w := range m.words[r.runes[i]] {
+	for i, c := range r.chars {
+		for _, w := range m.words[c.folded] {
 			if longOnly && !w.long {
 				continue
 			}
-			end := w.endIn(r.runes, i)
-			if end < 0 || !w.long && (i > 0 && joined(r.runes[i-1], r.runes[i]) || end < len(r.runes) && joined(r.runes[end-1], r.runes[end])) {
+			end := w.endIn(r.chars, i, m.client && w.common)
+			if end < 0 {
 				continue
 			}
+			var before, after rune
+			if i > 0 {
+				before = r.chars[i-1].folded
+			}
+			if end < len(r.chars) {
+				after = r.chars[end].folded
+			}
+			first, last := r.chars[i].folded, r.chars[end-1].folded
+			switch {
+			case !w.long && (joined(before, first) || joined(last, after)),
+				m.client && w.single && (unspaced(before) || unspaced(after)),
+				partOfLetter(after) && (m.client || !w.long):
+				// it is another word, or its last letter another
+				continue
+			}
+			for end < len(r.chars) && partOfLetter(r.chars[end].folded) {
+				// the accent of its last letter
+				end++
+			}
 			// another may start in it
-			found = append(found, span{r.at[i], r.at[end]})
+			found = append(found, span{c.start, r.chars[end-1].end})
 			break
 		}
 	}
 	return found
 }
 
-// endIn is where w ends in text when it starts at i, -1 when it does not.
-func (w word) endIn(text []rune, i int) int {
+// endIn is where w ends in text when it starts at i, -1 when it does not. exact finds it only in its own case.
+func (w word) endIn(text []char, i int, exact bool) int {
 	for k, c := range w.runes {
-		between := k > 0 && (c == gap && unspaced(w.runes[k-1]) && unspaced(w.runes[k+1]) || unspaced(w.runes[k-1]) && unspaced(c))
-		if c == gap || between {
-			start := i
-			for i < len(text) && parts(text[i]) {
+		if c.folded == gap && !w.address {
+			for i < len(text) && !inWord(text[i]) {
 				i++
 			}
-			if c == gap {
-				if i == start && !between {
-					return -1
-				}
-				continue
+			continue
+		}
+		if k > 0 && (w.number || !w.address && unspaced(w.runes[k-1].folded) && unspaced(c.folded)) {
+			for i < len(text) && (unicode.IsSpace(text[i].folded) || (w.number || !exact) && !inWord(text[i])) {
+				i++
 			}
 		}
-		if i >= len(text) || text[i] != c {
+		if w.address && c.folded == '\\' {
+			// a JSON string has several for one
+			for i+1 < len(text) && text[i].folded == '\\' && text[i+1].folded == '\\' {
+				i++
+			}
+		}
+		if i >= len(text) || text[i].folded != c.folded || exact && text[i].cased != c.cased {
 			return -1
 		}
 		i++
@@ -184,32 +259,21 @@ func (w word) endIn(text []rune, i int) int {
 	return i
 }
 
-// parts is whether r may stand between the words of a name.
-func parts(r rune) bool {
-	return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune(`._-+,・·‐‑–—`, r)
+// inWord is whether c is of a word, not what parts two.
+func inWord(c char) bool {
+	return unicode.IsLetter(c.folded) || unicode.IsNumber(c.folded) || unicode.IsMark(c.folded)
 }
+
+// partOfLetter is whether r is an accent, or what follows the first of a syllable of Hangul.
+func partOfLetter(r rune) bool { return unicode.IsMark(r) || vowelFirst <= r && r < 0x1200 }
 
 // unspaced is whether r is of a script that is written without spaces, or where a name may be.
 func unspaced(r rune) bool {
-	return r == 'ー' || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul,
+	return r == 'ー' || r == '\u3099' || r == '\u309a' || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul,
 		unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
 }
 
 // joined is whether a and b, side by side, are of one word.
 func joined(a, b rune) bool { return ofWord(a) && ofWord(b) }
 
-func ofWord(r rune) bool {
-	return (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)) && !unspaced(r)
-}
-
-// fold is one of the characters that are r but for their case.
-func fold(r rune) rune {
-	if r < utf8.RuneSelf {
-		return unicode.ToLower(r)
-	}
-	least := r
-	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-		least = min(least, f)
-	}
-	return unicode.ToLower(least)
-}
+func ofWord(r rune) bool { return inWord(char{folded: r}) && !unspaced(r) }

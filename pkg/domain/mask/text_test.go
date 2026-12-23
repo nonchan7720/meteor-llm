@@ -24,7 +24,7 @@ func TestText(t *testing.T) {
 		"in a name":         {[]string{"John Smith"}, "user_John Smith_1", "user_" + out + "_1"},
 		"in a word":         {[]string{"John Smith"}, "xJohn Smithson", "x" + out + "son"},
 		"in an address":     {[]string{"John Smith"}, "John.Smith@example.com", out + "@example.com"},
-		"no space":          {[]string{"John Smith"}, "JohnSmith John, then Smith", "JohnSmith John, then Smith"},
+		"no space":          {[]string{"John Smith"}, "JohnSmith John, then Smith", out + " John, then Smith"},
 		"unspaced, space":   {[]string{"山田太郎"}, "私は山田 太郎です", "私は" + out + "です"},
 		"unspaced, none":    {[]string{"山田　太郎"}, "山田太郎と山田 太郎", out + "と" + out},
 		"unspaced, length":  {[]string{"ヤマダ ハナコ"}, "ヤマダハナコー", out + "ー"},
@@ -44,6 +44,118 @@ func TestText(t *testing.T) {
 	} {
 		if got := mask.New(c.words).Text(c.text); got != c.want {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// The spellings of a word are the word, in any form Unicode has for its characters and whatever parts it.
+func TestSpellings(t *testing.T) {
+	t.Parallel()
+	const out = mask.Redacted
+	for word, texts := range map[string][]string{
+		"José García":             {"Jose\u0301 Garci\u0301a", "JOSÉ\u00a0GARCÍA", "José_García"},
+		"Jose\u0301 Garci\u0301a": {"José García"},
+		"John Smith": {
+			"Ｊｏｈｎ　Ｓｍｉｔｈ", "John/Smith", "john:smith", "John'Smith", "John(Smith", "John=Smith", "JohnSmith", "John&nbsp;Smith",
+			"John&#32;Smith", "John, Smith", "John\u200bSmith", "Jo\u00adhn Smith", "John -- Smith",
+		},
+		"ヤマダ タロウ":               {"ﾔﾏﾀﾞ ﾀﾛｳ", "ﾔﾏﾀﾞﾀﾛｳ", "ヤマタ\u3099 タロウ", "ヤマダ・タロウ"},
+		"42":                    {"４２", "42"},
+		"O'Brien-Jones":         {"O'Brien Jones", "O’Brien‐Jones", "OBrien Jones", `O\'Brien-Jones`, "O&#39;Brien-Jones"},
+		"Zoe-7f3a":              {"ZOE 7F3A", "zoe_7f3a", "Zoe7f3a"},
+		`DOMAIN\jsmith`:         {`DOMAIN\jsmith`, `DOMAIN\\jsmith`, `domain\\\\JSMITH`},
+		`a\jsmith@b.io`:         {`a\jsmith@b.io`, `a\\jsmith@b.io`, `a\\\\jsmith%40b.io`},
+		"+1 555 123 4567":       {"15551234567", "1-555-123-4567", "1 (555) 123 4567", "１５５５１２３４５６７", "1.555.123.4567"},
+		"4111111111111111":      {"4111 1111 1111 1111", "4111-1111-1111-1111"},
+		"Straße 7":              {"STRASSE 7", "strasse 7", "STRAẞE 7"},
+		"İstanbul Ofisi":        {"istanbul ofisi", "i\u0307stanbul ofisi", "ISTANBUL OFISI", "İSTANBUL OFİSİ"},
+		"ΣΊΣΥΦΟΣ ΑΒ":            {"Σίσυφος αβ"},
+		"김철수":                   {"김철수", "\u1100\u1175\u11b7\u110e\u1165\u11af\u1109\u116e", "김 철수"},
+		"ﬁona ﬁtzgerald":        {"Fiona Fitzgerald"},
+		"Vi\u1ec7t Nguy\u1ec5n": {"Vie\u0323\u0302t Nguye\u0302\u0303n", "Vie\u0302\u0323t Nguye\u0302\u0303n"},
+	} {
+		m := mask.New([]string{word})
+		for _, text := range texts {
+			if got := m.Text("“" + text + "”, é"); got != "“"+out+"”, é" {
+				t.Errorf("%q: got %q for %q", word, got, text)
+			}
+		}
+	}
+	for word, text := range map[string]string{
+		"john.smith@example.com": "john.smith+tag@example.com johnsmith@example.com",
+		"Jose Garcia":            "José García",
+		"ヤマタ":                    "ヤマダ",
+		"가나":                     "가난",
+		"12345":                  "1 2 345",
+	} {
+		if got := mask.New([]string{word}).Text(text); got != text {
+			t.Errorf("%q: got %q for %q", word, got, text)
+		}
+	}
+}
+
+// A client gets the common words that a short word is in, or is but for its case; a log does not.
+func TestClient(t *testing.T) {
+	t.Parallel()
+	const out = mask.Redacted
+	words := []string{"Will", "林", "山田", "John Smith", "Ann-Li", "9f3"}
+	for text, want := range map[string][2]string{
+		"goodwill, it will rain, says Will": {"goodwill, it will rain, says " + out, "goodwill, it " + out + " rain, says " + out},
+		"森林と林":                              {"森林と林", "森" + out + "と" + out},
+		"「林」 林.":                            {"「" + out + "」 " + out + ".", "「" + out + "」 " + out + "."},
+		"私は山田です":                            {"私は" + out + "です", "私は" + out + "です"},
+		"JOHN SMITH":                        {out, out},
+		"Ann Li, ann-li, AnnLi":             {out + ", " + out + ", " + out, out + ", " + out + ", " + out},
+	} {
+		if got := mask.Client(words).Text(text); got != want[0] {
+			t.Errorf("client: %q: got %q, want %q", text, got, want[0])
+		}
+		if got := mask.New(words).Text(text); got != want[1] {
+			t.Errorf("log: %q: got %q, want %q", text, got, want[1])
+		}
+	}
+	in := map[string]any{
+		"type": "web_search_result", "encrypted_content": "a/Will+9f3", "encrypted_index": "Will", "signature": "Will", "title": "Will",
+		"source":     map[string]any{"type": "base64", "data": "Will"},
+		"document":   map[string]any{"source": map[string]any{"type": "text", "data": "Will"}, "score": 9.0},
+		"attributes": map[string]any{"id": "Will", "signature": "Will", "data": "Will"},
+		"results":    []any{map[string]any{"file_id": "Will", "text": "Will"}},
+	}
+	want := map[string]any{
+		"type": "web_search_result", "encrypted_content": "a/Will+9f3", "encrypted_index": "Will", "signature": "Will", "title": out,
+		"source":     map[string]any{"type": "base64", "data": "Will"},
+		"document":   map[string]any{"source": map[string]any{"type": "text", "data": out}, "score": 9.0},
+		"attributes": map[string]any{"id": out, "signature": out, "data": out},
+		"results":    []any{map[string]any{"file_id": "Will", "text": out}},
+	}
+	if got := mask.Client(words).Value(in); !reflect.DeepEqual(got, want) {
+		t.Errorf("client: got %v", got)
+	}
+	logged, _ := mask.New(words).Value(in).(map[string]any)
+	if logged["encrypted_content"] != "a/"+out+"+"+out || logged["encrypted_index"] != out || logged["signature"] != out {
+		t.Errorf("log: got %v", logged)
+	}
+	if mask.Client(nil) != nil {
+		t.Error("a mask of nothing")
+	}
+}
+
+// Two fields whose names are one once they are masked are both kept.
+func TestEqualNames(t *testing.T) {
+	t.Parallel()
+	m := mask.New([]string{"John Smith", "Jane Miller", "77"})
+	want := map[string]any{"[REDACTED]": 1.0, "[REDACTED] 2": 2.0, "[REDACTED] 3": 3.0}
+	if got := m.Free(map[string]any{"Jane Miller": 2.0, "John Smith": 3.0, "[REDACTED]": 1.0}); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	for in, want := range map[string]string{
+		`{"John Smith": {"a": 1}, "b": [1, 77, null], "Jane Miller": "<x>"}`: `{"[REDACTED]":{"a":1},"b":[1,"[REDACTED]",null],"[REDACTED] 2":"<x>"}`,
+		`{"John Smith": 1.50, "b": 77}`:                                      `{"[REDACTED]":1.50,"b":"[REDACTED]"}`,
+		`{"John Smith": 1.50}`:                                               `{"[REDACTED]": 1.50}`,
+		`{"a": 1, "a": "John Smith"}`:                                        `{"a": 1, "a": "[REDACTED]"}`,
+	} {
+		if got := m.Free(in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
 		}
 	}
 }

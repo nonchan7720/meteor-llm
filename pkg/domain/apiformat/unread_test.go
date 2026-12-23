@@ -3,6 +3,7 @@ package apiformat_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +126,31 @@ func TestMaskedAnswerQuotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkQuotes(t, sent(s))
+}
+
+// What only the API can read, and what names its things, reaches the client as it is. A common word that a masked one
+// is but for its case stays too.
+func TestMaskedAnswerKeepsOpaque(t *testing.T) {
+	t.Parallel()
+	req := &hook.Request{AnswerMasked: true, Masked: []string{"Will", "Zoe-7f3a"}}
+	resp := jsonMap(t, `{"content":[
+		{"type":"web_search_tool_result","tool_use_id":"Will","content":[{"type":"web_search_result","title":"Will","encrypted_content":"a+Will/","page_age":"will"}]},
+		{"type":"web_fetch_tool_result","content":{"content":{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"a+Will/"}}}},
+		{"type":"text","text":"x","citations":[{"type":"web_search_result_location","encrypted_index":"Will","title":"about ZOE 7F3A","cited_text":"it will"}]}]}`)
+	want := jsonMap(t, `{"content":[
+		{"type":"web_search_tool_result","tool_use_id":"Will","content":[{"type":"web_search_result","title":"[REDACTED]","encrypted_content":"a+Will/","page_age":"will"}]},
+		{"type":"web_fetch_tool_result","content":{"content":{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"a+Will/"}}}},
+		{"type":"text","text":"x","citations":[{"type":"web_search_result_location","encrypted_index":"Will","title":"about [REDACTED]","cited_text":"it will"}]}]}`)
+	if apiformat.MaskUnread(req, resp, false); !reflect.DeepEqual(resp, want) {
+		t.Errorf("got %v", resp)
+	}
+	// what a tool was called with is masked, but not what says which call it is
+	req.Masked = []string{"search"}
+	resp = jsonMap(t, `{"output":[{"type":"web_search_call","action":{"type":"search","query":"search"}}]}`)
+	want = jsonMap(t, `{"output":[{"type":"web_search_call","action":{"type":"search","query":"[REDACTED]"}}]}`)
+	if apiformat.MaskUnread(req, resp, true); !reflect.DeepEqual(resp, want) {
+		t.Errorf("got %v", resp)
+	}
 }
 
 // With the switch for them the arguments of the tool calls are masked too, in the deltas that split a word as well.

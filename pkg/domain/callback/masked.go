@@ -1,6 +1,7 @@
 package callback
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 
@@ -53,8 +54,12 @@ func withoutMasked(ev *LogEvent) *LogEvent {
 	}
 	if meta.RequesterCustomHeaders != nil {
 		headers := make(map[string]string, len(meta.RequesterCustomHeaders))
-		for name, v := range meta.RequesterCustomHeaders {
-			headers[m.ID(name)] = m.Text(v)
+		for _, name := range slices.Sorted(maps.Keys(meta.RequesterCustomHeaders)) {
+			masked := m.ID(name)
+			if masked != name {
+				masked = mask.Unused(masked, meta.RequesterCustomHeaders, headers)
+			}
+			headers[masked] = m.Text(meta.RequesterCustomHeaders[name])
 		}
 		meta.RequesterCustomHeaders = headers
 	}

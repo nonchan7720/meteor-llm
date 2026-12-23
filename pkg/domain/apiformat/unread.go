@@ -24,7 +24,7 @@ type unreadMask struct {
 }
 
 func unreadOf(req *hook.Request, arguments bool) unreadMask {
-	return unreadMask{mask.New(req.Masked), req.AnswerMasked, arguments}
+	return unreadMask{mask.Client(req.Masked), req.AnswerMasked, arguments}
 }
 
 // quoteFields are what an answer quotes: the sources of its text, and what the searches it is of found.
@@ -34,7 +34,7 @@ var quoteFields = map[string]bool{
 }
 
 // argumentFields are what a model calls a tool with.
-var argumentFields = map[string]bool{"arguments": true, "input": true, "action": true, "code": true, "queries": true}
+var argumentFields = map[string]bool{"arguments": true, "input": true, "code": true, "queries": true}
 
 // answerObjects are the fields of an answer, or of an event of one, that hold the objects of it.
 var answerObjects = map[string]bool{
@@ -63,6 +63,9 @@ func (u unreadMask) fields(v any) bool {
 		for _, name := range slices.Sorted(maps.Keys(n)) {
 			switch {
 			case quoteFields[name] || toolResult(t, name):
+				changed = replace(n, name, u.mask.Value(n[name])) || changed
+			case u.arguments && name == "action":
+				// an object of the API, of what a tool that the provider runs was called with
 				changed = replace(n, name, u.mask.Value(n[name])) || changed
 			case u.arguments && argumentFields[name]:
 				changed = replace(n, name, u.mask.Free(n[name])) || changed
