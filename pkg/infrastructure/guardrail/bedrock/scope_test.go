@@ -2,7 +2,6 @@ package bedrock_test
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -40,7 +39,7 @@ func maskingBedrock(t *testing.T) (string, *[]string) {
 				"sensitiveInformationPolicy": map[string]any{"piiEntities": []any{map[string]string{"match": "MASKME", "type": "NAME", "action": "ANONYMIZED"}}}}}}
 		}
 		b, _ := json.Marshal(out)
-		_, _ = io.WriteString(w, string(b))
+		_, _ = w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL, calls
