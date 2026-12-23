@@ -75,7 +75,7 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 | 設定 | 既定 | 内容 |
 | --- | --- | --- |
 | `disable_responses_id_security` | `false` | `true` で ID を暗号化せず、持ち主も確かめません。**どのキーでも他人のレスポンスを読み、消せるようになります** |
-| `allow_unmanaged_response_ids` | `false` | `true` で、このプロキシが暗号化していない ID を誰にでも許します。**プロバイダの ID を知っていれば他人のレスポンスも使えます**。暗号化した ID の持ち主は確かめます |
+| `allow_unmanaged_response_ids` | `false` | `true` で、このプロキシが暗号化していない ID（と、記録がない[項目](#前の応答の発言などを-id-で指定する)・[コンテナ](#コンテナと呼び出しが作ったファイルの-id)）を誰にでも許します。**プロバイダの ID を知っていれば他人のレスポンスも使えます**。暗号化した ID の持ち主は確かめます |
 | `encryption_algorithm` | `xsalsa20-poly1305` | 新しい ID の暗号方式。`aes-256-gcm` も使えます。どちらの ID も読めます |
 
 LiteLLM との違い:
@@ -108,4 +108,26 @@ MCP の承認（`mcp_approval_response`）は、同じ `input` に承認の依�
 - 記録は 30 日で使えなくなり、1 時間ごとに消します。この機能がなかった版の meteor-llm や LiteLLM が返した項目、30 日より前の項目は、中身を付けて送ってください。
 - 記録に失敗しても応答は返し、エラーをログに残します。その項目はあとで 403 になります。持ち主を調べられないとき（DB の停止など）は、ID の付いた項目を含むリクエストに 503 を返し、プロバイダには送りません。
 - ほかの API のデプロイメント（Anthropic など）は項目を保存しないので、確かめません。
+- LiteLLM は、これらの ID を確かめずにプロバイダへ送ります。
+
+### コンテナと、呼び出しが作ったファイルの ID
+
+OpenAI・Azure の `code_interpreter`・`shell` と、Anthropic のコード実行は、プロバイダのコンテナの中で動きます。プロバイダは ID だけでコンテナを選び、プロキシのどのキーの呼び出しかを知りません。コンテナには前の呼び出しのファイルが残っているので、meteor-llm は、その ID を応答で受け取った相手だけに許します。持ち主の決め方と比べ方は上の表と同じで、master key はすべて使えます。
+
+| リクエストの中の ID | 自分の記録がある | 他人の記録がある | 記録がない |
+| --- | --- | --- | --- |
+| 使うコンテナ（`tools[].container`、`tools[].environment.container_id`、Messages API の `container`・`container.id`） | 送る | 403 | 403 |
+| `input` の中の過去の呼び出しのコンテナ（`code_interpreter_call.container_id`、`shell_call.environment.container_id`） | 送る | 別の ID に替えて送る | 別の ID に替えて送る |
+| Anthropic のコード実行が作ったファイル（`source.file_id`、`container_upload.file_id`、`input_file.file_id` など） | 送る | 403 | 送る |
+
+- `extra_body` の中と、リクエストの `fallbacks` などが上書きする値も同じように調べます。すべての API の呼び出し（トークン数を数える `POST /v1/messages/count_tokens` も）が対象です。
+- 過去の呼び出しのコンテナは、OpenAI が次の `container: {"type": "auto"}` で使い回すことがあります。替えた ID は meteor-llm が作ったもので、プロバイダには該当するコンテナがありません。キーを作り直しても、履歴を送り返して会話を続けられます。
+- 応答の `code_interpreter_call`・`shell_call`・引用（`container_file_citation`）のコンテナと、Messages API の `container`、コード実行の結果にあるファイルを、応答の項目と同じ表 `response_items` に同じ形（ID のハッシュ、持ち主、時刻）で記録します。書き込みは、項目の分と合わせて応答ごとに 1 回です。応答の `tools` がそのまま返す ID と、記録がないままリクエストが指定した ID は記録しません。
+- コンテナの記録は 30 日で使えなくなります。ファイルは消すまでプロバイダに残るので、その記録は消しません。
+- 記録がないファイル（プロバイダに直接アップロードしたものなど）はそのまま送ります。
+- 応答キャッシュは、自分が使えないコンテナや他人のファイルの ID が入った応答を返しません。その呼び出しはプロバイダに送り、自分のコンテナで動いた応答を返します。
+- 引用、ツールの引数、`metadata`、JSON Schema の中の文字列は、プロバイダがコンテナやファイルとして使わないので調べません。
+- `allow_unmanaged_response_ids: true` で、記録がないコンテナも許せますが、他人の記録があるものは許しません。`disable_responses_id_security: true` では、記録も確認もしません。
+- プロキシの外で作ったコンテナと、この機能がなかった版が返したコンテナは記録がないので 403 です。
+- 持ち主を調べられないとき（DB の停止など）は、コンテナかファイルの ID を含むリクエストに 503 を返し、プロバイダには送りません。
 - LiteLLM は、これらの ID を確かめずにプロバイダへ送ります。
