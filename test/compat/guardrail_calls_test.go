@@ -265,5 +265,11 @@ func TestGuardrailLogs(t *testing.T) {
 	cases = append(cases, compatCase{name: "apply/block", logs: 1,
 		req: clientRequest{Path: "/guardrails/apply_guardrail", Body: js(obj{"guardrail_name": "guard-list", "text": "a BLOCKME"})}})
 	add("chat/list-block", guardedChat("guard-list", obj{"role": "user", "content": "hello"}), chatAnswer(obj{"content": "a BLOCKME"}))
+	// a call that the guardrail refuses once it is over
+	said := obj{"role": "user", "content": "a BLOCKME"}
+	add("responses/block", guardedResponses("guard-log", "a BLOCKME"), jsonReply(js(responsesAnswer(messageItem("hello")))))
+	add("chat/block", guardedChat("guard-log", said), chatAnswer(obj{"content": "hello"}))
+	add("messages/block", guardedMessages("guard-log", "a BLOCKME"), jsonReply(js(messagesAnswer(textBlock("hello")))))
+	add("chat/answer-block", guardedChat("guard-log", obj{"role": "user", "content": "hello"}), chatAnswer(obj{"content": "a BLOCKME"}))
 	logs.runCases(t, cases)
 }

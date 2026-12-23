@@ -23,3 +23,16 @@ func Of(req *hook.Request, at time.Time) (Call, Texts) {
 	}
 	return c, Texts{Refused: b.Texts, Request: callback.LoggedMessages(req)}
 }
+
+// Keep stores blocks, what guardrails refused of the call req, with store: a call for each. A nil store keeps
+// nothing.
+func Keep(store Store, req *hook.Request, at time.Time, blocks ...hook.Block) {
+	if store == nil {
+		return
+	}
+	for _, b := range blocks {
+		of := *req
+		of.Block = &b
+		store.Add(Of(&of, at))
+	}
+}

@@ -20,7 +20,7 @@ type Call struct {
 	KeyHash, KeyAlias string
 	UserID, TeamID    string
 	GuardrailName     string
-	// Mode is when the guardrail ran: pre_call, during_call or post_call.
+	// Mode is when the guardrail ran: pre_call, during_call, post_call or logging_only.
 	Mode string
 	// Direction is what was refused: Input or Output.
 	Direction Direction

@@ -11,8 +11,8 @@ import (
 // GuardLogged runs the logging_only guardrail g over what the log of the call req holds: the texts of its
 // messages and stored prompt (not its system prompt or attachments), then those of its answer resp. The runs are recorded on
 // req, and what g masks is written back to req.Body and resp, which are the log's own; it returns which of
-// them changed. LiteLLM logs the original. A refusal has no other effect than to skip the answer, as
-// LiteLLM's does.
+// them changed. LiteLLM logs the original. A refusal is recorded too (see hook.Request.LogRefusals), and skips the
+// answer, as LiteLLM's does.
 func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any) (request, answer bool) {
 	base := g.Base()
 	if base.LoggingOnlyScope != "output" {
