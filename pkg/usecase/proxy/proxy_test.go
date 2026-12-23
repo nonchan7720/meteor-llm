@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -181,11 +183,19 @@ func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardr
 // noWait makes a router retry at once: a test waits for no backoff.
 var noWait = router.WithClock(time.Now, func(context.Context, time.Duration) error { return nil })
 
-// flush waits for the callbacks.
+// flush waits for the callbacks and puts the events in the order their calls ended: the callbacks
+// of two calls run at once, so the events are recorded in any order.
 func (e *env) flush(t *testing.T) {
 	t.Helper()
 	if err := e.cbs.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	e.rec.mu.Lock()
+	defer e.rec.mu.Unlock()
+	for _, events := range [][]*callback.LogEvent{e.rec.successes, e.rec.failures} {
+		slices.SortStableFunc(events, func(a, b *callback.LogEvent) int {
+			return cmp.Compare(a.Payload.EndTime, b.Payload.EndTime)
+		})
 	}
 }
 
