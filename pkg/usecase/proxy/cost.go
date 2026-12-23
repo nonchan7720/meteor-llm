@@ -138,6 +138,12 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 		// the bill written into the usage is not what the provider stated (upstream_usage_cost)
 		resp = withUsageCost(resp, c.upstreamCost)
 	}
+	if c.sys != nil {
+		var ok bool
+		if resp, ok = c.systemOnePriced(resp); !ok {
+			return cost.Record{}, false
+		}
+	}
 	req := c.req.Body
 	if c.continued != nil {
 		req = c.continued

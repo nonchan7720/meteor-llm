@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -41,6 +45,10 @@ type systemOne struct {
 	// error names (none for a body asking for the Decisions API).
 	unprepared bool
 	provider   string
+	// usage is the served answer's, nil without one
+	usage *decisions.Usage
+	// unwritable: LiteLLM's proxy fails to write the answer (decisions.Response.Unwritable)
+	unwritable bool
 }
 
 // parseSystemOne reads a System One body, which parse decoded: the fields only a deployment sets
@@ -158,7 +166,11 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	if err != nil {
 		return unprepared(d.Provider, err)
 	}
-	c.sys.call = call
+	c.sys.call, c.endpoint = call, ""
+	if d.Provider == llm.ProviderTypeSafe {
+		// LiteLLM logs it even when the call never reaches it
+		c.endpoint = decisions.Base(d.APIBase) + decisions.Path
+	}
 	return nil
 }
 
@@ -211,10 +223,9 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 	}
 	parsed, err := c.sys.call.ParseResponse(raw)
 	if err != nil {
-		status, message, _, _ := hook.Describe(err)
-		return nil, &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: status,
-			Class: "InternalServerError", Message: message, Type: exceptionType(status)}
+		return nil, c.systemOneFailure(err)
 	}
+	c.sys.usage, c.sys.unwritable = parsed.Usage, parsed.Unwritable
 	// the client gets the answer LiteLLM gives (ORJSONResponse), none of the provider's headers
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
@@ -222,6 +233,62 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 		Body:       io.NopCloser(bytes.NewReader(parsed.Body)),
 		URL:        resp.URL,
 	}, nil
+}
+
+// systemOneFailure is err, of the decisions package, as the failure of the deployment's provider.
+func (c *call) systemOneFailure(err error) error {
+	status, message, _, _ := hook.Describe(err)
+	class := ""
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		class = he.Class
+	}
+	return &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: status, Class: class, Message: message, Type: exceptionType(status)}
+}
+
+// systemOnePriced is resp, the client's answer, with the usage LiteLLM prices it by (_decisions_usage):
+// the prompt's cached tokens beside the others. It is false when LiteLLM cannot price them.
+func (c *call) systemOnePriced(resp map[string]any) (map[string]any, bool) {
+	usage, ok := resp["usage"].(map[string]any)
+	if !ok || c.sys.usage == nil {
+		return resp, true
+	}
+	usage = maps.Clone(usage)
+	// LiteLLM takes a negative count from the input too, which adds to its tokens
+	input := c.sys.usage.InputTokens
+	for _, n := range []int64{c.sys.usage.CachedTokens, c.sys.usage.CacheWriteTokens} {
+		if n < 0 {
+			input = cappedSub(input, n)
+		}
+	}
+	usage["input_tokens"] = input
+	usage["input_tokens_details"] = map[string]any{
+		"cached_tokens": c.sys.usage.CachedTokens, "cache_write_tokens": c.sys.usage.CacheWriteTokens,
+	}
+	resp = maps.Clone(resp)
+	resp["usage"] = usage
+	return resp, !c.sys.usage.Unpriced
+}
+
+// cappedSub is a - b of a negative b, at most the largest int64.
+func cappedSub(a, b int64) int64 {
+	if a > math.MaxInt64+b {
+		return math.MaxInt64
+	}
+	return a - b
+}
+
+// unhandled answers as LiteLLM's proxy does when it fails with an exception of no kind it knows
+// (_unhandled_exception_response), without its own headers.
+func (c *call) unhandled(w Sink) {
+	h := w.Header()
+	for k := range h {
+		if strings.HasPrefix(strings.ToLower(k), "x-litellm-") {
+			h.Del(k)
+		}
+	}
+	h.Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = io.WriteString(w, `{"error":{"message":"Internal server error","type":"internal_server_error"}}`)
 }
 
 // systemOneLog makes p the log of a System One call as LiteLLM writes it: the call's fields as its
@@ -247,9 +314,12 @@ func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
 	case c.sys.body != nil:
 		p.Messages = []any{map[string]any{"role": "user", "content": c.sys.body.LogContent()}}
 	}
-	if _, ok := c.response["usage"].(map[string]any); !ok && p.Status == callback.StatusSuccess {
-		// an answer without usage: LiteLLM neither prices nor counts it
-		p.CostBreakdown, p.Metadata.UsageObject = nil, map[string]any{}
+	if p.Status == callback.StatusSuccess && (c.sys.usage == nil || c.sys.usage.Unpriced) {
+		// LiteLLM does not price an answer without usage, nor count it
+		p.CostBreakdown = nil
+		if c.sys.usage == nil {
+			p.Metadata.UsageObject = map[string]any{}
+		}
 	}
 	if !c.sys.unprepared || p.Status != callback.StatusFailure {
 		return

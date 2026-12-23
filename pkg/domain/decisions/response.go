@@ -3,6 +3,7 @@ package decisions
 import (
 	"encoding/json"
 	"math"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,6 +15,9 @@ type Response struct {
 	// Body is the client's response, as LiteLLM's proxy writes it (ORJSONResponse): model, answers
 	// and usage, then the provider's other members.
 	Body []byte
+	// Unwritable is set when Body has an integer beyond 64 bits: orjson fails to write it, so LiteLLM's
+	// proxy, which logged and billed the call by then, answers 500.
+	Unwritable bool
 	// Model is the model the provider says it used, nil when it says none.
 	Model *string
 	// Usage is the provider's usage, nil when it reports none.
@@ -23,6 +27,12 @@ type Response struct {
 // Usage is a System One response's usage.
 type Usage struct {
 	InputTokens, OutputTokens int64
+	// CachedTokens and CacheWriteTokens are the prompt's tokens read from and written to the cache:
+	// the call is priced by them, and the client's body has none of them.
+	CachedTokens, CacheWriteTokens int64
+	// Unpriced is set when either is above uint64: LiteLLM's cost calculator fails on it, so the call
+	// has no cost.
+	Unpriced bool
 	// Cost is the cost the provider reports in usage.cost, when it is a number (a boolean too, which
 	// Python takes for an int): LiteLLM charges it instead of the model's price.
 	Cost *float64
@@ -139,7 +149,7 @@ func (c *Call) ParseResponse(data []byte) (*Response, error) {
 			out = append(out, m)
 		}
 	}
-	return &Response{Body: orjsonStyle.encode(out), Model: model, Usage: usage}, nil
+	return &Response{Body: orjsonStyle.encode(out), Unwritable: tooLong(out), Model: model, Usage: usage}, nil
 }
 
 // normalizeLegends is _normalize_systemone_response: a score answer's legend given as an array of
@@ -333,6 +343,17 @@ func checkBox(is *issues, loc string, o object) object {
 
 var usageFields = []string{"input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens"}
 
+// capped is n as an int64, the nearest one when it is beyond.
+func capped(n *big.Int) int64 {
+	switch {
+	case n.IsInt64():
+		return n.Int64()
+	case n.Sign() < 0:
+		return math.MinInt64
+	}
+	return math.MaxInt64
+}
+
 // checkUsage is DecisionsUsage: four token counts (0 when absent), of which cached_tokens and
 // cache_write_tokens are not written back, then the provider's other members.
 func checkUsage(is *issues, v any) (*Usage, any) {
@@ -341,22 +362,29 @@ func checkUsage(is *issues, v any) (*Usage, any) {
 		is.add("usage", "expected an object, got "+kind(v))
 		return nil, nil
 	}
-	counts := make([]int64, len(usageFields))
+	counts := [4]*big.Int{{}, {}, {}, {}}
 	for i, k := range usageFields {
 		if x, present := o.get(k); present {
 			n, problem := laxInt(x)
 			if problem != "" {
 				is.add(joinLoc("usage", k), problem)
+				continue
 			}
 			counts[i] = n
 		}
 	}
-	if in, out := counts[0], counts[1]; out > 0 && in > math.MaxInt64-out || out < 0 && in < math.MinInt64-out {
-		// Tokens' total must be an int64 too
-		is.add("usage", "input_tokens and output_tokens add up to more than 64 bits")
+	// the tokens the call is logged with, and their total, must be int64s (LiteLLM's have no limit)
+	total := new(big.Int).Add(counts[0], counts[1])
+	if !counts[0].IsInt64() || !counts[1].IsInt64() || !total.IsInt64() {
+		is.add("usage", "input_tokens and output_tokens are of more than 64 bits")
+		return nil, nil
 	}
-	u := &Usage{InputTokens: counts[0], OutputTokens: counts[1]}
-	out := object{{"input_tokens", counts[0]}, {"output_tokens", counts[1]}}
+	u := &Usage{InputTokens: counts[0].Int64(), OutputTokens: counts[1].Int64(),
+		CachedTokens: capped(counts[2]), CacheWriteTokens: capped(counts[3])}
+	for _, n := range counts[2:] {
+		u.Unpriced = u.Unpriced || n.Sign() > 0 && !n.IsUint64()
+	}
+	out := object{{"input_tokens", u.InputTokens}, {"output_tokens", u.OutputTokens}}
 	for _, m := range o {
 		if slices.Contains(usageFields, m.key) {
 			continue
@@ -464,46 +492,47 @@ func laxFloat(v any) (float64, string) {
 	return 0, "expected a number, got " + kind(v)
 }
 
-// laxInt is pydantic's int in lax mode: an int, a bool, a float without a fraction, or text that
-// reads as one.
-func laxInt(v any) (int64, string) {
+// laxInt is pydantic's int in lax mode: an int, a bool, a float without a fraction (within an int64),
+// or text that reads as an int. Python's int has no limit.
+func laxInt(v any) (*big.Int, string) {
+	const (
+		tooLong = "expected an integer of at most 64 bits"
+		digits  = 4300 // sys.get_int_max_str_digits()
+	)
 	switch x := v.(type) {
 	case json.Number:
 		if isInt(x) {
-			n, err := strconv.ParseInt(intText(x), 10, 64)
-			if err != nil {
-				return 0, "expected an integer of at most 64 bits"
-			}
+			n, _ := new(big.Int).SetString(intText(x), 10)
 			return n, ""
 		}
 		f := pyFloat(x)
 		if f != math.Trunc(f) || math.IsInf(f, 0) {
-			return 0, "expected an integer, got a number with a fractional part"
+			return nil, "expected an integer, got a number with a fractional part"
 		}
-		if f >= math.MaxInt64 || f < math.MinInt64 {
-			return 0, "expected an integer of at most 64 bits"
+		if math.Abs(f) >= math.MaxInt64 {
+			return nil, tooLong
 		}
-		return int64(f), ""
+		return big.NewInt(int64(f)), ""
 	case pyNumber:
-		return 0, "expected a finite integer"
+		return nil, "expected a finite integer"
 	case bool:
 		if x {
-			return 1, ""
+			return big.NewInt(1), ""
 		}
-		return 0, ""
+		return new(big.Int), ""
 	case string:
 		s := strings.TrimSpace(x)
 		if !intTextPattern.MatchString(s) {
-			return 0, "expected an integer, got a string that is not one"
+			return nil, "expected an integer, got a string that is not one"
 		}
 		s, _, _ = strings.Cut(strings.ReplaceAll(s, "_", ""), ".")
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			return 0, "expected an integer of at most 64 bits"
+		if len(s) > digits {
+			return nil, tooLong
 		}
+		n, _ := new(big.Int).SetString(s, 10)
 		return n, ""
 	}
-	return 0, "expected an integer, got " + kind(v)
+	return nil, "expected an integer, got " + kind(v)
 }
 
 func isRangeError(err error) bool {

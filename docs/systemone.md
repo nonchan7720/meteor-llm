@@ -235,8 +235,7 @@ router_settings:
 
 - `"stream": true` の呼び出しで、LiteLLM は成功のログを出しません（そのためコストも集計されません）。meteor-llm はほかの呼び出しと同じくログを出し、コストを集計します。
 - 検証のエラーの文面は meteor-llm 独自です（上述）。
-- `state` に浮動小数点数の範囲を超える数（`1e999` など）があるとき、LiteLLM は上流に送れず 500 `APIConnectionError` です。meteor-llm は JSON にない `Infinity` のまま送ります（上流はふつう読めずに拒否します）。
-- 上流の応答に 64 ビットを超える整数があるとき、LiteLLM は応答を書けずに失敗します。meteor-llm は、`usage` のトークン数なら読めない応答として失敗にし、それ以外の値はそのまま返します。
+- 上流の応答の `usage` の `input_tokens`・`output_tokens`（とその和）が 64 ビットの符号付き整数を超えるとき、LiteLLM はその数のままログとコストに使います。meteor-llm は読めない応答として失敗にします。`cached_tokens`・`cache_write_tokens` が同じ範囲を超えるとき、LiteLLM はその数で（符号なし 64 ビットも超えるならコストなしに）、meteor-llm は 64 ビットの符号付き整数の最大値でコストを計算します（符号なし 64 ビットも超えるなら同じくコストなし）。
 
 ## 未対応のもの
 

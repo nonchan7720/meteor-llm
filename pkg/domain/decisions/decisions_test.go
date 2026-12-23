@@ -142,8 +142,8 @@ func TestLocalJevDropsOptIns(t *testing.T) {
 	if q := call.Questions(); len(q) != 1 || q[0].Name != "n" {
 		t.Errorf("questions %+v", q)
 	}
-	if got, want := string(call.UpstreamBody()), `{"model":"gpt","state":"s","questions":{"n":{"type":"noul","instructions":"yes?"}}}`; got != want {
-		t.Errorf("body %s, want %s", got, want)
+	if got, err := call.UpstreamBody(); err != nil || string(got) != `{"model":"gpt","state":"s","questions":{"n":{"type":"noul","instructions":"yes?"}}}` {
+		t.Errorf("body %s, %v", got, err)
 	}
 	resp, err := call.ParseResponse([]byte(`{"answers":{"n":{"type":"noul","noul":0.5},"b":{"type":"box","box":{"top":0,"bottom":1,"left":0,"right":1},"confidence":1}}}`))
 	if err != nil {
@@ -190,6 +190,34 @@ func TestUsage(t *testing.T) {
 		}
 		if (c.cost == nil) != (resp.Usage.Cost == nil) || c.cost != nil && *c.cost != *resp.Usage.Cost {
 			t.Errorf("%s: cost %v", c.reply, resp.Usage.Cost)
+		}
+	}
+}
+
+// orjson writes no integer beyond 64 bits (signed or not), wherever the client's body has it; one that
+// LiteLLM leaves out does not matter.
+func TestUnwritable(t *testing.T) {
+	call, err := prepare(t, `{"state":"s","questions":{"n":{"type":"noul","instructions":"q"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for reply, want := range map[string]bool{
+		`{"answers":{},"x":18446744073709551615}`:                             false,
+		`{"answers":{},"x":-9223372036854775808}`:                             false,
+		`{"answers":{},"x":1e30}`:                                             false,
+		`{"answers":{},"x":18446744073709551616}`:                             true,
+		`{"answers":{},"x":[{"y":-9223372036854775809}]}`:                     true,
+		`{"answers":{"n":{"type":"noul","noul":18446744073709551616}}}`:       false,
+		`{"answers":{"n":{"type":"noul","noul":1,"y":18446744073709551616}}}`: true,
+		`{"answers":{"o":{"type":"noul","noul":1,"y":18446744073709551616}}}`: false,
+		`{"answers":{},"usage":{"cached_tokens":18446744073709551616}}`:       false,
+		`{"answers":{},"usage":{"input_tokens":1,"y":18446744073709551616}}`:  true,
+	} {
+		resp, err := call.ParseResponse([]byte(reply))
+		if err != nil {
+			t.Errorf("%s: %v", reply, err)
+		} else if resp.Unwritable != want {
+			t.Errorf("%s: unwritable %v", reply, resp.Unwritable)
 		}
 	}
 }
