@@ -72,6 +72,9 @@ func Load(b []byte) (*yaml.Node, error) {
 }
 
 var (
+	// startLine is the start of a document; text glued to it makes it a plain scalar, which no directive may
+	// come before
+	startLine   = regexp.MustCompile("^---(?:[ \t\r\n\u0085\u2028\u2029]|$)")
 	versionLine = regexp.MustCompile(`^%YAML +1\.[0-9]+`)
 	unknownLine = regexp.MustCompile(`^%[0-9A-Za-z_-]+(?: .*)?\s*$`)
 )
@@ -84,7 +87,7 @@ func knownDirectives(doc string) string {
 	out.WriteString(doc[:len(doc)-len(rest)])
 	for line := range strings.Lines(rest) {
 		switch text := strings.TrimSpace(line); {
-		case strings.HasPrefix(line, "---"):
+		case startLine.MatchString(line):
 			return out.String() + rest
 		case strings.HasPrefix(line, "%YAML"):
 			out.WriteString(versionLine.ReplaceAllString(line, "%YAML 1.1"))

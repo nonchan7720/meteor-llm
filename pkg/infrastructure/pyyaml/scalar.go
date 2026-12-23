@@ -18,27 +18,28 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
-// The forms of a plain scalar (yaml/resolver.py), in the order they are tried.
+// The forms of a plain scalar (yaml/resolver.py), in the order they are tried. A line
+// break may follow, as Python's $ matches before one: a block scalar with the tag "!" may end with it.
 var forms = []struct {
 	tag  string
 	form *regexp.Regexp
 }{
-	{tagBool, regexp.MustCompile(`^(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)$`)},
+	{tagBool, regexp.MustCompile(`^(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)\n?$`)},
 	{tagFloat, regexp.MustCompile(`^(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?` +
 		`|\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?` +
 		`|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*` +
 		`|[-+]?\.(?:inf|Inf|INF)` +
-		`|\.(?:nan|NaN|NAN))$`)},
+		`|\.(?:nan|NaN|NAN))\n?$`)},
 	{tagInt, regexp.MustCompile(`^(?:[-+]?0b[0-1_]+` +
 		`|[-+]?0[0-7_]+` +
 		`|[-+]?(?:0|[1-9][0-9_]*)` +
 		`|[-+]?0x[0-9a-fA-F_]+` +
-		`|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$`)},
-	{tagMerge, regexp.MustCompile(`^<<$`)},
-	{tagNull, regexp.MustCompile(`^(?:~|null|Null|NULL|)$`)},
+		`|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)\n?$`)},
+	{tagMerge, regexp.MustCompile(`^<<\n?$`)},
+	{tagNull, regexp.MustCompile(`^(?:~|null|Null|NULL|)\n?$`)},
 	{tagTimestamp, regexp.MustCompile(`^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}` +
-		`|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)$`)},
-	{tagValue, regexp.MustCompile(`^=$`)},
+		`|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)\n?$`)},
+	{tagValue, regexp.MustCompile(`^=\n?$`)},
 }
 
 // resolve is the tag of a plain scalar.
@@ -219,7 +220,7 @@ func pyFloat(text string) (float64, bool) {
 
 var timestampForm = regexp.MustCompile(`^([0-9]{4})-([0-9][0-9]?)-([0-9][0-9]?)` +
 	`(?:(?:[Tt]|[ \t]+)([0-9][0-9]?):([0-9][0-9]):([0-9][0-9])(?:\.([0-9]*))?` +
-	`(?:[ \t]*(Z|([-+])([0-9][0-9]?)(?::([0-9][0-9]))?))?)?$`)
+	`(?:[ \t]*(Z|([-+])([0-9][0-9]?)(?::([0-9][0-9]))?))?)?\n?$`)
 
 // timestamp is str() of the date, or date and time, that construct_yaml_timestamp makes.
 func timestamp(text string) (string, error) {

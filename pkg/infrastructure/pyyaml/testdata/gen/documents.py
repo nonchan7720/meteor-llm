@@ -57,9 +57,14 @@ DOCUMENTS = [
     # streams
     "", "\n", "# c\n", "---\n", "--- a\n", "a: 1\n...\n", "a: 1\n---\n", "a: 1\n---\nb: 2\n", "---\na: 1\n---\n---\n", "...\n", "a: 1\n... x\n",
     "%YAML 1.1\n---\na: yes\n", "%YAML 1.2\n---\na: yes\nb: 010\n", "%YAML 2.0\n---\na: 1\n", "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int '7'\n", "%FOO x\n---\na: 1\n",
+    *(f"%FOO\n---{t}" for t in ("1.5", "&x ", "a: 1\n", "-\n", " a", "\ta\n", "", "\r\na: 1\n", "\u0085a: 1\n", "\u2028a: 1\n", "'a'", "#c\n", "\n--- a\n")),
+    *(f"%{d}\n---a: 1\n" for d in ("YAML 1.1", "YAML 1.2", "TAG !e! tag:e,2000:")), "---a: 1\n", "%FOO\n# c\n\n---1.5\n", "%FOO\na: 1\n", "%FOO\n", "%FOO\n---\n---1.5\n",
     # block scalars and lines
     "k: |\n  a\n  b\n", "k: |-\n  a\n\n", "k: |+\n  a\n\n", "k: >\n  a\n  b\n\n  c\n", "k: >-\n  yes\n", "k: |2\n   a\n", "k: a\n  b\n", "k: 'a\n\n  b'\n", 'k: "a\\\n  b"\n',
     "a: 1\r\nb: |\r\n  x\r\n  y\r\n", "a: 1\rb: 2\r", "k: >\n  010\n", "k: a # c\n", "k: a#c\n", "k: 'a' #c\n",
+    *(f"k: ! |\n  {v}\n" for v in ("yes", "5", "0", "010", "0x1F", "0b1", "1:30", "1.5", "1:30.5", ".inf", ".nan", "~", "2024-10-21", "2024-10-21 10:11:12Z", "a", "=", "<<")),
+    "k: ! |\n\n", "k: ! |-\n  yes\n", "k: ! |+\n  5\n\n", "k: ! >\n  true\n", "! |\n  no\n", "k: ! \"yes\\n\"\n", "? ! |\n  5\n: a\n", "? ! |\n  <<\n: {a: 1}\n", "k: !!timestamp \"2024-10-21\\n\"\n",
+    "k: !!bool \"yes\\n\"\n", "k: !!int \"5\\n\"\n", "k: !!null \"~\\n\"\n",
     # tabs
     "a:\n\tb: 1\n", "a:\tb\n", "- a\n-\tb\n", "a: |\n  x\ty\n", "a: 'x\ty'\n", "a: 1\n\t\nb: 2\n", "[a,\tb]\n",
     "a: 1\t# c\n", "a: \t\n", "a: 1\t\n", "a: x\ty\n", "a:\t\n", "a: 1\n\t# c\n", "a: 'x'\t# c\n", "a: 'x'#\tc\n", "a: x#\tc\n", "a: x # \tc\n", "a:\n  b\n\tc\n",
