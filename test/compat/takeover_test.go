@@ -44,7 +44,8 @@ func TestRouterStreamTakeover(t *testing.T) {
 		return req
 	}
 	refused := reply{Status: 500, ContentType: "application/json", Body: `{"error":{"message":"boom","type":"api_error"}}`}
-	limited := reply{Status: 429, ContentType: "application/json", Body: `{"error":{"message":"slow","type":"rate_limit_error"}}`}
+	claudeRefused := reply{Status: 500, ContentType: "application/json", Body: `{"type":"error","error":{"type":"api_error","message":"boom"}}`}
+	claudeLimited := reply{Status: 429, ContentType: "application/json", Body: `{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}`}
 	pr.runCases(t, []compatCase{
 		{
 			name:    "responses/retried",
@@ -159,19 +160,19 @@ func TestRouterStreamTakeover(t *testing.T) {
 			// becomes of its retry and its fallbacks, and the group's next fallback is not asked
 			name:    "messages/fallback-first-retry-refused",
 			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
-			replies: []reply{claudeStarted, claudeStarted, claudeFirst, refused, streamReply(anthropicStream)},
+			replies: []reply{claudeStarted, claudeStarted, claudeFirst, claudeRefused, streamReply(anthropicStream)},
 			logs:    4,
 		},
 		{
 			name:    "messages/fallback-started-retry-refused",
 			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
-			replies: []reply{claudeStarted, claudeStarted, claudeStarted, refused, streamReply(anthropicStream)},
+			replies: []reply{claudeStarted, claudeStarted, claudeStarted, claudeRefused, streamReply(anthropicStream)},
 			logs:    4,
 		},
 		{
 			name:    "messages/fallback-started-retry-limited",
 			req:     nested(messages("router-early-claude", 1), "router-early-claude", "router-cut-claude", "claude-sonnet"),
-			replies: []reply{claudeStarted, claudeStarted, claudeStarted, limited, streamReply(anthropicStream)},
+			replies: []reply{claudeStarted, claudeStarted, claudeStarted, claudeLimited, streamReply(anthropicStream)},
 			logs:    4,
 		},
 		{
