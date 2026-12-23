@@ -90,6 +90,34 @@ func TestResponsesBridgeStreamChatCompletion(t *testing.T) {
 	}
 }
 
+// The chat response keeps every provider_specific_fields key the chunks carried, and the citations of
+// all of them, as stream_chunk_builder joins them.
+func TestResponsesBridgeStreamKeepsProviderFields(t *testing.T) {
+	first, second := map[string]any{"type": "page_location", "cited_text": "a"}, map[string]any{"type": "page_location", "cited_text": "b"}
+	stream := NewResponsesStream(testDecode(t, `{"model": "claude-sonnet-5-5", "input": "hi", "stream": true}`), testModel, "claude-upstream").(*responsesStream)
+	var events []testStreamEvent
+	emit := testCollector(t, &events)
+	for _, e := range testEvents(
+		testMessageStart(t, "claude-upstream", testUsage(9, 1)),
+		testThinkingBlock(t, 0, "hm", "sig"),
+		testBlock(t, 1, map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": "cited"},
+			map[string]any{"type": "citations_delta", "citation": first}, map[string]any{"type": "citations_delta", "citation": second}),
+		testMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 7),
+		testMessageStop,
+	) {
+		if err := stream.Event("", []byte(e), emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(emit); err != nil {
+		t.Fatal(err)
+	}
+	message := stream.ChatCompletion()["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
+	testEqualJSON(t, message["provider_specific_fields"], `{
+		"citations": [[{"type": "page_location", "cited_text": "a"}, {"type": "page_location", "cited_text": "b"}]],
+		"thinking_blocks": [{"type": "thinking", "thinking": "", "signature": "sig", "index": 0}]}`)
+}
+
 // withoutIDs is the output items without the ids each stream makes up.
 func withoutIDs(v any) any {
 	items, _ := v.([]any)
