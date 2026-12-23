@@ -363,7 +363,7 @@ func TestUnsupportedChecks(t *testing.T) {
 	t.Parallel()
 	base := guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}}
 	for option, value := range map[string]any{
-		"checks": map[string]any{}, "contextual_grounding_from_messages": true,
+		"checks": map[string]any{},
 	} {
 		params := guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1", option: value}
 		if _, err := bedrock.New(base, params); err == nil || !strings.Contains(err.Error(), option) {
