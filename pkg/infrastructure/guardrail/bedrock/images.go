@@ -104,8 +104,13 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 		}
 	}
 	for chunk := range slices.Chunk(images, maxImagesPerCall) {
-		if _, err := g.scan(ctx, guardrail.InputRequest, chunk, req); err != nil {
+		out, err := g.scan(ctx, guardrail.InputRequest, chunk, req)
+		if err != nil {
 			return err
+		}
+		if missed := len(chunk) - out.guardedImages(); missed > 0 && !g.params.SkipUnscannableAttachments {
+			// only a content filter with the Image modality evaluates images; LiteLLM lets the others through
+			return g.unscannable(ctx, slices.Repeat([]string{"image (not evaluated by the guardrail)"}, missed), req)
 		}
 	}
 	return nil
