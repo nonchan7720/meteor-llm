@@ -28,7 +28,7 @@ const (
 // chatParamOrder is the order of get_optional_params' parameters: LiteLLM checks and maps the
 // non-default ones in this order.
 var chatParamOrder = []string{
-	"temperature", "top_p", "max_tokens", "user", "response_format", "tools", "tool_choice",
+	"temperature", "top_p", "stop", "max_tokens", "max_completion_tokens", "user", "response_format", "tools", "tool_choice",
 	"parallel_tool_calls", "reasoning_effort", "verbosity", "web_search_options", "safety_identifier",
 	"service_tier",
 }
@@ -82,6 +82,22 @@ func CheckSupportedParams(provider, model string, chat map[string]any, supported
 	return nil
 }
 
+// stopSequences is _map_stop_sequences: a stop string or list as Anthropic's stop_sequences, or nil
+// for an empty list or another value. Whitespace stops are kept: _map_stop_sequences leaves them out
+// only under the global litellm.drop_params (litellm_settings.drop_params), which the request options
+// do not tell apart from the call's own.
+func stopSequences(v any) []any {
+	switch stop := v.(type) {
+	case string:
+		return []any{stop}
+	case []any:
+		if len(stop) > 0 {
+			return slices.Clone(stop)
+		}
+	}
+	return nil
+}
+
 // requestedEffort reads reasoning_effort as a string or {"effort": "..."}.
 func requestedEffort(v any) (string, bool) {
 	switch e := v.(type) {
@@ -124,7 +140,11 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 			continue
 		}
 		switch param {
-		case "max_tokens":
+		case "stop":
+			if stops := stopSequences(value); stops != nil {
+				optional["stop_sequences"] = stops
+			}
+		case "max_tokens", "max_completion_tokens":
 			if i, ok := jsonvalue.Integer(value); ok && jsonvalue.IsInt(value) {
 				optional["max_tokens"] = i
 			} else if f, ok := jsonvalue.Float(value); ok {

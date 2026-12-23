@@ -104,11 +104,12 @@ func (u *CountedUsage) usageObject() map[string]any {
 	return out
 }
 
-// contentKeys are the request fields that are the conversation or the proxy's own, not model
-// parameters.
-var contentKeys = map[string]bool{
-	"model": true, "messages": true, "input": true, "system": true, "tags": true,
-	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
+// loggedParam is whether the request field k, set to v, is logged in model_parameters: LiteLLM logs
+// a call's optional_params, which hold no null and not the model, less those that are no parameter of
+// any API (loggedParams). LiteLLM's own keyword arguments (fastest_response, num_retries, ...) and the
+// provider-specific fields it passes on are not logged.
+func loggedParam(k string, v any) bool {
+	return v != nil && k != "model" && loggedParams[k]
 }
 
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
@@ -212,7 +213,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
 		for k, v := range req.Body {
-			if !contentKeys[k] {
+			if loggedParam(k, v) {
 				p.ModelParameters[k] = v
 			}
 		}
@@ -559,22 +560,13 @@ func providerErrorCode(err error) string {
 func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range client {
-		if !strings.HasPrefix(k, "user_api_key_") && !slices.Contains(untrustedMetadataFields, k) {
+		if !hook.ProxyOwnedMetadataKey(k) {
 			out[k] = v
 		}
 	}
 	out["headers"] = redactedHeaders(req.Headers, req.Host)
 	out["used_client_oauth_token"] = false
 	return out
-}
-
-// untrustedMetadataFields are the metadata keys LiteLLM strips from a client's metadata
-// (_UNTRUSTED_METADATA_CONTROL_FIELDS) before it snapshots the rest.
-var untrustedMetadataFields = []string{
-	"used_client_oauth_token", "claude_subscription_usage", "disable_global_guardrails",
-	"disable_global_guardrail", "opted_out_global_guardrails", "pillar_response_headers",
-	"_pillar_response_headers_trusted", "pillar_flagged", "pillar_scanners", "pillar_evidence",
-	"pillar_evidence_truncated", "pillar_session_id_response",
 }
 
 // keyHeaders are the headers LiteLLM reads a key from (SpecialHeaders), which clean_headers

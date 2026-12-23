@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -130,7 +131,10 @@ func echoedParams(req map[string]any) map[string]any {
 	isBool := func(key string) bool { _, ok := req[key].(bool); return ok }
 	isObject := func(key string) bool { _, ok := jsonvalue.Object(req[key]); return ok }
 	keep("instructions", isString("instructions"))
-	keep("metadata", isObject("metadata"))
+	if metadata, ok := jsonvalue.Object(req["metadata"]); ok {
+		// the metadata of the request litellm.responses() bridged: what OpenAI takes of it
+		echo["metadata"] = nativeparams.OpenAIMetadata(metadata, nil)
+	}
 	keep("parallel_tool_calls", isBool("parallel_tool_calls"))
 	keep("temperature", jsonvalue.IsNumber(req["temperature"]))
 	keep("top_p", jsonvalue.IsNumber(req["top_p"]))

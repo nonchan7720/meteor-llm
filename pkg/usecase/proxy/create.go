@@ -28,7 +28,9 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
@@ -195,6 +197,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 	}
+	if c.sys == nil {
+		router.ClearStamps(c.req.Metadata)
+	}
 	call, err := c.routerCall()
 	if err != nil {
 		return err
@@ -216,7 +221,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		if _, ok := errors.AsType[*streamStartFailure](err); ok {
 			cs.attempted(cs.fallbacks)
 		}
-		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+		// (LiteLLM's Messages API answers without it)
+		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok && c.in.CallType != hook.CallTypeAnthropicMessages {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
 		}
 		// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
@@ -496,6 +502,10 @@ func (c *call) parse() error {
 		return he
 	}
 	c.req.Body = body
+	if c.sys == nil {
+		// what the proxy owns of the client's metadata, LiteLLM's proxy drops before it reads it
+		hook.StripProxyOwnedMetadata(jsonvalue.Map(body["metadata"]), jsonvalue.Map(body["litellm_metadata"]))
+	}
 	if c.sys != nil && !c.refused {
 		// a call refused for its key never reached the route's checks, which do not log
 		if err := c.parseSystemOne(); err != nil {
@@ -659,6 +669,20 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	maps.Copy(body, params)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
+	}
+	for _, k := range []string{"metadata", "litellm_metadata"} {
+		if m, ok := body[k].(map[string]any); ok {
+			body[k] = router.WithoutStamps(m)
+		}
+	}
+	if c.bridge == nil {
+		// a provider of the call's own API gets the fields that API names alone
+		switch c.in.CallType {
+		case hook.CallTypeResponses:
+			body = nativeparams.Responses(body, nativeparams.MetadataOrder(c.in.Body))
+		case hook.CallTypeAnthropicMessages:
+			body = nativeparams.Messages(body)
+		}
 	}
 	model := c.deployment.UpstreamModel
 	if c.deployment.Provider == llm.ProviderAzure {
@@ -1227,17 +1251,46 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 	c.emit(ctx, in, p)
 }
 
-// payload is the logging payload of in: without the router's parameters, which the router spent,
-// and without the stream flag on a failure, as LiteLLM logs them.
+// payload is the logging payload of in: with the parameters of the call LiteLLM's optional_params
+// hold (loggedParam), and without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
-	for _, k := range routerFields {
-		delete(p.ModelParameters, k)
+	if _, ok := p.ModelParameters["reasoning_effort"]; ok && c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
+		p.ModelParameters["reasoning"] = nativeparams.Reasoning(p.ModelParameters)
+	}
+	if loggedParam := c.loggedParam(); loggedParam != nil {
+		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
+	}
+	if _, ok := errors.AsType[*router.NoDeploymentsError](in.Err); ok {
+		// no deployment was picked, so LiteLLM's proxy knows of no parameters
+		p.ModelParameters = map[string]any{}
 	}
 	if in.Err != nil {
 		p.Stream = false
 	}
 	return p
+}
+
+// loggedParam is whether a request field is among the optional_params LiteLLM logs of the call on
+// its deployment, or nil when they hold every field it logs: a provider of the call's own API gets
+// the fields that API names alone, and an OpenAI or Azure chat call takes the OpenAI parameters,
+// the others going in its extra_body.
+func (c *call) loggedParam() func(string) bool {
+	if c.deployment.Provider == "" || c.sys != nil {
+		return nil
+	}
+	switch {
+	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
+		return nativeparams.IsResponsesParam
+	case c.bridge == nil && c.in.CallType == hook.CallTypeAnthropicMessages:
+		return nativeparams.IsMessagesParam
+	case c.in.CallType == hook.CallTypeCompletion:
+		switch c.deployment.API(c.in.CallType) {
+		case llm.ProviderOpenAIChat, llm.ProviderAzureChat:
+			return chatparams.IsOpenAIParam
+		}
+	}
+	return nil
 }
 
 // logAttempt logs an attempt that failed with err, on its deployment.
@@ -1314,9 +1367,15 @@ func (c *call) snapshot() *hook.Request {
 
 func (c *call) payloadInput(err error) callback.PayloadInput {
 	if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
-		// no deployment was picked: the log names the group alone
+		// no deployment was picked: the log names the group alone, and LiteLLM adds the system prompt of a
+		// Messages call to the messages it logs for the deployment only
+		req := *c.req
+		if c.in.CallType == hook.CallTypeAnthropicMessages {
+			req.Body = maps.Clone(req.Body)
+			delete(req.Body, "system")
+		}
 		return callback.PayloadInput{
-			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
+			Request: &req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
 			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
 		}
 	}

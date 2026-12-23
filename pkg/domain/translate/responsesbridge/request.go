@@ -1,10 +1,14 @@
 package responsesbridge
 
 import (
+	"encoding/json"
 	"maps"
+	"math/big"
 	"regexp"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -37,6 +41,10 @@ type builtRequest struct {
 
 func buildRequest(body map[string]any, model string, opts translate.RequestOptions) (*builtRequest, error) {
 	req := jsonvalue.CloneObject(body)
+	kwargs, err := bridgedKwargs(req, "anthropic", model, opts.DropParams)
+	if err != nil {
+		return nil, err
+	}
 	if jsonvalue.Truthy(req["previous_response_id"]) {
 		return nil, excluded("previous_response_id", "previous_response_id")
 	}
@@ -54,12 +62,26 @@ func buildRequest(body map[string]any, model string, opts translate.RequestOptio
 	if err != nil {
 		return nil, err
 	}
-	chat := chatParams(req, plan)
+	// litellm.completion gets the **kwargs with the translated parameters over them: the OpenAI
+	// parameters among them are mapped, the others passed on as they are
+	// (add_provider_specific_params_to_optional_params)
+	chat := kwargs
+	maps.Copy(chat, chatParams(req, plan))
 	optional, err := mapAnthropicParams(model, chat, opts)
 	if err != nil {
 		return nil, err
 	}
-	return anthropicBody(model, developerAsSystem(messages), optional)
+	maps.Copy(optional, chatparams.ProviderSpecific(chat))
+	built, err := anthropicBody(model, developerAsSystem(messages), optional)
+	if err != nil {
+		return nil, err
+	}
+	extra, err := admittedExtraBody(req["extra_body"], built.body, opts.DropParams)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(built.body, extra)
+	return built, nil
 }
 
 // chatParams builds the Chat Completions parameters of the pivot request
@@ -209,6 +231,56 @@ func anthropicBody(model string, messages []map[string]any, optional map[string]
 	built.body = map[string]any{"model": model, "messages": anthropicMessages}
 	maps.Copy(built.body, optional)
 	return built, nil
+}
+
+// extraBodyGuarded are EXTRA_BODY_GUARDED_KEYS, sorted: what LiteLLM builds from the request alone.
+var extraBodyGuarded = []string{"messages", "model", "stream", "system", "tools"}
+
+// admittedExtraBody are the fields of the request's extra_body that go on request, Anthropic's body, last
+// (request_extra_body, admitted_extra_body): none that LiteLLM builds itself, nor a max_tokens above the
+// request's. They are refused, unless the call drops parameters: then those are left out and that one is
+// lowered.
+func admittedExtraBody(v any, request map[string]any, drop bool) (map[string]any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	extra, ok := jsonvalue.Object(v)
+	if !ok {
+		return nil, translate.BadRequest("extra_body must be an object, not " + jsonvalue.JSONType(v) + ".")
+	}
+	extra = jsonvalue.CloneObject(extra)
+	var guarded []string
+	for _, k := range extraBodyGuarded {
+		if _, ok := extra[k]; ok {
+			guarded = append(guarded, k)
+			delete(extra, k)
+		}
+	}
+	if len(guarded) > 0 && !drop {
+		return nil, translate.BadRequest("extra_body cannot set " + strings.Join(guarded, ", ") +
+			": send them as fields of the request. " + translate.DropParamsHint)
+	}
+	asked, limit := pythonInt(extra["max_tokens"]), pythonInt(request["max_tokens"])
+	if asked != nil && limit != nil && asked.Cmp(limit) > 0 {
+		if !drop {
+			return nil, translate.BadRequest("extra_body cannot raise max_tokens above the request's: send it as a field of the request. " +
+				translate.DropParamsHint)
+		}
+		extra["max_tokens"] = request["max_tokens"]
+	}
+	return extra, nil
+}
+
+// pythonInt is a number Python reads as an int, of any size; nil for another value (1e3 is a float).
+func pythonInt(v any) *big.Int {
+	if n, ok := v.(json.Number); ok {
+		i, _ := new(big.Int).SetString(n.String(), 10)
+		return i
+	}
+	if n, ok := jsonvalue.Integer(v); ok {
+		return big.NewInt(n)
+	}
+	return nil
 }
 
 func hasToolCalls(messages []map[string]any) bool {
