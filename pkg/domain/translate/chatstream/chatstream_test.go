@@ -83,6 +83,37 @@ func TestAzureStreamWithoutUsage(t *testing.T) {
 	}
 }
 
+// A chunk without choices reaches a client that asked for the usage: before the first choice with all its
+// fields, after it without its service_tier and the fields OpenAI does not have. The usage chunk has the
+// last chunk's system_fingerprint and the service_tier of the last chunk given with one.
+func TestChunksWithoutChoices(t *testing.T) {
+	chunks := []string{
+		`{"id":"c1","created":1,"model":"up","choices":[],"foo":1,"service_tier":"flex","provider_specific_fields":{"a":1}}`,
+		`{"id":"c1","created":1,"model":"up","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":null}]}`,
+		`{"id":"c2","created":1,"model":"up","choices":[],"foo":1,"service_tier":"auto","system_fingerprint":"fp"}`,
+		`{"id":"c1","created":1,"model":"up","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+		`{"id":"c3","created":1,"model":"up","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`,
+	}
+	const (
+		hi   = `{"choices":[{"delta":{"content":"hi","role":"assistant"},"finish_reason":null,"index":0}],"created":1,"id":"c1","model":"m","object":"chat.completion.chunk"`
+		stop = `{"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":1,"id":"c1","model":"m","object":"chat.completion.chunk"}`
+	)
+	w := New("m", true)
+	assertChunks(t, run(t, w, chunks), []string{
+		`{"a":1,"choices":[],"created":1,"foo":1,"id":"c1","model":"m","object":"chat.completion.chunk","provider_specific_fields":{"a":1},"service_tier":"flex"}`,
+		hi + `}`,
+		`{"choices":[],"created":1,"id":"c2","model":"m","object":"chat.completion.chunk","system_fingerprint":"fp"}`,
+		stop,
+	})
+	usage, _, _ := w.Usage()
+	if usage["service_tier"] != "flex" || usage["system_fingerprint"] != nil || usage["id"] != "c3" {
+		t.Errorf("usage chunk %s", encode(t, usage))
+	}
+	assertChunks(t, run(t, New("m", false), chunks), []string{
+		`{"choices":[{"delta":{"content":"hi","role":"assistant"},"finish_reason":null,"index":0}],"created":1,"foo":1,"id":"c1","model":"m",` +
+			`"object":"chat.completion.chunk","service_tier":"flex"}`, stop})
+}
+
 // Bedrock's chunks give the role on each, end with an empty content and send the usage in a
 // choice with nothing in it (TestChatCompletions/bedrock-nova/stream-usage).
 func TestConverseStream(t *testing.T) {
