@@ -296,7 +296,8 @@ func TestAutoRouterLocalJevClassifierTimesOut(t *testing.T) {
 }
 
 // A Responses call that continues a response stays on the deployment holding it when it is routed
-// to that deployment's model group, as LiteLLM's router pins it within the group it routes to.
+// to that deployment's model group, as LiteLLM's router pins it within the group it routes to
+// (responses_api_deployment_check).
 func TestAutoRouterKeepsThePreviousResponsesDeployment(t *testing.T) {
 	t.Parallel()
 	answer := `{"id":"resp_2","object":"response","model":"gpt-big-2","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}`
@@ -308,7 +309,9 @@ func TestAutoRouterKeepsThePreviousResponsesDeployment(t *testing.T) {
 		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
 	}, tierGroups()...)
 	ds = append(ds, llm.Deployment{ModelName: "big", ID: "big-dep-2", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-big-2", APIBase: "/v1"})
-	e := systemOneEnv(t, srv, router.DefaultSettings(), ds...)
+	settings := router.DefaultSettings()
+	settings.ResponsesAffinity = true
+	e := systemOneEnv(t, srv, settings, ds...)
 	prev := llm.EncodeResponseID("openai", "big-dep-2", "resp_1")
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"smart","input":"design a retry system","previous_response_id":"`+prev+`"}`)
 	if err != nil {

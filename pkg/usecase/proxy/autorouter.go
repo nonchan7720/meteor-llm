@@ -287,9 +287,9 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
 		c.deployment = dep
 	}
-	if c.holder != nil && c.holder.ModelName == d.Group {
+	if c.holder != nil && c.holder.ModelName == d.Group && c.s.router.PinsResponses(d.Group) {
 		// the routed group holds the previous response: the call stays on its deployment, as
-		// LiteLLM's router pins it within the group it routes to
+		// LiteLLM's router pins it within the group it routes to when that group's calls are pinned
 		c.deployment, c.pinned = *c.holder, c.holder.ID
 	}
 	h := w.Header()

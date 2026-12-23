@@ -61,6 +61,11 @@ func fail(status int) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Message: http.StatusText(status)}
 }
 
+// noPrevious is a provider's refusal that names param.
+func noPrevious(status int, param string) error {
+	return &hook.ServiceError{Service: "openai", StatusCode: status, Body: []byte(`{"error":{"message":"not found","param":` + param + `}}`)}
+}
+
 func failClass(status int, class string) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Class: class, Message: class}
 }
@@ -276,6 +281,10 @@ func TestCooldownRule(t *testing.T) {
 		{"no answer never", []llm.Deployment{dep("g", "a"), dep("g", "b")}, failClass(500, "APIConnectionError"), 10, false},
 		{"a lone deployment's 404", []llm.Deployment{dep("g", "a")}, fail(404), 1, true},
 		{"a refusal before the call never", []llm.Deployment{dep("g", "a")}, router.Unsent(fail(404)), 1, false},
+		{"a previous response that is not on it never", []llm.Deployment{dep("g", "a")}, noPrevious(404, `"previous_response_id"`), 1, false},
+		{"nor to the ratio", []llm.Deployment{dep("g", "a"), dep("g", "b")}, noPrevious(500, `"previous_response_id"`), 10, false},
+		{"another param's 404", []llm.Deployment{dep("g", "a")}, noPrevious(404, `"model"`), 1, true},
+		{"a param that is no text", []llm.Deployment{dep("g", "a")}, noPrevious(404, `["previous_response_id"]`), 1, true},
 		{"refusals do not count to the ratio", []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.Unsent(fail(500)), 10, false},
 	} {
 		r, _ := newRouter(t, tc.group, router.DefaultSettings())

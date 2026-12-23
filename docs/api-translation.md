@@ -49,4 +49,4 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 ## レスポンス ID
 
-レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、元のデプロイメントが要求されたモデルグループにあればそこへ送り、なければ要求されたグループのデプロイメントへ送ります。LiteLLM では `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたときの動きで、meteor-llm は常にこうします（LiteLLM の既定はグループ内でランダムに選ぶため、前のレスポンスを持たないデプロイメントに当たることがあります）。
+レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、LiteLLM と同じく `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたとき（グループごとには `router_settings.model_group_affinity_config`）だけ、元のデプロイメントへ送ります。元のデプロイメントが要求されたモデルグループにないときや、クールダウン中のときは、グループのほかのデプロイメントへ送ります。チェックがないときは、ほかの呼び出しと同じようにグループの中から選びます（前のレスポンスを持たないデプロイメントに当たることがあります）。どちらの場合も、上流には元のレスポンス ID に戻して送ります。`optional_pre_call_checks` のほかのチェックは読まず、起動時に警告します。
