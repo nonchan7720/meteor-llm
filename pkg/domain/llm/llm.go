@@ -113,6 +113,11 @@ type Deployment struct {
 	// ModelInfo are the deployment's model_info flags System One reads (get_model_info's): its
 	// mode and whether it takes box questions, audio and video. Nil for unset.
 	ModelInfo ModelInfo
+	// Info is the deployment's whole model_info, as the config has it (its id only when it names one):
+	// what LiteLLM's Router registers of it in the model cost map (cost.Registration). EffortRounding is
+	// litellm_settings.reasoning_effort_rounding, for a deployment whose model_info sets none.
+	Info           map[string]any
+	EffortRounding string
 	// LocalJev are the settings of a LocalJev deployment, whose UpstreamModel is the model group it
 	// asks.
 	LocalJev LocalJev

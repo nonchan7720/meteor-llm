@@ -2,12 +2,9 @@ package azureresponses_test
 
 import (
 	"encoding/json"
-	"errors"
-	"net/http"
 	"reflect"
 	"testing"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 )
 
@@ -39,21 +36,11 @@ func TestRequest(t *testing.T) {
 		{"chat-shaped tools", false,
 			`{"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object"}}},{"type":"web_search"}]}`,
 			`{"tools":[{"type":"function","name":"f","parameters":{"type":"object"}},{"type":"web_search"}]}`},
-		{"context_management sent under drop_params", true,
-			`{"input":"hi","context_management":[{"type":"compaction"}]}`,
-			`{"input":"hi","context_management":[{"type":"compaction"}]}`},
-		{"null context_management", false,
-			`{"input":"hi","context_management":null}`,
-			`{"input":"hi","context_management":null}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := decode(t, c.in)
 			before := decode(t, c.in)
-			got, err := azureresponses.Request(in, "dep", c.drop)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, decode(t, c.want)) {
+			if got := azureresponses.Request(in, c.drop); !reflect.DeepEqual(got, decode(t, c.want)) {
 				b, _ := json.Marshal(got)
 				t.Errorf("got %s\nwant %s", b, c.want)
 			}
@@ -61,13 +48,5 @@ func TestRequest(t *testing.T) {
 				t.Error("the request was changed")
 			}
 		})
-	}
-}
-
-func TestRequestRefusesContextManagement(t *testing.T) {
-	_, err := azureresponses.Request(decode(t, `{"input":"hi","context_management":[{"type":"compaction"}]}`), "dep", false)
-	he, ok := errors.AsType[*hook.HTTPError](err)
-	if !ok || he.StatusCode != http.StatusBadRequest || he.Class != "UnsupportedParamsError" {
-		t.Fatalf("error %v", err)
 	}
 }
