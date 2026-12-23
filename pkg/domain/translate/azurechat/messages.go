@@ -3,6 +3,7 @@ package azurechat
 import (
 	"maps"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -16,8 +17,19 @@ const (
 
 // gptBody is AzureOpenAIConfig.transform_request: the messages as Azure takes them, then the
 // optional params, tool_choice only with tools, and the tools sanitized.
-func gptBody(model string, messages []any, optional map[string]any) map[string]any {
+func gptBody(model string, messages []any, optional map[string]any, opts Options) map[string]any {
 	msgs := objects(messages)
+	if opts.DropParams {
+		// _with_wire_safe_prompt_cache_breakpoints
+		reads := breakpointSupport(model, opts)
+		for i, m := range msgs {
+			if reads != nil && !*reads {
+				msgs[i] = chatparams.WithoutBreakpoints(m)
+			} else {
+				msgs[i] = chatparams.BreakpointsForWire(m, true)
+			}
+		}
+	}
 	for i, m := range msgs {
 		// translate_developer_role_to_system_role
 		if m["role"] == "developer" {
@@ -32,9 +44,9 @@ func gptBody(model string, messages []any, optional map[string]any) map[string]a
 }
 
 // oSeriesBody is AzureOpenAIO1Config.transform_request: OpenAIGPTConfig.transform_request with the
-// o-series' roles (a system message becomes a user one on a model that takes none) and cache
-// marks left out.
-func oSeriesBody(model string, messages []any, optional map[string]any) map[string]any {
+// o-series' roles (a system message becomes a user one on a model that takes none) and cache_control
+// left out.
+func oSeriesBody(model string, messages []any, optional map[string]any, opts Options) map[string]any {
 	msgs := objects(messages)
 	keepsSystem := has(model, capOSystemMessages)
 	for i, m := range msgs {
@@ -43,12 +55,26 @@ func oSeriesBody(model string, messages []any, optional map[string]any) map[stri
 		}
 	}
 	msgs = hoistToolMedia(dropToolReferences(msgs))
+	// _messages_and_tools_in_cache_mark_dialect: an o-series model reads no prompt_cache_breakpoint
+	// but by its model_info
+	reads := opts.CacheBreakpoints != nil && *opts.CacheBreakpoints
+	drops := !reads && opts.DropParams
 	for i, m := range msgs {
-		msgs[i] = withoutCacheControl(openAIUserMessage(m)).(map[string]any)
+		m = openAIUserMessage(m)
+		switch {
+		case reads:
+			m = chatparams.CacheControlAsBreakpoints(chatparams.BreakpointsForWire(m, opts.DropParams))
+		case drops:
+			m = chatparams.WithoutBreakpoints(m)
+		}
+		msgs[i] = withoutCacheControl(m).(map[string]any)
 	}
 	if tools, ok := jsonvalue.Array(optional["tools"]); ok && len(tools) > 0 {
 		kept := make([]any, len(tools))
 		for i, t := range tools {
+			if tool, ok := jsonvalue.Object(t); ok && drops {
+				t = chatparams.WithoutBreakpoints(tool)
+			}
 			kept[i] = withoutCacheControl(t)
 		}
 		optional["tools"] = kept

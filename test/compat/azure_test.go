@@ -174,3 +174,24 @@ func TestAzure(t *testing.T) {
 		},
 	})
 }
+
+// TestAzureChatMarks sends Azure's Chat Completions what depends on the model reading
+// prompt_cache_breakpoint (its name does not say, its model_info may), with and without
+// drop_params.
+func TestAzureChatMarks(t *testing.T) {
+	const messages = `"messages":[{"role":"system","content":"be brief","cache_control":{"type":"ephemeral"}},` +
+		`{"role":"user","content":[{"type":"text","text":"a","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}},` +
+		`{"type":"text","text":"b","prompt_cache_breakpoint":{"mode":"auto"}},{"type":"text","text":"c","cache_control":{"type":"ephemeral"}}]}]`
+	var cases []compatCase
+	for _, model := range []string{"gpt-azure", "gpt-azure-marks", "gpt-azure-no-marks"} {
+		for name, drop := range map[string]string{"": "", "-dropped": `"drop_params":true,`} {
+			cases = append(cases, compatCase{
+				name:    model + name,
+				req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"` + model + `",` + drop + messages + `}`},
+				replies: []reply{jsonReply(azureChatText)},
+				logs:    1,
+			})
+		}
+	}
+	mainPair(t).runCases(t, cases)
+}
