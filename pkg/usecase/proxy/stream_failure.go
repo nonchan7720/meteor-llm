@@ -14,7 +14,9 @@ import (
 
 // nativeStream follows a provider's stream relayed as it is, for the event ending it on a failure.
 type nativeStream struct {
-	ct    hook.CallType
+	ct hook.CallType
+	// model is the one the last event with a response named (ResponsesStreamErrorState), else the one
+	// the client asked for
 	model string
 	// of a Responses stream: the response's id and creation time, the last sequence number
 	id        string
@@ -30,6 +32,7 @@ func (n *nativeStream) see(data string) {
 		Sequence json.RawMessage `json:"sequence_number"`
 		Response *struct {
 			ID        string          `json:"id"`
+			Model     string          `json:"model"`
 			CreatedAt json.RawMessage `json:"created_at"`
 		} `json:"response"`
 	}
@@ -42,6 +45,9 @@ func (n *nativeStream) see(data string) {
 	// the latest response's: a fallback that continued the stream sent its own
 	if ev.Response != nil && ev.Response.ID != "" {
 		n.id, n.createdAt = ev.Response.ID, ev.Response.CreatedAt
+	}
+	if ev.Response != nil && ev.Response.Model != "" {
+		n.model = ev.Response.Model
 	}
 }
 

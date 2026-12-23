@@ -229,6 +229,14 @@ func (c *call) classifierLog(p *callback.StandardLoggingPayload) {
 	if c.classifier.direct && p.Status == callback.StatusSuccess {
 		c.passThroughLog(p)
 	}
+	if d := c.classifies.asked; d != nil {
+		// the call routes a fallback: LiteLLM's classifier call carries the parent's metadata, whose
+		// deployment (the last one of the group asked for that was tried) its row is told by
+		p.Model, p.ModelID = string(d.Provider)+"/"+d.UpstreamModel, d.ID
+		if c.classifier.direct || p.Status == callback.StatusFailure {
+			p.HiddenParams.LiteLLMModelName = callback.OptionalString(p.Model)
+		}
+	}
 	if c.classifies.in.CallType != hook.CallTypeCompletion {
 		// LiteLLM's classifier call carries the parent's metadata, which only a Chat Completions
 		// request keeps under the key the row's requester_metadata is read from
@@ -272,32 +280,52 @@ func (d *discardSink) Flush()                      {}
 // router decides the model group of the call's tier, the tier's parameters are laid over the
 // request, and the headers tell the client how it was routed.
 func (c *call) autoRoute(ctx context.Context, w Sink) error {
-	if c.sys != nil || c.internal || c.classifies != nil {
+	if !c.routable() {
 		return nil
 	}
-	ar := c.s.autoRouters[c.req.Model]
+	d, err := c.routeTo(ctx, w.Header(), c.req.Model)
+	if d == nil || err != nil {
+		return err
+	}
+	if d.ClassifierCost != nil {
+		w.Header().Set("x-litellm-classifier-cost", pytext.FloatRepr(*d.ClassifierCost))
+	}
+	group := d.Group
+	c.routedGroup = group
+	c.returnsRaw = c.s.autoRouters[c.req.Model].Config.ReturnRawModelName
+	if dep, ok := c.s.deployments.Find(group); ok {
+		c.deployment = dep
+	}
+	if c.holder != nil && c.holder.ModelName == group {
+		// the routed group holds the previous response: the call stays on its deployment, as
+		// LiteLLM's router pins it within the group it routes to
+		c.deployment, c.pinned = *c.holder, c.holder.ID
+	}
+	return nil
+}
+
+// routable reports whether auto routers route the call: not a System One call, nor one the proxy
+// makes itself.
+func (c *call) routable() bool { return c.sys == nil && !c.internal && c.classifies == nil }
+
+// routeTo has the auto router named name route the call, and returns its decision; nil when no auto
+// router has the name.
+func (c *call) routeTo(ctx context.Context, h http.Header, name string) (*complexityrouter.Decision, error) {
+	ar := c.s.autoRouters[name]
 	if ar == nil {
-		return nil
+		return nil, nil
 	}
 	req := complexityrouter.Request{Surface: surfaceOf(c.in.CallType), Body: c.req.Body,
 		UserAgent: c.in.Header.Get("User-Agent"), RequestClass: c.in.Header.Get("X-Claude-Code-Request-Class")}
 	d := ar.Route(context.WithValue(ctx, parentKey{}, c), req)
 	if d == nil {
-		return badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", c.req.Model))
+		return nil, badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", name))
 	}
-	c.routedGroup = d.Group
-	c.returnsRaw = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
+	if c.limits == nil {
+		c.limits = outputLimits(c.req.Body)
+	}
 	pinTierParams(c.in.CallType, c.req.Body, d.Params)
-	if dep, ok := c.s.deployments.Find(d.Group); ok {
-		c.deployment = dep
-	}
-	if c.holder != nil && c.holder.ModelName == d.Group {
-		// the routed group holds the previous response: the call stays on its deployment, as
-		// LiteLLM's router pins it within the group it routes to
-		c.deployment, c.pinned = *c.holder, c.holder.ID
-	}
-	h := w.Header()
 	if d.Tier != "" {
 		h.Set("x-litellm-complexity-router-tier", d.Tier)
 	}
@@ -308,25 +336,13 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	if effort, ok := d.Params["reasoning_effort"]; ok {
 		h.Set("x-litellm-complexity-router-reasoning-effort", pytext.Str(effort))
 	}
-	if d.ClassifierCost != nil {
-		h.Set("x-litellm-classifier-cost", pytext.FloatRepr(*d.ClassifierCost))
-	}
-	return nil
+	return d, nil
 }
 
 // routerHeaders are the headers that tell how an auto router routed the call; a fallback's answer
 // keeps only the classifier's cost, as LiteLLM's does.
 var routerHeaders = []string{"x-litellm-complexity-router-tier", "x-litellm-complexity-router-cause",
 	"x-litellm-complexity-router-score", "x-litellm-complexity-router-reasoning-effort"}
-
-// groupOf is the model group an attempt on a deployment of group is logged in: an auto router's,
-// for an attempt of the group it routed to, as LiteLLM logs it; group for any other.
-func (c *call) groupOf(group string) string {
-	if c.routedGroup != "" && group == c.routedGroup {
-		return c.req.Model
-	}
-	return group
-}
 
 // surfaceOf is the API a call of the type is in, for the router.
 func surfaceOf(ct hook.CallType) complexityrouter.Surface {
@@ -337,35 +353,4 @@ func surfaceOf(ct hook.CallType) complexityrouter.Surface {
 		return complexityrouter.SurfaceMessages
 	}
 	return complexityrouter.SurfaceChat
-}
-
-// pinTierParams lays the tier's parameters over the request (_pin_tier_params): the output limit
-// under the API's name (max_output_tokens for the Responses API), which replaces the caller's
-// limits, and a reasoning effort, which replaces the caller's thinking and efforts.
-func pinTierParams(ct hook.CallType, body, params map[string]any) {
-	if len(params) == 0 {
-		return
-	}
-	params = deepCopy(params)
-	if limit, ok := params["max_tokens"]; ok && ct == hook.CallTypeResponses {
-		delete(params, "max_tokens")
-		params["max_output_tokens"] = limit
-	}
-	for _, k := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
-		if _, ok := params[k]; ok {
-			delete(body, "max_tokens")
-			delete(body, "max_completion_tokens")
-			delete(body, "max_output_tokens")
-			break
-		}
-	}
-	if _, ok := params["reasoning_effort"]; ok {
-		delete(body, "thinking")
-		for _, k := range []string{"output_config", "reasoning"} {
-			if m, ok := body[k].(map[string]any); ok {
-				delete(m, "effort")
-			}
-		}
-	}
-	maps.Copy(body, params)
 }

@@ -141,6 +141,9 @@ func IsFinal(err error) bool { return FailureOf(err).final }
 
 // FailureOf reads a failed attempt's error.
 func FailureOf(err error) Failure {
+	if _, ok := err.(finalError); ok {
+		return Failure{final: true}
+	}
 	if be, ok := errors.AsType[beforeOutputError](err); ok {
 		f := FailureOf(be.error)
 		f.beforeOutput = true
