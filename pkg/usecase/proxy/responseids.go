@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"maps"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -18,7 +19,7 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 // authorizeResponses refuses a Responses call that continues, or compares with, a response its caller may
 // not address (see responseid.Security), and keeps one that continues a response on its deployment. What
 // extra_body names is checked as well: a provider, or the gateway it is, lays it over the request.
-func (c *call) authorizeResponses() (err error) {
+func (c *call) authorizeResponses(ctx context.Context) (err error) {
 	if c.in.CallType != hook.CallTypeResponses {
 		return nil
 	}
@@ -27,10 +28,16 @@ func (c *call) authorizeResponses() (err error) {
 		return err
 	}
 	c.addressed, err = c.authorizeFields(body)
-	if err != nil || c.addressed.ID == "" {
+	if err != nil {
 		return err
 	}
-	c.continues(c.addressed.ID)
+	if c.addressed.ID != "" {
+		c.continues(c.addressed.ID)
+	}
+	// a deployment of another API stores no items: its translation leaves the references out
+	if c.itemsRefusal = c.authorizeItems(ctx, body); c.deployment.StoresResponses() {
+		return c.itemsRefusal
+	}
 	return nil
 }
 
@@ -81,15 +88,17 @@ func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, e
 }
 
 // authorizeHop is authorizeResponses for the parameters a fallback of the client's overrides.
-func (c *call) authorizeHop(params map[string]any) error {
+func (c *call) authorizeHop(ctx context.Context, params map[string]any) error {
 	if c.in.CallType != hook.CallTypeResponses {
 		return nil
 	}
 	if err := c.s.responseIDs.AuthorizeComparison(params, c.req.Auth); err != nil {
 		return err
 	}
-	_, err := c.authorizeFields(params)
-	return err
+	if _, err := c.authorizeFields(params); err != nil {
+		return err
+	}
+	return c.authorizeItems(ctx, params)
 }
 
 // continues keeps the call that continues the response prev on the deployment that holds the

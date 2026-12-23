@@ -213,6 +213,7 @@ func (h *hop) pass(ev sse.Event) error {
 	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
 	defer func() { h.events++ }()
+	h.cs.c.giveEvent(context.Background(), data)
 	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
@@ -622,6 +623,7 @@ func (cs *clientStream) answer(h *hop) {
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
+	c.recordItems(ctx)
 	cs.answer(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
