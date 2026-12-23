@@ -1,6 +1,7 @@
 package apiformat
 
 import (
+	"encoding/json"
 	"maps"
 	"sort"
 )
@@ -106,13 +107,11 @@ func chatResponseSlots(resp map[string]any) []Slot {
 
 // ChatUsage is the usage of a Chat Completions response as LiteLLM's Usage dumps it: its total, and
 // every field of its details (null when the provider left it out; the details themselves null when
-// it gave none).
+// it gave none). The tokens written to the cache go by both their names (PromptTokensDetailsWrapper).
 func ChatUsage(usage map[string]any) map[string]any {
 	out := maps.Clone(usage)
 	if _, ok := out["total_tokens"]; !ok {
-		p, _ := usage["prompt_tokens"].(float64)
-		c, _ := usage["completion_tokens"].(float64)
-		out["total_tokens"] = p + c
+		out["total_tokens"] = floatOf(usage["prompt_tokens"]) + floatOf(usage["completion_tokens"])
 	}
 	details := func(key string, fields ...string) {
 		d, ok := asMap(usage[key])
@@ -132,7 +131,28 @@ func ChatUsage(usage map[string]any) map[string]any {
 		"text_tokens", "video_tokens")
 	details("completion_tokens_details", "accepted_prediction_tokens", "audio_tokens", "image_tokens",
 		"reasoning_tokens", "rejected_prediction_tokens", "text_tokens", "video_tokens")
+	if d, ok := asMap(out["prompt_tokens_details"]); ok {
+		write := d["cache_write_tokens"]
+		if write == nil {
+			write = d["cache_creation_tokens"]
+		}
+		if write != nil {
+			d["cache_write_tokens"], d["cache_creation_tokens"] = write, write
+		}
+	}
 	return out
+}
+
+// floatOf is a decoded JSON number, 0 for any other value.
+func floatOf(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case json.Number:
+		f, _ := n.Float64()
+		return f
+	}
+	return 0
 }
 
 // chatChoice is a choice being assembled from the deltas of a Chat Completions stream.

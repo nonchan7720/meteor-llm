@@ -521,7 +521,7 @@ func TestStreamPassthrough(t *testing.T) {
 	}
 	e.flush(t)
 	p := e.rec.successes[0].Payload
-	if !p.Stream || p.PromptTokens != 4 || p.CompletionTokens != 6 || p.CompletionStartTime == 0 {
+	if !bool(p.Stream) || p.PromptTokens != 4 || p.CompletionTokens != 6 || p.CompletionStartTime == 0 || p.CacheHit == nil || *p.CacheHit {
 		t.Errorf("payload %+v", p)
 	}
 }
@@ -543,7 +543,8 @@ func TestResponsesStreamRewritesID(t *testing.T) {
 		t.Errorf("stream %s", w.Body.String())
 	}
 	e.flush(t)
-	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.Response.(map[string]any)["id"] != encoded {
+	// LiteLLM's Responses stream logs no cache_hit, unlike its other streams
+	if p := e.rec.successes[0].Payload; p.TotalTokens != 2 || p.Response.(map[string]any)["id"] != encoded || p.CacheHit != nil {
 		t.Errorf("payload %+v", p)
 	}
 }

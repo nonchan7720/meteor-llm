@@ -3,8 +3,9 @@
 // transformation.py, in the release pkg/domain/cost/testdata/gen/litellm.env pins): the rest of the
 // request passes as the client wrote it, as it does to OpenAI.
 //
-//   - context_management (compaction) is not served by Azure: it is refused, or left out when the
-//     call drops unsupported parameters (AZURE_UNSUPPORTED_PARAMS).
+//   - context_management (compaction) is not served by Azure (AZURE_UNSUPPORTED_PARAMS): it is
+//     refused, but sent all the same when the call drops unsupported parameters, for Azure to answer:
+//     LiteLLM's check of a parameter (_check_valid_arg) then lets it pass, and nothing takes it out.
 //   - Azure refuses the status of an input message or reasoning item, and, under drop_params, the
 //     content of a reasoning item: they are left out (_AZURE_REJECTED_INPUT_FIELDS).
 //   - A tool written in Chat Completions' shape ({"type": "function", "function": {...}}) is
@@ -32,11 +33,8 @@ var (
 func Request(body map[string]any, model string, dropParams bool) (map[string]any, error) {
 	out := maps.Clone(body)
 	for _, p := range unsupported {
-		if v, ok := out[p]; ok && v != nil {
-			if !dropParams {
-				return nil, translate.UnsupportedParams("azure does not support parameters: ['" + p + "'], for model=" + model + ". " + translate.DropParamsHint)
-			}
-			delete(out, p)
+		if out[p] != nil && !dropParams {
+			return nil, translate.UnsupportedParams("azure does not support parameters: ['" + p + "'], for model=" + model + ". " + translate.DropParamsHint)
 		}
 	}
 	if items, ok := out["input"].([]any); ok {

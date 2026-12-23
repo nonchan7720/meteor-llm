@@ -52,6 +52,9 @@ type PayloadInput struct {
 	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
 	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
 	ReportedTotal int
+	// ChatUsage, if set, is the usage of the Chat Completions response the Response was translated from:
+	// LiteLLM logs it, with the details its provider gave alone.
+	ChatUsage map[string]any
 }
 
 // CountedUsage is the usage the proxy counted of a stream cut short.
@@ -115,6 +118,35 @@ func loggedParam(k string, v any) bool {
 	return v != nil && k != "model" && loggedParams[k]
 }
 
+// entryCredentials are the fields of an entry of tools or mcp_servers that carry credentials.
+var entryCredentials = map[string]bool{"authorization": true, "authorization_token": true, "headers": true}
+
+// LoggedValue is the value v of the request field k as model_parameters has it: without the credentials the
+// entries of tools and mcp_servers carry (_without_entry_credentials).
+func LoggedValue(k string, v any) any {
+	entries, ok := v.([]any)
+	if !ok || k != "tools" && k != "mcp_servers" {
+		return v
+	}
+	out := make([]any, len(entries))
+	for i, e := range entries {
+		out[i] = e
+		entry, ok := e.(map[string]any)
+		if !ok {
+			continue
+		}
+		redacted := make(map[string]any, len(entry))
+		for name, value := range entry {
+			if entryCredentials[name] {
+				value = "REDACTED"
+			}
+			redacted[name] = value
+		}
+		out[i] = redacted
+	}
+	return out
+}
+
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
 const masterKeyHash = "litellm_proxy_master_key"
@@ -130,6 +162,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if refused >= hook.RefusedBeforeParams {
 		in.APIBase = ""
 	}
+	in.APIBase = redactedURL(in.APIBase)
 	logged := req.Body
 	if in.Sent != nil {
 		logged = in.Sent
@@ -221,7 +254,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	default:
 		for k, v := range logged {
 			if loggedParam(k, v) {
-				p.ModelParameters[k] = v
+				p.ModelParameters[k] = LoggedValue(k, v)
 			}
 		}
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
@@ -234,7 +267,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 	}
 	if req.Stream || in.Err != nil {
-		// LiteLLM leaves it unset only on a successful call that was not streamed
+		// LiteLLM leaves it unset on a successful call that was not streamed (see also call.payload)
 		p.CacheHit = new(false)
 	}
 	p.StatusFields = StatusFields{LLMAPIStatus: StatusSuccess, GuardrailStatus: AggregateGuardrailStatus(req.GuardrailInformation)}
@@ -246,6 +279,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 		if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
+			if in.ChatUsage != nil {
+				u = apiformat.ChatUsage(in.ChatUsage)
+			}
 			p.PromptTokens = intOf(u["prompt_tokens"])
 			p.CompletionTokens = intOf(u["completion_tokens"])
 			if in.ReportedTotal != 0 {
@@ -364,6 +400,18 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 			"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": output, "video_tokens": nil,
 		},
 	}
+}
+
+// urlUserinfo is the credentials of a URL, up to its host, and urlSecret a query parameter that carries one.
+var (
+	urlUserinfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#]*@`)
+	urlSecret   = regexp.MustCompile(`(?i)([?&][^=&#]*(?:key|token|secret|password|signature|sig|credential|auth|code)[^=&#]*=)[^&#]*`)
+)
+
+// redactedURL is u without the credentials it carries: an api_base may hold some, and the logs never do.
+// LiteLLM masks a key= parameter alone, but for its last four characters (mask_api_base_credentials).
+func redactedURL(u string) string {
+	return urlSecret.ReplaceAllString(urlUserinfo.ReplaceAllString(u, "${1}REDACTED@"), "${1}REDACTED")
 }
 
 func seconds(t time.Time) float64 {
