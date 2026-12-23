@@ -230,22 +230,23 @@ func TestEqualNames(t *testing.T) {
 	}
 }
 
-// What a tool is called with stays JSON, with the names of its fields and the rest as it is written.
+// What a tool is called with stays JSON, with the names that the tool declares and the rest as it is written.
 func TestArguments(t *testing.T) {
 	t.Parallel()
-	m := mask.Client([]string{"John Smith", "Jane Miller", "77"})
+	m, declared := mask.Client([]string{"John Smith", "Jane Miller", "77"}), map[string]bool{"John Smith": true}
 	for in, want := range map[string]string{
-		`{"John Smith": {"to":"John\u0020Smith", "n": [77, 1.50, null, true]}}`: `{"John Smith": {"to":"[REDACTED]", "n": ["[REDACTED]", 1.50, null, true]}}`,
-		`{"a":"\u00e9 <b>","q":"JOHN SMITH & \"Jane\\nMiller\""}`:               `{"a":"\u00e9 <b>","q":"[REDACTED] & \"[REDACTED]\""}`,
-		`{"body":"{\"John Smith\":\"to Jane Miller\"}"}`:                        `{"body":"{\"[REDACTED]\":\"to [REDACTED]\"}"}`,
-		`{"names":["x John", "Smith y"],"John":"Smith"}`:                        `{"names":["[REDACTED]", "[REDACTED]"],"John":"[REDACTED]"}`,
+		`{"Jane Miller":1, "77":{"John Smith":2}, "[REDACTED]":3, "a":4, "a":5}`: `{"[REDACTED]":1, "[REDACTED] 2":{"John Smith":2}, "[REDACTED] 3":3, "a":4, "a":5}`,
+		`{"John Smith": {"to":"John\u0020Smith", "n": [77, 1.50, null, true]}}`:  `{"John Smith": {"to":"[REDACTED]", "n": ["[REDACTED]", 1.50, null, true]}}`,
+		`{"a":"\u00e9 <b>","q":"JOHN SMITH & \"Jane\\nMiller\""}`:                `{"a":"\u00e9 <b>","q":"[REDACTED] & \"[REDACTED]\""}`,
+		`{"body":"{\"John Smith\":\"to Jane Miller\"}"}`:                         `{"body":"{\"[REDACTED]\":\"to [REDACTED]\"}"}`,
+		`{"names":["x John", "Smith y"],"John":"Smith"}`:                         `{"names":["[REDACTED]", "[REDACTED]"],"John":"[REDACTED]"}`,
 		` {"n":77}`:           ` {"n":"[REDACTED]"}`,
 		`77`:                  `"[REDACTED]"`,
 		` {"to":"John Smith`:  ` {"to":"[REDACTED]`,
 		`print("John Smith")`: `print("[REDACTED]")`,
 		`{"to":"John"}`:       `{"to":"John"}`,
 	} {
-		got, _ := m.Arguments(in).(string)
+		got, _ := m.Arguments(in, declared).(string)
 		if got != want {
 			t.Errorf("%s: got %s, want %s", in, got, want)
 		}
@@ -253,19 +254,22 @@ func TestArguments(t *testing.T) {
 			t.Errorf("no JSON: %s", got)
 		}
 	}
+	if got := m.Arguments(map[string]any{"John Smith": 1.0, "Jane Miller": 2.0}, nil); !reflect.DeepEqual(got, map[string]any{"[REDACTED]": json.Number("2"), "[REDACTED] 2": json.Number("1")}) {
+		t.Errorf("got %v", got)
+	}
 	in := map[string]any{"John Smith": []any{"to John Smith", 77.0, 2.0}}
 	want := map[string]any{"John Smith": []any{"to [REDACTED]", "[REDACTED]", json.Number("2")}}
-	if got := m.Arguments(in); !reflect.DeepEqual(got, want) {
+	if got := m.Arguments(in, declared); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
-	if got := m.Arguments(map[string]any{"a": 2.0}); !reflect.DeepEqual(got, map[string]any{"a": 2.0}) {
+	if got := m.Arguments(map[string]any{"a": 2.0}, nil); !reflect.DeepEqual(got, map[string]any{"a": 2.0}) {
 		t.Errorf("got %v", got)
 	}
-	if got := m.Arguments(77.0); got != mask.Redacted {
+	if got := m.Arguments(77.0, nil); got != mask.Redacted {
 		t.Errorf("got %v", got)
 	}
 	var none *mask.Mask
-	if got := none.Arguments("77"); got != "77" {
+	if got := none.Arguments("77", nil); got != "77" {
 		t.Errorf("got %v", got)
 	}
 }
