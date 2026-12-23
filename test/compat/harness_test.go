@@ -961,7 +961,7 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 			out, _ := exec.Command("docker", "logs", name).CombinedOutput()
 			_ = os.WriteFile(keep+"."+p.name, out, 0o644)
 		}
-		_ = exec.Command("docker", "rm", "-f", name).Run()
+		_ = exec.Command("docker", "rm", "-fv", name).Run()
 	}
 	if err := waitReady(p.url, 4*time.Minute); err != nil {
 		out, _ := exec.Command("docker", "logs", name).CombinedOutput()
@@ -984,7 +984,7 @@ func startPostgres() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run postgres: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(time.Minute)
 	for {
 		// the image's entrypoint restarts the server once initialised: wait for the final one
@@ -1014,7 +1014,7 @@ func startRedis() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run redis: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		out, err := exec.Command("docker", "exec", name, "redis-cli", "-p", fmt.Sprint(port), "ping").Output()
