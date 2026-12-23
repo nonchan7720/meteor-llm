@@ -149,8 +149,8 @@ func userSession(userID any) string {
 	case map[string]any:
 		id, _ = u["session_id"].(string)
 	case string:
-		if i := strings.LastIndex(u, "_session_"); i >= 0 {
-			id = u[i+len("_session_"):]
+		if _, after, ok := strings.CutLast(u, "_session_"); ok {
+			id = after
 		}
 	}
 	if !userSessionID.MatchString(id) {
