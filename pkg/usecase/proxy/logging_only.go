@@ -11,7 +11,7 @@ import (
 
 // scanLogged is what the logging_only guardrails do before the success ev is logged, nil when there
 // are none: they check copies of the request and of the response, and only the log tells what they
-// found (CustomGuardrail.async_logging_hook). Their cost is not the call's. ev is nil for a call that is
+// found and is masked (CustomGuardrail.async_logging_hook). Their cost is not the call's. ev is nil for a call that is
 // not logged as a success.
 //
 // Of a stream that a post_call guardrail replaced they check the answer it replaced, and of one it could
@@ -31,17 +31,37 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 		}
 		response = deepCopy(response)
 	}
+	own := c.refusedAnswer == nil
 	return func(ctx context.Context) {
+		var request, answer bool
+		var masked []string
 		for _, g := range guards {
 			logged := *req
-			logged.GuardrailInformation = nil
-			apiformat.GuardLogged(ctx, g, &logged, deepCopy(response))
+			logged.GuardrailInformation, logged.Masked = nil, nil
+			inRequest, inAnswer := apiformat.GuardLogged(ctx, g, &logged, response)
+			request, answer = request || inRequest, answer || inAnswer
+			masked = append(masked, logged.Masked...)
 			guardrail.Price(logged.GuardrailInformation, c.s.costs)
 			if ev == nil {
 				continue
 			}
 			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 		}
+		if ev == nil {
+			return
+		}
+		// what they masked is masked in the log, though the client got it
+		r := *ev.Request
+		r.Masked = append(slices.Clip(r.Masked), masked...)
+		if request {
+			r.Body = req.Body
+			ev.Payload.Messages = callback.LoggedMessages(&r)
+		}
+		if answer && own {
+			ev.Response = response
+			ev.Payload.Response = callback.LoggedResponse(r.CallType, response)
+		}
+		ev.Request = &r
 	}
 }
 

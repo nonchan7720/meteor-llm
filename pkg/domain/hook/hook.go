@@ -89,6 +89,13 @@ type Request struct {
 	AppliedGuardrails []string
 	// GuardrailInformation records each guardrail run, for the logging payload.
 	GuardrailInformation []GuardrailInformation
+	// Masked is what the guardrails masked of the request and its answer, as it was written: no log has it.
+	Masked []string
+	// AnswerMasked is whether one rewrote the answer.
+	AnswerMasked bool
+	// SentUnmasked is whether the provider was sent the request before a guardrail masked it (during_call): its
+	// answer may repeat what was masked.
+	SentUnmasked bool
 }
 
 // AddAppliedGuardrail records that the named guardrail ran.

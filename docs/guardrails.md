@@ -27,8 +27,8 @@
 
 `post_call` のガードレールがあるときは、応答を最後まで受け取って検査してから返します。
 
-- **Responses API**: マスクは `response.completed` の応答に書き戻します。途中の delta はマスク前のままなので、delta もマスクするには `mask_response_content: true` を設定してください（LiteLLM と同じ）。
-- **Messages API**: 本文と Web 検索の検索語・題名・URL を検査し、マスクも書き戻します。MCP ツールの結果は検査しません。`mask_response_content: true` を設定すると、検査するのは本文だけになります（どちらも LiteLLM と同じ）。
+- **Responses API**: マスクは `response.completed` の応答と、途中の delta などすべてのイベントに書き戻します。
+- **Messages API**: 本文・Web 検索の検索語と題名と URL・MCP ツールの結果を検査します。マスクしたときは、マスク後の応答をストリームに組み立て直して返します。
 - **Chat Completions**: マスクした応答を 1 つのチャンクにまとめて返します。
 - **ブロック**: Responses API は 200 のストリームで `response.failed` を 1 つ返します。Chat Completions と Messages API は 400 の `text/event-stream` です。`mask_response_content` を設定した Messages API は、200 のストリームの `error` イベントで返します。
 - 途中で失敗したストリームや最後のイベントが来ないストリームは、届いた内容を返さずに失敗だけを返します。
@@ -39,7 +39,12 @@
 
 ### 応答キャッシュのヒット
 
-ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。キャッシュに保存するのはマスクする前の応答で、ヒットのたびに検査します。
+ヒットにも `pre_call`・`during_call`・`post_call` のガードレールを実行します（LiteLLM と同じ）。
+
+次の応答はキャッシュに保存しません（LiteLLM はマスクする前の応答を保存します）。保存すると、同じリクエストをガードレールなしで送った呼び出しに元の文章が返るためです。
+
+- `post_call` のガードレールがマスクした応答、ブロックした応答
+- `during_call` のガードレールがリクエストをマスクした呼び出しの応答（プロバイダには元の文章が届いているので、応答がそれを繰り返すことがあります）
 
 ### ヘッダとコスト
 
@@ -52,12 +57,16 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 ## LiteLLM と意図して変えているところ
 
-- **伏せ字にした文章は、ログでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした入力でも元の文章をログの `messages` に残すことがあります（Responses API、`during_call`、`/guardrails/apply_guardrail`）。meteor-llm はどのログにも伏せ字にした後の文章を載せます。
+- **伏せ字にした文章は、どこでも伏せ字のまま**: LiteLLM は、ガードレールが伏せ字にした元の文章を残すことがあります。meteor-llm は次のどこにも残しません。
+  - **ログ**: `messages` と応答には伏せ字にした後の文章を載せます。`logging_only` のガードレールが伏せ字にした文章も同じです。伏せ字にした語がほかの場所（ツールの引数や、モデルの考えなど）に出てきたときは、その語を `[REDACTED]` にします。
+  - **エラー**: `during_call` では、プロバイダがエラーの中で元の文章を引用することがあります。その語を `[REDACTED]` にしてからクライアントに返し、ログに載せます。
+  - **ストリーム**: `mask_response_content` を設定しなくても、途中のイベントまで伏せ字にします（LiteLLM は設定したときだけ）。
+  - **応答キャッシュ**: 伏せ字にした応答は保存しません（[応答キャッシュのヒット](#応答キャッシュのヒット)）。
 - **検査の範囲は LiteLLM より広い**: LiteLLM が見落とす文章（ツールの実行結果の一部、途中で切れて続きを書いたストリームの全文など）も検査します。
 
 ## ログ
 
-ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。
+ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）と、自動推論のチェックが引用した文章（`naturalLanguage` など）を `[REDACTED]` にしてから載せます。
 
 `/guardrails/apply_guardrail` の呼び出しは、検査した文章と画像を 1 件のユーザーのメッセージとして `messages` に載せます（リクエストに `messages` があればそれを載せます）。伏せ字にしたときは、リクエストの `messages` に元の文章が残っていることがあるため、伏せ字にした後の文章だけを載せます。ブロックした文章は載せません。
 

@@ -52,7 +52,32 @@ var known = []knownDiff{
 			"TestGuardrails/responses/pre/input-maskme", "TestGuardrails/responses/during/input-maskme",
 			"TestGuardrails/chat/during/input-maskme", "TestGuardrails/messages/during/input-maskme",
 			"TestGuardrailCalls/apply/maskme", "TestGuardrailCalls/apply/response",
+			"TestGuardrailCalls/responses/during/quoted", "TestGuardrailCalls/chat/during/quoted", "TestGuardrailCalls/messages/during/quoted",
+			"TestGuardrailLogs/responses/maskme", "TestGuardrailLogs/responses/stream-maskme", "TestGuardrailLogs/chat/maskme",
+			"TestGuardrailLogs/chat/stream-maskme", "TestGuardrailLogs/messages/maskme", "TestGuardrailLogs/messages/stream-maskme",
 		},
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the text of a document that a guardrail would mask, for which the request is refused, is masked in the log; " +
+			"LiteLLM logs the original",
+		paths: []string{"$.log[0].messages[0].content[0].source.data"},
+		tests: []string{"TestGuardrails/messages/pre/document-mask"},
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every event of a stream
+		reason: "a Responses stream that a post_call guardrail masks has the masked text in all its events; LiteLLM's has " +
+			"it in the last event alone, unless mask_response_content is set",
+		paths: []string{"$.body[*].data.delta", "$.body[*].data.text", "$.body[*].data.part.text",
+			"$.body[*].data.item.content[*].text", "$.body[*].data.item.summary[*].text"},
+		tests: []string{"TestGuardrails/responses/post/stream-mask", "TestGuardrails/responses/post/stream-reasoning-mask"},
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every event of a stream
+		reason: "a Messages stream that a post_call guardrail masks is made again from the masked answer; LiteLLM's is " +
+			"relayed as the provider sent it, unless mask_response_content is set",
+		paths: []string{"$.body[*"},
+		tests: []string{"TestGuardrails/messages/post/stream-mask", "TestGuardrails/messages/post/stream-reasoning-mask"},
 	},
 	{
 		// the owner's decision D38; a stream blocked so, and a request, LiteLLM does not log as a failure
