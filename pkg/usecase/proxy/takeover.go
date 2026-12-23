@@ -1,15 +1,17 @@
 package proxy
 
 import (
+	"cmp"
 	"net/http"
 	"strconv"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
 // servedHeaders are the headers that say how the router served a call: nil for one not sent.
 type servedHeaders struct {
+	// from is the stream whose deployment, group and provider's headers go with them
+	from                           *hop
 	retries, fallbacks, maxRetries *int
 }
 
@@ -39,6 +41,7 @@ func (r *servedHeaders) retried(attempted, budget int) {
 // merged is r with the headers of o over it.
 func (r *servedHeaders) merged(o *servedHeaders) *servedHeaders {
 	out := *r
+	out.from = cmp.Or(o.from, r.from)
 	for _, f := range []struct{ to, from **int }{
 		{&out.retries, &o.retries}, {&out.fallbacks, &o.fallbacks}, {&out.maxRetries, &o.maxRetries},
 	} {
@@ -49,15 +52,16 @@ func (r *servedHeaders) merged(o *servedHeaders) *servedHeaders {
 	return &out
 }
 
-// openedHeaders are the headers LiteLLM's router gives the stream it opened as res: a same-group
+// openedHeaders are the headers LiteLLM's router gives the stream from it opened: a same-group
 // retry's carry its retry count and budget alone; another's, the retries and fallbacks of the walk
 // that opened it (and the budget once it retried).
-func openedHeaders(res router.Result, retry bool) *servedHeaders {
+func openedHeaders(from *hop, retry bool) *servedHeaders {
+	res := from.result
 	retries, budget, fallbacks := res.Retries, res.MaxRetries, res.Fallbacks
 	if retry {
-		return &servedHeaders{retries: &retries, maxRetries: &budget}
+		return &servedHeaders{from: from, retries: &retries, maxRetries: &budget}
 	}
-	h := &servedHeaders{retries: &retries, fallbacks: &fallbacks}
+	h := &servedHeaders{from: from, retries: &retries, fallbacks: &fallbacks}
 	if retries > 0 {
 		h.maxRetries = &budget
 	}
@@ -84,7 +88,7 @@ func takeoverHeaders(ct hook.CallType, chain []*hop, flowed bool) *servedHeaders
 	retry := make([]bool, n)
 	for i, h := range chain {
 		isRetry := i > 0 && h.result.SameLevel(chain[i-1].result)
-		opened[i] = openedHeaders(h.result, isRetry)
+		opened[i] = openedHeaders(h, isRetry)
 		if i > 0 {
 			retry[i-1] = isRetry
 		}

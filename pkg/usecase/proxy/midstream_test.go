@@ -180,7 +180,7 @@ func TestMidStreamMessagesPingLive(t *testing.T) {
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
 		`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
 	)
-	e.gw.reply = replies(reply(200, "text/event-stream", failing), reply(200, "text/event-stream", anthropicStream))
+	e.gw.reply = replies(replyApart(failing), reply(200, "text/event-stream", anthropicStream))
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`)
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +285,7 @@ func TestMidStreamRefusedAfterPing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := routedEnv(t, router.DefaultSettings())
-			e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded),
+			e.gw.reply = replies(replyApart(pingThenOverloaded),
 				reply(500, "application/json", `{"type":"error","error":{"type":"api_error","message":"down"}}`))
 			w, err := e.create(t, hook.CallTypeAnthropicMessages, tc.body)
 			if err != nil {

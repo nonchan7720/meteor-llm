@@ -66,3 +66,19 @@ func TestEncode(t *testing.T) {
 		t.Errorf("Encode without a name = %q", got)
 	}
 }
+
+// TestReaderReads: an event says where it stood in the read of the transport that brought it.
+func TestReaderReads(t *testing.T) {
+	t.Parallel()
+	r := sse.NewReader(io.MultiReader(strings.NewReader("data: 1\n\n"), strings.NewReader("data: 2\n\n: 3\n\n"),
+		strings.NewReader("data:"), strings.NewReader(" 4\n\n"), strings.NewReader("data: 5")))
+	for i, want := range [][2]bool{{true, true}, {true, false}, {false, true}, {true, true}, {true, true}} {
+		ev, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]bool{ev.OpensRead, ev.EndsRead}; got != want {
+			t.Errorf("event %d: opens, ends its read %v, want %v", i+1, got, want)
+		}
+	}
+}

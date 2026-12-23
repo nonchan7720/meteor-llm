@@ -215,14 +215,15 @@ func (c *call) run(ctx context.Context, w Sink) error {
 				return err
 			}
 		}
-		if cs.started {
-			// a keepalive started the response: it ends with the failure
+		if cs.started || cs.last != nil && c.in.CallType == hook.CallTypeResponses {
 			cs.failStarted(ctx, err)
 			return nil
 		}
 		if f, ok := errors.AsType[*streamStartFailure](err); ok {
 			cs.attempted(cs.fallbacks)
 			c.failedStream = &f.answer
+		} else if cs.last != nil && c.in.CallType == hook.CallTypeAnthropicMessages {
+			c.failedStream = new(cs.attempted(cs.fallbacks))
 		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))

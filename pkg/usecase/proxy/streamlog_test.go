@@ -109,7 +109,7 @@ func TestStreamLogContinuedTwice(t *testing.T) {
 func TestStreamLogMessagesCut(t *testing.T) {
 	t.Parallel()
 	e := countedEnv(t)
-	e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded), reply(200, "text/event-stream", anthropicStream))
+	e.gw.reply = replies(replyApart(pingThenOverloaded), reply(200, "text/event-stream", anthropicStream))
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages,
 		`{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestStreamLogMessagesRefusedAfterCut(t *testing.T) {
 	t.Parallel()
 	e := countedEnv(t)
 	refused := reply(500, "application/json", `{"type":"error","error":{"type":"api_error","message":"down"}}`)
-	e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded), refused, refused)
+	e.gw.reply = replies(replyApart(pingThenOverloaded), refused, refused)
 	if _, err := e.create(t, hook.CallTypeAnthropicMessages,
 		`{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":2}`); err != nil {
 		t.Fatal(err)
