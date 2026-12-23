@@ -328,6 +328,14 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: anthropic/claude-opus-4-8
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
+  - model_name: claude-headers
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers:
+        x-team: compat
+        anthropic-beta: dep-beta, context-1m-2025-08-07
   # a deployment the provider knows no model of (a 404 cools one down for the calls after it)
   - model_name: router-missing-claude
     litellm_params:

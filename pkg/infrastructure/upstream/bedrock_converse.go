@@ -70,6 +70,9 @@ func escapeModelID(id string) string {
 // body goes as it is, but its model (the URL names it) and stream; the URL is left in sent.
 func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest, sent *llm.Sent) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
+	if beta := req.Header.Get("Anthropic-Beta"); beta != "" {
+		d.ExtraHeaders = withBeta(d.ExtraHeaders, beta)
+	}
 	var body map[string]any
 	dec := json.NewDecoder(bytes.NewReader(req.Body))
 	dec.UseNumber()

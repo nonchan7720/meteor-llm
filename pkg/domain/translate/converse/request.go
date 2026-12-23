@@ -51,7 +51,7 @@ func Request(model string, messages []any, optional map[string]any, opts transla
 		}
 		msgs = append(msgs, m)
 	}
-	r := &request{model: model, drop: opts.DropParams}
+	r := &request{model: model, drop: opts.DropParams, betas: opts.Betas}
 	msgs, system, err := r.systemMessages(msgs)
 	if err != nil {
 		return nil, err
@@ -75,6 +75,8 @@ type request struct {
 	model string
 	// drop leaves out what has no equivalent instead of refusing it.
 	drop bool
+	// betas are the betas of the request's anthropic-beta header, as Converse takes them.
+	betas []string
 }
 
 // cachePoint is get_cache_point_block: a cachePoint block for a block or message that carries
@@ -532,7 +534,12 @@ func (r *request) tools(tools []any, additional map[string]any) ([]any, error) {
 		filtered = append(filtered, t)
 	}
 	var betas []any
-	if existing, ok := jsonvalue.Array(additional["anthropic_beta"]); ok {
+	if len(r.betas) > 0 {
+		// the header's take the place of the body's
+		for _, b := range r.betas {
+			betas = append(betas, b)
+		}
+	} else if existing, ok := jsonvalue.Array(additional["anthropic_beta"]); ok {
 		betas = append(betas, existing...)
 	}
 	if !cmHas(model, capRegexLookaround) {
