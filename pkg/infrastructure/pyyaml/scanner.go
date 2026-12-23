@@ -598,7 +598,11 @@ func (s *scanner) plain() error {
 	}
 	for s.peek(0) != '#' {
 		start := s.pos
-		for r := s.peek(0); !in(blank, r) && !(r == ':' && in(blank+flowEnd, s.peek(1))) && !(s.flow > 0 && in(",?[]{}", r)); r = s.peek(0) {
+		for {
+			r := s.peek(0)
+			if in(blank, r) || r == ':' && in(blank+flowEnd, s.peek(1)) || s.flow > 0 && in(",?[]{}", r) {
+				break
+			}
 			s.forward(1)
 		}
 		if s.flow > 0 && s.peek(0) == ':' && in(flowEnd, s.peek(1)) {
