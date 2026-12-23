@@ -41,6 +41,9 @@ type bridge struct {
 	// logsAPIBase is whether the call's log names the deployment's api_base, as LiteLLM logs it,
 	// rather than the URL the call was sent to.
 	logsAPIBase bool
+	// asksNoStream is whether the provider's transformation sends "stream": false for a call that
+	// does not stream, as LiteLLM's Azure Chat Completions transformation does.
+	asksNoStream bool
 	// bind, if set, is the bridge for a deployment: the translation depends on the deployment's
 	// settings, not only on its model.
 	bind func(d llm.Deployment) *bridge

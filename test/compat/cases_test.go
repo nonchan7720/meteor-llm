@@ -347,6 +347,18 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name:    "messages-to-openai/stream-false",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":false}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "messages-to-openai/stream-null",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":null}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
 			name:    "messages-to-openai/stream",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(openAIStream)},
@@ -492,6 +504,18 @@ func TestProxyEdges(t *testing.T) {
 func TestBedrockClaude(t *testing.T) {
 	pr := mainPair(t)
 	pr.runCases(t, []compatCase{
+		{
+			name:    "messages/stream-false",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-bedrock","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":false}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
+		{
+			name:    "messages/stream-null",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-bedrock","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":null}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
+		},
 		{
 			name: "messages/text",
 			req: clientRequest{Path: "/v1/messages", Header: map[string]string{"anthropic-beta": "context-1m-2025-08-07,files-api-2025-04-14"},

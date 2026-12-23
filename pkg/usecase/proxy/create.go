@@ -665,6 +665,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		model = llm.AzureDeploymentName(model)
 	}
 	body["model"] = model
+	// LiteLLM leaves out what is null, and then sends no stream flag where it sends that of a call that
+	// names none
+	stream, named := body["stream"]
+	unset := named && stream == nil
+	maps.DeleteFunc(body, func(_ string, v any) bool { return v == nil })
 	if c.bridge != nil {
 		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
@@ -675,9 +680,18 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		if c.bridge.betas != nil {
 			c.betas = c.bridge.betas(body)
 		}
-		if c.req.Stream {
+		switch {
+		case c.req.Stream:
 			body["stream"] = true
+		case c.bridge.asksNoStream && !unset:
+			body["stream"] = false
+		default:
+			delete(body, "stream")
 		}
+	} else if !unset && !c.req.Stream && c.in.CallType == hook.CallTypeAnthropicMessages && c.deployment.Provider == llm.ProviderAnthropic {
+		// LiteLLM's Anthropic Messages transformation sends the call's stream flag, false when the
+		// client asked for none
+		body["stream"] = false
 	}
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out
