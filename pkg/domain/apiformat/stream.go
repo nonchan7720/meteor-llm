@@ -22,6 +22,9 @@ type StreamAssembler struct {
 	chat map[int]*chatChoice
 }
 
+// maxParts bounds the index of a part an event may name.
+const maxParts = 1 << 16
+
 // NewStreamAssembler returns an assembler of a stream of callType.
 func NewStreamAssembler(callType hook.CallType) *StreamAssembler {
 	return &StreamAssembler{callType: callType, partialJSON: map[int]string{}}
@@ -76,7 +79,7 @@ func (a *StreamAssembler) addResponses(ev map[string]any) {
 		return
 	}
 	index, ok := ev["output_index"].(float64)
-	if !ok || index < 0 {
+	if !ok || index < 0 || index > maxParts {
 		return
 	}
 	i := int(index)
@@ -93,9 +96,53 @@ func (a *StreamAssembler) addResponses(ev map[string]any) {
 		appendString(a.part(i, ev["content_index"], "output_text"), "text", ev["delta"])
 	case "response.refusal.delta":
 		appendString(a.part(i, ev["content_index"], "refusal"), "refusal", ev["delta"])
+	case "response.reasoning_text.delta":
+		appendString(a.reasoningPart(i, "content", ev["content_index"], "reasoning_text"), "text", ev["delta"])
+	case "response.reasoning_text.done":
+		a.reasoningPart(i, "content", ev["content_index"], "reasoning_text")["text"] = ev["text"]
+	case "response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
+		if part, ok := asMap(ev["part"]); ok {
+			maps.Copy(a.reasoningPart(i, "summary", summaryIndex(ev), "summary_text"), part)
+		}
+	case "response.reasoning_summary_text.delta":
+		appendString(a.reasoningPart(i, "summary", summaryIndex(ev), "summary_text"), "text", ev["delta"])
+	case "response.reasoning_summary_text.done":
+		a.reasoningPart(i, "summary", summaryIndex(ev), "summary_text")["text"] = ev["text"]
 	case "response.function_call_arguments.delta":
 		appendString(a.item(i), "arguments", ev["delta"])
 	}
+}
+
+// summaryIndex is the part of a reasoning item's summary ev is of: the first when it names none.
+func summaryIndex(ev map[string]any) any {
+	if i, ok := ev["summary_index"].(float64); ok {
+		return i
+	}
+	return 0.0
+}
+
+// reasoningPart is the part at index of the field (summary or content) of the reasoning item i, a new
+// part of type typ when there was none.
+func (a *StreamAssembler) reasoningPart(i int, field string, index any, typ string) map[string]any {
+	n, ok := index.(float64)
+	if !ok || n < 0 || n > maxParts {
+		return map[string]any{}
+	}
+	if i >= len(a.output) || a.output[i] == nil {
+		a.setItem(i, map[string]any{"type": "reasoning"})
+	}
+	item := a.item(i)
+	parts := asList(item[field])
+	for len(parts) <= int(n) {
+		parts = append(parts, map[string]any{"type": typ, "text": ""})
+	}
+	item[field] = parts
+	part, ok := asMap(parts[int(n)])
+	if !ok {
+		part = map[string]any{"type": typ, "text": ""}
+		parts[int(n)] = part
+	}
+	return part
 }
 
 func (a *StreamAssembler) setItem(i int, item map[string]any) {
@@ -119,7 +166,7 @@ func (a *StreamAssembler) item(i int) map[string]any {
 
 func (a *StreamAssembler) setPart(i int, contentIndex any, part map[string]any) {
 	ci, ok := contentIndex.(float64)
-	if !ok || ci < 0 {
+	if !ok || ci < 0 || ci > maxParts {
 		return
 	}
 	item := a.item(i)

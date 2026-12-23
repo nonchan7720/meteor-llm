@@ -8,6 +8,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
 // Tests ported from LiteLLM
@@ -163,11 +164,11 @@ func TestRbPausedTurn(t *testing.T) {
 // assistant turn.
 func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 	signed := map[string]any{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"}
-	encoded, ok := encodeThinkingBlocks([]any{signed})
+	encoded, ok := thinking.Encode([]any{signed})
 	if !ok {
 		t.Fatal("signed block not encoded")
 	}
-	wrapped := wrappedEncPrefix + base64.StdEncoding.EncodeToString([]byte("model_id:anthropic-deployment")) + ";" + encoded
+	wrapped := thinking.WrappedPrefix + base64.StdEncoding.EncodeToString([]byte("model_id:anthropic-deployment")) + ";" + encoded
 	body, err := ToAnthropicRequest(map[string]any{"input": []any{
 		map[string]any{"role": "user", "content": "Capital of France?"},
 		map[string]any{"type": "reasoning", "id": "rs_" + "0b6e8a43-5d4c-4f3e-9c6e-3f1a2b7c9d10", "summary": []any{}, "encrypted_content": wrapped},
@@ -191,12 +192,12 @@ func TestRbThinkingBlockEncoding(t *testing.T) {
 	redacted := map[string]any{"type": "redacted_thinking", "data": "opaque"}
 	verifiable := `[{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"}, {"type": "redacted_thinking", "data": "opaque"}]`
 
-	encoded, ok := encodeThinkingBlocks([]any{signed, unsigned, redacted})
+	encoded, ok := thinking.Encode([]any{signed, unsigned, redacted})
 	if !ok {
 		t.Fatal("nothing encoded")
 	}
-	testEqualJSON(t, decodeThinkingBlocks(encoded), verifiable)
-	if _, ok := encodeThinkingBlocks([]any{unsigned}); ok {
+	testEqualJSON(t, thinking.Decode(encoded), verifiable)
+	if _, ok := thinking.Encode([]any{unsigned}); ok {
 		t.Error("an unsigned block alone was encoded")
 	}
 	for _, opaque := range []string{
@@ -206,12 +207,12 @@ func TestRbThinkingBlockEncoding(t *testing.T) {
 		`["only", "strings", 3]`,
 		pytext.Dumps([]any{unsigned}),
 	} {
-		if got := decodeThinkingBlocks(opaque); got != nil {
-			t.Errorf("decodeThinkingBlocks(%q) = %v, want nil", opaque, got)
+		if got := thinking.Decode(opaque); got != nil {
+			t.Errorf("thinking.Decode(%q) = %v, want nil", opaque, got)
 		}
 	}
 	mixed := pytext.Dumps([]any{signed, "a stray string", int64(7), nil, unsigned, map[string]any{"type": "thinking"}, redacted})
-	testEqualJSON(t, decodeThinkingBlocks(mixed), verifiable)
+	testEqualJSON(t, thinking.Decode(mixed), verifiable)
 }
 
 // A Claude response with signed thinking comes back as a reasoning item whose encrypted_content
