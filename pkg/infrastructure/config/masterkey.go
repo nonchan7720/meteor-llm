@@ -53,13 +53,9 @@ func (c *Config) AllowsAnyone() bool {
 	return c.permitUnsafeMasterKey && len(c.GeneralSettings.MasterKey) == 0
 }
 
-// permitsUnsafeMasterKey reads the permission from the environment and from the config before its
-// os.environ/ values are replaced. LiteLLM takes only a true boolean, so the string "true" counts
+// permitsUnsafeMasterKey reads the permission from the config before its os.environ/ values are replaced. LiteLLM takes only a true boolean, so the string "true" counts
 // where an environment variable holds it and not where the config quotes it.
 func permitsUnsafeMasterKey(root *yaml.Node) bool {
-	if envTrue(EnvPermitUnsafeMasterKey) {
-		return true
-	}
 	var cfg struct {
 		GeneralSettings map[string]yaml.Node `yaml:"general_settings"`
 	}

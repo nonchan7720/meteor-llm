@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -48,7 +47,6 @@ func readDocument(b []byte, path string) (*yaml.Node, error) {
 	if err := checkStrings(root); err != nil {
 		return nil, err
 	}
-	pythonText(root)
 	return root, nil
 }
 
@@ -89,7 +87,7 @@ func checkMappings(root *yaml.Node) error {
 			}
 		}
 	}
-	for _, name := range []string{"litellm_settings", "general_settings", "router_settings"} {
+	for _, name := range []string{"litellm_settings", "general_settings", "router_settings", environmentKey} {
 		if err := checkJSON(field(root, name)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -272,8 +270,8 @@ func readIncluded(path string) (*yaml.Node, error) {
 	return n, nil
 }
 
-// The settings that are strings of litellm_params and cost_queue.
-var modelStrings, queueStrings = stringFields[ModelParams](), stringFields[CostQueue]()
+// queueStrings are the settings of a cost_queue that are strings.
+var queueStrings = stringFields[CostQueue]()
 
 func stringFields[T any]() []string {
 	var out []string
@@ -285,41 +283,30 @@ func stringFields[T any]() []string {
 	return out
 }
 
-// checkStrings refuses a value LiteLLM takes only as a string and that YAML reads as something else, such as
-// an api_version of 2024-10-21, which is a date: LiteLLM leaves the deployment out or fails its calls. What
-// was read may not be what is written (0123 is 83), so it is not used as a string either. The error does not
-// show the value, which may be a key.
+// checkStrings refuses a value LiteLLM does not start without as a string and that YAML reads as something else,
+// such as a master_key of 0123, which is 83: what was read may not be what is written, so it is not used as a
+// string either. The error does not show the value, which may be a key. For the other settings of a deployment
+// see leaveOut.
 func checkStrings(root *yaml.Node) error {
 	var errs []error
-	check := func(name string, n *yaml.Node, allowed ...string) {
-		if n == nil || n.Kind != yaml.ScalarNode || n.Tag == "!!str" || slices.Contains(allowed, n.Tag) {
+	check := func(name string, n *yaml.Node) {
+		if n == nil || n.Kind != yaml.ScalarNode || n.Tag == "!!str" || n.Tag == "!!null" {
 			return
 		}
-		what := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!timestamp": "a date", "!!null": "null"}[n.Tag]
+		what := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!timestamp": "a date"}[n.Tag]
 		errs = append(errs, fmt.Errorf("line %d: YAML reads the %s as %s: quote it", n.Line, name, cmp.Or(what, n.Tag)))
 	}
 	if models := field(root, "model_list"); models != nil {
 		for i, m := range models.Content {
-			at := fmt.Sprintf("model_list[%d].", i)
-			params, info := field(m, "litellm_params"), field(m, "model_info")
-			for _, name := range modelStrings {
-				check(at+"litellm_params."+name, field(params, name), "!!null")
-			}
-			if headers := field(params, "extra_headers"); headers != nil && headers.Kind == yaml.MappingNode {
-				for j := 0; j < len(headers.Content); j += 2 {
-					check(at+"litellm_params.extra_headers."+headers.Content[j].Value, headers.Content[j+1])
-				}
-			}
-			check(at+"model_info.id", field(info, "id"), "!!null", "!!int", "!!bool")
-			check(at+"model_info.base_model", field(info, "base_model"), "!!null")
+			check(fmt.Sprintf("model_list[%d].litellm_params.model", i), field(field(m, "litellm_params"), "model"))
 		}
 	}
 	general := field(root, "general_settings")
 	for _, name := range queueStrings {
-		check("general_settings.cost_queue."+name, field(field(general, "cost_queue"), name), "!!null")
+		check("general_settings.cost_queue."+name, field(field(general, "cost_queue"), name))
 	}
 	if keys := field(general, "master_key"); keys != nil {
-		check("general_settings.master_key", keys, "!!null")
+		check("general_settings.master_key", keys)
 		for _, k := range keys.Content {
 			check("general_settings.master_key", k)
 		}
@@ -327,19 +314,14 @@ func checkStrings(root *yaml.Node) error {
 	return errors.Join(errs...)
 }
 
-// pythonText makes strings of the names and ids of the deployments, as LiteLLM does, and of dates, which Go
-// would write with a time.
+// pythonText makes strings of the ids of the deployments, as LiteLLM does, and of dates, which Go would write
+// with a time.
 func pythonText(root *yaml.Node) {
 	if models := field(root, "model_list"); models != nil {
 		for _, m := range models.Content {
-			for _, n := range []*yaml.Node{field(m, "model_name"), field(field(m, "model_info"), "id")} {
-				switch {
-				case n == nil || n.Kind != yaml.ScalarNode:
-				case n.Tag == "!!bool":
-					// str(True)
-					asString(n, strings.ToUpper(n.Value[:1])+n.Value[1:])
-				case n.Tag == "!!int" || n.Tag == "!!float":
-					asString(n, n.Value)
+			if n := field(field(m, "model_info"), "id"); n != nil && n.Tag != "!!null" {
+				if text, ok := pythonString(n); ok {
+					asString(n, text)
 				}
 			}
 		}
@@ -365,5 +347,5 @@ func goValues(n *yaml.Node) {
 }
 
 func asString(n *yaml.Node, value string) {
-	n.Tag, n.Style, n.Value = "!!str", yaml.DoubleQuotedStyle, value
+	n.Kind, n.Tag, n.Style, n.Value, n.Content = yaml.ScalarNode, "!!str", yaml.DoubleQuotedStyle, value, nil
 }

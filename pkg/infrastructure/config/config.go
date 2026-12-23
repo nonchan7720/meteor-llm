@@ -62,6 +62,8 @@ type Config struct {
 	costMap *cost.Map
 	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
 	permitUnsafeMasterKey bool
+	// unserved are the entries of the model_list left out of ModelList (see leaveOut)
+	unserved []llm.Unserved
 
 	ModelList       []ModelEntry     `yaml:"model_list"`
 	LiteLLMSettings LiteLLMSettings  `yaml:"litellm_settings"`
@@ -81,6 +83,8 @@ type ModelEntry struct {
 	ModelName     string         `yaml:"model_name"`
 	LiteLLMParams ModelParams    `yaml:"litellm_params"`
 	ModelInfo     map[string]any `yaml:"model_info"`
+
+	entry `yaml:"-"`
 }
 
 // ModelParams is where a deployment's requests go.
@@ -198,7 +202,7 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 
 // checkLocalJev refuses a LocalJev deployment whose model group is not one of chat deployments:
 // every one must serve Chat Completions, the calls LocalJev makes.
-func checkLocalJev(ds []llm.Deployment) error {
+func checkLocalJev(ds []llm.Deployment, unserved []llm.Unserved) error {
 	groups := map[string][]llm.Deployment{}
 	for _, d := range ds {
 		groups[d.ModelName] = append(groups[d.ModelName], d)
@@ -209,6 +213,10 @@ func checkLocalJev(ds []llm.Deployment) error {
 			continue
 		}
 		group, ok := groups[d.UpstreamModel]
+		if !ok && slices.ContainsFunc(unserved, func(u llm.Unserved) bool { return u.Group == d.UpstreamModel }) {
+			// its calls fail as the model group's do
+			continue
+		}
 		if !ok {
 			errs = append(errs, fmt.Errorf("%s: localjev/%s: no model group %q in model_list", d.ModelName, d.UpstreamModel, d.UpstreamModel))
 			continue
@@ -550,10 +558,16 @@ func parse(b []byte, path string) (*Config, error) {
 		return nil, err
 	}
 	permitUnsafe := permitsUnsafeMasterKey(root)
-	if err := resolveEnv(root); err != nil {
+	if err := resolveEnv(root, false); err != nil {
 		return nil, err
 	}
-	cfg := &Config{}
+	if err := setEnvironment(root); err != nil {
+		return nil, err
+	}
+	permitUnsafe = permitUnsafe || envTrue(EnvPermitUnsafeMasterKey)
+	entries, unserved := leaveOut(root)
+	pythonText(root)
+	cfg := &Config{unserved: unserved}
 	// re-encode the resolved tree so the decoder can check for unknown fields
 	resolved, err := yaml.Marshal(root)
 	if err != nil {
@@ -563,6 +577,9 @@ func parse(b []byte, path string) (*Config, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, withoutValues(err)
+	}
+	for i := range cfg.ModelList {
+		cfg.ModelList[i].entry = entries[i]
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -584,6 +601,7 @@ func parse(b []byte, path string) (*Config, error) {
 	}
 	cfg.costMap = m
 	cfg.permitUnsafeMasterKey = permitUnsafe
+	cfg.leaveOutRouters()
 	return cfg, nil
 }
 
@@ -670,23 +688,26 @@ func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
 	return base.With(rows), nil
 }
 
-// resolveEnv replaces every "os.environ/NAME" string with the value of NAME.
-func resolveEnv(n *yaml.Node) error {
+// resolveEnv replaces every "os.environ/NAME" string with the value of NAME. With flags, a value of true or
+// false is a boolean, as LiteLLM's get_secret reads it: a deployment does not take one as its api_key.
+func resolveEnv(n *yaml.Node, flags bool) error {
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!str" && strings.HasPrefix(n.Value, envPrefix) {
 		name := strings.TrimPrefix(n.Value, envPrefix)
 		v, ok := os.LookupEnv(name)
 		if !ok {
 			return fmt.Errorf("line %d: environment variable %s is not set", n.Line, name)
 		}
-		n.Value = v
-		n.Style = yaml.DoubleQuotedStyle
+		if asString(n, v); flags && flagText(v) != "" {
+			n.Tag, n.Style, n.Value = "!!bool", 0, flagText(v)
+		}
 	}
 	for i, c := range n.Content {
 		if n.Kind == yaml.MappingNode && i%2 == 0 {
 			// a mapping's key is a name, never a value to replace
 			continue
 		}
-		if err := resolveEnv(c); err != nil {
+		section := i > 0 && slices.Contains([]string{"model_list", environmentKey}, n.Content[i-1].Value)
+		if err := resolveEnv(c, flags || section); err != nil {
 			return err
 		}
 	}
@@ -716,9 +737,9 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("guardrails[%d]: litellm_params.mode is required (pre_call, during_call, post_call or logging_only)", i))
 		}
 	}
-	for i, m := range c.ModelList {
+	for _, m := range c.ModelList {
 		if m.ModelName == "" || m.LiteLLMParams.Model == "" {
-			errs = append(errs, fmt.Errorf("model_list[%d]: model_name and litellm_params.model are required", i))
+			errs = append(errs, fmt.Errorf("model_list[%d]: model_name and litellm_params.model are required", m.at))
 		}
 	}
 	if c.GeneralSettings.MasterKey != nil && len(c.GeneralSettings.MasterKey) == 0 {
@@ -782,7 +803,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
 		if !ok || !slices.Contains(configuredProviders, p) || p == llm.ProviderAutoRouter && !strings.HasPrefix(model, "complexity_router") {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", i, m.ModelName, m.LiteLLMParams.Model))
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", m.at, m.ModelName, m.LiteLLMParams.Model))
 			continue
 		}
 		apiBase := m.LiteLLMParams.APIBase
@@ -794,10 +815,10 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("AZURE_API_BASE"))
 			az = m.LiteLLMParams.azure(bool(c.LiteLLMSettings.EnableAzureADTokenRefresh))
 			if err := m.LiteLLMParams.azureErr(apiBase, az); err != nil {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", m.at, m.ModelName, err))
 			}
 		} else if m.LiteLLMParams.MessagesAPI != "" {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", m.at, m.ModelName))
 		}
 		id, _ := m.ModelInfo["id"].(string)
 		if id == "" {
@@ -807,7 +828,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params is not true or false", i, m.ModelName))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params is not true or false", m.at, m.ModelName))
 			}
 			drop.Default = on
 		}
@@ -821,9 +842,13 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
-			DropParams:    drop,
-			AWS:           m.LiteLLMParams.aws(),
-			Azure:         az,
+
+			BadExtraHeaders: m.headers,
+			BadBaseModel:    m.baseModel,
+
+			DropParams: drop,
+			AWS:        m.LiteLLMParams.aws(),
+			Azure:      az,
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
@@ -835,21 +860,21 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", m.at, m.ModelName, err))
 			}
 		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", m.at, m.ModelName, err))
 		}
 		routing, err := m.routing()
 		if err != nil {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", m.at, m.ModelName, err))
 		}
 		out[len(out)-1].Routing = routing
 		from = append(from, i)
 	}
 	uniqueIDs(c.ModelList, out, from)
-	errs = append(errs, checkLocalJev(out))
+	errs = append(errs, checkLocalJev(out, c.unserved))
 	return out, errors.Join(errs...)
 }
 

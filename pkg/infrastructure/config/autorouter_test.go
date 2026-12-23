@@ -50,21 +50,23 @@ func TestComplexityRouterDeployment(t *testing.T) {
 	}
 }
 
-// A router LiteLLM would not build is refused when the config is loaded.
+// A router LiteLLM does not build is left out (see TestRoutersLeftOut); an auto router this proxy does not have
+// is refused.
 func TestComplexityRouterDeploymentRefused(t *testing.T) {
+	logs(t)
 	t.Setenv("TYPESAFE_API_KEY", "")
-	for name, tc := range map[string]struct{ params, want string }{
-		"no key":        {`{classifier_type: jev, opensource_classifier_config: {}, context_compaction: false, tiers: {SIMPLE: a}}`, "TYPESAFE_API_KEY is required"},
-		"compaction":    {`{classifier_type: jev, opensource_classifier_config: {api_key: k}, tiers: {SIMPLE: a}, context_compaction: true}`, "context_compaction"},
-		"bad threshold": {`{tiers: {SIMPLE: a}, tier_boundaries: {simple_medium: "x"}}`, "tier_boundaries"},
+	for name, params := range map[string]string{
+		"no key":        `{classifier_type: jev, opensource_classifier_config: {}, context_compaction: false, tiers: {SIMPLE: a}}`,
+		"compaction":    `{classifier_type: jev, opensource_classifier_config: {api_key: k}, tiers: {SIMPLE: a}, context_compaction: true}`,
+		"bad threshold": `{tiers: {SIMPLE: a}, tier_boundaries: {simple_medium: "x"}}`,
 	} {
 		cfg, err := config.Parse([]byte("model_list:\n  - {model_name: a, litellm_params: {model: openai/x, api_key: k}}\n" +
-			"  - {model_name: s, litellm_params: {model: auto_router/complexity_router, complexity_router_config: " + tc.params + "}}\n"))
+			"  - {model_name: s, litellm_params: {model: auto_router/complexity_router, complexity_router_config: " + params + "}}\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cfg.Deployments(); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v", name, err)
+		if ds, err := cfg.Deployments(); err != nil || len(ds) != 1 || len(cfg.Unserved()) != 1 {
+			t.Errorf("%s: %+v %v", name, ds, err)
 		}
 	}
 	cfg, err := config.Parse([]byte("model_list:\n  - {model_name: s, litellm_params: {model: auto_router/semantic_router}}\n"))
