@@ -145,13 +145,20 @@ func TestStored(t *testing.T) {
 	}
 }
 
-// body is a text of n bytes, and whether it is still in memory.
+// body is a text of n bytes, and whether it stays in memory. One collection may find it on a stack that has not
+// let go of it yet.
 func body(n int) (string, func() bool) {
 	b := bytes.Repeat([]byte("a"), n)
 	p := weak.Make(&b[0])
 	return unsafe.String(&b[0], n), func() bool {
-		runtime.GC()
-		return p.Value() != nil
+		for range 20 {
+			runtime.GC()
+			if p.Value() == nil {
+				return false
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return true
 	}
 }
 
