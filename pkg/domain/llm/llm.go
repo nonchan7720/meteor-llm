@@ -113,6 +113,10 @@ type Deployment struct {
 	// ModelInfo are the deployment's model_info flags System One reads (get_model_info's): its
 	// mode and whether it takes box questions, audio and video. Nil for unset.
 	ModelInfo ModelInfo
+	// ConfiguredModelInfo is the deployment's model_info as configured, which LiteLLM's router
+	// writes into its model cost map and its /v1/models reads (the mode and context window it
+	// lists); nil for none.
+	ConfiguredModelInfo map[string]any
 	// LocalJev are the settings of a LocalJev deployment, whose UpstreamModel is the model group it
 	// asks.
 	LocalJev LocalJev

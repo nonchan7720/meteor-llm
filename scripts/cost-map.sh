@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Generates package cost's model cost map (pkg/domain/cost/model_prices_gen.json) and golden cases
-# (pkg/domain/cost/testdata/golden.json) from LiteLLM, as pkg/domain/cost/testdata/gen/litellm.env
-# pins it: the LiteLLM release's code (its wheel from PyPI, installed with uv), pricing with the cost
+# Generates package cost's model cost map (pkg/domain/cost/model_prices_gen.json), what its model
+# listing reads of it (pkg/domain/cost/model_info_gen.json) and golden cases
+# (pkg/domain/cost/testdata/golden.json, pkg/domain/cost/testdata/modelinfo_golden.json) from
+# LiteLLM, as pkg/domain/cost/testdata/gen/litellm.env pins it: the LiteLLM release's code (its wheel from PyPI, installed with uv), pricing with the cost
 # map of the pinned commit (downloaded, checked against its SHA-256).
 #
 #   scripts/cost-map.sh            write them
 #   scripts/cost-map.sh --check    fail if the files written differ from those generated
 #   scripts/cost-map.sh --update   pin the cost map of LiteLLM's main and write them, when what they
-#                                  generate changes (a change to other models' rows alone moves no pin)
+#                                  generate changes (a change to fields of the map they do not read
+#                                  alone moves no pin)
 #
 # LiteLLM's virtualenv and the cost maps are kept in $METEOR_LITELLM_CACHE
 # (default ~/.cache/meteor-llm/litellm). Run from anywhere.
@@ -17,7 +19,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 pin=pkg/domain/cost/testdata/gen/litellm.env
 gen=pkg/domain/cost/testdata/gen
-targets=(pkg/domain/cost/model_prices_gen.json pkg/domain/cost/testdata/golden.json)
+targets=(pkg/domain/cost/model_prices_gen.json pkg/domain/cost/testdata/golden.json
+  pkg/domain/cost/model_info_gen.json pkg/domain/cost/testdata/modelinfo_golden.json)
 repo=https://github.com/BerriAI/litellm
 cache=${METEOR_LITELLM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/meteor-llm/litellm}
 mode=${1:-write}
@@ -90,6 +93,8 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 LITELLM_LOCAL_MODEL_COST_MAP=True "$py" -I "$gen/costmap.py" >"$out/model_prices_gen.json"
 LITELLM_LOCAL_MODEL_COST_MAP=True "$py" -I "$gen/golden.py" >"$out/golden.json"
+LITELLM_LOCAL_MODEL_COST_MAP=True "$py" -I "$gen/modelinfo.py" >"$out/model_info_gen.json"
+LITELLM_LOCAL_MODEL_COST_MAP=True "$py" -I "$gen/modelinfo_golden.py" >"$out/modelinfo_golden.json"
 
 if [ "$mode" = --check ]; then
   stale=0
