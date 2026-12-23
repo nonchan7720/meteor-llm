@@ -263,6 +263,12 @@ func run(m *testing.M) (int, error) {
 		return 0, err
 	}
 	code := m.Run()
+	// the last cases' payloads may still come, as the others' did meanwhile
+	time.Sleep(3 * time.Second)
+	if wrong := miscounted(append(pairs, pair{litellmDB, meteorDB}, pair{litellmRedis, meteorRedis})); len(wrong) > 0 {
+		fmt.Fprintf(os.Stderr, "compat: calls that logged once their case ended, on one proxy alone:\n  %s\n", strings.Join(wrong, "\n  "))
+		code = 1
+	}
 	// with every case run, a known difference nothing differed on is stale
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" {
 		if stale := staleKnown(); len(stale) > 0 {
@@ -955,7 +961,7 @@ func startLiteLLM(dir string, p *proxy) (func(), error) {
 			out, _ := exec.Command("docker", "logs", name).CombinedOutput()
 			_ = os.WriteFile(keep+"."+p.name, out, 0o644)
 		}
-		_ = exec.Command("docker", "rm", "-f", name).Run()
+		_ = exec.Command("docker", "rm", "-fv", name).Run()
 	}
 	if err := waitReady(p.url, 4*time.Minute); err != nil {
 		out, _ := exec.Command("docker", "logs", name).CombinedOutput()
@@ -978,7 +984,7 @@ func startPostgres() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run postgres: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(time.Minute)
 	for {
 		// the image's entrypoint restarts the server once initialised: wait for the final one
@@ -1008,7 +1014,7 @@ func startRedis() (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("docker run redis: %w\n%s", err, out)
 	}
-	stop := func() { _ = exec.Command("docker", "rm", "-f", name).Run() }
+	stop := func() { _ = exec.Command("docker", "rm", "-fv", name).Run() }
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		out, err := exec.Command("docker", "exec", name, "redis-cli", "-p", fmt.Sprint(port), "ping").Output()
@@ -1311,10 +1317,21 @@ type logReceiver struct {
 	// of the cases before it
 	since          time.Time
 	calls, earlier map[string]bool
+	// rows is how many payloads each call (by its id) ever logged; compared are the calls of the cases
+	// whose logs were compared, by case (see miscounted)
+	rows     map[string]int
+	compared map[string]comparedLogs
+}
+
+// comparedLogs are the calls of a case that waited for all they log, and how many of their payloads the
+// case does not compare, as this proxy alone logs them.
+type comparedLogs struct {
+	calls []string
+	drain int
 }
 
 func newLogReceiver() *logReceiver {
-	l := &logReceiver{calls: map[string]bool{}, earlier: map[string]bool{}}
+	l := &logReceiver{calls: map[string]bool{}, earlier: map[string]bool{}, rows: map[string]int{}, compared: map[string]comparedLogs{}}
 	l.srv = httptest.NewServer(http.HandlerFunc(l.serve))
 	return l
 }
@@ -1330,6 +1347,11 @@ func (l *logReceiver) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	l.mu.Lock()
 	l.payloads = append(l.payloads, batch...)
+	for _, p := range batch {
+		if id, _ := p["litellm_call_id"].(string); id != "" {
+			l.rows[id]++
+		}
+	}
 	l.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 }
@@ -1351,6 +1373,51 @@ func (l *logReceiver) called(id string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.calls[id] = true
+}
+
+// done ends a case of the test, whose logs were compared but for drain of them.
+func (l *logReceiver) done(test string, drain int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	name := test
+	for n := 2; ; n++ {
+		if _, taken := l.compared[name]; !taken {
+			break
+		}
+		name = fmt.Sprintf("%s (case %d)", test, n)
+	}
+	l.compared[name] = comparedLogs{slices.Collect(maps.Keys(l.calls)), drain}
+}
+
+// logged is how many payloads the calls of each compared case logged by now, without those it drains.
+func (l *logReceiver) logged() map[string]int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string]int{}
+	for name, c := range l.compared {
+		n := -c.drain
+		for _, id := range c.calls {
+			n += l.rows[id]
+		}
+		out[name] = n
+	}
+	return out
+}
+
+// miscounted are the compared cases whose calls logged more on one proxy of a pair than on the other.
+// A payload that comes once its case ended, late or a second time, is no later case's (see own): it
+// shows here alone.
+func miscounted(pairs []pair) []string {
+	var out []string
+	for _, p := range pairs {
+		want, got := p.litellm.logs.logged(), p.meteor.logs.logged()
+		for _, name := range slices.Sorted(maps.Keys(want)) {
+			if n, ok := got[name]; ok && n != want[name] {
+				out = append(out, fmt.Sprintf("%s: %s logged %d payloads, %s %d", name, p.litellm.name, want[name], p.meteor.name, n))
+			}
+		}
+	}
+	return out
 }
 
 // own returns the payloads of the case's calls so far. One of a call no answer named (an auto

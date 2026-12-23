@@ -155,6 +155,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
 		}
 	}
+	if c.logs > 0 {
+		p.logs.done(t.Name(), c.drain[p.kind()])
+	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same
 	b, _ := json.Marshal(out)

@@ -166,6 +166,48 @@ func TestLateLogs(t *testing.T) {
 	}
 }
 
+// TestMiscountedLogs checks that a payload logged once its case ended is found, late or a second time,
+// unless both proxies log it.
+func TestMiscountedLogs(t *testing.T) {
+	t.Parallel()
+	pr := pair{newProxy("litellm", ""), newProxy("meteor-llm", "")}
+	defer pr.litellm.close()
+	defer pr.meteor.close()
+	log := func(p *proxy, id string) {
+		b, _ := json.Marshal([]map[string]any{{"litellm_call_id": id}})
+		resp, err := http.Post(p.logs.srv.URL, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	for _, p := range []*proxy{pr.litellm, pr.meteor} {
+		for _, id := range []string{"same", "twice", "both-twice"} {
+			p.logs.reset()
+			p.logs.called(id)
+			log(p, id)
+			p.logs.done("case", 0)
+		}
+		// a payload the proxy alone logs, which its case says
+		p.logs.reset()
+		p.logs.called("drained")
+		log(p, "drained")
+		drain := 0
+		if p == pr.meteor {
+			log(p, "drained")
+			drain = 1
+		}
+		p.logs.done("drained", drain)
+		p.logs.reset()
+		log(p, "both-twice")
+	}
+	log(pr.meteor, "twice")
+	want := []string{"case (case 2): litellm logged 1 payloads, meteor-llm 2"}
+	if got := miscounted([]pair{pr}); !slices.Equal(got, want) {
+		t.Errorf("found %q, want %q", got, want)
+	}
+}
+
 // TestRouterLoad compares how the router spreads calls: least-busy and the deployments'
 // max_parallel_requests for calls that overlap, latency- and usage-based routing for calls in turn.
 func TestRouterLoad(t *testing.T) {
