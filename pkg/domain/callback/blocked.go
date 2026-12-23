@@ -204,6 +204,8 @@ func blockedAnswer(callType hook.CallType, v any) any {
 		}
 	}
 	switch callType {
+	case hook.CallTypePassThrough:
+		out["response"] = Blocked
 	case hook.CallTypeResponses:
 		out["output"] = []any{map[string]any{"type": "message", "role": "assistant",
 			"content": []any{map[string]any{"type": "output_text", "text": Blocked, "annotations": []any{}}}}}
@@ -263,7 +265,12 @@ const (
 const minRepeated = 8
 
 func newWriting(req *hook.Request) writing {
-	slots, _ := apiformat.RequestSlots(req.CallType, req.Body)
+	callType := req.CallType
+	if callType == hook.CallTypePassThrough {
+		// a call of a guardrail alone, with the messages of a chat
+		callType = hook.CallTypeCompletion
+	}
+	slots, _ := apiformat.RequestSlots(callType, req.Body)
 	var w writing
 	for _, text := range slices.Concat(req.Block.Texts, apiformat.Texts(slots)) {
 		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w.texts, text) {

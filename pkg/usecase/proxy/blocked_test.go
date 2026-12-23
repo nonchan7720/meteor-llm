@@ -104,12 +104,13 @@ func logTo(t *testing.T) *bytes.Buffer {
 }
 
 // Nothing the client or the model wrote in a call that a guardrail refused is in a log: neither in what the
-// callbacks get nor in the program's own. The refusal is.
+// callbacks get nor in the program's own. The refusal is. The client of a call that a logging_only guardrail
+// refused gets its answer all the same.
 func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads the default logger
 	program := logTo(t)
 	settings := 0
 	for ct := range markedBodies {
-		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly} {
 			for _, soft := range []bool{false, true} {
 				for _, stream := range []bool{false, true} {
 					for _, retried := range []bool{false, true} {
@@ -134,7 +135,10 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 							w := httptest.NewRecorder()
 							err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"},
 								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent Marker-7F3A"}, "X-Note": {"part of it: 7f3a"}, "X-Marker-7f3a": {"1"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker}}}, w)
-							if soft != (err == nil) && !stream {
+							if mode == guardrail.LoggingOnly && (err != nil || !strings.Contains(w.Body.String(), marker)) {
+								t.Fatalf("the client got %v: %s", err, w.Body)
+							}
+							if mode != guardrail.LoggingOnly && soft != (err == nil) && !stream {
 								t.Fatalf("err %v: %s", err, w.Body)
 							}
 							e.flush(t)
@@ -476,5 +480,106 @@ func TestStoredInTheClear(t *testing.T) {
 	}
 	if len(stored.calls) != 1 || stored.calls[0].KeyHash != callback.MasterKeyHash || stored.calls[0].Model != "gpt" {
 		t.Errorf("stored %+v", stored.calls)
+	}
+}
+
+// What a logging_only guardrail refuses is stored too: the request and the answer each as a call refused. The call
+// that another guardrail stopped is stored once.
+func TestLoggingOnlyRefusalIsStored(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for name, c := range map[string]struct {
+			base guardrail.Base
+			also []guardrail.Guardrail
+			want string
+		}{
+			"request": {want: "logging_only input"},
+			"both":    {base: guardrail.Base{LoggingOnlyContinue: true}, want: "logging_only input, logging_only output"},
+			"answer":  {base: guardrail.Base{LoggingOnlyScope: "output"}, want: "logging_only output"},
+			"stopped": {also: []guardrail.Guardrail{refuser(guardrail.PostCall, false)}, want: "post_call output"},
+		} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, name, stream), func(t *testing.T) {
+					t.Parallel()
+					stored := &blockedTexts{}
+					g := refuser(guardrail.LoggingOnly, false)
+					g.base.Name, g.base.LoggingOnlyContinue, g.base.LoggingOnlyScope = "l", c.base.LoggingOnlyContinue, c.base.LoggingOnlyScope
+					e := newStoringEnv(t, stored, append(c.also, g)...)
+					body, answer := markedCall(ct, stream)
+					e.gw.reply = answer
+					_, _ = e.create(t, ct, body)
+					e.flush(t)
+					var got []string
+					for i, call := range stored.calls {
+						got = append(got, call.Mode+" "+string(call.Direction))
+						refused := strings.Join(stored.texts[i].Refused, "\n")
+						if !strings.Contains(refused, marker) || strings.Contains(refused, "out ") != (call.Direction == blockedtext.Output) {
+							t.Errorf("texts %q", refused)
+						}
+						if b, _ := json.Marshal(stored.texts[i].Request); !strings.Contains(string(b), marker) || call.ID == "" || call.KeyHash != "h" {
+							t.Errorf("stored %+v with the request %s", call, b)
+						}
+					}
+					if strings.Join(got, ", ") != c.want {
+						t.Errorf("stored %q, want %s", got, c.want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A logging_only guardrail checks the request of a stream that a post_call guardrail could not check: what it
+// refuses is not in the log of that failure.
+func TestLoggingOnlyRefusalOfAFailedStream(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		t.Run(string(ct), func(t *testing.T) {
+			t.Parallel()
+			broken := &guard{base: guardrail.Base{Name: "broken", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}},
+				apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+					return in, &hook.ServiceError{Service: "g", StatusCode: http.StatusForbidden, Message: "denied"}
+				}}
+			e := newEnv(t, broken, refuser(guardrail.LoggingOnly, false))
+			body, answer := markedCall(ct, true)
+			e.gw.reply = answer
+			_, _ = e.create(t, ct, body)
+			e.flush(t)
+			if len(e.rec.failures) != 1 {
+				t.Fatalf("%d failures", len(e.rec.failures))
+			}
+			if logged := everything(t, e.rec.failures...); strings.Contains(strings.ToUpper(logged), strings.ToUpper(marker)) || !strings.Contains(logged, "denied") {
+				t.Errorf("logged %s", logged)
+			}
+		})
+	}
+}
+
+// What a logging_only guardrail masks of a call is masked in the log of its failed attempt too.
+func TestLoggingOnlyMaskOfAFailedAttempt(t *testing.T) {
+	t.Parallel()
+	for ct, texts := range privateCalls {
+		t.Run(string(ct), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, &masker{base: guardrail.Base{Name: "m", Mode: guardrail.Mode{guardrail.LoggingOnly}}})
+			var calls int
+			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+				if calls++; calls == 1 {
+					return reply(http.StatusInternalServerError, "application/json", `{"error":{"message":"no"}}`)(ctx, req)
+				}
+				return reply(http.StatusOK, "application/json", fmt.Sprintf(texts[1], private))(ctx, req)
+			}
+			w, err := e.create(t, ct, fmt.Sprintf(texts[0], private))
+			if err != nil || !strings.Contains(w.Body.String(), private) {
+				t.Fatalf("the client got %v: %s", err, w.Body)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 {
+				t.Fatalf("%d failures", len(e.rec.failures))
+			}
+			if logged := everything(t, append(e.rec.successes, e.rec.failures...)...); strings.Contains(logged, private) || strings.Contains(logged, callback.Blocked) {
+				t.Errorf("logged %s", logged)
+			}
+		})
 	}
 }
