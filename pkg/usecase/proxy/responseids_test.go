@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -492,6 +493,53 @@ func TestBackgroundStreamCutIsChargedWhenRead(t *testing.T) {
 			e.flush(t)
 			if got := e.spent(t, projectA); !near(got-before, 0.0035) {
 				t.Errorf("spent %v, and %v once read, want 0.0035 more", before, got)
+			}
+		})
+	}
+}
+
+// A background response at work is not charged, whatever usage it reports: the first read that finds it finished
+// charges it whole.
+func TestBackgroundResponseIsChargedOnceFinished(t *testing.T) {
+	t.Parallel()
+	const zeros, part, whole = `{"input_tokens":0,"output_tokens":0,"total_tokens":0}`,
+		`{"input_tokens":1000,"output_tokens":10,"total_tokens":1010}`, `{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}`
+	for _, last := range []string{"completed", "failed", "cancelled", "incomplete"} {
+		t.Run(last, func(t *testing.T) {
+			t.Parallel()
+			e := newCostEnvPricing(t, nil, cost.DefaultPricer(), proxy.WithResponseIDSecurity(ids))
+			answer := func(status, usage string) {
+				e.gw.reply = reply(200, "application/json", fmt.Sprintf(`{"id":"resp_a","object":"response","model":"gpt-4o","background":true,"output":[],"status":%q,"usage":%s}`, status, usage))
+			}
+			answer("queued", zeros)
+			w := httptest.NewRecorder()
+			if err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Route: "/v1/responses",
+				Body: []byte(`{"model":"gpt","input":"hi","background":true}`), Header: costHeader(), Auth: aliceKey}, w); err != nil {
+				t.Fatal(err)
+			}
+			var created struct{ ID string }
+			if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+				t.Fatal(err)
+			}
+			for _, read := range []struct {
+				status, usage string
+				cost, spent   float64
+			}{
+				{"queued", zeros, 0, 0}, {"in_progress", "null", 0, 0}, {"in_progress", part, 0, 0}, {"unheard_of", whole, 0, 0},
+				{last, whole, 0.0035, 0.0035}, {last, whole, 0.0035, 0.0035},
+			} {
+				answer(read.status, read.usage)
+				op := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: created.ID, Header: costHeader(), Auth: aliceKey}
+				if err := e.svc.ResponsesOp(t.Context(), op, httptest.NewRecorder()); err != nil {
+					t.Fatal(err)
+				}
+				e.flush(t)
+				if p := e.rec.successes[len(e.rec.successes)-1].Payload; !near(p.ResponseCost, read.cost) || (p.CostBreakdown != nil) != (read.cost > 0) {
+					t.Errorf("a read %s logged at %v with %+v", read.status, p.ResponseCost, p.CostBreakdown)
+				}
+				if got := e.spent(t, projectA); !near(got, read.spent) {
+					t.Errorf("spent %v once read %s, want %v", got, read.status, read.spent)
+				}
 			}
 		})
 	}
