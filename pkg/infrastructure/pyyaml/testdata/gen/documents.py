@@ -1,11 +1,10 @@
 r"""Writes testdata/documents.json: what PyYAML's safe_load makes of YAML documents, read as LiteLLM reads its
 config file (text, in UTF-8).
 
-Run it, from the repository root, with a Python that has PyYAML 6.0.4, the version LITELLM_RESOLVED_AT of
-pkg/domain/cost/testdata/gen/litellm.env resolves (LiteLLM's own image still has 6.0.3, whose merges of
-mappings with the same keys differ):
+Run it, from the repository root, with a Python that has PyYAML 6.0.3, the version of LiteLLM's own image
+(6.0.4, which LiteLLM takes too, merges mappings with the same keys otherwise):
 
-    uv run --isolated --no-project --with pyyaml==6.0.4 python pkg/infrastructure/pyyaml/testdata/gen/documents.py
+    uv run --isolated --no-project --with pyyaml==6.0.3 python pkg/infrastructure/pyyaml/testdata/gen/documents.py
 """
 
 import base64

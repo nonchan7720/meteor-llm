@@ -139,7 +139,7 @@ litellm_settings: {request_timeout: 1e3, drop_params: on, cache: No}
 model_list:
   - model_name: a
     litellm_params:
-      <<: [*other, *common]
+      <<: [*common, *other]
       model: openai/x
       model: openai/y
       stream_timeout: yes

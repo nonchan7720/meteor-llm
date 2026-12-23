@@ -266,8 +266,7 @@ func (l *loader) mapping(n *yaml.Node, tag string) (*yaml.Node, error) {
 }
 
 // flatten is the content of a mapping after that of the mappings it merges, which its own keys follow
-// and so replace (flatten_mapping). Of the pairs that are merged, one whose key is the same object as that of a
-// pair before it is left out, so that the first of them counts; of keys that are only equal, the last does.
+// and so replace (flatten_mapping).
 func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 	if n.Kind != yaml.MappingNode {
 		return nil, at(n, "expected a mapping")
@@ -276,24 +275,16 @@ func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 		return nil, at(n, "the document is too large")
 	}
 	var merged, own []*yaml.Node
-	seen := map[any]bool{}
-	merge := func(from *yaml.Node) error {
+	merge := func(from *yaml.Node) ([]*yaml.Node, error) {
 		if from.Kind != yaml.MappingNode {
-			return at(from, "expected a mapping for merging")
+			return nil, at(from, "expected a mapping for merging")
 		}
 		if from == n || l.open[from] && !slices.Contains(n.Content, from) {
-			return at(from, "an anchor that refers to itself is not supported")
+			return nil, at(from, "an anchor that refers to itself is not supported")
 		}
 		l.open[from] = true
 		defer delete(l.open, from)
-		content, err := l.flatten(from)
-		for i := 0; i+1 < len(content); i += 2 {
-			if id := object(alias(content[i])); !seen[id] {
-				seen[id] = true
-				merged = append(merged, content[i], content[i+1])
-			}
-		}
-		return err
+		return l.flatten(from)
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := alias(n.Content[i]), alias(n.Content[i+1])
@@ -303,24 +294,19 @@ func (l *loader) flatten(n *yaml.Node) ([]*yaml.Node, error) {
 		}
 		from := []*yaml.Node{v}
 		if v.Kind == yaml.SequenceNode {
-			from = v.Content
+			// the first of a list replaces the others
+			from = slices.Clone(v.Content)
+			slices.Reverse(from)
 		}
 		for _, f := range from {
-			if err := merge(alias(f)); err != nil {
+			content, err := merge(alias(f))
+			if err != nil {
 				return nil, err
 			}
+			merged = append(merged, content...)
 		}
 	}
 	return append(merged, own...), nil
-}
-
-// object tells the values of two keys apart as Python's id() does: a node has its own, but for a text of at
-// most one character up to U+00FF, which Python has only one object of.
-func object(key *yaml.Node) any {
-	if r := []rune(key.Value); key.Kind == yaml.ScalarNode && (len(r) == 0 || len(r) == 1 && r[0] <= 0xff) {
-		return key.Value
-	}
-	return key
 }
 
 // pairs are the pairs of an ordered map.
