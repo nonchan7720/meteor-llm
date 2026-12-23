@@ -240,8 +240,13 @@ func (c *call) charge() {
 	if !ok {
 		return
 	}
+	id, background := c.backgroundID()
+	if background && !c.finished() {
+		// what it used is charged whole by the read that finds it finished
+		return
+	}
 	c.charged = true
-	if id, ok := c.backgroundID(); ok && !c.s.background.add(id) {
+	if background && !c.s.background.add(id) {
 		// charged already: by the stream that made it, or by an earlier read
 		return
 	}
@@ -273,18 +278,29 @@ func (c *call) unbilled() bool {
 	switch c.in.CallType {
 	case hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems:
 		_, background := c.backgroundID()
-		return !background
+		return !background || !c.finished()
 	}
 	return false
 }
 
 // backgroundID is the provider's id of the call's response, when it was made with background=true.
-func (c *call) backgroundID() (string, bool) {
-	resp := c.response
-	if inner, ok := resp["response"].(map[string]any); ok {
-		resp = inner
+func (c *call) backgroundID() (string, bool) { return backgroundID(c.responsesAnswer(), c.encodedID) }
+
+// finished reports whether the call's response will use no more.
+func (c *call) finished() bool {
+	switch c.responsesAnswer()["status"] {
+	case "completed", "failed", "cancelled", "incomplete":
+		return true
 	}
-	return backgroundID(resp, c.encodedID)
+	return false
+}
+
+// responsesAnswer is the call's Responses answer, which a stream's last event holds.
+func (c *call) responsesAnswer() map[string]any {
+	if inner, ok := c.response["response"].(map[string]any); ok {
+		return inner
+	}
+	return c.response
 }
 
 // backgroundID is the provider's id of resp, a response the router made the id encoded for ("" for none), when it
