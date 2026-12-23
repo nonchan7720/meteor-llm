@@ -53,7 +53,7 @@ Anthropic は上流のキーごとにメッセージを覚えるため、その�
 
 - `thread` か `diagnostics` のある Messages API の呼び出し（`extra_body` の中でも同じ）が返したメッセージ ID を、呼び出したキーのものとして 1 時間覚えます。先に覚えた持ち主が優先です。キーのない呼び出しは、エンドユーザー（`x-litellm-customer-id`・`x-litellm-end-user-id` ヘッダ、`user`、`litellm_metadata.user`、`metadata.user_id`、`safety_identifier`）で見分けます。master key はいくつあっても同じ持ち主です。
 - `thread: {"type": "continue", "previous_message_id": ...}` が自分のものでない（または誰のものか分からない）メッセージなら 404（`error.details.error_code: thread_not_found`）、`diagnostics.previous_message_id` が他人のものなら 403 です。誰のものか分からないメッセージとの比較は、`previous_message_id` を `null` にして送ります。
-- この確認は、モデルの API によらず Messages・Responses・Chat Completions・System One と `/v1/responses/{id}` の操作のすべてで、ガードレールの後、モデル名の確認と応答キャッシュの前にします。`count_tokens` ではしません。
+- この確認は、モデルの API によらず Messages・Responses・Chat Completions・System One と `/v1/responses/{id}` の操作のすべてで、ガードレールの後、モデル名の確認と応答キャッシュの前にします。LiteLLM は `count_tokens` ではこの確認をしませんが、meteor-llm はします。他人のスレッドの長さ（トークン数）が分かってしまうためです。
 - スレッドを続ける呼び出しには、続けるメッセージを作ったときの `anthropic-beta` を足します。このとき LiteLLM と同じく、デプロイメントの `extra_headers` は送りません。
 - 持ち主はプロセスごとに 2 万件まで覚えます。`litellm_settings.cache` の Redis か、環境変数 `REDIS_URL`・`REDIS_HOST` の Redis があれば、そこで共有します（LiteLLM のプロセスとも共有できます）。`router_settings` の `redis_*` は使いません。プロセスが複数あるのに Redis がないと、別のプロセスが始めたスレッドは 404 になります。Redis が読めないときも 404 です。
 
@@ -81,7 +81,14 @@ Responses API に送る呼び出し（Messages API から変換したものも�
 - **`max_output_tokens`**: 1〜15 は、OpenAI の下限の 16 にします。
 - **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。
 
-`extra_body` のフィールドは、この処理を通さずにそのまま送り、ログにも残しません。
+`extra_body` の項目は、この処理を通さずに送り、ログにも残しません（次の節）。
+
+## `extra_body`
+
+Responses API の `extra_body` の項目は、LiteLLM と同じく、上流へのリクエストに最後に重ねます。ただし次の項目は重ねません。
+
+- OpenAI・Azure OpenAI: `model` と `stream`（書いても無視します）。キーが使えるモデルかどうかは、リクエストの `model` だけで確かめているためです。LiteLLM はそのまま送ります。
+- Anthropic: `model`・`messages`・`system`・`tools`・`stream`。LiteLLM と同じく 400 にします。リクエストの上限を超える `max_tokens` と、オブジェクトでない `extra_body` も 400 です。`drop_params` を有効にすると、これらの項目を外し、`max_tokens` はリクエストの上限まで下げて送ります（オブジェクトでない `extra_body` は 400 のままです）。
 
 ## レスポンス ID
 

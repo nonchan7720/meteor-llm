@@ -124,6 +124,44 @@ func TestThreadIdentity(t *testing.T) {
 	}
 }
 
+// TestCountTokensThread: a count is of no thread but the caller's own, and nothing is sent for another's.
+func TestCountTokensThread(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.gw.reply = threadReply("msg_1")
+	if got := e.threadCall(t, alice, `"model":"claude","thread":{"type":"create"}`); got != 200 {
+		t.Fatalf("created: %d", got)
+	}
+	e.gw.reply = reply(200, "application/json", `{"input_tokens":3}`)
+	const compareMsg1 = `"model":"claude","diagnostics":{"previous_message_id":"msg_1"}`
+	for _, tt := range []struct {
+		name   string
+		auth   hook.UserAPIKeyAuth
+		fields string
+		want   int
+	}{
+		{"own thread", alice, continueMsg1, 200},
+		{"another's thread", bob, continueMsg1, 404},
+		{"another's thread in extra_body", bob, `"model":"claude","extra_body":{"thread":{"type":"continue","previous_message_id":"msg_1"}}`, 404},
+		{"no one's thread", alice, `"model":"claude","thread":{"type":"continue","previous_message_id":"msg_9"}`, 404},
+		{"own comparison", alice, compareMsg1, 200},
+		{"another's comparison", bob, compareMsg1, 403},
+	} {
+		sent := len(e.gw.reqs)
+		err := e.svc.CountTokens(context.Background(), proxy.CallInput{
+			CallType: hook.CallTypeAnthropicCountTokens, Route: "/v1/messages/count_tokens", Auth: tt.auth, Header: http.Header{},
+			Body: []byte(`{"messages":[{"role":"user","content":"hi"}],` + tt.fields + `}`),
+		}, httptest.NewRecorder())
+		status := 200
+		if err != nil {
+			status, _, _, _ = hook.Describe(err)
+		}
+		if reached := len(e.gw.reqs) > sent; status != tt.want || reached != (tt.want == 200) {
+			t.Errorf("%s: answered %d (%v), sent %v, want %d", tt.name, status, err, reached, tt.want)
+		}
+	}
+}
+
 // TestThreadBetaOnEveryAttempt: the betas a thread was started with go with each attempt at a call that
 // continues it, in place of the deployment's extra_headers.
 func TestThreadBetaOnEveryAttempt(t *testing.T) {
