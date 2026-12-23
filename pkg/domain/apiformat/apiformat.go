@@ -15,6 +15,9 @@ type Slot struct {
 	at place
 	// part is the part of a Messages request the text is of
 	part requestPart
+	// from is whose words a text of a request is, and message the message it is of (noMessage for none)
+	from    sender
+	message int
 }
 
 // requestPart is a part of a Messages request, in the order a during_call guardrail reads them.
@@ -51,6 +54,9 @@ func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string
 	}
 	// whichever API the client calls, the provider may be OpenAI's
 	texts, pictures := promptSlots(body)
+	for i := range texts {
+		texts[i].message = noMessage
+	}
 	return append(slots, texts...), append(images, pictures...)
 }
 

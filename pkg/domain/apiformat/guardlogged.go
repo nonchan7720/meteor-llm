@@ -18,8 +18,17 @@ func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, 
 	if base.LoggingOnlyScope != "output" {
 		body := map[string]any{"messages": req.Body["messages"], "input": req.Body["input"], "prompt": req.Body["prompt"]}
 		slots, _ := RequestSlots(req.CallType, body)
+		had := len(slots) > 0
+		slots = inScope(req.CallType, slots, base.Scope, guardrail.LoggingOnly)
+		if had && len(slots) == 0 && req.CallType == hook.CallTypeCompletion {
+			guardrail.NotRun(g, req, nothingInScope, guardrail.LoggingOnly)
+		}
 		if len(slots) > 0 {
-			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, req, guardrail.InputRequest, guardrail.LoggingOnly)
+			inputs := guardrail.Inputs{Texts: Texts(slots), Model: req.Model}
+			if base.Scope.LatestUser {
+				inputs.Latest = latestUser(req.CallType, body, slots, guardrail.LoggingOnly)
+			}
+			out, err := guardrail.Apply(ctx, g, inputs, req, guardrail.InputRequest, guardrail.LoggingOnly)
 			if err != nil && !base.LoggingOnlyContinue {
 				return false, false
 			}

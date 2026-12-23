@@ -11,7 +11,7 @@
 
 検査するのは、LiteLLM と同じく次のテキストです。
 
-- **リクエスト**: メッセージ、システムプロンプト、`instructions`、ツールの結果、テキストの `document`（`title` と `context` も）、圧縮の要約（`compaction`）。
+- **リクエスト**（[狭める設定](#検査する範囲を狭める設定)があります）: メッセージ、システムプロンプト、`instructions`、ツールの結果、テキストの `document`（`title` と `context` も）、圧縮の要約（`compaction`）。
 - **応答**: 本文、`refusal`、Responses API の reasoning の `summary` と `content`、`encrypted_content` や `provider_specific_fields` に入っている thinking、Messages API の Web 検索の検索語・題名・URL と MCP ツールの結果。
 - ツールの呼び出し（名前と引数）と、Messages API の `thinking` ブロックは検査しません。
 - 空のテキストも LiteLLM と同じくガードレールに渡します（応答は、すべて空なら検査しません）。
@@ -111,6 +111,25 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 - Bedrock が画像を評価しなかったリクエスト（Image モダリティを有効にしたコンテンツフィルタが無いとき）も、同じ 400 でブロックします。LiteLLM は通します。`skip_unscannable_attachments: true` なら通し、ログの状態は `not_run` になります。
 - `/guardrails/apply_guardrail` の `images`（base64 の PNG / JPEG の data URL）も検査します。画像を検査できないガードレールや、Bedrock が画像を評価しなかった場合（Image モダリティを有効にしたコンテンツフィルタが無いとき）は 422 にします。
 
+### 検査する範囲を狭める設定
+
+何も設定しなければ、リクエストのすべてを検査します。次の設定は、リクエストの検査から一部を外します。応答と `/guardrails/apply_guardrail` は、どの設定でもすべて検査します。**外したものは、ブロックもマスクもされずにモデルへ届きます。**
+
+| 設定（`litellm_params`） | 検査しないもの |
+| --- | --- |
+| `skip_system_message_in_guardrail: true` | `system` のメッセージ、`instructions`、Messages API の `system`。`developer` と、Messages API の会話の途中の `system` は検査します |
+| `skip_tool_message_in_guardrail: true` | ツールの結果: `tool` のメッセージ、`tool_result`、`function_call_output` などの出力、Web 検索やコード実行の結果と、その中の画像とファイル |
+| `scan_only_tool_results: true` | ツールの結果のほかのすべて（ユーザーの文章、システムプロンプト、画像、ファイル） |
+| `experimental_use_latest_role_message_only: true` | ユーザーの最後のメッセージのほかのすべて（前の発言、システムプロンプト、ツールの結果） |
+
+- 上の 2 つは `litellm_settings` に書くと、自分の設定がないすべてのガードレールの既定になります。
+- `during_call` では、LiteLLM と同じく Chat Completions と Responses API の文章に最初の 3 つが効かず、文章をすべて検査します（画像とファイルには効きます）。Messages API では、`skip_system_message_in_guardrail` と `scan_only_tool_results` が `system` だけを、`skip_tool_message_in_guardrail` がツールの結果だけを外します。
+- `experimental_use_latest_role_message_only` で最後のメッセージがツールの結果だけのとき、`pre_call` は Messages API ではその前のユーザーの文章を検査し、`during_call` は何も検査しません。ユーザーのメッセージが 1 つもなければ検査しません。
+- `scan_only_tool_results` は、`skip_tool_message_in_guardrail` か `experimental_use_latest_role_message_only` と一緒に使うと何も検査しなくなるため、起動時のエラーにします。
+- 検査するものが残らなかった Chat Completions の呼び出しは、`pre_call` と `logging_only` のログに `not_run` と載ります。
+
+LiteLLM がツールの結果として扱わない文章は、`skip_tool_message_in_guardrail` でも検査します。例は、ツールの結果のブロックに `content` と並んで書かれた `text` です。
+
 ### 対応していない設定
 
 次の設定は、無視すると検査するはずのものを検査せずに通すため、起動時のエラーにします。
@@ -119,4 +138,4 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 - `scan_tool_calls_as_text`、`scan_tool_descriptions_as_text`
 - `contextual_grounding_from_messages`
 
-検査する範囲を狭める設定（`skip_system_message_in_guardrail`、`skip_tool_message_in_guardrail`、`scan_only_tool_results`、`only_scan_new_messages`、`experimental_use_latest_role_message_only`、`stream_scope` など）は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。
+`only_scan_new_messages` と `stream_scope` は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。

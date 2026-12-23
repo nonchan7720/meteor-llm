@@ -53,7 +53,7 @@ func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Req
 }
 
 func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, calls bool) error {
-	return guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, calls)
+	return guardAnswer(ctx, g, req, guardrail.PostCall, slots, calls)
 }
 
 func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
@@ -171,7 +171,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	if joined := strings.Join(texts, ""); joined != "" {
 		slots = append(slots, Slot{Text: joined, Set: func(v string) { changed, text = true, &v }})
 	}
-	err := guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, !masks && len(asList(s.Response["content"])) > 0)
+	err := guardAnswer(ctx, g, req, guardrail.PostCall, slots, !masks && len(asList(s.Response["content"])) > 0)
 	if block, ok := errors.AsType[*hook.HTTPError](err); ok && masks {
 		message, _ := block.MessageAndFields()
 		s.Events = []sse.Event{guardrailErrorEvent(message)}

@@ -45,10 +45,10 @@ func blockSlots(block map[string]any) ([]Slot, []string) {
 	switch {
 	case t == "tool_result" || t == "mcp_tool_result":
 		slots, images := contentSlots(block, "content")
-		return ofPart(partToolResult, slots), images
+		return toolResultSlots(block, slots), images
 	case strings.HasSuffix(t, "_tool_result"):
 		// what a tool the provider ran found: a web search, a fetched page, the output of a command
-		return ofPart(partToolResult, append(nonEmpty(block, "text"), stringSlots(block["content"])...)), nil
+		return toolResultSlots(block, stringSlots(block["content"])), nil
 	}
 	var slots []Slot
 	var images []string
@@ -75,6 +75,12 @@ func blockSlots(block map[string]any) ([]Slot, []string) {
 		slots = append(slots, texts...)
 	}
 	return slots, images
+}
+
+// toolResultSlots are found, the texts that a tool put out, after a text that block has beside them. That one is no
+// tool's: LiteLLM reads it as a text of the message.
+func toolResultSlots(block map[string]any, found []Slot) []Slot {
+	return ofPart(partToolResult, append(nonEmpty(block, "text"), sentBy(fromTool, found)...))
 }
 
 // unread is whether block is one whose other fields are no text to read here: an attachment, or what a
