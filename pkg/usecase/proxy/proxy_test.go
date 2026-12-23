@@ -235,6 +235,43 @@ func TestResponsesForward(t *testing.T) {
 	}
 }
 
+// TestStreamFlagUpstream: the stream flag the provider gets for a call that does not stream, as LiteLLM's
+// transformation of the API sends it: a null is left out wherever the flag is sent.
+func TestStreamFlagUpstream(t *testing.T) {
+	t.Parallel()
+	e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{
+		{ModelName: "openai", ID: "openai", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+		{ModelName: "anthropic", ID: "anthropic", Provider: llm.ProviderAnthropic, UpstreamModel: "claude"},
+		{ModelName: "azure", ID: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-4o", APIBase: "https://res.openai.azure.com"},
+	}))
+	for _, tt := range []struct {
+		model           string
+		ct              hook.CallType
+		none, off, null string
+	}{
+		{"anthropic", hook.CallTypeAnthropicMessages, "false", "false", "-"},
+		{"openai", hook.CallTypeAnthropicMessages, "-", "-", "-"},
+		{"azure", hook.CallTypeAnthropicMessages, "-", "-", "-"},
+		{"openai", hook.CallTypeResponses, "-", "false", "-"},
+		{"azure", hook.CallTypeResponses, "-", "false", "-"},
+		{"anthropic", hook.CallTypeResponses, "-", "-", "-"},
+		{"openai", hook.CallTypeCompletion, "-", "-", "-"},
+		{"azure", hook.CallTypeCompletion, "false", "false", "-"},
+	} {
+		for flag, want := range map[string]string{"": tt.none, `"stream":false,`: tt.off, `"stream":null,`: tt.null} {
+			_, _ = e.create(t, tt.ct, `{"model":"`+tt.model+`",`+flag+`"max_tokens":9,"messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+			_, body := e.gw.last(t)
+			got := "-"
+			if v, ok := body["stream"]; ok {
+				got = fmt.Sprint(v)
+			}
+			if got != want {
+				t.Errorf("%s %s with %q: stream %s, want %s", tt.model, tt.ct, flag, got, want)
+			}
+		}
+	}
+}
+
 func TestPreCallGuardrailMasks(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
