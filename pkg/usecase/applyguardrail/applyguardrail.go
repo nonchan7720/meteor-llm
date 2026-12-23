@@ -8,17 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/budget"
 )
-
-// CallType is the call type of an apply_guardrail request in the logging payload.
-const CallType hook.CallType = "apply_guardrail"
 
 // Response formats.
 const (
@@ -29,9 +31,8 @@ const (
 // Input is an apply_guardrail request (LiteLLM's ApplyGuardrailRequest) and who sent it.
 type Input struct {
 	GuardrailName string
-	// Text is nil when the request has none.
-	Text   *string
-	Images []string
+	Text          string
+	Images        []string
 	// InputType is "request" or "response"; nil when the request does not say.
 	InputType      *string
 	Messages       []map[string]any
@@ -40,6 +41,7 @@ type Input struct {
 
 	Route       string
 	Headers     http.Header
+	Host        string
 	Auth        hook.UserAPIKeyAuth
 	RequesterIP string
 }
@@ -48,44 +50,101 @@ type Input struct {
 type Applier struct {
 	guardrails map[string]guardrail.Guardrail
 	callbacks  *callback.Manager
+	prices     *cost.Map
+	spend      *spend.Tracker
+	scopes     spend.Headers
 }
 
-// New returns an Applier of the guardrails; each call is logged to callbacks.
-func New(gs []guardrail.Guardrail, callbacks *callback.Manager) *Applier {
-	s := &Applier{guardrails: map[string]guardrail.Guardrail{}, callbacks: callbacks}
+// Option configures an Applier.
+type Option func(*Applier)
+
+// WithSpend counts what each call's guardrail cost against the scopes of its key and those its headers
+// name, and refuses a call whose scope spent its budget, with tracker (see proxy.WithSpend).
+func WithSpend(tracker *spend.Tracker, headers spend.Headers) Option {
+	return func(s *Applier) { s.spend, s.scopes = tracker, headers }
+}
+
+// New returns an Applier of the guardrails; each call is logged to callbacks, with what its
+// guardrail cost at prices (nil: calls are not priced).
+func New(gs []guardrail.Guardrail, callbacks *callback.Manager, prices *cost.Map, opts ...Option) *Applier {
+	s := &Applier{guardrails: map[string]guardrail.Guardrail{}, callbacks: callbacks, prices: prices}
 	for _, g := range gs {
 		s.guardrails[g.Base().Name] = g
+	}
+	for _, o := range opts {
+		o(s)
 	}
 	return s
 }
 
 // Apply runs the guardrail and returns the response body: {"response_text": ...} in the standard
 // format, the guardrail's own findings in the native one. A block is returned as the guardrail's
-// error; a bad request as a *hook.HTTPError.
+// error; a bad request as a *hook.HTTPError. A call of an unknown guardrail is not logged.
 func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
+	g, found := s.guardrails[in.GuardrailName]
+	if !found {
+		return nil, &hook.HTTPError{
+			StatusCode: http.StatusNotFound,
+			Detail:     fmt.Sprintf("Guardrail '%s' not found. Please ensure the guardrail is configured in your LiteLLM proxy.", in.GuardrailName),
+		}
+	}
 	start := time.Now()
 	req := &hook.Request{
-		CallType:  CallType,
+		CallType:  hook.CallTypePassThrough,
 		Route:     in.Route,
 		Body:      requestData(in),
 		Metadata:  in.Metadata,
 		Headers:   in.Headers,
+		Host:      in.Host,
 		CallID:    ids.UUID(),
 		Auth:      in.Auth,
 		StartTime: start,
 	}
-	body, logged, err := s.apply(ctx, req, &in)
+	var body any
+	scopes, err := s.budget(ctx, &in)
+	if err == nil {
+		body, err = apply(ctx, g, req, &in)
+	}
 	end := time.Now()
+	// the call has no other guardrail, so LiteLLM's log lists none as applied
+	req.AppliedGuardrails = nil
+	var logged map[string]any
+	if err == nil {
+		logged = map[string]any{"response": body}
+	}
+	paid := guardrail.Price(req.GuardrailInformation, s.prices)
+	if s.spend != nil && paid > 0 {
+		s.spend.Record(spend.Call{ID: req.CallID, At: end, Session: spend.SessionOf(in.Headers), Scopes: scopes,
+			Record: cost.Record{Guardrails: paid}.Strip()})
+	}
 	ev := &callback.LogEvent{Request: req, Response: logged, Err: err, StartTime: start, EndTime: end}
 	ev.Payload = callback.NewPayload(callback.PayloadInput{
 		Request: req, Response: logged, Err: err, StartTime: start, EndTime: end, RequesterIP: in.RequesterIP,
 	})
+	ev.Payload.HiddenParams.LiteLLMOverheadTimeMs = nil
+	ev.Payload.CacheHit = new(false)
+	if err == nil && ev.Payload.Metadata.UsageObject == nil {
+		ev.Payload.Metadata.UsageObject = map[string]any{}
+	}
+	ev.Payload.ResponseCost, ev.Payload.CostBreakdown = paid, ev.Payload.CostBreakdown.Guarded(paid)
 	if err != nil {
 		s.callbacks.LogFailure(ctx, ev)
 		return nil, err
 	}
 	s.callbacks.LogSuccess(ctx, ev)
 	return body, nil
+}
+
+// budget reads the scopes the call counts against, and refuses it when one spent its budget.
+func (s *Applier) budget(ctx context.Context, in *Input) ([]spend.Scope, error) {
+	if s.spend == nil {
+		return nil, nil
+	}
+	scopes, err := budget.Scopes(s.scopes, in.Headers, in.Auth.KeyMetadata)
+	if err != nil {
+		return nil, err
+	}
+	return scopes, budget.Check(ctx, s.spend, scopes)
 }
 
 // requestData is what the guardrail sees as the request (LiteLLM's prepare_request_data).
@@ -100,37 +159,8 @@ func requestData(in Input) map[string]any {
 	return data
 }
 
-func validate(in *Input) error {
-	switch {
-	case in.GuardrailName == "":
-		return unprocessable("guardrail_name is required")
-	case in.Text == nil && len(in.Images) == 0:
-		return unprocessable("Provide 'text', 'images', or both.")
-	case len(in.Images) > 1:
-		return unprocessable("images: provide at most one image")
-	}
-	switch in.ResponseFormat {
-	case "":
-		in.ResponseFormat = FormatStandard
-	case FormatStandard, FormatNative:
-	default:
-		return unprocessable(`response_format must be "standard" or "native"`)
-	}
-	return nil
-}
-
-// apply returns the response body, and the response as it is logged.
-func (s *Applier) apply(ctx context.Context, req *hook.Request, in *Input) (any, map[string]any, error) {
-	if err := validate(in); err != nil {
-		return nil, nil, err
-	}
-	g, found := s.guardrails[in.GuardrailName]
-	if !found {
-		return nil, nil, &hook.HTTPError{
-			StatusCode: http.StatusNotFound,
-			Detail:     fmt.Sprintf("Guardrail '%s' not found. Please ensure the guardrail is configured in your LiteLLM proxy.", in.GuardrailName),
-		}
-	}
+// apply returns the response body.
+func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input) (any, error) {
 	inputType := resolveInputType(in, g.Base().Mode)
 	event := guardrail.PreCall
 	if inputType == guardrail.InputResponse {
@@ -138,37 +168,48 @@ func (s *Applier) apply(ctx context.Context, req *hook.Request, in *Input) (any,
 	}
 	if len(in.Images) > 0 {
 		if err := scanImages(ctx, g, req, in, inputType, event); err != nil {
-			return nil, nil, err
+			return nil, anonymous(err)
 		}
 	}
 	var out guardrail.Inputs
-	if in.Text != nil || len(in.Messages) > 0 {
-		text := ""
-		if in.Text != nil {
-			text = *in.Text
-		}
+	if in.Text != "" || len(in.Messages) > 0 || len(in.Images) == 0 {
 		var err error
-		if out, err = guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{text}}, req, inputType, event); err != nil {
-			return nil, nil, err
+		if out, err = guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{in.Text}}, req, inputType, event); err != nil {
+			return nil, anonymous(err)
 		}
 	}
 	if in.ResponseFormat == FormatNative {
 		findings, err := nativeFindings(req, in.GuardrailName)
 		if err != nil {
-			return nil, nil, err
+			return nil, anonymous(err)
 		}
-		return findings, map[string]any{"guardrail_response": findings}, nil
+		return findings, nil
 	}
-	// the checked text, else the text sent: null for images alone
-	var respText any
-	if in.Text != nil {
-		respText = *in.Text
-	}
+	// the checked text; none for images alone
+	text := in.Text
 	if len(out.Texts) > 0 {
-		respText = out.Texts[0]
+		text = out.Texts[0]
 	}
-	body := map[string]any{"response_text": respText}
-	return body, body, nil
+	return map[string]any{"response_text": text}, nil
+}
+
+// anonymous is err without the guardrail's name and mode in its detail: LiteLLM says them only of the
+// guardrails its hooks run.
+func anonymous(err error) error {
+	he, ok := errors.AsType[*hook.HTTPError](err)
+	if !ok {
+		return err
+	}
+	detail, ok := he.Detail.(map[string]any)
+	if !ok {
+		return err
+	}
+	out := *he
+	detail = maps.Clone(detail)
+	delete(detail, "guardrail_name")
+	delete(detail, "guardrail_mode")
+	out.Detail = detail
+	return &out
 }
 
 // scanImages has g check the images before the text (LiteLLM's scan_images): a guardrail that cannot
@@ -178,11 +219,18 @@ func scanImages(ctx context.Context, g guardrail.Guardrail, req *hook.Request, i
 	if !ok {
 		return unprocessable(fmt.Sprintf("Guardrail '%s' does not support image scanning.", in.GuardrailName))
 	}
-	if len(in.Messages) > 0 && in.Text == nil {
+	if len(in.Messages) > 0 && in.Text == "" {
 		return unprocessable(fmt.Sprintf("Guardrail '%s' scans 'text' and ignores 'messages', so put the text to scan in 'text'.", in.GuardrailName))
 	}
 	err := guardrail.ScanImages(ctx, scanner, in.Images, req, inputType, event)
 	if notScanned, ok := errors.AsType[*guardrail.ImageNotScannedError](err); ok {
+		// LiteLLM logs the calls of the provider alone
+		req.GuardrailInformation = slices.DeleteFunc(req.GuardrailInformation, func(info hook.GuardrailInformation) bool {
+			return info.GuardrailStatus == hook.GuardrailNotRun
+		})
+		if len(req.GuardrailInformation) == 0 {
+			req.GuardrailInformation = nil
+		}
 		return unprocessable(notScanned.Detail)
 	}
 	return err
@@ -233,5 +281,5 @@ func nativeFindings(req *hook.Request, name string) (any, error) {
 }
 
 func unprocessable(msg string) error {
-	return &hook.HTTPError{StatusCode: http.StatusUnprocessableEntity, Detail: msg}
+	return &hook.HTTPError{StatusCode: http.StatusUnprocessableEntity, Detail: msg, Class: hook.ClassHTTPException}
 }

@@ -14,6 +14,7 @@
 - **リクエスト**: メッセージ、システムプロンプト、`instructions`、ツールの結果、テキストの `document`（`title` と `context` も）、圧縮の要約（`compaction`）。
 - **応答**: 本文、`refusal`、Responses API の reasoning の `summary` と `content`、`encrypted_content` や `provider_specific_fields` に入っている thinking、Messages API の Web 検索の検索語・題名・URL と MCP ツールの結果。
 - ツールの呼び出し（名前と引数）と、Messages API の `thinking` ブロックは検査しません。
+- 空のテキストも LiteLLM と同じくガードレールに渡します（応答は、すべて空なら検査しません）。
 
 ### ストリーミング
 
@@ -36,7 +37,7 @@
 ### ヘッダとコスト
 
 - `x-litellm-applied-guardrails` に、実行したガードレールと、リクエストが名前で指定したガードレールを返します。
-- Bedrock が検査に使ったユニット（`usage`）から検査のコストを計算し、呼び出しのコスト（`response_cost`、`x-litellm-response-cost`、内訳の `guardrail_cost`）に足して、仮想キーなどの予算にも集計します。ブロックした呼び出しも、検査の分は集計します。`/guardrails/apply_guardrail` の検査はログに載せるだけで、予算には集計しません。
+- Bedrock が検査に使ったユニット（`usage`）から検査のコストを計算し、呼び出しのコスト（`response_cost`、`x-litellm-response-cost`、内訳の `guardrail_cost`）に足して、仮想キーなどの予算にも集計します。ブロックした呼び出しも、検査の分は集計します。`/guardrails/apply_guardrail` の検査も同じように集計し、予算を超えたキーの呼び出しは検査の前に断ります。
 
 ### System One
 
@@ -46,9 +47,21 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 
 ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。
 
+`messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
+
 ## Bedrock Guardrails
 
 Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier` / `guardrailVersion`、`aws_region_name`、`aws_access_key_id` / `aws_secret_access_key` / `aws_session_token`、`aws_profile_name`、`aws_role_name`、`aws_bedrock_runtime_endpoint`、`api_key`（Bedrock API キー）などを受け付けます。
 
 - リクエストの画像は、テキストより先に Bedrock で検査します（20 枚ずつ）。Bedrock が検査できないもの（URL やファイル ID で渡した画像、PNG / JPEG でないもの、4 MB や 8000 px を超えるもの、`input_file` / `input_audio` などのファイルや音声、テキストでない `document`）が含まれるリクエストは、検査しないまま通さずにブロックします。`skip_unscannable_attachments: true` で、それらを検査せずに通せます。テキストの `document` は中身をテキストとして検査します（マスクも書き戻します）。
 - `/guardrails/apply_guardrail` の `images`（base64 の PNG / JPEG の data URL）も検査します。画像を検査できないガードレールや、Bedrock が画像を評価しなかった場合（Image モダリティを有効にしたコンテンツフィルタが無いとき）は 422 にします。
+
+### 対応していない設定
+
+次の設定は、無視すると検査するはずのものを検査せずに通すため、起動時のエラーにします。
+
+- `checks`（InvokeGuardrailChecks）
+- `scan_tool_calls_as_text`、`scan_tool_descriptions_as_text`
+- `contextual_grounding_from_messages`
+
+検査する範囲を狭める設定（`skip_system_message_in_guardrail`、`skip_tool_message_in_guardrail`、`scan_only_tool_results`、`only_scan_new_messages`、`experimental_use_latest_role_message_only`、`stream_scope` など）は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。

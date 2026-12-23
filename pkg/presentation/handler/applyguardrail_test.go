@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,7 @@ func newServer(t *testing.T, gs ...guardrail.Guardrail) (http.Handler, *events, 
 	m := callback.NewManager(slog.Default())
 	m.Add(ev, callback.EventBoth)
 	mux := http.NewServeMux()
-	handler.NewApplyGuardrail(auth.New([]string{"sk-1"}, nil), applyguardrail.New(gs, m)).Register(mux)
+	handler.NewApplyGuardrail(auth.New([]string{"sk-1"}, nil), applyguardrail.New(gs, m, nil)).Register(mux)
 	handler.Health(mux)
 	return mux, ev, m
 }
@@ -97,8 +98,25 @@ func TestStandardResponse(t *testing.T) {
 	if g.gotType != guardrail.InputRequest || g.gotTexts[0] != "my email is a@b.c" {
 		t.Errorf("guardrail saw %v %v", g.gotType, g.gotTexts)
 	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/guardrails/apply_guardrail", strings.NewReader(`{"guardrail_name":"mask","text":"x","metadata":{"own":1}}`))
+	r.Header.Set("X-Litellm-Api-Key", "sk-1")
+	r.Header.Set("X-Tag", "v")
+	r.Header.Set("Cookie", "session=1")
+	h.ServeHTTP(w, r)
 	_ = m.Close(context.Background())
-	if len(ev.successes) != 2 || ev.successes[0].Payload.CallType != "apply_guardrail" || ev.successes[0].Payload.StatusFields.GuardrailStatus != hook.GuardrailSuccess {
+	if len(ev.successes) != 3 {
+		t.Fatalf("%d success events", len(ev.successes))
+	}
+	var metadata []string
+	for _, e := range ev.successes {
+		b, _ := json.Marshal(e.Payload.Metadata.RequesterMetadata)
+		metadata = append(metadata, string(b))
+	}
+	if !slices.Contains(metadata, `{"headers":{"cookie":"***REDACTED***","host":"example.com","x-tag":"v"},"route":"/apply_guardrail","used_client_oauth_token":false}`) {
+		t.Errorf("requester metadata %q", metadata)
+	}
+	if ev.successes[0].Payload.CallType != "pass_through_endpoint" || ev.successes[0].Payload.StatusFields.GuardrailStatus != hook.GuardrailSuccess {
 		t.Errorf("success events: %+v", ev.successes)
 	}
 }
@@ -151,12 +169,15 @@ func TestBlock(t *testing.T) {
 		}
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
-	if w.Code != 400 || body.Error.Message != "Violated guardrail policy" || body.Error.Code != "400" || body.Error.ProviderSpecificFields == nil {
+	if w.Code != 400 || body.Error.Message != "{'error': 'Violated guardrail policy'}" || body.Error.Code != "400" || body.Error.ProviderSpecificFields != nil {
 		t.Errorf("%d %s", w.Code, w.Body.String())
 	}
 	_ = m.Close(context.Background())
 	if len(ev.failures) != 1 || ev.failures[0].Payload.StatusFields.GuardrailStatus != hook.GuardrailIntervened {
 		t.Errorf("failure events: %+v", ev.failures)
+	}
+	if p := ev.failures[0].Payload; strings.Contains(p.ErrorInformation.ErrorMessage, "guardrail_name") || len(p.Metadata.AppliedGuardrails) != 0 {
+		t.Errorf("logged %q, applied %v", p.ErrorInformation.ErrorMessage, p.Metadata.AppliedGuardrails)
 	}
 }
 
@@ -174,7 +195,16 @@ func TestErrors(t *testing.T) {
 		{"bad json", "sk-1", `{`, 422, ""},
 		{"no name", "sk-1", `{"text":"x"}`, 422, "guardrail_name"},
 		{"no text", "sk-1", `{"guardrail_name":"b"}`, 422, "Provide 'text', 'images', or both."},
-		{"bad format", "sk-1", `{"guardrail_name":"b","text":"x","response_format":"xml"}`, 422, "response_format"},
+		{"bad format", "sk-1", `{"guardrail_name":"b","text":"x","response_format":"xml"}`, 422,
+			`{"detail":[{"loc":["body","response_format"],"msg":"Input should be 'standard' or 'native'","type":"enum"}]}`},
+		{"two images", "sk-1", `{"guardrail_name":"b","images":["a","b"]}`, 422,
+			`{"detail":[{"loc":["body","images"],"msg":"Tuple should have at most 1 item after validation, not 2","type":"too_long"}]}`},
+		{"known entity", "sk-1", `{"guardrail_name":"b","text":"x","entities":["EMAIL_ADDRESS"],"language":null}`, 200, ""},
+		{"unknown entity", "sk-1", `{"guardrail_name":"b","text":"x","entities":["US_SSN","EMAIL"]}`, 422,
+			`{"detail":[{"loc":["body","entities",1],"msg":"Input should be 'CREDIT_CARD', 'CRYPTO', `},
+		{"entities no list", "sk-1", `{"guardrail_name":"b","text":"x","entities":"US_SSN","language":1}`, 422,
+			`{"detail":[{"loc":["body","language"],"msg":"Input should be a valid string","type":"string_type"},{"loc":["body","entities"],"msg":"Input should be a valid list","type":"list_type"}]}`},
+		{"null text", "sk-1", `{"guardrail_name":"b","text":null}`, 422, "string_type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -239,7 +269,7 @@ func TestImagesAreScanned(t *testing.T) {
 	h, ev, m := newServer(t, g)
 
 	w := post(t, h, "/guardrails/apply_guardrail", "sk-1", `{"guardrail_name":"s","images":["data:image/png;base64,AAAA"]}`)
-	if w.Code != 200 || w.Body.String() != `{"response_text":null}`+"\n" {
+	if w.Code != 200 || w.Body.String() != `{"response_text":""}`+"\n" {
 		t.Errorf("image only: %d %s", w.Code, w.Body.String())
 	}
 	if len(g.scanned) != 1 || g.gotTexts != nil {

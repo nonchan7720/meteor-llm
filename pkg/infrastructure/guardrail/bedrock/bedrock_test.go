@@ -152,15 +152,21 @@ func TestResponseUsesOutputSource(t *testing.T) {
 	}
 }
 
-func TestNoTextsSkipsTheCall(t *testing.T) {
+// The empty texts of a request are checked, those of an answer are not.
+func TestEmptyTexts(t *testing.T) {
 	t.Parallel()
-	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE"}`)
-	g := newGuardrail(t, srv.URL, nil)
-	if _, _, err := apply(t, g, []string{"", ""}, guardrail.InputRequest); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(reqs()); n != 0 {
-		t.Fatalf("requests = %d, want 0", n)
+	for inputType, want := range map[guardrail.InputType]int{guardrail.InputRequest: 1, guardrail.InputResponse: 0} {
+		srv, reqs := fakeBedrock(t, 200, `{"action":"NONE"}`)
+		g := newGuardrail(t, srv.URL, nil)
+		if _, _, err := apply(t, g, []string{"", ""}, inputType); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(reqs()); n != want {
+			t.Errorf("%s: requests = %d, want %d", inputType, n, want)
+		}
+		if _, _, err := apply(t, g, nil, inputType); err != nil || len(reqs()) != want {
+			t.Errorf("%s: no texts: %d requests, %v", inputType, len(reqs()), err)
+		}
 	}
 }
 
@@ -221,7 +227,7 @@ func TestAnonymizedMasksTexts(t *testing.T) {
 	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{
 	  "action": "GUARDRAIL_INTERVENED",
-	  "outputs": [{"text": "my email is {EMAIL}"}, {"text": "call {PHONE}"}],
+	  "outputs": [{"text": "my email is {EMAIL}"}, {"text": " "}, {"text": "call {PHONE}"}],
 	  "assessments": [{"sensitiveInformationPolicy": {"piiEntities": [
 	    {"type": "EMAIL", "match": "a@example.com", "action": "ANONYMIZED"},
 	    {"type": "PHONE", "match": "555-0100", "action": "ANONYMIZED"}
@@ -229,11 +235,11 @@ func TestAnonymizedMasksTexts(t *testing.T) {
 	}`)
 	g := newGuardrail(t, srv.URL, nil)
 
-	out, req, err := apply(t, g, []string{"my email is a@example.com", "", "call 555-0100"}, guardrail.InputRequest)
+	out, req, err := apply(t, g, []string{"my email is a@example.com", " ", "call 555-0100"}, guardrail.InputRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(out.Texts, "|") != "my email is {EMAIL}||call {PHONE}" {
+	if strings.Join(out.Texts, "|") != "my email is {EMAIL}| |call {PHONE}" {
 		t.Fatalf("texts = %q", out.Texts)
 	}
 	if req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailSuccess {
@@ -241,7 +247,7 @@ func TestAnonymizedMasksTexts(t *testing.T) {
 	}
 }
 
-func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
+func TestMaskedOutputThatDoesNotAlign(t *testing.T) {
 	t.Parallel()
 	srv, _ := fakeBedrock(t, 200, `{
 	  "action": "GUARDRAIL_INTERVENED",
@@ -249,8 +255,9 @@ func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
 	  "assessments": [{"sensitiveInformationPolicy": {"piiEntities": [{"type": "EMAIL", "action": "ANONYMIZED"}]}}]
 	}`)
 	g := newGuardrail(t, srv.URL, nil)
-	if _, _, err := apply(t, g, []string{"a@example.com", "555-0100"}, guardrail.InputRequest); err == nil {
-		t.Fatal("expected an error: masked output cannot be written back, and passing the unmasked texts would leak them")
+	// for the caller to refuse: the masked texts cannot be written back, and the original ones would leak
+	if out, _, err := apply(t, g, []string{"a@example.com", "555-0100"}, guardrail.InputRequest); err != nil || len(out.Texts) != 1 {
+		t.Fatalf("texts = %q, err = %v", out.Texts, err)
 	}
 }
 
@@ -348,5 +355,44 @@ func TestConfigValidation(t *testing.T) {
 		if _, err := bedrock.New(base, guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
 			t.Errorf("expected an error for %+v", base)
 		}
+	}
+}
+
+// TestUnsupportedChecks refuses the options that would have the guardrail check more than it does.
+func TestUnsupportedChecks(t *testing.T) {
+	t.Parallel()
+	base := guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}}
+	for option, value := range map[string]any{
+		"checks": map[string]any{}, "scan_tool_calls_as_text": true, "scan_tool_descriptions_as_text": true, "contextual_grounding_from_messages": true,
+	} {
+		params := guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1", option: value}
+		if _, err := bedrock.New(base, params); err == nil || !strings.Contains(err.Error(), option) {
+			t.Errorf("%s: err = %v", option, err)
+		}
+		if value == true {
+			params[option] = false
+			if _, err := bedrock.New(base, params); err != nil {
+				t.Errorf("%s off: %v", option, err)
+			}
+		}
+	}
+}
+
+// A service that gives no answer is told by its cause alone, without the URL called.
+func TestUnreached(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer srv.Close()
+	_, err := newGuardrail(t, srv.URL, nil).ApplyGuardrail(t.Context(), guardrail.Inputs{Texts: []string{"hi"}}, &hook.Request{}, guardrail.InputRequest)
+	if se, ok := errors.AsType[*hook.ServiceError](err); !ok || !se.Unreached || se.Error() != "Server disconnected" {
+		t.Errorf("err %v", err)
 	}
 }

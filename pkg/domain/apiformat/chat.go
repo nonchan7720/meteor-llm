@@ -18,9 +18,7 @@ func chatRequestSlots(body map[string]any) ([]Slot, []string) {
 			continue
 		}
 		if s, ok := fieldSlot(msg, "content"); ok {
-			if s.Text != "" {
-				slots = append(slots, s)
-			}
+			slots = append(slots, s)
 			continue
 		}
 		for _, p := range asList(msg["content"]) {

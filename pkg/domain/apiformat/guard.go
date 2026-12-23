@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -35,6 +36,9 @@ func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request
 	return guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil, false)
 }
 
+// ClassUnappliableRewrite is LiteLLM's exception for masked texts that cannot be put back in a request.
+const ClassUnappliableRewrite = "UnappliableRequestRewrite"
+
 // guard runs g over what there is to check. calls is whether the answer calls tools: g is then asked, and
 // its run logged, though it may have no text to check.
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,
@@ -49,12 +53,18 @@ func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputT
 		return err
 	}
 	if len(out.Texts) != len(slots) {
+		if event == guardrail.DuringCall {
+			// the call was sent as it is, whatever is masked
+			return nil
+		}
 		// the texts cannot be put back where they came from; letting the original through could leak
 		// what the guardrail meant to mask
 		return &hook.ServiceError{
 			Service:    g.Base().Name,
-			StatusCode: 500,
-			Message:    fmt.Sprintf("guardrail returned %d texts for %d", len(out.Texts), len(slots)),
+			StatusCode: http.StatusInternalServerError,
+			Message: fmt.Sprintf("Guardrail '%s' rewrote the %s in a way this endpoint cannot apply, so the %[2]s was rejected rather than sent unrewritten",
+				g.Base().Name, inputType),
+			Class: ClassUnappliableRewrite, Type: "internal_server_error",
 		}
 	}
 	for i, s := range slots {

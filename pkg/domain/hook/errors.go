@@ -158,9 +158,14 @@ type ServiceError struct {
 	// Type, when set, is the type of the client's OpenAI error: the type of LiteLLM's exception
 	// (throttling_error, ...) instead of the status's.
 	Type string
+	// Unreached says the service gave no answer: StatusCode is not one it answered with.
+	Unreached bool
 }
 
 func (e *ServiceError) Error() string {
+	if e.Unreached {
+		return e.Message
+	}
 	if e.Class == ClassHTTPException {
 		return fmt.Sprintf("%d: %s", e.StatusCode, e.Message)
 	}

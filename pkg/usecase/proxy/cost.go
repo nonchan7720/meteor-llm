@@ -17,6 +17,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/budget"
 )
 
 // WithSpend counts the cost of each call against the scopes its headers name (see spend.Headers),
@@ -32,44 +33,20 @@ func WithCostMap(m *cost.Map) Option { return func(s *Proxy) { s.costs = m } }
 // cost_discount_config and cost_margin_config).
 func WithCostAdjustments(a cost.Adjustments) Option { return func(s *Proxy) { s.adjustments = a } }
 
-// budget reads the scopes the call's headers name and refuses the call when one spent its budget,
-// as LiteLLM's BudgetExceededError does.
-func (c *call) budget(ctx context.Context) error {
+// budget reads the scopes the call counts against and refuses the call when one spent its budget.
+func (c *call) budget(ctx context.Context) (err error) {
 	if c.s.spend == nil {
 		return nil
 	}
-	scopes, err := c.costScopes()
-	if err != nil {
+	if c.scopes, err = c.costScopes(); err != nil {
 		return err
 	}
-	c.scopes = scopes
-	if err := c.s.spend.Check(ctx, scopes); err != nil {
-		if exceeded, ok := errors.AsType[*spend.ExceededError](err); ok {
-			return &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: "budget_exceeded",
-				Class: "BudgetExceededError", Message: exceeded.Error()}
-		}
-		return err
-	}
-	return nil
+	return budget.Check(ctx, c.s.spend, c.scopes)
 }
 
-// costScopes are the scopes the call counts against: its key's (see spend.Binding), and those its
-// headers name that the key lets them name.
+// costScopes are the scopes the call counts against.
 func (c *call) costScopes() ([]spend.Scope, error) {
-	named, err := c.s.spendHeaders.Scopes(c.in.Header)
-	if err != nil {
-		return nil, &hook.ProxyError{StatusCode: http.StatusBadRequest, Type: "bad_request_error", Message: err.Error()}
-	}
-	binding, err := spend.BindingOf(c.in.Auth.KeyMetadata)
-	if err != nil {
-		return nil, &hook.ProxyError{StatusCode: http.StatusInternalServerError, Type: "internal_server_error",
-			Message: "the key's cost scopes cannot be read: " + err.Error()}
-	}
-	scopes, err := binding.Apply(named)
-	if err != nil {
-		return nil, &hook.ProxyError{StatusCode: http.StatusForbidden, Type: "auth_error", Message: err.Error()}
-	}
-	return scopes, nil
+	return budget.Scopes(c.s.spendHeaders, c.in.Header, c.in.Auth.KeyMetadata)
 }
 
 // cost is what the call's response cost, as LiteLLM's completion_cost prices it (discounted and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,6 +181,38 @@ func TestGuardToolCalls(t *testing.T) {
 		}
 		if len(req.GuardrailInformation) != c.runs || len(req.AppliedGuardrails) != 1 {
 			t.Errorf("%s: %d runs, applied %v", c.resp, len(req.GuardrailInformation), req.AppliedGuardrails)
+		}
+	}
+}
+
+// Empty texts are checked in their place. Masked texts that do not match those checked cannot be put back:
+// the request is refused before the call, and left alone during it, which sent it as it was.
+func TestGuardRequestMasksInPlace(t *testing.T) {
+	t.Parallel()
+	dropEmpty := func(in guardrail.Inputs) (guardrail.Inputs, error) {
+		out, _ := upperAll(in)
+		out.Texts = slices.DeleteFunc(out.Texts, func(s string) bool { return s == "" })
+		return out, nil
+	}
+	for _, c := range []struct {
+		name  string
+		event guardrail.EventHook
+		apply func(guardrail.Inputs) (guardrail.Inputs, error)
+		want  string
+		err   bool
+	}{
+		{"in place", guardrail.PreCall, upperAll, "|HI", false},
+		{"misaligned", guardrail.PreCall, dropEmpty, "|hi", true},
+		{"misaligned during the call", guardrail.DuringCall, dropEmpty, "|hi", false},
+	} {
+		req := &hook.Request{CallType: hook.CallTypeCompletion, Body: jsonMap(t, `{"messages":[{"role":"user","content":""},{"role":"user","content":"hi"}]}`)}
+		err := apiformat.GuardRequest(t.Context(), &fakeGuard{base: guardrail.Base{Name: "g"}, apply: c.apply}, req, c.event)
+		se, _ := errors.AsType[*hook.ServiceError](err)
+		if (err != nil) != c.err || c.err && (se == nil || se.StatusCode != 500 || se.Class != apiformat.ClassUnappliableRewrite) {
+			t.Errorf("%s: err %v", c.name, err)
+		}
+		if got := strings.Join(apiformat.Texts(mustSlots(apiformat.RequestSlots(req.CallType, req.Body))), "|"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

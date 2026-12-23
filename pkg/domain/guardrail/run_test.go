@@ -57,7 +57,7 @@ func TestApplyRecordsInformation(t *testing.T) {
 				t.Fatalf("GuardrailInformation = %v", req.GuardrailInformation)
 			}
 			info := req.GuardrailInformation[0]
-			if info.GuardrailName != "g" || info.GuardrailProvider != "fake" || info.GuardrailMode != "pre_call" {
+			if info.GuardrailName != "g" || info.GuardrailProvider != nil || info.GuardrailMode != "pre_call" {
 				t.Fatalf("info = %+v", info)
 			}
 			if info.GuardrailStatus != tc.wantStatus || info.GuardrailResponse != tc.wantResponse {
