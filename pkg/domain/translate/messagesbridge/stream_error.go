@@ -123,6 +123,15 @@ func errorFieldStatus(field string) (int, bool) {
 // for a failure's status and message. A message that is an Anthropic error already passes through; a JSON message
 // gives its own message; the details of an Anthropic error quoted inside the message are kept.
 func AnthropicError(status int, rawMessage string) map[string]any {
+	errType, ok := anthropicErrorTypes[status]
+	if !ok {
+		errType = "api_error"
+	}
+	return AnthropicErrorOf(errType, rawMessage)
+}
+
+// AnthropicErrorOf is AnthropicError for a failure whose error type is known.
+func AnthropicErrorOf(errType, rawMessage string) map[string]any {
 	parsed, isObject := loadJSON(rawMessage).(map[string]any)
 	if isObject && isAnthropicError(parsed) {
 		return parsed
@@ -130,10 +139,6 @@ func AnthropicError(status int, rawMessage string) map[string]any {
 	var message any = rawMessage
 	if isObject {
 		message = errorBodyMessage(parsed, rawMessage)
-	}
-	errType, ok := anthropicErrorTypes[status]
-	if !ok {
-		errType = "api_error"
 	}
 	detail := map[string]any{"type": errType, "message": message}
 	if details := embeddedErrorDetails(rawMessage); details != nil {

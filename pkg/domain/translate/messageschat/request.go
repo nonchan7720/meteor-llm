@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -39,12 +40,12 @@ func azureDeployment(model string) (string, bool) {
 	return strings.CutPrefix(model, azurePrefix)
 }
 
-// providerName is the provider of model as messages name it.
-func providerName(model string) string {
+// providerOf is the provider of model, as LiteLLM names it.
+func providerOf(model string) string {
 	if _, ok := azureDeployment(model); ok {
-		return "Azure OpenAI"
+		return "azure"
 	}
-	return "Bedrock"
+	return "bedrock"
 }
 
 // RequestToChat translates an Anthropic Messages request body into the Chat Completions call LiteLLM makes for it
@@ -78,7 +79,7 @@ func RequestToChat(body map[string]any, model string, opts translate.RequestOpti
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := refuseThread(body["thread"], model, opts.DropParams); err != nil {
+	if err := threads.Refuse(providerOf(model), body["thread"], opts.DropParams); err != nil {
 		return nil, nil, err
 	}
 	delete(body, "thread")
@@ -195,29 +196,6 @@ func validateMetadata(metadata any) (map[string]any, error) {
 		return nil, invalid("metadata.user_id", "a string", userID)
 	}
 	return out, nil
-}
-
-// refuseThread is the message-thread refusal for a provider without server-side threads (Bedrock, Azure).
-// With drop a new thread is served without one; a thread to continue is always refused.
-func refuseThread(thread any, model string, drop bool) error {
-	if thread == nil {
-		return nil
-	}
-	return translate.RefuseThread(providerName(model), continuesThread(thread), drop)
-}
-
-// continuesThread is continues_message_thread: a well-formed {"type": "continue", ...} thread.
-func continuesThread(thread any) bool {
-	m, ok := thread.(map[string]any)
-	if !ok || m["type"] != "continue" {
-		return false
-	}
-	if id, present := m["previous_message_id"]; present {
-		if _, isStr := id.(string); !isStr {
-			return false
-		}
-	}
-	return true
 }
 
 // stringList is pydantic's tuple[str, ...] of a value: a list of strings, else nothing.

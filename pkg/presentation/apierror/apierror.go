@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 )
 
 // Unauthorized is the error of a request without a valid key.
@@ -91,13 +92,11 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 	WriteJSON(w, status, body)
 }
 
-// AnthropicBody is err as an Anthropic error body, and its status.
+// AnthropicBody is err as an Anthropic error body, and its status. A message that is such a body, as
+// those of the message threads are, is the body; the details of one quoted in the message are kept.
 func AnthropicBody(err error) (int, map[string]any) {
 	status, message, _ := Parts(err)
-	return status, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": anthropicType(status), "message": message},
-	}
+	return status, messagesbridge.AnthropicErrorOf(anthropicType(status), message)
 }
 
 // WriteAnthropic writes err as an Anthropic error response.
@@ -197,8 +196,8 @@ func openAIType(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
 		return "auth_error"
-	case http.StatusNotFound:
-		return "not_found_error"
+	case http.StatusForbidden:
+		return "permission_error"
 	case http.StatusTooManyRequests:
 		return "rate_limit_error"
 	}
