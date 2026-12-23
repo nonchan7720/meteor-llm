@@ -304,6 +304,33 @@ func TestResponseCacheStream(t *testing.T) {
 	}
 }
 
+// An answer that a guardrail refused in the events of its stream is not stored.
+func TestResponseCacheRefusedStream(t *testing.T) {
+	t.Parallel()
+	refuse := true
+	g := &guard{base: guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PostCall}, DefaultOn: true, MaskResponseContent: true},
+		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+			if refuse {
+				return in, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "refused"}}
+			}
+			return in, nil
+		}}
+	e := newCacheEnv(t, 0, g)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	body := `{"model":"claude","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	call := func() string {
+		return e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", body, nil).Body.String()
+	}
+	if got := call(); !strings.Contains(got, "guardrail_error") {
+		t.Fatalf("not refused: %s", got)
+	}
+	refuse = false
+	if got := call(); strings.Contains(got, "guardrail_error") || e.upstreamCalls() != 2 {
+		t.Errorf("%d calls of the provider, answer %s", e.upstreamCalls(), got)
+	}
+	e.store.wait(t, 1)
+}
+
 // A stored answer an Anthropic tier gave an auto router's Responses stream is replayed naming what the
 // stream did: the router, or, returning the raw model name, the tier's model.
 func TestResponseCacheRoutedTranslatedStream(t *testing.T) {

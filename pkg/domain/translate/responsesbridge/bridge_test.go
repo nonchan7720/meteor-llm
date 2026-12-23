@@ -2,6 +2,7 @@ package responsesbridge
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -182,6 +183,54 @@ func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 	testEqualJSON(t, messages[1], `{"role": "assistant", "content": [
 		{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"},
 		{"type": "text", "text": "Paris."}]}`)
+}
+
+// Thinking that a guardrail masked is not sent back to Anthropic, which refuses a block that is not as it signed
+// it. A turn that goes on with a tool cannot think without its block, so it does not think.
+func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
+	const legacy, adaptive = "claude-haiku-4-5", "claude-opus-4-6"
+	reasoning := func(text string, masked bool) map[string]any {
+		encoded, _ := thinking.Encode([]any{map[string]any{"type": "thinking", "thinking": text, "signature": "sig"}})
+		if masked {
+			encoded = thinking.WithText(encoded, 0, "{NAME}")
+		}
+		return map[string]any{"type": "reasoning", "summary": []any{}, "encrypted_content": encoded}
+	}
+	user := func(text string) map[string]any { return map[string]any{"role": "user", "content": text} }
+	call := func(id string) []any {
+		return []any{map[string]any{"type": "function_call", "call_id": id, "name": "f", "arguments": "{}"},
+			map[string]any{"type": "function_call_output", "call_id": id, "output": "r"}}
+	}
+	turn := func(id string, masked bool) []any {
+		return append([]any{user("q"), reasoning("t", masked)}, call(id)...)
+	}
+	said := []any{map[string]any{"role": "assistant", "content": "done"}}
+	for name, c := range map[string]struct {
+		model  string
+		input  []any
+		thinks bool
+		blocks int
+	}{
+		"signed":               {legacy, turn("a", false), true, 1},
+		"masked":               {legacy, turn("a", true), false, 0},
+		"masked, adaptive":     {adaptive, turn("a", true), true, 0},
+		"masked after signed":  {legacy, append(append(turn("a", false), said...), turn("b", true)...), false, 0},
+		"signed after masked":  {legacy, append(append(turn("a", true), said...), turn("b", false)...), true, 1},
+		"masked without tools": {legacy, append([]any{user("q"), reasoning("t", true)}, append(said, user("more"))...), true, 0},
+	} {
+		body, err := ToAnthropicRequest(map[string]any{"input": c.input, "reasoning": map[string]any{"effort": "low"},
+			"tools": []any{map[string]any{"type": "function", "name": "f", "parameters": map[string]any{"type": "object"}}}}, c.model, translate.RequestOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pytext.Dumps(body["messages"]); (body["thinking"] != nil) != c.thinks || strings.Count(got, `"type": "thinking"`) != c.blocks || strings.Contains(got, "{NAME}") {
+			t.Errorf("%s: thinking %v, messages %s", name, body["thinking"], got)
+		}
+	}
+	_, chat, err := ToChatRequest(map[string]any{"input": turn("a", true), "reasoning": map[string]any{"effort": "low"}}, "bedrock", "anthropic."+legacy+"-20251001-v1:0")
+	if err != nil || chat["reasoning_effort"] != nil {
+		t.Errorf("on Bedrock: reasoning_effort %v, %v", chat["reasoning_effort"], err)
+	}
 }
 
 // test_encoded_thinking_blocks_decode_back_to_the_verifiable_blocks_only and
