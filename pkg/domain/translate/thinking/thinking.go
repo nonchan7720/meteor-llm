@@ -7,6 +7,7 @@ package thinking
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -90,11 +91,21 @@ func Unwrap(content string) string {
 	return original
 }
 
+// Masked is whether a guardrail changed a thinking block that encrypted carries (WithText).
+func Masked(encrypted string) bool {
+	return slices.ContainsFunc(members(Unwrap(encrypted)), masked)
+}
+
+func masked(m any) bool {
+	block, _ := jsonvalue.Object(m)
+	return block["type"] == "thinking" && block["signature"] == ""
+}
+
 // Texts are the texts of the thinking blocks encrypted carries, by the block's position
 // (thinking_block_texts); none for a provider's opaque content.
 func Texts(encrypted string) map[int]string {
 	all := members(Unwrap(encrypted))
-	if len(verifiable(all)) == 0 {
+	if len(verifiable(all)) == 0 && !slices.ContainsFunc(all, masked) {
 		return nil
 	}
 	texts := map[int]string{}
@@ -108,7 +119,9 @@ func Texts(encrypted string) map[int]string {
 	return texts
 }
 
-// WithText is encrypted with text as the thinking of its block at index (with_thinking_text).
+// WithText is encrypted with text as the thinking of its block at index (with_thinking_text). The block
+// loses its signature, which is of what the model wrote: Anthropic refuses the block with it, so it is
+// not to be sent back.
 func WithText(encrypted string, index int, text string) string {
 	if _, ok := Texts(encrypted)[index]; !ok {
 		return encrypted
@@ -116,8 +129,16 @@ func WithText(encrypted string, index int, text string) string {
 	original := Unwrap(encrypted)
 	all := members(original)
 	block, _ := jsonvalue.Object(all[index])
-	block["thinking"] = text
+	SetText(block, text)
 	return strings.TrimSuffix(encrypted, original) + pytext.DumpsCompact(all)
+}
+
+// SetText writes text as the thinking of block, whose signature is then not of it any more.
+func SetText(block map[string]any, text string) {
+	block["thinking"] = text
+	if jsonvalue.Truthy(block["signature"]) {
+		block["signature"] = ""
+	}
 }
 
 // Compaction is the summary of the compaction block encrypted is (decode_compaction_item); ok is false

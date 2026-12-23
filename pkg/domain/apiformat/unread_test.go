@@ -171,7 +171,7 @@ func TestMaskedToolDeltas(t *testing.T) {
 		`{"type":"response.function_call_arguments.delta","output_index":1,"delta":"e Doe"}`,
 	)
 	apiformat.MaskUnreadEvents(&hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe"}}, s)
-	want := []string{`{"to": "[REDACTED]", "Zoe Doe": 1}`, `{"a":"Zo",`, "", "", `"b":"e Doe"}`, "", `{"to":"[REDACTED]`, ""}
+	want := []string{`{"to": "[REDACTED]", "[REDACTED]": 1}`, `{"a":"Zo",`, "", "", `"b":"e Doe"}`, "", `{"to":"[REDACTED]`, ""}
 	if got := deltas(t, s, "response.function_call_arguments.delta"); !slices.Equal(got, want) {
 		t.Errorf("deltas %q", got)
 	}
@@ -233,9 +233,45 @@ func TestMaskedToolEvents(t *testing.T) {
 		{"type":"apply_patch_call","operation":{"type":"update_file","path":"[REDACTED].txt","diff":"+[REDACTED]"}},
 		{"type":"computer_call","actions":[{"type":"click","x":1},{"type":"type","text":"[REDACTED]"}]},
 		{"type":"code_interpreter_call","code":"[REDACTED]"},{"type":"file_search_call","queries":["[REDACTED]"]},
-		{"type":"function_call","name":"f","arguments":"{\"Zoe Doe\":\"[REDACTED]\"}"}],
+		{"type":"function_call","name":"f","arguments":"{\"[REDACTED]\":\"[REDACTED]\"}"}],
 		"choices":[{"message":{"function_call":{"name":"f","arguments":"{\"n\":\"[REDACTED]\"}"},"tool_calls":[{"type":"custom","custom":{"name":"f","input":"[REDACTED]"}}]}}]}`)
 	if apiformat.MaskUnread(req, resp); !reflect.DeepEqual(resp, want) {
 		t.Errorf("got %v", resp)
+	}
+}
+
+// The name of a field of what a tool is called with is masked too, but for those that a tool of the request declares.
+func TestMaskedArgumentNames(t *testing.T) {
+	t.Parallel()
+	schema := `{"type":"object","properties":{"to":{"type":"object","properties":{"Zoe Doe":{}}}}}`
+	const declared, other = `{"to":{"Zoe Doe":1}}`, `{"Ann Lee":1,"zoe  doe":2,"b":"Ann Lee"}`
+	const masked = `{"[REDACTED]":1,"[REDACTED] 2":2,"b":"[REDACTED]"}`
+	quoted := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	for name, c := range map[string]struct{ tools, answer string }{
+		"chat": {
+			`{"tools":[{"type":"function","function":{"name":"f","parameters":` + schema + `}}]}`,
+			`{"choices":[{"message":{"tool_calls":[{"function":{"name":"f","arguments":` + quoted(declared) + `}},{"function":{"name":"g","arguments":` + quoted(other) + `}}]}}]}`,
+		},
+		"chat, functions": {
+			`{"functions":[{"name":"f","parameters":` + schema + `}]}`,
+			`{"choices":[{"message":{"function_call":{"name":"f","arguments":` + quoted(declared) + `}}},{"message":{"function_call":{"name":"g","arguments":` + quoted(other) + `}}}]}`,
+		},
+		"messages": {
+			`{"tools":[{"name":"f","input_schema":` + schema + `}]}`,
+			`{"content":[{"type":"tool_use","name":"f","input":` + declared + `},{"type":"tool_use","name":"g","input":` + other + `}]}`,
+		},
+		"responses": {
+			`{"tools":[{"type":"function","name":"f","parameters":` + schema + `}]}`,
+			`{"output":[{"type":"function_call","name":"f","arguments":` + quoted(declared) + `},{"type":"function_call","name":"g","arguments":` + quoted(other) + `}]}`,
+		},
+	} {
+		req := &hook.Request{AnswerMasked: true, Masked: []string{"Zoe Doe", "Ann Lee"}, Body: jsonMap(t, c.tools)}
+		got := jsonMap(t, c.answer)
+		apiformat.MaskUnread(req, got)
+		want := strings.NewReplacer(quoted(other), quoted(masked), other, masked).Replace(c.answer)
+		b, _ := json.Marshal(got)
+		if w, _ := json.Marshal(jsonMap(t, want)); string(b) != string(w) {
+			t.Errorf("%s: got %s, want %s", name, b, w)
+		}
 	}
 }
