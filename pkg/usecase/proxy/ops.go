@@ -207,6 +207,9 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	if c.bridge != nil {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
 	}
+	if err := c.authorize(ctx); err != nil {
+		return err
+	}
 	body, err := c.upstreamBody(ctx, nil)
 	if err != nil {
 		return err
