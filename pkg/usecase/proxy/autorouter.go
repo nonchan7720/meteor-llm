@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -60,7 +62,10 @@ func (s *Proxy) buildAutoRouters() {
 			s.autoRouters = map[string]*autoRouter{}
 		}
 		ar := &autoRouter{classifier: s.router, deployments: s.deployments}
-		env := complexityrouter.Env{OutputCeiling: s.outputCeiling}
+		env := complexityrouter.Env{OutputCeiling: s.outputCeiling, TierOrder: d.ComplexityRouter.TierOrder}
+		if s.asksServers() {
+			env.Baseline = s.savingsLookups
+		}
 		if s.tokens != nil {
 			env.CountTokens = s.tokens.Count
 		}
@@ -119,19 +124,14 @@ func (s *Proxy) classifierTargets(group string) []complexityrouter.Target {
 }
 
 // outputCeiling is the longest output every deployment of group gives (_group_output_ceiling): the
-// least of their max_output_tokens (model_info's, else the cost map's), false when one has none.
+// least of their max_output_tokens, false when one has none.
 func (s *Proxy) outputCeiling(group string) (int, bool) {
 	least, found := 0, false
 	for _, d := range s.deployments.All() {
 		if d.ModelName != group {
 			continue
 		}
-		limit := d.MaxOutputTokens
-		if limit == nil && s.costs != nil {
-			if row := s.costs.Lookup(string(d.Provider), d.BaseModel, d.UpstreamModel); row != nil {
-				limit = row.MaxOutputTokens
-			}
-		}
+		limit := s.outputLimit(d)
 		if limit == nil {
 			return 0, false
 		}
@@ -140,6 +140,29 @@ func (s *Proxy) outputCeiling(group string) (int, bool) {
 		}
 	}
 	return least, found
+}
+
+// outputLimit is the max_output_tokens of a deployment (_deployment_limit): model_info's integer,
+// else that of the router's model info of the deployment (router_model_info): get_model_info of
+// its litellm_params.model, or of an Azure deployment with a base model (model_info's, else
+// litellm_params') that base model under azure/, with model_info's value in place of the row's
+// (one that is no integer is no limit). An unmapped model has none.
+func (s *Proxy) outputLimit(d llm.Deployment) *int {
+	if d.MaxOutputTokens != nil {
+		return d.MaxOutputTokens
+	}
+	if v, ok := d.ConfiguredModelInfo["max_output_tokens"]; ok && v != nil {
+		return nil
+	}
+	model := litellmModel(d)
+	if base := cmp.Or(infoBaseModel(d), d.ParamsBaseModel); d.Provider == llm.ProviderAzure && base != "" {
+		model = "azure/" + strings.TrimPrefix(base, "azure/")
+	}
+	info, ok := s.catalog().Lookup(model)
+	if !ok {
+		return nil
+	}
+	return cost.IntLimit(info.MaxOutputTokens)
 }
 
 // parentKey carries the call an auto router classifies, for its classifier's call.
@@ -168,6 +191,10 @@ func (s *Proxy) classify(ctx context.Context, ar *autoRouter, q complexityrouter
 	if err := c.run(ctx, sink); err != nil {
 		c.log(ctx, err)
 		return nil, classifierError(ctx, err, ar.direct)
+	}
+	if !ar.direct {
+		// the classifier's router reads the info of the group that answered as the call ends
+		_ = s.groupInfoLookups(ctx, c.deployment.ModelName)
 	}
 	ans := &complexityrouter.Answer{Body: sink.body, Provider: string(c.deployment.Provider)}
 	if p, ok := c.cost(); ok {

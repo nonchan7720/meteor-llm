@@ -91,6 +91,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
+		c.askCostBase(ctx, c.deployment, true)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
@@ -108,6 +109,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		}
 	}
 	c.cache.hit, c.cache.store = true, false
+	c.askCostBase(ctx, c.deployment, true)
 	return true, c.serveCached(ctx, w, body, raw)
 }
 

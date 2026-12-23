@@ -76,6 +76,8 @@ type Proxy struct {
 	// listing makes one listing at a time, as LiteLLM's /v1/models builds its rows (and asks the
 	// servers for them) on its event loop, which nothing else runs on meanwhile
 	listing sync.Mutex
+	// calls are what the router keeps of the lookups it makes for calls
+	calls callLookups
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
 }
@@ -105,7 +107,8 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
 	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
-		background: newRecentSet(chargedBackground)}
+		background: newRecentSet(chargedBackground),
+		calls:      callLookups{judged: map[string]bool{}, deployments: map[string]bool{}}}
 	for _, o := range opts {
 		o(s)
 	}
@@ -116,6 +119,9 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		}
 		return c
 	})
+	if s.asksServers() {
+		s.inheritanceLookups()
+	}
 	if s.router == nil {
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())

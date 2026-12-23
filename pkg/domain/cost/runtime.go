@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/shared/keylock"
 )
 
 // The providers whose server get_model_info asks for a model's info at lookup time
@@ -102,9 +104,13 @@ const (
 // failedLookupRetry, the CacheSize latest. A Catalog's rows do not change once it is made, so its
 // cache is the model cost map version's.
 type lookupCache struct {
-	mu   sync.Mutex
-	size int
-	now  func() time.Time
+	// flight is held through a lookup of a model, whose answer the next one of that model finds.
+	// LiteLLM sends a server lookup synchronously on its event loop, where every other waits for it;
+	// here those of other models do not, so that a server that does not answer holds up its own only
+	flight keylock.Map
+	mu     sync.Mutex
+	size   int
+	now    func() time.Time
 	// lru are the answers, most recently used first
 	lru     *list.List
 	answers map[string]*list.Element
@@ -187,12 +193,24 @@ func (c *Catalog) WithServers(client ServerClient, settings ServerSettings) *Cat
 // cachedLookup is _cached_get_model_info(model): the answer kept for model, else a lookup, whose
 // answer is kept (lookupCache). maxDepth is how deeply a server's answer may nest at the caller.
 func (c *Catalog) cachedLookup(model string, maxDepth int) (ModelInfo, bool) {
+	info, ok, _ := c.cachedLookupFor(context.Background(), model, maxDepth)
+	return info, ok
+}
+
+// cachedLookupFor is cachedLookup for a caller that waits no longer than ctx for another's lookup of
+// model: it gives up with ctx's error. A lookup it sends itself goes on to its end (see send).
+func (c *Catalog) cachedLookupFor(ctx context.Context, model string, maxDepth int) (ModelInfo, bool, error) {
+	unlock, err := c.cache.flight.Lock(ctx, model)
+	if err != nil {
+		return ModelInfo{}, false, err
+	}
+	defer unlock()
 	if info, ok := c.cache.get(model); ok {
-		return info, true
+		return info, true, nil
 	}
 	info, outcome := c.lookup(model, false, maxDepth)
 	c.cache.put(model, info, outcome)
-	return info, outcome != lookupMissing
+	return info, outcome != lookupMissing, nil
 }
 
 // errNoServer is the failure of a catalog that reaches no server.

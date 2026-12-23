@@ -143,7 +143,7 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 		Host: parent.in.Host, Auth: parent.in.Auth, RequesterIP: parent.in.RequesterIP,
 	})
 	c.internal = true
-	if err := c.parse(); err != nil {
+	if err := c.parse(ctx); err != nil {
 		return nil, cost.Priced{}, false, err
 	}
 	rc, err := c.routerCall()
@@ -179,6 +179,9 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 	}
 	c.done(c.answered(resp))
 	c.response = resp
+	// priced as a chat completion the router served, whose group's info it reads as it ends
+	c.askCostBase(ctx, c.deployment, false)
+	_ = s.groupInfoLookups(ctx, c.deployment.ModelName)
 	priced, ok = c.cost()
 	return resp, priced, ok, nil
 }

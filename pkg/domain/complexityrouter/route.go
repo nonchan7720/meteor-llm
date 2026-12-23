@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Env is what a router reads of the proxy.
@@ -32,6 +33,12 @@ type Env struct {
 	Price func(model string, input, output int64) (float64, bool)
 	// Intn picks a pool's model; nil for math/rand.
 	Intn func(n int) int
+	// Baseline is told the model groups the router's savings baseline is derived from (see
+	// baselineGroups), when its first routing decision is made; nil for no one.
+	Baseline func(groups []string)
+	// TierOrder is the order of the config's tiers mapping, which a custom tier set's baseline
+	// groups follow.
+	TierOrder []string
 }
 
 // Router routes the requests to one complexity router's model group.
@@ -41,11 +48,15 @@ type Router struct {
 	Config  *Config
 	env     Env
 	breaker *breaker
+	// baseline is the derivation of the savings baseline, once for the router's lifetime
+	baseline sync.Once
+	// baselined is closed once it was derived
+	baselined chan struct{}
 }
 
 // New returns the router of the model group name.
 func New(name string, c *Config, env Env) *Router {
-	r := &Router{Name: name, Config: c, env: env}
+	r := &Router{Name: name, Config: c, env: env, baselined: make(chan struct{})}
 	if c.Jev != nil && c.Jev.Breaker {
 		r.breaker = newBreaker(c.Jev.Cooldown)
 	}
@@ -98,7 +109,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	ask := currentAsk(msgs, markers)
 	if ask == "" {
 		params := r.tierParams("", c.DefaultModel, req.Body)
-		d := r.decision(c.DefaultModel, "default_fallback", cont, params)
+		d := r.decision(ctx, c.DefaultModel, "default_fallback", cont, params)
 		return &Decision{Group: c.DefaultModel, Params: params, Cause: "default_fallback", Record: d}
 	}
 	system, hasSystem := systemPrompt(msgs)
@@ -126,7 +137,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	if out.defaultModel {
 		// the default model takes the request as it is: no tier, no escalation
 		params := r.tierParams("", c.DefaultModel, req.Body)
-		rec := r.decision(c.DefaultModel, out.cause, cont, params)
+		rec := r.decision(ctx, c.DefaultModel, out.cause, cont, params)
 		r.addOutcome(rec, out, keyword, false, "")
 		return &Decision{Group: c.DefaultModel, Params: params, Cause: out.cause, ClassifierCost: out.classifierFee, Record: rec}
 	}
@@ -140,7 +151,7 @@ func (r *Router) Route(ctx context.Context, req Request) *Decision {
 	}
 	group := r.pick(tier)
 	params := r.tierParams(tier, group, req.Body)
-	rec := r.decision(group, out.cause, cont, params)
+	rec := r.decision(ctx, group, out.cause, cont, params)
 	matched := ""
 	if out.cause == "housekeeping" {
 		matched = sentinel
@@ -185,14 +196,56 @@ var housekeepingSentinels = []string{
 	"[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]",
 }
 
-// decision is the routing decision's common fields.
-func (r *Router) decision(group, cause string, cont bool, params map[string]any) map[string]any {
+// decision is the routing decision's common fields. The first decision derives the router's
+// savings baseline (savings_baseline, which _build_routing_decision reads, derived on first use
+// and pinned): the calls wait for it, each no longer than its client does.
+func (r *Router) decision(ctx context.Context, group, cause string, cont bool, params map[string]any) map[string]any {
+	if r.env.Baseline != nil {
+		r.baseline.Do(func() {
+			go func() {
+				defer close(r.baselined)
+				r.env.Baseline(r.baselineGroups())
+			}()
+		})
+		select {
+		case <-r.baselined:
+		case <-ctx.Done():
+		}
+	}
 	d := map[string]any{"router_model_name": r.Name, "router_type": "complexity", "routed_model": group, "cause": cause,
 		"conversation_continuing": cont}
 	if len(params) > 0 {
 		d["tier_litellm_params"] = params
 	}
 	return d
+}
+
+// baselineGroups are the model groups the savings baseline is derived from (_hardest_tier_models):
+// with the built-in tiers, the pool of the most severe tier that has one; with a custom tier set,
+// which has no severity order, the models of every tier, each once, in the order of the config's
+// tiers mapping.
+func (r *Router) baselineGroups() []string {
+	c := r.Config
+	var out []string
+	if c.Definitions != nil {
+		for _, tier := range r.env.TierOrder {
+			for _, m := range c.Pools[tier] {
+				if !slices.Contains(out, m.Group) {
+					out = append(out, m.Group)
+				}
+			}
+		}
+		return out
+	}
+	for _, tier := range slices.Backward(c.activeTiers()) {
+		if pool := c.Pools[string(tier)]; len(pool) > 0 {
+			for _, m := range pool {
+				out = append(out, m.Group)
+			}
+			return out
+		}
+	}
+	return nil
 }
 
 // addOutcome adds the classification's facts to a decision (_build_routing_decision and
