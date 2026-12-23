@@ -70,7 +70,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
 		return err
 	}
-	unreadOf(req, maskToolArguments).in(s.Response)
+	unreadOf(req).in(s.Response)
 	s.Events = chatAsChunk(s.Response)
 	return nil
 }
@@ -194,7 +194,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		s.Events = []sse.Event{unassembled(g)}
 		return nil
 	}
-	unreadOf(req, maskToolArguments).in(s.Response)
+	unreadOf(req).in(s.Response)
 	s.Events = messageAsStream(s.Response)
 	return nil
 }
@@ -376,7 +376,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			return err
 		}
 	}
-	rs.maskUnread(unreadOf(req, maskToolArguments), streamed)
+	rs.maskUnread(unreadOf(req), streamed)
 	switch {
 	case rs.final < 0 && streamed != nil:
 		s.Response = streamed

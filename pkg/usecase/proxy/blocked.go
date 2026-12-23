@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -9,34 +10,72 @@ import (
 
 // heldLog is a log that waits for the end of its call.
 type heldLog struct {
-	ev   *callback.LogEvent
+	// ev is nil for a scan of a call that logs nothing by itself
+	ev *callback.LogEvent
+	// scan has the logging_only guardrails check the call before it is logged, nil when there are none
+	scan func(context.Context) scanned
 	send func()
 }
 
-// hold sends the log ev of the call with send, once the call ends when a guardrail may still refuse it: an
+// hold sends the log l of the call once the call ends when a guardrail may still refuse it, or its log: an
 // attempt that failed, and an auto router's classifier call, are logged with the request, which must not be
 // in the logs then.
-func (c *call) hold(ev *callback.LogEvent, send func()) {
+func (c *call) hold(ctx context.Context, l heldLog) {
 	of := c
 	if c.classifies != nil {
 		of = c.classifies
 	}
-	if !of.holding || len(of.s.guardrailsFor(of.req, guardrail.DuringCall)) == 0 && len(of.s.guardrailsFor(of.req, guardrail.PostCall)) == 0 {
-		send()
+	if of.holding && slices.ContainsFunc([]guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly},
+		func(event guardrail.EventHook) bool { return len(of.s.guardrailsFor(of.req, event)) > 0 }) {
+		of.held = append(of.held, l)
 		return
 	}
-	of.held = append(of.held, heldLog{ev, send})
+	of.sendLogs(ctx, []heldLog{l})
 }
 
 // release sends the logs held, which know by now whether a guardrail refused the call, and what one masked of it.
-func (c *call) release() {
+func (c *call) release(ctx context.Context) {
 	held := c.held
 	c.holding, c.held = false, nil
 	for _, l := range held {
-		if l.ev.Request != nil {
+		if l.ev != nil && l.ev.Request != nil {
 			l.ev.Request.Block = c.req.Block
 			l.ev.Request.Masked = slices.Concat(l.ev.Request.Masked, c.req.Masked)
 		}
-		l.send()
 	}
+	c.sendLogs(ctx, held)
+}
+
+// sendLogs sends logs in their order. When logging_only guardrails check one of them first, what they find is kept
+// out of all: a failed attempt has the request of the call that a later one served.
+func (c *call) sendLogs(ctx context.Context, logs []heldLog) {
+	send := func() {
+		for _, l := range logs {
+			l.send()
+		}
+	}
+	if !slices.ContainsFunc(logs, func(l heldLog) bool { return l.scan != nil }) {
+		send()
+		return
+	}
+	c.s.callbacks.After(ctx, func(ctx context.Context) {
+		found := make([]scanned, len(logs))
+		for i, l := range logs {
+			if l.scan != nil {
+				found[i] = l.scan(ctx)
+			}
+		}
+		for i, l := range logs {
+			if l.ev == nil || l.ev.Request == nil {
+				continue
+			}
+			req := *l.ev.Request
+			for j := range found {
+				if j != i {
+					found[j].apply(&req)
+				}
+			}
+			l.ev.Request = &req
+		}
+	}, send)
 }

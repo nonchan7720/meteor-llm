@@ -139,6 +139,25 @@ func applyInputs(t *testing.T, g guardrail.Guardrail, inputs guardrail.Inputs) (
 	return req, err
 }
 
+// A proxied request with an image that Bedrock did not evaluate is refused, unless it may have what cannot be checked.
+func TestRequestImagesNotEvaluated(t *testing.T) {
+	t.Parallel()
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":2}}}`)
+	url, _ := pngDataURL(t, 2, 2)
+	inputs := guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{{Label: "image", Image: url}, {Label: "image", Image: url}}}
+	req, err := applyInputs(t, newGuardrail(t, srv.URL, nil), inputs)
+	if !guardrail.IsBlock(err) || !strings.Contains(err.Error(), "cannot scan 1 attachment(s) (image (not evaluated by the guardrail))") || len(reqs()) != 1 {
+		t.Fatalf("err = %v, %d requests", err, len(reqs()))
+	}
+	if info := req.GuardrailInformation; len(info) != 2 || info[0].GuardrailStatus != hook.GuardrailNotRun || info[1].GuardrailStatus != hook.GuardrailIntervened {
+		t.Errorf("logged %v", info)
+	}
+	req, err = applyInputs(t, newGuardrail(t, srv.URL, map[string]any{"skip_unscannable_attachments": true}), inputs)
+	if err != nil || len(reqs()) != 3 || req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailNotRun {
+		t.Errorf("err = %v, %d requests", err, len(reqs()))
+	}
+}
+
 // The images of a proxied request are checked before its texts (LiteLLM's
 // async_scan_request_attachments in the pre_call hook).
 func TestRequestImagesAreScanned(t *testing.T) {
