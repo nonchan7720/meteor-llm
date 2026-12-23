@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -27,6 +28,14 @@ func TestReadResponsesFailure(t *testing.T) {
 		{`{"type":"error","code":"cyber_policy","message":"boom"}`, "ContentPolicyViolationError", "cyber_policy", 400, true},
 		{`{"type":"response.failed","response":{"error":{"code":"vector_store_timeout","message":"boom"}}}`, "Timeout", "", 504, false},
 		{`{"type":"response.failed","response":{"error":null}}`, "InternalServerError", "", 500, false},
+		// fields of other types than OpenAI's
+		{`{"type":"response.failed","response":{"error":{"code":"odd","type":429,"message":"boom"}}}`, "InternalServerError", "odd", 500, false},
+		{`{"type":"response.failed","response":{"error":{"code":"server_error","message":5}}}`, "InternalServerError", "server_error", 500, false},
+		{`{"type":"response.failed","response":{"error":{"code":{"a":1},"message":"boom"}}}`, "InternalServerError", "", 500, false},
+		{`{"type":"response.failed","response":{"error":"boom"}}`, "InternalServerError", "", 500, false},
+		{`{"type":"error","error":{"code":"odd","type":429,"message":"boom"}}`, "InternalServerError", "odd", 500, true},
+		{`{"type":"error","error":"boom"}`, "InternalServerError", "", 500, true},
+		{`{"type":"error","code":"server_error","message":5}`, "InternalServerError", "server_error", 500, true},
 	} {
 		f := readResponsesFailure(llm.ProviderOpenAI, []byte(tt.data))
 		if f == nil || f.class != tt.class || f.code != tt.code || f.err.StatusCode != tt.status || f.midStream != tt.midStream {
@@ -59,6 +68,8 @@ func TestFailureCodeOfTheClient(t *testing.T) {
 		{`{"type":"response.failed","response":{"error":{"code":"404"}}}`, 404, `{"code":"not_found_error","message":"m"}`},
 		{`{"type":"error","code":"vector_store_timeout"}`, 504, `{"code":"server_error","message":"m","provider_specific_fields":{"code":"vector_store_timeout"}}`},
 		{`{"type":"response.failed","response":{"error":null}}`, 500, `{"code":"server_error","message":"m"}`},
+		{`{"type":"response.failed","response":{"error":{"code":"odd","type":429}}}`, 500, `{"code":"odd","message":"m","provider_specific_fields":{"code":"odd"}}`},
+		{`{"type":"error","error":"boom"}`, 500, `{"code":"server_error","message":"m"}`},
 	} {
 		n := nativeStream{ct: hook.CallTypeResponses}
 		var got struct {
@@ -71,6 +82,27 @@ func TestFailureCodeOfTheClient(t *testing.T) {
 		}
 		if string(got.Response.Error) != tt.want {
 			t.Errorf("%s: %s, want %s", tt.data, got.Response.Error, tt.want)
+		}
+	}
+}
+
+// TestMessagesErrorEvent: an error event of a Messages stream is a failure when its error has a type,
+// which stands in for a message that is no text.
+func TestMessagesErrorEvent(t *testing.T) {
+	t.Parallel()
+	for data, want := range map[string]string{
+		`{"type":"error","error":{"type":"api_error","message":"boom"}}`: "boom",
+		`{"type":"error","error":{"type":"api_error","message":5}}`:      "api_error",
+		`{"type":"error","error":{"type":"api_error"}}`:                  "api_error",
+		`{"type":"error","error":{"type":429,"message":"boom"}}`:         "",
+		`{"type":"error","error":{"message":"boom"}}`:                    "",
+		`{"type":"error","error":"boom"}`:                                "",
+		`{"type":"error","error":null}`:                                  "",
+	} {
+		err := inBandFailure(hook.CallTypeAnthropicMessages, "anthropic", []byte(data))
+		var svc *hook.ServiceError
+		if errors.As(err, &svc) != (want != "") || (svc != nil && svc.Message != want) {
+			t.Errorf("%s: %v, want %q", data, err, want)
 		}
 	}
 }

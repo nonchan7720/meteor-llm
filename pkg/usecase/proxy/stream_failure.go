@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
@@ -164,25 +166,72 @@ var responsesErrorStatus = map[string]int{
 	"rate_limit_exceeded":   http.StatusTooManyRequests,
 }
 
-// streamError is the error object of a failure event.
+// streamError is the error of a failure event as LiteLLM reads it (_error_event_fields): a message
+// that is no string is written as one, a type that is none is no type, and an error that is no object
+// says nothing. Code is a string, a number or another value, which is no code.
 type streamError struct {
-	Type    string `json:"type"`
-	Code    any    `json:"code"`
-	Message string `json:"message"`
+	Type    string
+	Code    any
+	Message any
+	// Untyped is whether the error is no object or has no string as its type: LiteLLM's Messages stream
+	// does not take it for a failure (parse_anthropic_error_event).
+	Untyped bool
+}
+
+func (e *streamError) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		*e = streamError{Code: "", Untyped: true}
+		return nil
+	}
+	*e = streamError{Code: obj["code"], Message: obj["message"]}
+	if e.Type, ok = obj["type"].(string); !ok {
+		e.Untyped = true
+	}
+	return nil
+}
+
+// text is the message as text, empty when the error has none.
+func (e *streamError) text() string {
+	if e.Message == nil {
+		return ""
+	}
+	return pytext.Str(e.Message)
+}
+
+// failureEvent is an event that may report a failure: its type, its error and its response's.
+type failureEvent struct {
+	Type     string       `json:"type"`
+	Error    *streamError `json:"error"`
+	Response *struct {
+		Error *streamError `json:"error"`
+	} `json:"response"`
+}
+
+// flatError is the error an error event is, without an error object: its message and code are strings
+// or integers (_error_event_error_object).
+func flatError(data []byte) streamError {
+	var e streamError
+	_ = json.Unmarshal(data, &e)
+	switch e.Message.(type) {
+	case string, json.Number:
+	default:
+		e.Message = nil
+	}
+	e.Type = ""
+	return e
 }
 
 // inBandFailure is the failure an event of the client's stream reports (the Messages API's error,
 // the Responses API's response.failed or error, a Chat Completions error), nil for any other event.
 func inBandFailure(ct hook.CallType, service string, data []byte) error {
-	var ev struct {
-		Type     string       `json:"type"`
-		Code     any          `json:"code"`
-		Message  string       `json:"message"`
-		Error    *streamError `json:"error"`
-		Response *struct {
-			Error *streamError `json:"error"`
-		} `json:"response"`
-	}
+	var ev failureEvent
 	if json.Unmarshal(data, &ev) != nil {
 		return nil
 	}
@@ -191,15 +240,20 @@ func inBandFailure(ct hook.CallType, service string, data []byte) error {
 	switch {
 	case ct == hook.CallTypeCompletion && ev.Error != nil:
 		status, _ = strconv.Atoi(codeOf(ev.Error.Code))
-		message = ev.Error.Message
-	case ct == hook.CallTypeAnthropicMessages && ev.Type == "error" && ev.Error != nil:
-		status, message = anthropicErrorStatus[ev.Error.Type], ev.Error.Message
+		message = ev.Error.text()
+	case ct == hook.CallTypeAnthropicMessages && ev.Type == "error" && ev.Error != nil && !ev.Error.Untyped:
+		status = anthropicErrorStatus[ev.Error.Type]
+		var ok bool
+		if message, ok = ev.Error.Message.(string); !ok {
+			message = ev.Error.Type
+		}
 	case ct == hook.CallTypeResponses && ev.Type == "response.failed" && ev.Response != nil && ev.Response.Error != nil:
-		status, message = responsesErrorStatus[codeOf(ev.Response.Error.Code)], ev.Response.Error.Message
+		status, message = responsesErrorStatus[codeOf(ev.Response.Error.Code)], ev.Response.Error.text()
 	case ct == hook.CallTypeResponses && ev.Type == "error" && ev.Error != nil:
-		status, message = responsesErrorStatus[codeOf(ev.Error.Code)], ev.Error.Message
+		status, message = responsesErrorStatus[codeOf(ev.Error.Code)], ev.Error.text()
 	case ct == hook.CallTypeResponses && ev.Type == "error":
-		status, message = responsesErrorStatus[codeOf(ev.Code)], ev.Message
+		flat := flatError(data)
+		status, message = responsesErrorStatus[codeOf(flat.Code)], flat.text()
 	default:
 		return nil
 	}
@@ -261,13 +315,7 @@ func (f *responsesFailure) logged() error {
 // readResponsesFailure is the failure an event of a provider's own Responses stream reports (error
 // or response.failed) as LiteLLM's map_stream_error_to_exception reads it; nil for another event.
 func readResponsesFailure(p llm.Provider, data []byte) *responsesFailure {
-	var ev struct {
-		streamError
-		Error    *streamError `json:"error"`
-		Response *struct {
-			Error *streamError `json:"error"`
-		} `json:"response"`
-	}
+	var ev failureEvent
 	if json.Unmarshal(data, &ev) != nil {
 		return nil
 	}
@@ -283,14 +331,13 @@ func readResponsesFailure(p llm.Provider, data []byte) *responsesFailure {
 			e.Code = unknownCode
 		}
 	case ev.Type == "error":
-		e = ev.streamError
-		e.Type = ""
+		e = flatError(data)
 	default:
 		return nil
 	}
 	code := errorCodeText(e.Code)
 	status := inStreamStatusOf(code, e.Type)
-	message := cmp.Or(e.Message, "Response API in-stream error")
+	message := cmp.Or(e.text(), "Response API in-stream error")
 	body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": message, "type": e.Type, "code": code}})
 	class := llm.ProviderErrorClass(p, status, string(body))
 	switch {
@@ -371,21 +418,18 @@ func (e reportedError) clientCode(status int) string {
 
 // errorCodeText is an error's code, a string or an integer, as text; "" for another value.
 func errorCodeText(v any) string {
-	if n, ok := v.(float64); ok && n == float64(int64(n)) {
-		return strconv.FormatInt(int64(n), 10)
+	if n, ok := v.(json.Number); ok {
+		if i, ok := pytext.Int(n); ok {
+			return strconv.FormatInt(i, 10)
+		}
+		return ""
 	}
 	return codeOf(v)
 }
 
 // inBandError is the error a Responses stream's failure event reports, zero when it has none.
 func inBandError(data []byte) reportedError {
-	var ev struct {
-		Code     any          `json:"code"`
-		Error    *streamError `json:"error"`
-		Response *struct {
-			Error *streamError `json:"error"`
-		} `json:"response"`
-	}
+	var ev failureEvent
 	if json.Unmarshal(data, &ev) != nil {
 		return reportedError{}
 	}
@@ -397,7 +441,7 @@ func inBandError(data []byte) reportedError {
 	case ev.Error != nil:
 		return reportedError{errorCodeText(ev.Error.Code), ev.Error.Type}
 	}
-	return reportedError{code: errorCodeText(ev.Code)}
+	return reportedError{code: errorCodeText(flatError(data).Code)}
 }
 
 func codeOf(v any) string {

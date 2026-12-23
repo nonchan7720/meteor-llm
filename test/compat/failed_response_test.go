@@ -45,6 +45,10 @@ func TestFailedResponse(t *testing.T) {
 		{"prompt", `{"code":"invalid_prompt","message":"boom"}`, 1},
 		{"policy", `{"code":"content_policy_violation","message":"boom"}`, 1},
 		{"model", `{"code":"model_not_found","message":"boom"}`, 1},
+		// fields of other types than OpenAI's
+		{"type-number", `{"code":"odd","type":429,"message":"boom"}`, 2},
+		{"message-number", `{"code":"server_error","message":5}`, 2},
+		{"text", `"boom"`, 2},
 	} {
 		add("failed/"+e.name, failed(e.err), e.tries)
 		if e.name != "no-code" {
@@ -52,5 +56,15 @@ func TestFailedResponse(t *testing.T) {
 		}
 	}
 	add("failed/no-error", failed("null"), 2)
+	// an error event of the Messages API whose error has no type is none for LiteLLM
+	for name, err := range map[string]string{
+		"type-number": `{"type":429,"message":"boom"}`, "no-type": `{"message":"boom"}`, "text": `"boom"`,
+	} {
+		cases = append(cases, compatCase{
+			name: "messages/" + name, logs: 1,
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			replies: []reply{streamReply(cutStream(anthropicStream, 4, event(err)))},
+		})
+	}
 	pr.runCases(t, cases)
 }
