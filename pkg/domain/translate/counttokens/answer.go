@@ -3,19 +3,28 @@ package counttokens
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"net/http"
+	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
 
-// SourceProvider is the litellm_count_source of a count the provider made (count_source_fields).
-const SourceProvider = "provider"
+// The litellm_count_source of a count the provider made, and of the proxy's own estimate (count_source_fields).
+const (
+	SourceProvider      = "provider"
+	SourceLocalEstimate = "local_estimate"
+)
 
 // answer is the proxy's answer to a count: {"input_tokens": ..., **_provider_context_management(...),
 // **count_source_fields(...)}, in LiteLLM's key order.
@@ -49,6 +58,92 @@ func Answer(raw []byte) ([]byte, error) {
 		out.ContextManagement = b
 	}
 	return translate.Marshal(out)
+}
+
+// Estimate is the proxy's answer to a validated count of a model it has no deployment of: litellm.token_counter's
+// tokens of the messages, system prompt and tools LiteLLM would send the model, with the encoding of its name. raw
+// is the request's body. It fails with tokens.ErrOtherCount for a request LiteLLM counts with what this proxy does
+// not have: another tokenizer, or an edit of context_management it runs itself.
+func Estimate(raw []byte, counter *tokens.Counter) ([]byte, error) {
+	body, keys, err := tokens.DecodeOrdered(raw)
+	if err != nil {
+		return nil, err
+	}
+	model, _ := body["model"].(string)
+	messages, system, err := prepare(body)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range edits(anthropicContextManagement(body["context_management"])) {
+		if typ := jsonvalue.Map(e)["type"]; typ == "clear_tool_uses_20250919" || typ == compactEdit {
+			return nil, tokens.ErrOtherCount
+		}
+	}
+	messages, system, err = routedConversation(model, messages, body["messages"], system)
+	if err != nil {
+		return nil, err
+	}
+	n, err := counter.Estimate(tokens.Request{
+		Model: model, Messages: messages, System: system, Tools: jsonvalue.List(body["tools"]),
+		ToolChoice: body["tool_choice"], Keys: keys,
+	})
+	if e, ok := errors.AsType[*tokens.UnsupportedError](err); ok {
+		return nil, translate.BadRequest(e.Message)
+	}
+	if err != nil && !errors.Is(err, tokens.ErrOtherCount) {
+		return nil, translate.ServerError(err.Error())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return translate.Marshal(answer{InputTokens: json.Number(strconv.Itoa(n)), CountSource: SourceLocalEstimate})
+}
+
+var (
+	// bedrockClaude are the names without a provider that are a Bedrock Claude model's.
+	bedrockClaude = regexp.MustCompile(`anthropic\.claude|^claude-sonnet-4-5-20250929-v1:0$`)
+	// openAIName are the names OpenAI's models have: one LiteLLM's model map lists is OpenAI's, another a model of
+	// no known provider.
+	openAIName = regexp.MustCompile(`^(?:gpt-|o\d|ft:|chat|codex-|computer-use-|daybreak-|omni-|text-|tts-|whisper-|sora-)`)
+)
+
+// routedConversation is the messages and system prompt a /v1/messages call reaches the model with, by the API that
+// serves it (messages_target): one that takes Messages gets them as they are, the others get no billing header of
+// Claude Code, and Chat Completions gets the client's compaction blocks applied. It fails with
+// tokens.ErrOtherCount when the model's name does not tell which of them it is and that changes the conversation.
+func routedConversation(model string, messages []any, raw, system any) ([]any, any, error) {
+	type conversation struct {
+		messages []any
+		system   any
+	}
+	native := conversation{messages, system}
+	responses := conversation{messages, anthropicmsg.SystemWithoutBillingHeader(system)}
+	chatMessages, chatSystem, err := messageschat.BridgedHistory(messages, raw, system)
+	if err != nil {
+		return nil, nil, err
+	}
+	chat := conversation{chatMessages, chatSystem}
+
+	var possible []conversation
+	provider, _, prefixed := strings.Cut(model, "/")
+	switch {
+	case prefixed && provider == "anthropic", !prefixed && bedrockClaude.MatchString(model):
+		possible = []conversation{native}
+	case prefixed && provider == "openai":
+		possible = []conversation{responses}
+	case prefixed:
+		possible = []conversation{native, responses, chat}
+	case openAIName.MatchString(model):
+		possible = []conversation{responses, chat}
+	default:
+		possible = []conversation{chat}
+	}
+	for _, c := range possible[1:] {
+		if !reflect.DeepEqual(c, possible[0]) {
+			return nil, nil, tokens.ErrOtherCount
+		}
+	}
+	return possible[0].messages, possible[0].system, nil
 }
 
 // integerString is the text pydantic's lax int takes: an integer, optionally with zeros after a decimal point.

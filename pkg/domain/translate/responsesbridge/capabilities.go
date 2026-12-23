@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 )
 
 // Model capabilities: a snapshot of the Anthropic rows of LiteLLM's model cost map
@@ -44,7 +46,18 @@ var (
 	flagsNoForce  = flags(flagsAlwaysOn, map[string]bool{"supports_forced_tool_use": false})
 )
 
+var (
+	rowSonnet55 = modelRow{128000, flags(flagsNoForce, map[string]bool{"supports_between_tools_thinking": true})}
+	rowHaiku55  = modelRow{128000, flags(flags5, map[string]bool{
+		"supports_forced_tool_use": true, "thinking_always_on": false, "thinking_on_by_default": true,
+	})}
+)
+
 var modelRows = map[string]modelRow{
+	"claude-opus-latest":         {128000, flagsNoForce},
+	"claude-sonnet-latest":       rowSonnet55,
+	"claude-haiku-latest":        rowHaiku55,
+	"claude-fable-latest":        {128000, flagsNoForce},
 	"claude-haiku-4-5-20251001":  {64000, flags45},
 	"claude-haiku-4-5":           {64000, flags45},
 	"claude-sonnet-4-5":          {64000, flags45},
@@ -59,7 +72,7 @@ var modelRows = map[string]modelRow{
 	"claude-opus-4-8":            {128000, flags5},
 	"claude-sonnet-5":            {128000, flags(flags5, map[string]bool{"thinking_on_by_default": true})},
 	"claude-opus-5":              {128000, flags(flags5, map[string]bool{"thinking_on_by_default": true})},
-	"claude-sonnet-5-5":          {128000, flags(flagsNoForce, map[string]bool{"supports_between_tools_thinking": true})},
+	"claude-sonnet-5-5":          rowSonnet55,
 	"claude-opus-5-5":            {128000, flagsNoForce},
 	"claude-fable-5":             {128000, flagsAlwaysOn},
 	"claude-fable-5-1":           {128000, flagsNoForce},
@@ -68,9 +81,7 @@ var modelRows = map[string]modelRow{
 	"claude-mythos-5-1":          {128000, flagsNoForce},
 	"claude-mythos-5-2":          {128000, flagsNoForce},
 	"claude-mythos-preview":      {128000, flags(flags47, map[string]bool{"thinking_always_on": true})},
-	"claude-haiku-5-5": {128000, flags(flags5, map[string]bool{
-		"supports_forced_tool_use": true, "thinking_always_on": false, "thinking_on_by_default": true,
-	})},
+	"claude-haiku-5-5":           rowHaiku55,
 }
 
 type fallbackRule struct {
@@ -100,18 +111,10 @@ var fallbackRules = []fallbackRule{
 	{pattern: rulePattern(familyMinorPattern), fillMissing: true, flags: map[string]bool{"supports_adaptive_thinking": true}},
 	{pattern: rulePattern(`claude-[a-z]+-4[-._]6(?!\d)`), fillMissing: true, flags: map[string]bool{"supports_legacy_thinking": true}},
 	{
-		pattern: rulePattern(`claude-(?:fable|mythos)-|claude-(?:opus|sonnet)-(?:5[-._](?:[5-9]|[1-9]\d)|[6-9])(?!\d)`),
+		pattern: rulePattern(`claude-(?:fable|mythos)-`),
 		flags:   map[string]bool{"thinking_always_on": true},
 	},
-	{
-		pattern: rulePattern(`claude-sonnet-(?:5[-._](?:[5-9]|[1-9]\d)|[6-9])(?!\d)`),
-		flags:   map[string]bool{"supports_between_tools_thinking": true},
-	},
 	{pattern: rulePattern(`claude-[a-z]+-[5-9](?!\d)`), flags: map[string]bool{"thinking_on_by_default": true}},
-	{
-		pattern: rulePattern(`claude-[a-z]+-[5-9](?!\d)`),
-		flags:   map[string]bool{"supports_xhigh_reasoning_effort": true, "supports_none_reasoning_effort": false},
-	},
 	{pattern: rulePattern(midConvPattern), fillMissing: true, flags: map[string]bool{"supports_mid_conversation_system": true}},
 }
 
@@ -251,3 +254,19 @@ func TakesPrefill(model string, declared *bool) bool {
 	}
 	return supports(model, "supports_assistant_prefill")
 }
+
+// ThinkingModel is what LiteLLM's model map says of the thinking of an Anthropic model.
+func ThinkingModel(model string) anthropicmsg.ThinkingModel {
+	supportsEffort := func(level string) bool { return supports(model, "supports_"+level+"_reasoning_effort") }
+	return anthropicmsg.ThinkingModel{
+		Reasoning: supports(model, "supports_reasoning"), Adaptive: isAdaptiveThinkingModel(model),
+		AlwaysOn: isAlwaysOnThinkingModel(model), OnByDefault: thinksByDefault(model),
+		LegacyThinking: supports(model, "supports_legacy_thinking"),
+		EffortParam: supports(model, "supports_output_config") ||
+			slices.ContainsFunc([]string{"low", "minimal", "medium", "high", "xhigh", "max"}, supportsEffort),
+		DisplayUpdates: true, SupportsEffort: supportsEffort,
+	}
+}
+
+// MaxOutputTokens is the most tokens an Anthropic model answers with, in LiteLLM's model map.
+func MaxOutputTokens(model string) int { return maxOutputTokens(model) }

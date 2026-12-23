@@ -15,18 +15,24 @@
 // betas the request needs (a signed compaction block, a fallback block, context_management edits, thinking display
 // updates and block binding); the client's own anthropic-beta and anthropic-version are not sent.
 //
+// The count options are what LiteLLM's /v1/messages transform makes of them for the model (messages_count_options):
+// adaptive thinking and an effort become a thinking budget for a model without them, a budget becomes adaptive
+// thinking and an effort for a model that takes no budget, and thinking disabled is left out for a model that always
+// thinks. drop_params drops a budget that is no number and a tool's custom field.
+//
+// A model the proxy has no deployment of is estimated (Estimate) with OpenAI's encodings. LiteLLM counts some of
+// them with another tokenizer (the Claude models of its model map, DeepSeek's, Llama's), with tokens the model's
+// row or chat template adds, or after it reads a PDF, fetches an image of high detail or runs an edit of
+// context_management: those are refused as an unknown model, not estimated with numbers that differ.
+//
+// testdata/golden.json is LiteLLM's own output (testdata/gen/gen.py).
+//
 // Not ported:
-//   - the options transform (messages_count_options runs the deployment's /v1/messages transform on thinking,
-//     tool_choice and output_config, which reads LiteLLM's model cost map: adaptive thinking dropped or turned into
-//     a budget for a model without it, an effort the model lacks dropped, ...): the options are sent as the
-//     client wrote them, as meteor-llm's native /v1/messages relay sends them;
-//   - a deployment's drop_params (deployment_drops_params: non-string texts dropped instead of refused, a tool's
-//     custom field dropped) and additional_drop_params: drop_params is always off here, as on meteor-llm's native
-//     /v1/messages relay;
+//   - with drop_params, the texts that are no strings are refused, not dropped; and additional_drop_params;
 //   - image_url URLs LiteLLM downloads (convert_url_to_base64): they are refused with a 400, only data URLs are
 //     converted;
 //   - an OAuth token as the deployment's key (the oauth beta merged in) and a client's OAuth token forwarded for a
 //     deployment without one;
-//   - the token_count_model and framing settings of LiteLLM's cost map and model_info (no Anthropic row of the
-//     map sets one) and the local estimate LiteLLM falls back to without a deployment that counts.
+//   - the token_count_model and framing settings of model_info (no Anthropic row of the map sets one) and the local
+//     estimate LiteLLM falls back to for a deployment that counts no tokens.
 package counttokens

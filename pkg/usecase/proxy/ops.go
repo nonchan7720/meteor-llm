@@ -12,9 +12,9 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/counttokens"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -138,15 +138,27 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 }
 
 func (c *call) countTokensCall(ctx context.Context, w Sink) error {
-	if err := c.parse(); err != nil {
-		if c.unknownModel && !jsonvalue.Truthy(c.req.Body["messages"]) {
-			// _count_tokens checks the messages before it routes the model
-			return counttokens.Validate(c.req.Body)
-		}
-		return err
+	parseErr := c.parse()
+	if parseErr != nil && c.req.Body == nil {
+		return parseErr
 	}
+	// _count_tokens checks the body before it routes the model
 	if err := counttokens.Validate(c.req.Body); err != nil {
 		return err
+	}
+	if c.unknownModel && c.s.tokens != nil {
+		answer, err := counttokens.Estimate(c.in.Body, c.s.tokens)
+		if errors.Is(err, tokens.ErrOtherCount) {
+			return parseErr
+		}
+		if err != nil {
+			return err
+		}
+		writeCount(w, answer)
+		return nil
+	}
+	if parseErr != nil {
+		return parseErr
 	}
 	if err := c.use(c.deployment); err != nil {
 		return err
@@ -155,7 +167,7 @@ func (c *call) countTokensCall(ctx context.Context, w Sink) error {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
 	}
 	count, err := counttokens.Build(c.req.Body, counttokens.Options{
-		Model: c.deployment.UpstreamModel, APIBase: c.deployment.APIBase,
+		Model: c.deployment.UpstreamModel, APIBase: c.deployment.APIBase, Drop: c.dropsParams(),
 	})
 	if err != nil {
 		return err
@@ -196,11 +208,15 @@ func (c *call) countTokensCall(ctx context.Context, w Sink) error {
 	if err != nil {
 		return err
 	}
-	// the answer is the proxy's own: none of the provider's headers is passed on
+	writeCount(w, answer)
+	return nil
+}
+
+// writeCount answers a count. The answer is the proxy's own: none of the provider's headers is passed on.
+func writeCount(w Sink, answer []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(answer)
-	return nil
 }
 
 // countTokensError is err as LiteLLM's count_tokens answers every failure of the route

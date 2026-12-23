@@ -21,6 +21,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -828,6 +829,39 @@ func TestCountTokensErrors(t *testing.T) {
 		t.Errorf("a reply without a count: %d", status)
 	}
 }
+
+// TestCountTokensOfAnUnknownModel: a model without a deployment gets the proxy's own estimate, once the body is
+// checked, and is refused as before when LiteLLM counts it with another tokenizer.
+func TestCountTokensOfAnUnknownModel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	svc := proxy.New(deployments, e.gw, nil, e.cbs, proxy.WithTokenCounter(tokens.NewCounter(func(string) int { return 1 })))
+	count := func(body string) (string, error) {
+		w := httptest.NewRecorder()
+		err := svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens, Body: []byte(body)}, w)
+		return w.Body.String(), err
+	}
+	// a message costs 3, its role and its text 1 each here, the reply 3
+	got, err := count(`{"model":"nope","messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil || got != `{"input_tokens":8,"litellm_count_source":"local_estimate"}` {
+		t.Errorf("%s %v", got, err)
+	}
+	for body, want := range map[string]string{
+		`{"messages":[{"role":"user","content":"hi"}]}`:                                "model parameter is required",
+		`{"model":"nope","messages":[{"role":"user","content":"hi"}],"tools":"x"}`:     "tools: Input should be a valid list",
+		`{"model":"claude-opus-4-8","messages":[{"role":"user","content":"hi"}]}`:      "Invalid model name passed in model=claude-opus-4-8.",
+		`{"model":"nope","messages":[{"role":"user","content":[{"type":"mystery"}]}]}`: "The token counter can't count content blocks of type mystery",
+	} {
+		if status, message, _, _ := hook.Describe(second(count(body))); status != http.StatusBadRequest || !strings.Contains(message, want) {
+			t.Errorf("%s: %d %s", body, status, message)
+		}
+	}
+	if len(e.gw.reqs) != 0 {
+		t.Errorf("an estimate reached the provider: %+v", e.gw.reqs)
+	}
+}
+
+func second[A, B any](_ A, b B) B { return b }
 
 func TestModels(t *testing.T) {
 	t.Parallel()

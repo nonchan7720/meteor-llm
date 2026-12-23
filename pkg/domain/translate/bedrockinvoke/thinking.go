@@ -1,27 +1,42 @@
 package bedrockinvoke
 
 import (
+	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
 // minThinkingBudget is the smallest thinking budget Anthropic and Bedrock take.
-const minThinkingBudget = 1024
-
-// effortBudgets are the thinking budgets of the reasoning efforts (DEFAULT_REASONING_EFFORT_*_THINKING_BUDGET),
-// minimal raised to the smallest budget.
-var effortBudgets = map[string]int64{
-	"minimal": minThinkingBudget, "low": 1024, "medium": 2048, "high": 4096, "xhigh": 8192, "max": 16384,
-}
+const minThinkingBudget = anthropicmsg.MinThinkingBudget
 
 // outputConfigEfforts are the output_config.effort of each reasoning effort.
 var outputConfigEfforts = map[string]string{
 	"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max",
+}
+
+// thinkingModel is what the translation of thinking asks of the model. Bedrock takes no display updates.
+func (c capabilities) thinkingModel() anthropicmsg.ThinkingModel {
+	return anthropicmsg.ThinkingModel{
+		Reasoning: c.reasoning, Adaptive: c.adaptive, AlwaysOn: c.alwaysOn, OnByDefault: c.onByDefault,
+		LegacyThinking: c.legacyThinking, EffortParam: c.effortParam, SupportsEffort: c.supportsEffort,
+	}
+}
+
+// thinkingError is the refusal of a thinking budget or an effort.
+func thinkingError(err error) error {
+	if e, ok := errors.AsType[*anthropicmsg.BudgetError](err); ok {
+		return translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + jsonvalue.JSONType(e.Budget) +
+			". " + translate.DropParamsHint)
+	}
+	if e, ok := errors.AsType[*anthropicmsg.EffortError](err); ok {
+		return translate.InvalidReasoningEffort(e.Effort)
+	}
+	return err
 }
 
 // effortOrder ranks the efforts a Bedrock effort ceiling clamps (_BEDROCK_OUTPUT_CONFIG_EFFORT_ORDER).
@@ -58,15 +73,8 @@ func translateThinking(model string, c capabilities, params map[string]any, maxT
 	if err := translateReasoningEffort(model, c, params, maxTokens); err != nil {
 		return err
 	}
-	if th := jsonvalue.Map(params["thinking"]); th["type"] == "disabled" && c.alwaysOn {
-		// an always-on model refuses thinking disabled; left out, it thinks adaptively
-		delete(params, "thinking")
-	}
-	if err := translateLegacyThinking(c, params, drop); err != nil {
-		return err
-	}
-	if err := translateAdaptiveForNonAdaptive(model, c, params, maxTokens); err != nil {
-		return err
+	if err := c.thinkingModel().Translate(params, maxTokens, drop); err != nil {
+		return thinkingError(err)
 	}
 	if !c.adaptive {
 		// Anthropic takes no temperature but 1 while thinking
@@ -76,57 +84,6 @@ func translateThinking(model string, c capabilities, params map[string]any, maxT
 		}
 	}
 	return nil
-}
-
-// mapReasoningEffort is the thinking of a reasoning effort (AnthropicConfig._map_reasoning_effort), nil
-// for none on a model that does not think by default.
-func mapReasoningEffort(c capabilities, effort any) (map[string]any, error) {
-	if effort == "none" {
-		if c.onByDefault && !c.alwaysOn {
-			return map[string]any{"type": "disabled"}, nil
-		}
-		return nil, nil
-	}
-	if c.adaptive {
-		// without display, adaptive thinking answers a blank thinking block
-		return map[string]any{"type": "adaptive", "display": "summarized"}, nil
-	}
-	if s, ok := effort.(string); ok {
-		if budget, ok := effortBudgets[s]; ok {
-			return map[string]any{"type": "enabled", "budget_tokens": budget}, nil
-		}
-	}
-	return nil, translate.InvalidReasoningEffort(effort)
-}
-
-// capThinkingBudget keeps a thinking budget below max_tokens, nil when max_tokens cannot fit the smallest
-// budget (cap_thinking_budget_to_max_tokens).
-func capThinkingBudget(thinking map[string]any, maxTokens any) map[string]any {
-	budget, isInt := thinking["budget_tokens"]
-	if !jsonvalue.IsInt(maxTokens) || !isInt || !jsonvalue.IsInt(budget) {
-		return thinking
-	}
-	limit, _ := jsonvalue.Trunc(maxTokens)
-	b, _ := jsonvalue.Trunc(budget)
-	if limit <= minThinkingBudget {
-		return nil
-	}
-	if b < limit {
-		return thinking
-	}
-	typ := thinking["type"]
-	if _, ok := thinking["type"]; !ok {
-		typ = "enabled"
-	}
-	return map[string]any{"type": typ, "budget_tokens": limit - 1}
-}
-
-// effortError is the refusal of an effort level the model does not take, or "".
-func effortError(model string, c capabilities, effort any) string {
-	if effort == "max" && !c.adaptive && !c.supportsEffort("max") || effort == "xhigh" && !c.supportsEffort("xhigh") {
-		return model + " does not support effort=" + jsonText(effort) + "."
-	}
-	return ""
 }
 
 // translateReasoningEffort maps OpenAI's reasoning_effort to thinking (and output_config.effort on an
@@ -141,11 +98,11 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 		delete(params, "thinking")
 		delete(params, "output_config")
 	}
-	mapped, err := mapReasoningEffort(c, effort)
+	mapped, err := c.thinkingModel().MapReasoningEffort(effort)
 	if mapped == nil || err != nil {
-		return err
+		return thinkingError(err)
 	}
-	fitted := capThinkingBudget(mapped, maxTokens)
+	fitted := anthropicmsg.CapThinkingBudget(mapped, maxTokens)
 	if fitted == nil {
 		return nil
 	}
@@ -159,8 +116,8 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 	if !ok {
 		return translate.InvalidReasoningEffort(effort)
 	}
-	if msg := effortError(model, c, level); msg != "" {
-		return translate.BadRequest(msg)
+	if !c.thinkingModel().TakesEffort(level) {
+		return translate.BadRequest(model + " does not support effort=" + jsonText(level) + ".")
 	}
 	oc := jsonvalue.Map(params["output_config"])
 	if oc == nil {
@@ -170,110 +127,6 @@ func translateReasoningEffort(model string, c capabilities, params map[string]an
 		oc["effort"] = level
 	}
 	params["output_config"] = oc
-	return nil
-}
-
-// numericBudget is a thinking budget as LiteLLM reads one: a number (truncated) or a numeric string.
-func numericBudget(v any) (int64, bool) {
-	switch x := v.(type) {
-	case bool:
-		return 0, false
-	case string:
-		i, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
-		return i, err == nil
-	}
-	return jsonvalue.Trunc(v)
-}
-
-// translateLegacyThinking turns thinking enabled into adaptive thinking on the adaptive-thinking models
-// that refuse the legacy shape (4.7 and later), its budget becoming output_config.effort.
-func translateLegacyThinking(c capabilities, params map[string]any, drop bool) error {
-	th := jsonvalue.Map(params["thinking"])
-	if !c.adaptive || c.legacyThinking || th["type"] != "enabled" {
-		return nil
-	}
-	raw, ok := th["budget_tokens"]
-	if !ok {
-		raw = 0
-	}
-	budget, ok := numericBudget(raw)
-	if !ok && !drop {
-		return translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + jsonvalue.JSONType(raw) +
-			". " + translate.DropParamsHint)
-	}
-	adaptive := maps.Clone(th)
-	delete(adaptive, "budget_tokens")
-	delete(adaptive, "display")
-	adaptive["type"] = "adaptive"
-	if d := th["display"]; d == "summarized" || d == "omitted" {
-		adaptive["display"] = d
-	}
-	params["thinking"] = adaptive
-	if !ok {
-		// the budget is dropped: the model picks the effort
-		return nil
-	}
-	effort := "low"
-	switch {
-	case budget >= effortBudgets["xhigh"] && c.supportsEffort("xhigh"):
-		effort = "xhigh"
-	case budget >= effortBudgets["high"]:
-		effort = "high"
-	case budget >= effortBudgets["medium"]:
-		effort = "medium"
-	}
-	oc := map[string]any{"effort": effort}
-	maps.Copy(oc, jsonvalue.Map(params["output_config"]))
-	params["output_config"] = oc
-	return nil
-}
-
-// translateAdaptiveForNonAdaptive reshapes adaptive thinking and output_config.effort for a model older than
-// adaptive thinking: a model that takes the effort keeps it, another gets the legacy thinking budget of
-// the effort, and a model without thinking loses both.
-func translateAdaptiveForNonAdaptive(model string, c capabilities, params map[string]any, maxTokens any) error {
-	if c.adaptive {
-		return nil
-	}
-	oc := jsonvalue.Map(params["output_config"])
-	effort := oc["effort"]
-	adaptive := jsonvalue.Map(params["thinking"])["type"] == "adaptive"
-	if effort == nil && !adaptive {
-		return nil
-	}
-	if c.effortParam && (!adaptive || effortError(model, c, effort) == "") {
-		if adaptive {
-			delete(params, "thinking")
-		}
-		return nil
-	}
-	var legacy map[string]any
-	if c.reasoning {
-		if !jsonvalue.Truthy(effort) {
-			effort = "medium"
-		}
-		var err error
-		if legacy, err = mapReasoningEffort(c, effort); err != nil {
-			return err
-		}
-	}
-	if legacy != nil {
-		legacy = capThinkingBudget(legacy, maxTokens)
-	}
-	if legacy != nil {
-		params["thinking"] = legacy
-	} else {
-		delete(params, "thinking")
-	}
-	if _, ok := oc["effort"]; ok {
-		residual := maps.Clone(oc)
-		delete(residual, "effort")
-		if len(residual) > 0 {
-			params["output_config"] = residual
-		} else {
-			delete(params, "output_config")
-		}
-	}
 	return nil
 }
 
@@ -308,7 +161,7 @@ func ensureThinkingForClearThinking(model string, c capabilities, req map[string
 		case th["type"] == "enabled":
 			budget := int64(minThinkingBudget)
 			if v := th["budget_tokens"]; v != nil {
-				budget, _ = numericBudget(v)
+				budget, _ = anthropicmsg.NumericBudget(v)
 			}
 			injectAdaptiveThinking(req, budget)
 			return
@@ -331,16 +184,7 @@ func injectAdaptiveThinking(req map[string]any, budget int64) {
 		oc = map[string]any{}
 	}
 	if _, ok := oc["effort"]; !ok {
-		effort := "low"
-		switch {
-		case budget >= effortBudgets["xhigh"]:
-			effort = "xhigh"
-		case budget >= effortBudgets["high"]:
-			effort = "high"
-		case budget >= effortBudgets["medium"]:
-			effort = "medium"
-		}
-		oc["effort"] = effort
+		oc["effort"] = anthropicmsg.EffortOfBudget(budget, true)
 	}
 	th := maps.Clone(jsonvalue.Map(req["thinking"]))
 	if th == nil {

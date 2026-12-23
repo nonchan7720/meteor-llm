@@ -5,7 +5,9 @@ package tokens
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -30,6 +32,10 @@ const (
 // Counter counts tokens as LiteLLM does, with an encoder of cl100k_base.
 type Counter struct {
 	encode func(text string) int
+	// o200k is the o200k_base tokens of a text, nil when unknown (see Estimate).
+	o200k func(text string) int
+	// keys is the order of an object's keys, nil for sorted.
+	keys func(map[string]any) []string
 }
 
 // NewCounter is a counter over encode, the cl100k_base tokens of a text (special tokens counted as
@@ -102,11 +108,28 @@ func (c *Counter) countMessages(messages []any) (int, error) {
 		for k, v := range m {
 			switch x := v.(type) {
 			case string:
+				if k == "tool_calls" || k == "function_call" {
+					return 0, errUncountable
+				}
 				n += c.Count(x)
 				if k == "name" {
 					n += perName
 				}
+			case map[string]any:
+				switch k {
+				case "function_call":
+					n += c.Count(c.arguments(x))
+				case "provider_specific_fields":
+					n += c.compactionSummaries(x)
+				}
 			case []any:
+				if k == "tool_calls" {
+					m, err := c.countToolCalls(x)
+					if err != nil {
+						return 0, err
+					}
+					n += m
+				}
 				if k != "content" {
 					continue
 				}
@@ -119,6 +142,48 @@ func (c *Counter) countMessages(messages []any) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// toolCallError is a tool call without its function, which LiteLLM's counter fails on.
+type toolCallError string
+
+func (e toolCallError) Error() string { return string(e) }
+
+// countToolCalls is an assistant message's tool_calls: the arguments of their functions.
+func (c *Counter) countToolCalls(calls []any) (int, error) {
+	n := 0
+	for _, raw := range calls {
+		call, _ := raw.(map[string]any)
+		if _, ok := call["function"]; !ok {
+			return 0, toolCallError("Unsupported tool call " + c.str(raw) + " must contain a function key")
+		}
+		function, ok := call["function"].(map[string]any)
+		if !ok {
+			return 0, errUncountable
+		}
+		n += c.Count(c.arguments(function))
+	}
+	return n, nil
+}
+
+func (c *Counter) arguments(function map[string]any) string {
+	if arguments, ok := function["arguments"]; ok {
+		return c.str(arguments)
+	}
+	return ""
+}
+
+// compactionSummaries is the summaries of the compaction_blocks of a message's provider_specific_fields.
+func (c *Counter) compactionSummaries(fields map[string]any) int {
+	blocks, _ := fields["compaction_blocks"].([]any)
+	n := 0
+	for _, raw := range blocks {
+		block, _ := raw.(map[string]any)
+		if summary, ok := block["content"].(string); ok && block["type"] == "compaction" {
+			n += c.Count(summary)
+		}
+	}
+	return n
 }
 
 // textFields are the field holding the text of a text-like block, by its type.
@@ -191,7 +256,10 @@ func (c *Counter) countContent(content any) (int, error) {
 		}
 		b, ok := raw.(map[string]any)
 		if !ok {
-			return 0, errUncountable
+			return 0, notSubscriptable(raw)
+		}
+		if _, ok := b["type"]; !ok {
+			return 0, errNoType
 		}
 		typ, _ := b["type"].(string)
 		var m int
@@ -199,23 +267,30 @@ func (c *Counter) countContent(content any) (int, error) {
 		switch field, text := textFields[typ]; {
 		case text:
 			if truthy(b[field]) {
-				m = c.Count(pytext.Str(b[field]))
+				m = c.Count(c.str(b[field]))
 			}
 		case typ == "image_url":
 			m, err = imageURL(b["image_url"])
 		case typ == "image":
-			m, err = imageSource(b["source"])
+			source, ok := b["source"]
+			if !ok {
+				return 0, errNoSource
+			}
+			m, err = imageSource(source)
 		case typ == "document":
 			m, err = c.countDocument(b)
 		case typ == "file":
 			m = c.countFile(b["file"])
 		case typ == "tool_reference":
 			if truthy(b["tool_name"]) {
-				m = c.Count(pytext.Str(b["tool_name"]))
+				m = c.Count(c.str(b["tool_name"]))
 			}
 		case typ == "tool_addition" || typ == "tool_removal":
 			m, err = c.toolChange(b["tool"])
 		default:
+			if _, ok := toolFields[typ]; !ok {
+				return 0, unsupported("The token counter can't count content blocks of type %s", c.str(b["type"]))
+			}
 			m, err = c.countBlock(b, 0)
 		}
 		if err != nil {
@@ -226,6 +301,28 @@ func (c *Counter) countContent(content any) (int, error) {
 	return n, nil
 }
 
+// errNoType and errNoSource are Python's KeyError of a block without a type and an image without a source.
+var (
+	errNoType   = errors.New("'type'")
+	errNoSource = errors.New("'source'")
+)
+
+// notSubscriptable is Python's TypeError of a content block that is neither a text nor an object.
+func notSubscriptable(v any) error {
+	switch v.(type) {
+	case nil:
+		return errors.New("'NoneType' object is not subscriptable")
+	case bool:
+		return errors.New("'bool' object is not subscriptable")
+	case []any:
+		return errors.New("list indices must be integers or slices, not str")
+	}
+	if strings.ContainsAny(pytext.Number(v), ".e") {
+		return errors.New("'float' object is not subscriptable")
+	}
+	return errors.New("'int' object is not subscriptable")
+}
+
 // maxBlockDepth is how deeply server tool blocks may nest in each other's content
 // (DEFAULT_MAX_RECURSE_DEPTH).
 const maxBlockDepth = 100
@@ -234,7 +331,7 @@ const maxBlockDepth = 100
 // that is one's content. depth is how deeply the block is nested in server tool content.
 func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 	if depth >= maxBlockDepth {
-		return 0, errUncountable
+		return 0, unsupported("Anthropic tool content nesting exceeds the token counter limit")
 	}
 	typ, _ := b["type"].(string)
 	if typ == "document" {
@@ -245,7 +342,7 @@ func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 	}
 	fields, ok := toolFields[typ]
 	if !ok {
-		return 0, errUncountable
+		return 0, fmt.Errorf("Unknown Anthropic content type: '%s'", c.str(b["type"])) //nolint:staticcheck // LiteLLM's message
 	}
 	n := 0
 	for _, f := range fields {
@@ -255,7 +352,7 @@ func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 		case []any:
 			m, err := c.countContent(v)
 			if err != nil {
-				return 0, err
+				return 0, fieldError(typ, f, err)
 			}
 			n += m
 		case map[string]any:
@@ -264,15 +361,27 @@ func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 			if f == "content" && serverTool(typ) {
 				m, err := c.countBlock(v, depth+1)
 				if err != nil {
-					return 0, err
+					return 0, fieldError(typ, f, err)
 				}
 				n += m
 				continue
 			}
-			n += c.Count(pytext.Str(v))
+			n += c.Count(c.str(v))
 		}
 	}
 	return n, nil
+}
+
+// fieldError is a field of a tool block that cannot be counted: a server tool's block is refused, a client tool's
+// fails.
+func fieldError(typ, field string, err error) error {
+	if _, ok := errors.AsType[*UnsupportedError](err); ok {
+		return err
+	}
+	if serverTool(typ) {
+		return unsupported("The token counter can't read the %s field of a %s block: %s", field, typ, err)
+	}
+	return fmt.Errorf("Error counting field '%s': %w", field, err) //nolint:staticcheck // LiteLLM's message
 }
 
 // countDocument is a document block: its title and context, then its source: a text, content
@@ -346,8 +455,8 @@ func (c *Counter) countValue(v any) (int, error) {
 	return 0, errUncountable
 }
 
-// toolChange is a tool_addition's or tool_removal's tool: the names it refers to. A tool
-// definition, which LiteLLM renders as OpenAI's function namespace, cannot be counted here.
+// toolChange is a tool_addition's or tool_removal's tool: the names it refers to, or its definition as
+// a request's tools are counted.
 func (c *Counter) toolChange(v any) (int, error) {
 	tool, _ := v.(map[string]any)
 	name, _ := tool["name"].(string)
@@ -355,6 +464,10 @@ func (c *Counter) toolChange(v any) (int, error) {
 	_, hasName := tool["name"].(string)
 	_, hasServer := tool["server_name"].(string)
 	switch tool["type"] {
+	case "tool_definition":
+		if definition, ok := tool["definition"].(map[string]any); ok {
+			return c.Count(c.functionDefinitions([]any{definition})), nil
+		}
 	case "tool_reference":
 		if hasName {
 			return c.Count(name), nil
@@ -368,7 +481,7 @@ func (c *Counter) toolChange(v any) (int, error) {
 			return c.Count(server), nil
 		}
 	}
-	return 0, errUncountable
+	return 0, unsupported("The token counter can't count tool changes whose target type is %s", c.str(tool["type"]))
 }
 
 // ImageTokens is the cost of a width x height image in OpenAI's high-detail tiles, as LiteLLM

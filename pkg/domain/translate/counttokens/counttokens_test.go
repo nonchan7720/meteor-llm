@@ -1,12 +1,19 @@
 package counttokens
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/tokenizer"
 )
 
 func decode(t *testing.T, s string) map[string]any {
@@ -35,20 +42,25 @@ func detail(err error) string {
 	return msg
 }
 
-// TestValidate: messages are required (truthy) and, with tools, must be lists of objects.
+// TestValidate: a model and messages are required (truthy), the model a text, messages and tools lists of objects.
 func TestValidate(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		body, err string
 	}{
-		{`{"messages":[{"role":"user","content":"hi"}]}`, ""},
-		{`{"messages":[{"role":"user","content":"hi"}],"tools":null}`, ""},
-		{`{}`, "messages parameter is required"},
-		{`{"messages":[]}`, "messages parameter is required"},
-		{`{"messages":"hi"}`, "messages: Input should be a valid list"},
-		{`{"messages":["hi"]}`, "messages.0: Input should be a valid dictionary"},
-		{`{"messages":[{}],"tools":{"a":1}}`, "tools: Input should be a valid list"},
-		{`{"messages":[{}],"tools":[1]}`, "tools.0: Input should be a valid dictionary"},
+		{`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, ""},
+		{`{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":null}`, ""},
+		{`{}`, "model parameter is required"},
+		{`{"model":null,"messages":[]}`, "model parameter is required"},
+		{`{"model":""}`, "model parameter is required"},
+		{`{"model":"m"}`, "messages parameter is required"},
+		{`{"model":5}`, "messages parameter is required"},
+		{`{"model":5,"messages":"hi","tools":"x"}`, "model: Input should be a valid string"},
+		{`{"model":"m","messages":[]}`, "messages parameter is required"},
+		{`{"model":"m","messages":"hi"}`, "messages: Input should be a valid list"},
+		{`{"model":"m","messages":["hi"]}`, "messages.0: Input should be a valid dictionary"},
+		{`{"model":"m","messages":[{}],"tools":{"a":1}}`, "tools: Input should be a valid list"},
+		{`{"model":"m","messages":[{}],"tools":[1]}`, "tools.0: Input should be a valid dictionary"},
 	} {
 		err := Validate(decode(t, tt.body))
 		switch {
@@ -66,6 +78,7 @@ func TestBuild(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, model, body, want, betas string
+		drop                           bool
 	}{
 		{
 			name:  "fields",
@@ -108,6 +121,24 @@ func TestBuild(t *testing.T) {
 			betas: "token-counting-2024-11-01",
 		},
 		{
+			name:  "options-and-custom-dropped",
+			model: "claude-opus-4-7",
+			drop:  true,
+			body: `{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"a","custom":{"defer_loading":true,"x":1}},{"name":"b","custom":5}],` +
+				`"thinking":{"type":"enabled","budget_tokens":"x","display":"updates"}}`,
+			want: `{"model":"claude-opus-4-7","messages":[{"role":"user","content":"hi"}],"tools":[{"name":"a","defer_loading":true},{"name":"b"}],` +
+				`"thinking":{"type":"adaptive","display":"updates"}}`,
+			betas: "thinking-display-updates-2026-08-18,token-counting-2024-11-01",
+		},
+		{
+			name:  "options-of-an-older-model",
+			model: "claude-sonnet-4-5",
+			body:  `{"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive","display":"updates"},"output_config":{"effort":"medium"}}`,
+			want: `{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}],` +
+				`"thinking":{"type":"enabled","budget_tokens":2048}}`,
+			betas: "token-counting-2024-11-01",
+		},
+		{
 			name:  "context-management-and-thinking",
 			model: "claude-x",
 			body: `{"messages":[{"role":"user","content":"hi"}],"context_management":{"edits":[{"type":"compact_20260112"},{"type":"clear_thinking_20251015"}]},` +
@@ -125,7 +156,7 @@ func TestBuild(t *testing.T) {
 			betas: "token-counting-2024-11-01",
 		},
 	} {
-		got, err := Build(decode(t, tt.body), Options{Model: tt.model})
+		got, err := Build(decode(t, tt.body), Options{Model: tt.model, Drop: tt.drop})
 		if err != nil {
 			t.Errorf("%s: %v", tt.name, err)
 			continue
@@ -237,5 +268,120 @@ func TestErrorBody(t *testing.T) {
 		if got := ErrorType(status); got != want {
 			t.Errorf("ErrorType(%d) = %s, want %s", status, got, want)
 		}
+	}
+}
+
+// golden is what LiteLLM makes of a model's count options and answers for a model it has no deployment of
+// (testdata/gen/gen.py).
+type golden struct {
+	Options []struct {
+		Model   string         `json:"model"`
+		Options map[string]any `json:"options"`
+		Drop    bool           `json:"drop"`
+		Want    map[string]any `json:"want"`
+		Error   string         `json:"error"`
+	} `json:"options"`
+	Estimates []struct {
+		Request json.RawMessage `json:"request"`
+		Status  int             `json:"status"`
+		Answer  map[string]any  `json:"answer"`
+	} `json:"estimates"`
+}
+
+func readGolden(t *testing.T) (g golden) {
+	t.Helper()
+	b, err := os.ReadFile("testdata/golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&g); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestCountOptionsMatchLiteLLM(t *testing.T) {
+	t.Parallel()
+	for _, tt := range readGolden(t).Options {
+		name := fmt.Sprintf("%s %v drop=%v", tt.Model, tt.Options, tt.Drop)
+		got, err := countOptions(tt.Options, tt.Model, tt.Drop)
+		if tt.Error != "" {
+			if status, message, _, _ := hook.Describe(err); status != http.StatusBadRequest || message != tt.Error {
+				t.Errorf("%s: error %v, want %s", name, err, tt.Error)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(tt.Want)
+		if string(g) != string(w) {
+			t.Errorf("%s:\n%s\nwant\n%s", name, g, w)
+		}
+	}
+}
+
+// TestEstimateMatchesLiteLLM: the local estimate of a model without a deployment. What it leaves out is a count
+// LiteLLM makes otherwise, listed in uncounted: by the model's name, or by a part of the request.
+func TestEstimateMatchesLiteLLM(t *testing.T) {
+	t.Parallel()
+	uncounted := []string{
+		`"claude-opus-4-8"`, `"claude-haiku-4-5-20251001"`, `"claude-fable-latest"`, // Claude's tokenizer
+		`"deepseek-chat"`, `"x/deepseek-v3.2"`, `"llama-3-8b"`, `"replicate/openai/gpt-4o"`, // others'
+		`"moonshotai.kimi-k3"`, `"xai/grok-4.3"`, `"qwen3.5-9b"`, `"grok-4.1-fast"`, // tokens the model or its template adds
+		`"x/y"`, `"gpt-4o"`, // a compaction block, for a model whose API the name does not tell
+		`"detail": "high"`,                                                        // an image fetched for its size
+		`"application/pdf"`,                                                       // the pages of a PDF
+		`"clear_tool_uses_20250919"`, `"compact_20260112"`, `"compact_threshold"`, // edits LiteLLM runs
+	}
+	counter := tokens.NewCounter(tokenizer.Cl100k).WithO200k(tokenizer.O200k)
+	left := map[string]bool{}
+	for _, tt := range readGolden(t).Estimates {
+		var body map[string]any
+		if err := json.Unmarshal(tt.Request, &body); err != nil {
+			t.Fatal(err)
+		}
+		err := Validate(body)
+		var got []byte
+		if err == nil {
+			got, err = Estimate(tt.Request, counter)
+		}
+		if errors.Is(err, tokens.ErrOtherCount) {
+			i := slices.IndexFunc(uncounted, func(s string) bool { return strings.Contains(string(tt.Request), s) })
+			if i < 0 {
+				t.Errorf("%s: not counted, want %v", tt.Request, tt.Answer)
+				continue
+			}
+			left[uncounted[i]] = true
+			continue
+		}
+		if err != nil {
+			status, message, _, _ := hook.Describe(err)
+			if status != tt.Status {
+				t.Errorf("%s: %d %s, want %d %v", tt.Request, status, message, tt.Status, tt.Answer)
+				continue
+			}
+			if strings.HasSuffix(message, ".text: expected a string, got number") {
+				// messageschat's own wording (its testdata/messages.golden.json)
+				continue
+			}
+			if got, err = ErrorBody(status, message, ""); err != nil {
+				t.Fatal(err)
+			}
+		} else if tt.Status != http.StatusOK {
+			t.Errorf("%s: %s, want %d %v", tt.Request, got, tt.Status, tt.Answer)
+			continue
+		}
+		w, _ := json.Marshal(tt.Answer)
+		if g, _ := json.Marshal(decode(t, string(got))); string(g) != string(w) {
+			t.Errorf("%.300s: %s, want %s", tt.Request, g, w)
+		}
+	}
+	if len(left) != len(uncounted) {
+		t.Errorf("left out %v, want one of each of %v", left, uncounted)
 	}
 }

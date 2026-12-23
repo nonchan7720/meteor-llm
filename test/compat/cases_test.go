@@ -356,6 +356,11 @@ func countTokensCases() []compatCase {
 			[]reply{{Status: http.StatusOK, ContentType: "application/json", Body: `{"input_tokens":10,"foo":"bar"}`,
 				Header: map[string]string{"anthropic-ratelimit-requests-limit": "50", "x-ratelimit-limit-requests": "5", "request-id": "req_1", "retry-after": "1"}}}),
 		count("thinking-sonnet", `{"model":"claude-sonnet","thinking":{"type":"enabled","budget_tokens":2048},"tool_choice":{"type":"none"},`+hi+`}`, nil, counted),
+		// the options are reshaped into what the model takes, as for a message
+		count("thinking-adaptive-sonnet", `{"model":"claude-sonnet","thinking":{"type":"adaptive"},"output_config":{"effort":"low"},`+hi+`}`, nil, counted),
+		count("output-config-sonnet", `{"model":"claude-sonnet","output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object"}}},`+hi+`}`, nil, counted),
+		count("effort-unknown-sonnet", `{"model":"claude-sonnet","output_config":{"effort":"nope"},`+hi+`}`, nil, nil),
+		count("tool-custom-drop-params", `{"model":"claude-native","drop_params":true,"tools":[{"name":"t","input_schema":{"type":"object"},"custom":{"defer_loading":true,"x":1}}],`+hi+`}`, nil, counted),
 		count("thinking-disabled", `{"model":"claude-native","thinking":{"type":"disabled"},"context_management":null,`+hi+`}`, nil, counted),
 		// thinking display updates and block binding need their betas
 		count("thinking-display", `{"model":"claude-sonnet","thinking":{"type":"enabled","budget_tokens":2048,"display":"updates"},`+hi+`}`, nil, counted),
@@ -421,6 +426,14 @@ func countTokensCases() []compatCase {
 		count("empty-messages", `{"model":"claude-native","messages":[]}`, nil, nil),
 		count("null-messages", `{"model":"claude-native","messages":null}`, nil, nil),
 		count("unknown-model-no-messages", `{"model":"nope"}`, nil, nil),
+		count("unknown-model-tools-string", `{"model":"nope","tools":"x",`+hi+`}`, nil, nil),
+		count("model-not-string", `{"model":5,`+hi+`}`, nil, nil),
+		// a model without a deployment is estimated
+		count("unknown-model", `{"model":"nope","system":"Be brief","tools":[`+weatherToolAnthropic+`],"tool_choice":{"type":"tool","name":"get_weather"},"messages":[`+
+			`{"role":"user","content":"こんにちは"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"get_weather","input":{"city":"Tokyo","at":[1,null]}}]},`+
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"sunny"}]}]}`, nil, nil),
+		count("unknown-model-o200k", `{"model":"gpt-9","messages":[{"role":"user","content":"こんにちは、世界"}]}`, nil, nil),
+		count("unknown-model-block", `{"model":"nope","messages":[{"role":"user","content":[{"type":"mystery"}]}]}`, nil, nil),
 		count("messages-string", `{"model":"claude-native","messages":"hi"}`, nil, nil),
 		count("message-not-object", `{"model":"claude-native","messages":["hi"]}`, nil, nil),
 		count("tools-object", `{"model":"claude-native","tools":{"a":1},`+hi+`}`, nil, nil),

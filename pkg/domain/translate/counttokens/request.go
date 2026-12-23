@@ -1,6 +1,7 @@
 package counttokens
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
 // The betas get_count_tokens_headers merges.
@@ -34,6 +37,9 @@ const (
 // countOptionNames is COUNT_TOKEN_OPTION_NAMES, the body options a count sends.
 var countOptionNames = []string{"thinking", "tool_choice", "output_config"}
 
+// compactEdit is the context_management edit that compacts the conversation.
+const compactEdit = "compact_20260112"
+
 // unsignedThinkingDomains is _UNSIGNED_THINKING_DOMAINS: the hosts that replay thinking without Claude's
 // signatures.
 var unsignedThinkingDomains = []string{"deepseek.com", "minimax.io", "minimaxi.com", "tencentcloudmaas.com", "z.ai", "bigmodel.cn"}
@@ -47,6 +53,8 @@ type Options struct {
 	Model string
 	// APIBase is the deployment's api_base, empty for Anthropic's.
 	APIBase string
+	// Drop is the call's drop_params.
+	Drop bool
 }
 
 // Request is the call to Anthropic's count_tokens API.
@@ -57,11 +65,17 @@ type Request struct {
 }
 
 // Validate makes LiteLLM's checks of a count request before it routes it: _count_tokens refuses a request without
-// messages (model is checked before, with the body), and TokenCountRequest takes messages and tools only as lists
-// of objects.
+// a model, then one without messages, and TokenCountRequest takes the model only as a text, messages and tools only
+// as lists of objects.
 func Validate(body map[string]any) error {
+	if !jsonvalue.Truthy(body["model"]) {
+		return translate.BadRequest("model parameter is required")
+	}
 	if !jsonvalue.Truthy(body["messages"]) {
 		return translate.BadRequest("messages parameter is required")
+	}
+	if _, ok := body["model"].(string); !ok {
+		return translate.BadRequest("model: Input should be a valid string")
 	}
 	if err := objects("messages", body["messages"]); err != nil {
 		return err
@@ -88,23 +102,16 @@ func objects(field string, v any) error {
 
 // Build is the count_tokens call AnthropicTokenCounter makes for a validated body.
 func Build(body map[string]any, opts Options) (Request, error) {
-	raw := jsonvalue.List(body["messages"])
-	prepared, system, err := messageschat.PrepareNativeMessages(raw, body["system"])
+	prepared, system, err := prepare(body)
 	if err != nil {
 		return Request{}, err
-	}
-	if len(prepared) == 0 {
-		// _counted_request_messages: kept or list(messages)
-		prepared = raw
 	}
 	if err := malformedMessage(prepared); err != nil {
 		return Request{}, err
 	}
-	options := map[string]any{}
-	for _, name := range countOptionNames {
-		if v := body[name]; v != nil {
-			options[name] = v
-		}
+	options, err := countOptions(body, opts.Model, opts.Drop)
+	if err != nil {
+		return Request{}, err
 	}
 	cm := body["context_management"]
 
@@ -133,13 +140,67 @@ func Build(body map[string]any, opts Options) (Request, error) {
 		out["system"] = system
 	}
 	if tools, ok := body["tools"].([]any); ok {
-		out["tools"] = withoutCustomFields(tools, strings.Contains(strings.ToLower(opts.Model), "claude"))
+		out["tools"] = withoutCustomFields(tools, strings.Contains(strings.ToLower(opts.Model), "claude"), opts.Drop)
 	}
 	if edits := contextManagementWithEdits(cm); edits != nil {
 		out["context_management"] = edits
 	}
 	maps.Copy(out, options)
 	return Request{Body: out, Betas: betas(prepared, cm, options["thinking"])}, nil
+}
+
+// prepare is the messages and system LiteLLM counts (_counted_request_messages and _counted_request_system).
+func prepare(body map[string]any) ([]any, any, error) {
+	raw := jsonvalue.List(body["messages"])
+	prepared, system, err := messageschat.PrepareNativeMessages(raw, body["system"])
+	if err == nil && len(prepared) == 0 {
+		// _counted_request_messages: kept or list(messages)
+		prepared = raw
+	}
+	return prepared, system, err
+}
+
+// countOptions is messages_count_options: the count options as LiteLLM's /v1/messages transform sends them to the
+// model, thinking and output_config.effort reshaped into what it takes. The transform needs a max_tokens, which a
+// count has not: it gets the most tokens the model answers with.
+func countOptions(body map[string]any, model string, drop bool) (map[string]any, error) {
+	options := map[string]any{}
+	for _, name := range countOptionNames {
+		if v := body[name]; v != nil {
+			options[name] = v
+		}
+	}
+	err := responsesbridge.ThinkingModel(model).Translate(options, responsesbridge.MaxOutputTokens(model), drop)
+	if e, ok := errors.AsType[*anthropicmsg.BudgetError](err); ok {
+		return nil, translate.BadRequest("litellm.UnsupportedParamsError: thinking.budget_tokens must be a number, got " +
+			pythonType(e.Budget) + ". To drop it, set `litellm.drop_params=True`, or `drop_params: true` under " +
+			"`litellm_settings` on the proxy")
+	}
+	if e, ok := errors.AsType[*anthropicmsg.EffortError](err); ok {
+		return nil, translate.BadRequest("litellm.BadRequestError: Unmapped reasoning effort: " + pytext.Repr(e.Effort) +
+			". Must be one of: 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'none'.")
+	}
+	return options, err
+}
+
+// pythonType is the name of a decoded value's Python type.
+func pythonType(v any) string {
+	switch v.(type) {
+	case nil:
+		return "NoneType"
+	case bool:
+		return "bool"
+	case string:
+		return "str"
+	case []any:
+		return "list"
+	case map[string]any:
+		return "dict"
+	}
+	if jsonvalue.IsInt(v) {
+		return "int"
+	}
+	return "float"
 }
 
 // malformedMessage is malformed_message_error: a message without a role or a content.
@@ -421,39 +482,39 @@ func isPDF(mediaType string) bool {
 	return bare == "application/pdf" || bare == "application/x-pdf"
 }
 
-// withoutCustomFields is tools_without_custom_field with drop_params off: for a Claude model a tool's boolean
-// custom.defer_loading is hoisted onto the tool (unless the tool sets its own), the rest of custom kept; any other
-// tool is sent as it is.
-func withoutCustomFields(tools []any, hoist bool) []any {
+// withoutCustomFields is tools_without_custom_field: for a Claude model a tool's boolean custom.defer_loading is
+// hoisted onto the tool (unless the tool sets its own), and the rest of custom is kept unless parameters are dropped.
+func withoutCustomFields(tools []any, hoist, drop bool) []any {
 	out := make([]any, len(tools))
 	for i, t := range tools {
-		out[i] = withoutCustomField(t, hoist)
+		out[i] = withoutCustomField(t, hoist, drop)
 	}
 	return out
 }
 
-func withoutCustomField(t any, hoist bool) any {
+func withoutCustomField(t any, hoist, drop bool) any {
 	tool, ok := t.(map[string]any)
-	if !ok || !hoist {
+	if !ok {
 		return t
 	}
-	custom, isMap := tool["custom"].(map[string]any)
-	if !isMap {
-		return t
-	}
-	if _, own := tool["defer_loading"]; own {
-		return t
-	}
-	deferLoading, isBool := custom["defer_loading"].(bool)
-	if !isBool {
+	field, has := tool["custom"]
+	if !has {
 		return t
 	}
 	without := maps.Clone(tool)
 	delete(without, "custom")
+	custom, _ := field.(map[string]any)
+	deferLoading, isBool := custom["defer_loading"].(bool)
+	if _, own := tool["defer_loading"]; !hoist || own || !isBool {
+		if drop {
+			return without
+		}
+		return t
+	}
+	without["defer_loading"] = deferLoading
 	unhoisted := maps.Clone(custom)
 	delete(unhoisted, "defer_loading")
-	without["defer_loading"] = deferLoading
-	if len(unhoisted) > 0 {
+	if len(unhoisted) > 0 && !drop {
 		without["custom"] = unhoisted
 	}
 	return without
@@ -499,7 +560,7 @@ func contextManagementBetas(cm any) []string {
 		if !ok {
 			continue
 		}
-		if edit["type"] == "compact_20260112" {
+		if edit["type"] == compactEdit {
 			compact = true
 		} else {
 			other = true
