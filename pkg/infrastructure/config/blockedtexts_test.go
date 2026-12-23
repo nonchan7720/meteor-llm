@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -8,7 +9,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
-func TestBlockedTextsKey(t *testing.T) {
+func TestSealingKey(t *testing.T) {
 	cfg := &config.Config{GeneralSettings: config.GeneralSettings{MasterKey: config.StringList{"sk-first", "sk-second"}}}
 	for _, c := range []struct {
 		name, salt, want string
@@ -19,8 +20,11 @@ func TestBlockedTextsKey(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("LITELLM_SALT_KEY", c.salt)
-			if got, warning := cfg.BlockedTextsKey(); got != c.want || (warning != "") != c.warned {
+			if got, warning := cfg.SealingKey(); got != c.want || (warning != "") != c.warned {
 				t.Errorf("%q, warned %q", got, warning)
+			}
+			if got := cfg.UnsealingKeys(); !slices.Equal(got, []string{c.salt, "sk-first", "sk-second"}) {
+				t.Errorf("keys to decrypt with %q", got)
 			}
 		})
 	}
@@ -69,6 +73,22 @@ func TestBlockedTextsRetention(t *testing.T) {
 		}
 		if unsupported := cfg.UnsupportedKeys(); len(unsupported) != 0 {
 			t.Errorf("%s: unsupported %v", c.settings, unsupported)
+		}
+	}
+}
+
+func TestKnowsModel(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte("model_list:\n  - {model_name: mine, litellm_params: {model: openai/own-model}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{
+		"mine": true, "openai/own-model": true, "own-model": true, "gpt-4o-2024-08-06": true, "openai/gpt-4o": true,
+		"": false, "/": false, "openai/": false, "mine2": false, "sk-1234567890abcdef": false, "openai/sk-1234567890abcdef": false, "c2VjcmV0IHBsYW4=": false,
+	} {
+		if cfg.KnowsModel(name) != want {
+			t.Errorf("%q: %v", name, !want)
 		}
 	}
 }

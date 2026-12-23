@@ -7,6 +7,7 @@
 | `meteor-llm proxy` | LLM proxy。ガードレール・コールバック・`/guardrails/apply_guardrail` を含む |
 | `meteor-llm guardrail serve` | 設定したガードレールだけを `/guardrails/apply_guardrail` で提供（モデルの転送はしない） |
 | `meteor-llm cost-worker` | `general_settings.cost_queue` のキューからコストの集計を読み、DB に書く（提供するのはヘルスチェックだけ）。[集計のキュー](cost.md#集計のキュー)を参照 |
+| `meteor-llm decrypt-log` | 標準入力のログを復号して標準出力に書く。[標準出力と標準エラーの暗号化](callbacks.md#標準出力と標準エラーの暗号化)を参照 |
 
 ソースからビルドして試す場合:
 
@@ -26,7 +27,7 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `--port` | 待ち受けるポート（既定 `4000`） |
 | `--log-level` | `debug` / `info` / `warn` / `error` |
 
-ログは標準エラーに JSON で出力します。
+ログは標準エラーに JSON で出力します。リクエストや応答の文章が入りうる値は暗号化します（[標準出力と標準エラーの暗号化](callbacks.md#標準出力と標準エラーの暗号化)）。
 
 ## 停止とエラー
 

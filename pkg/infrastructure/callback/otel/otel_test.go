@@ -14,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/otel"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 )
 
 var start = time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
@@ -178,7 +179,7 @@ func TestNewFromEnv(t *testing.T) {
 		t.Setenv("OTEL_EXPORTER", e)
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 		t.Setenv("OTEL_ENDPOINT", "http://localhost:4318")
-		l, err := otel.New(nil, slog.Default())
+		l, err := otel.New(otel.Console{Seal: logseal.New("k").Seal})(nil, slog.Default())
 		if err != nil {
 			t.Fatalf("%s: %v", e, err)
 		}

@@ -12,6 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/librarylog"
 )
 
 // Credentials select the region and the credentials. Empty fields fall back to the SDK's default
@@ -35,7 +37,7 @@ const defaultRegion = "us-west-2"
 // else AWS_REGION_NAME, else AWS_REGION, else the shared configuration's (the profile's region,
 // AWS_DEFAULT_REGION), else us-west-2.
 func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
-	var opts []func(*config.LoadOptions) error
+	opts := []func(*config.LoadOptions) error{config.WithLogger(librarylog.AWS)}
 	for _, v := range []string{c.Region, os.Getenv("AWS_REGION_NAME"), os.Getenv("AWS_REGION")} {
 		if v != "" {
 			opts = append(opts, config.WithRegion(v))

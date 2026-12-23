@@ -1,6 +1,7 @@
 package genericapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -167,6 +168,25 @@ func TestRetries(t *testing.T) {
 	_ = l.Close(t.Context())
 	if n := len(srv.got()); n != 1 {
 		t.Errorf("attempts on 400: %d, want 1", n)
+	}
+}
+
+// The endpoint of a webhook holds credentials: only its host is logged.
+func TestRetryLogsTheHostOnly(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(&server{status: []int{http.StatusBadGateway}})
+	defer ts.Close()
+	host := strings.TrimPrefix(ts.URL, "http://")
+	var out bytes.Buffer
+	l, err := genericapi.New(callback.Settings{"endpoint": "http://user:secret@" + host + "/hooks/secret?token=secret", "max_retries": 1, "retry_delay": 0.001},
+		slog.New(slog.NewTextHandler(&out, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.LogSuccessEvent(t.Context(), event("a", callback.StatusSuccess))
+	_ = l.Close(t.Context())
+	if !strings.Contains(out.String(), "endpoint=http://"+host+" ") || strings.Contains(out.String(), "secret") {
+		t.Errorf("logged: %s", out.String())
 	}
 }
 
