@@ -50,6 +50,7 @@ func TestResponseIDs(t *testing.T) {
 	check("", responseid.Settings{SigningKeys: masters}, false)
 	check("  disable_responses_id_security: true\n  allow_unmanaged_response_ids: true\n  encryption_algorithm: AES-256-GCM\n",
 		responseid.Settings{SigningKeys: masters, AESGCM: true, Disabled: true, AllowUnmanaged: true}, false)
+	check("  file_deny_by_default: true\n", responseid.Settings{SigningKeys: masters, DenyFiles: true}, false)
 	check("  disable_responses_id_security: \"false\"\n  encryption_algorithm: xsalsa20-poly1305\n", responseid.Settings{SigningKeys: masters}, false)
 	t.Setenv(config.EnvSaltKey, "salt")
 	check("", responseid.Settings{SigningKeys: []string{"salt"}}, false)

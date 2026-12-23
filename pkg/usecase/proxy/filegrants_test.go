@@ -1,0 +1,69 @@
+package proxy_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
+)
+
+// With file_deny_by_default a key names only the files it lists and those its calls made; a key that lists any is held
+// to its list without it. All of it holds without the security of the ids, but for what a call made.
+func TestFilesOfAKey(t *testing.T) {
+	t.Parallel()
+	alice := hook.UserAPIKeyAuth{APIKeyHash: "alice", VirtualKey: true}
+	bob := hook.UserAPIKeyAuth{APIKeyHash: "bob", VirtualKey: true}
+	lists := hook.UserAPIKeyAuth{APIKeyHash: "lists", VirtualKey: true, Files: []string{"file_1", "file_made"}}
+	const (
+		inInput  = `"input":[{"role":"user","content":[{"type":"input_file","file_id":"ID"}]}]`
+		inSource = `"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"ID"}}]}]`
+	)
+	requests := []struct {
+		ct   hook.CallType
+		body string
+	}{
+		{hook.CallTypeResponses, `{"model":"gpt",` + inInput + `}`},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":{"type":"auto","file_ids":["ID"]}}]}`},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"x","extra_body":{` + inInput + `}}`},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"x","fallbacks":[{"model":"gpt",` + inInput + `}]}`},
+		// named as a URL, which the translation makes an id of
+		{hook.CallTypeResponses, `{"model":"claude","input":[{"role":"user","content":[{"type":"input_file","file_url":"ID"}]}]}`},
+		{hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"ID"}}]}]}`},
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":9,` + inSource + `}`},
+		{hook.CallTypeAnthropicCountTokens, `{"model":"claude",` + inSource + `}`},
+	}
+	for _, c := range []struct {
+		name           string
+		deny, disabled bool
+		// may are the files each caller may name of file_1 (listed), file_2 (no one knows) and file_made (alice's)
+		may map[string]map[string]bool
+	}{
+		{"deny", true, false, map[string]map[string]bool{"alice": {"file_made": true}, "bob": {}, "lists": {"file_1": true, "file_made": true}}},
+		{"deny, no security", true, true, map[string]map[string]bool{"alice": {}, "bob": {}, "lists": {"file_1": true, "file_made": true}}},
+		{"open", false, false, map[string]map[string]bool{"alice": {"file_1": true, "file_2": true, "file_made": true}, "bob": {"file_1": true, "file_2": true},
+			"lists": {"file_1": true, "file_made": true}}},
+	} {
+		security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}, DenyFiles: c.deny, Disabled: c.disabled})
+		e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+		if err := security.RecordItems(t.Context(), nil, []string{"file_made"}, alice); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range requests {
+			for _, id := range []string{"file_1", "file_2", "file_made", "https://example.com/a.pdf"} {
+				for _, who := range []hook.UserAPIKeyAuth{alice, bob, lists, adminKey} {
+					want := who.APIKeyHash == "admin" || id[:5] == "https" || c.may[who.APIKeyHash][id]
+					before := e.sent()
+					_, err := e.asks(t, r.ct, who, strings.ReplaceAll(r.body, "ID", id))
+					refusal, _ := errors.AsType[*hook.ProxyError](err)
+					notListed := refusal != nil && refusal.StatusCode == 401 && refusal.Type == "key_file_access_denied" && refusal.Param == "file"
+					if denied := notListed || isForbidden(err); denied == want || denied && e.sent() != before {
+						t.Errorf("%s: %s names %s in %s: %v, want it sent: %v", c.name, who.APIKeyHash, id, r.body, err, want)
+					}
+				}
+			}
+		}
+	}
+}

@@ -56,6 +56,9 @@ type Settings struct {
 	// Items records whom the items of the responses were given to. Without it nobody but the admin may
 	// reference one, unless AllowUnmanaged.
 	Items ItemStore
+	// DenyFiles has a virtual key name only the files its object_permission lists, and those its calls made
+	// (general_settings.file_deny_by_default). It holds whether the security is disabled or not.
+	DenyFiles bool
 }
 
 // Security checks the ids callers send and makes those they get.
@@ -65,11 +68,13 @@ type Security struct {
 	items          ItemStore
 	disabled       bool
 	allowUnmanaged bool
+	denyFiles      bool
 }
 
 // New returns the Security of the settings.
 func New(s Settings) *Security {
-	return &Security{sealer: newSealer(s.SigningKeys, s.AESGCM), items: s.Items, disabled: s.Disabled, allowUnmanaged: s.AllowUnmanaged}
+	return &Security{sealer: newSealer(s.SigningKeys, s.AESGCM), items: s.Items, disabled: s.Disabled, allowUnmanaged: s.AllowUnmanaged,
+		denyFiles: s.DenyFiles}
 }
 
 // Owner is whom a response made for the caller belongs to (resolve_resource_owner_id): its user, or

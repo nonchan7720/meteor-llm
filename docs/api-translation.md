@@ -124,7 +124,7 @@ OpenAI・Azure の `code_interpreter`・`shell` と、Anthropic のコード実�
 - 過去の呼び出しのコンテナは、OpenAI が次の `container: {"type": "auto"}` で使い回すことがあります。替えた ID は meteor-llm が作ったもので、プロバイダには該当するコンテナがありません。キーを作り直しても、履歴を送り返して会話を続けられます。
 - 応答の `code_interpreter_call`・`shell_call`・引用（`container_file_citation`）のコンテナと、Messages API の `container`、コード実行の結果にあるファイルを、応答の項目と同じ表 `response_items` に同じ形（ID のハッシュ、持ち主、時刻）で記録します。書き込みは、項目の分と合わせて応答ごとに 1 回です。応答の `tools` がそのまま返す ID と、記録がないままリクエストが指定した ID は記録しません。
 - コンテナの記録は 30 日で使えなくなります。ファイルは消すまでプロバイダに残るので、その記録は消しません。
-- 記録がないファイル（プロバイダに直接アップロードしたものなど）はそのまま送ります。
+- 記録がないファイル（プロバイダに直接アップロードしたものなど）はそのまま送ります。`general_settings.file_deny_by_default` で断れます（[使えるファイル](virtual-keys.md#使えるファイル)）。
 - 応答キャッシュは、自分が使えないコンテナや他人のファイルの ID が入った応答を返しません。その呼び出しはプロバイダに送り、自分のコンテナで動いた応答を返します。
 - 引用、ツールの引数、`metadata`、JSON Schema の中の文字列は、プロバイダがコンテナやファイルとして使わないので調べません。
 - `allow_unmanaged_response_ids: true` で、記録がないコンテナも許せますが、他人の記録があるものは許しません。`disable_responses_id_security: true` では、記録も確認もしません。
