@@ -697,6 +697,19 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			body = nativeparams.Responses(body, nativeparams.MetadataOrder(c.in.Body))
 		case hook.CallTypeAnthropicMessages:
 			body = nativeparams.Messages(body)
+			if c.deployment.Provider == llm.ProviderAnthropic {
+				dropped, err := responsesbridge.CheckMessagesParams(c.deployment.UpstreamModel, body, c.dropsParams())
+				if err != nil {
+					return nil, err
+				}
+				if len(dropped) > 0 {
+					logged := maps.Clone(c.req.Body)
+					for _, k := range dropped {
+						delete(logged, k)
+					}
+					c.logsParams(logged)
+				}
+			}
 		}
 	}
 	model := c.deployment.UpstreamModel

@@ -156,6 +156,13 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	if c.continued != nil {
 		req = c.continued
 	}
+	if d.Provider == llm.ProviderAnthropic && api == cost.MessagesAPI {
+		sent := req
+		if mapped := c.sentRequest(); mapped != nil {
+			sent = mapped
+		}
+		resp = withRequestedSpeed(resp, sent["speed"])
+	}
 	r := cost.Record{
 		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
 	}
@@ -173,6 +180,21 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	r.Charge = c.hitShare()
 	return r, true
+}
+
+// withRequestedSpeed is resp, a response of Anthropic's Messages API, billed at the speed the client asked
+// for when its usage reports none (_served_with_requested_speed).
+func withRequestedSpeed(resp map[string]any, requested any) map[string]any {
+	usage, ok := resp["usage"].(map[string]any)
+	if _, asked := requested.(string); !asked || !ok {
+		return resp
+	}
+	if _, reported := usage["speed"].(string); reported {
+		return resp
+	}
+	usage, resp = maps.Clone(usage), maps.Clone(resp)
+	usage["speed"], resp["usage"] = requested, usage
+	return resp
 }
 
 // withUsageCost is resp with the cost of its usage replaced by cost (left out when nil).

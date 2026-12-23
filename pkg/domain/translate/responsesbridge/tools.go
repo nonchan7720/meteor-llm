@@ -182,13 +182,17 @@ func objectParameters(v any) map[string]any {
 }
 
 func functionToolToChat(tool map[string]any) (map[string]any, error) {
+	var strict any = false
+	if jsonvalue.Truthy(tool["strict"]) {
+		strict = jsonvalue.Clone(tool["strict"]) // as it is, boolean or not
+	}
 	chat := map[string]any{
 		"type": "function",
 		"function": map[string]any{
 			"name":        jsonvalue.TextOr(tool["name"], ""),
 			"description": jsonvalue.TextOr(tool["description"], ""),
 			"parameters":  objectParameters(tool["parameters"]),
-			"strict":      jsonvalue.Truthy(tool["strict"]),
+			"strict":      strict,
 		},
 	}
 	if jsonvalue.Truthy(tool["cache_control"]) {

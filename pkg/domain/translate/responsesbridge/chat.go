@@ -18,8 +18,9 @@ import (
 // ToChatRequest is the Chat Completions pivot of a Responses request
 // (transform_responses_api_request_to_chat_completion_request): its messages, and its parameters
 // for the provider's map_openai_params. The fields litellm.responses() does not name go with the
-// parameters as they are (_bridge_kwargs), under the translated ones; a Responses field the bridge
-// cannot translate is refused, naming the provider and model as LiteLLM does.
+// parameters as they are (_bridge_kwargs), under the translated ones, and so does its extra_body, which
+// is one more field to completion(); a Responses field the bridge cannot translate is refused, naming
+// the provider and model as LiteLLM does.
 func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
 	req := jsonvalue.CloneObject(body)
 	kwargs, err := bridgedKwargs(req, provider, model, false)
@@ -55,6 +56,9 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 	}
 	chat = chatParams(req, plan)
 	maps.Copy(kwargs, chat)
+	if extra := req["extra_body"]; extra != nil {
+		kwargs["extra_body"] = extra
+	}
 	return messages, kwargs, nil
 }
 
