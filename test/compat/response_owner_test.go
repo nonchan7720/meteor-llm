@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -208,6 +209,55 @@ func newTeams(t *testing.T, ids ...string) {
 }
 
 var openAIStreamReply = streamReply(openAIStream)
+
+// TestNullLogs checks that a payload of null is the deletion's that logged it, however late it comes.
+func TestNullLogs(t *testing.T) {
+	t.Parallel()
+	p := newProxy("test", "")
+	defer p.close()
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		w.Header().Set("x-litellm-call-id", fmt.Sprintf("call-%d", n))
+	}))
+	defer srv.Close()
+	p.url = srv.URL
+	begin := func(method string) {
+		p.logs.reset()
+		if _, err := p.do(t.Context(), clientRequest{Method: method, Path: "/v1/responses/resp_1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := func(want int) {
+		t.Helper()
+		got := p.logs.own()
+		if len(got) != want {
+			t.Errorf("the case got %d payloads, want %d", len(got), want)
+		}
+		for _, l := range got {
+			if l != nil {
+				t.Errorf("the case got %v, want null", l)
+			}
+		}
+	}
+	null := func() {
+		resp, err := http.Post(p.logs.srv.URL, "application/json", strings.NewReader("[null]"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	begin(http.MethodDelete)
+	logs(0)
+	begin(http.MethodDelete)
+	null() // the first deletion's
+	logs(0)
+	null()
+	logs(1)
+	begin(http.MethodGet)
+	null()
+	logs(0)
+}
 
 // TestResponseOwners: a stored response is its maker's (LiteLLM's ResponsesIDSecurity).
 func TestResponseOwners(t *testing.T) {
