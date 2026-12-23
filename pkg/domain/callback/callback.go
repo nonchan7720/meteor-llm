@@ -59,6 +59,16 @@ type Manager struct {
 	entries []entry
 	wg      sync.WaitGroup
 	logger  *slog.Logger
+
+	linesMu sync.Mutex
+	lines   map[line][]func()
+}
+
+// line is the events of a call to a callback, which it gets one after the other: LiteLLM awaits the log
+// of a failed attempt before it goes on. The events of other calls do not wait for them.
+type line struct {
+	entry  int
+	callID string
 }
 
 // NewManager returns an empty manager. logger may be nil.
@@ -66,7 +76,7 @@ func NewManager(logger *slog.Logger) *Manager {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Manager{logger: logger}
+	return &Manager{logger: logger, lines: map[line][]func(){}}
 }
 
 // Add registers a callback for the events. A callback added twice is merged.
@@ -119,7 +129,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 	logged := redactedEvent(ev)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	for _, e := range m.entries {
+	for i, e := range m.entries {
 		if e.events&event == 0 {
 			continue
 		}
@@ -139,7 +149,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
-		m.wg.Go(func() {
+		run := func() {
 			defer func() {
 				if r := recover(); r != nil {
 					m.logger.Error("callback panicked", "callback", name, "panic", r)
@@ -148,8 +158,38 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			if err := send(); err != nil {
 				m.logger.Error("callback failed", "callback", name, "error", err)
 			}
-		})
+		}
+		if ev.Request == nil || ev.Request.CallID == "" {
+			m.wg.Go(run)
+			continue
+		}
+		m.inLine(line{i, ev.Request.CallID}, run)
 	}
+}
+
+// inLine runs run in the background once those before it in the line are done.
+func (m *Manager) inLine(l line, run func()) {
+	m.linesMu.Lock()
+	defer m.linesMu.Unlock()
+	waiting, busy := m.lines[l]
+	m.lines[l] = append(waiting, run)
+	if busy {
+		return
+	}
+	m.wg.Go(func() {
+		for {
+			m.linesMu.Lock()
+			if len(m.lines[l]) == 0 {
+				delete(m.lines, l)
+				m.linesMu.Unlock()
+				return
+			}
+			next := m.lines[l][0]
+			m.lines[l] = m.lines[l][1:]
+			m.linesMu.Unlock()
+			next()
+		}
+	})
 }
 
 // Close waits for the events in flight, until ctx is done, then closes every callback that
