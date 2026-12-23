@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,26 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 			t.Errorf("updated = %+v", k)
 		}
 	}
+	// each list of the object permission is written on its own; an empty one is kept as set
+	if again.ObjectPermission.Set() {
+		t.Errorf("object permission of a key without one: %+v", again.ObjectPermission)
+	}
+	granted := apikey.Key{Token: apikey.Hash("sk-granted"), ObjectPermission: apikey.ObjectPermission{VectorStores: []string{"vs_a", "vs_b"}}}
+	if err := s.Create(ctx, granted); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []apikey.ObjectPermission{{}, {Files: []string{"file-a"}}, {VectorStores: []string{}}} {
+		if _, err := s.Update(ctx, granted.Token, apikey.Change{ObjectPermission: p, UpdatedAt: updatedAt}); err != nil {
+			t.Fatal(err)
+		}
+		granted = apikey.Change{ObjectPermission: p}.Apply(granted)
+		if got, err := s.Get(ctx, granted.Token); err != nil || !reflect.DeepEqual(got.ObjectPermission, granted.ObjectPermission) {
+			t.Errorf("object permission = %#v %v, want %#v", got.ObjectPermission, err, granted.ObjectPermission)
+		}
+	}
+	if _, err := s.Delete(ctx, []string{granted.Token}); err != nil {
+		t.Fatal(err)
+	}
 	// far expiries are kept, to the millisecond (MySQL's TIMESTAMP ends in 2038)
 	for _, at := range []time.Time{time.Date(2100, 1, 2, 3, 4, 5, 6000000, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)} {
 		if got, err := s.Update(ctx, k.Token, apikey.Change{ExpiresAt: &at, UpdatedAt: updatedAt}); err != nil || !got.ExpiresAt.Equal(at) {
@@ -160,6 +181,44 @@ func testStoreCRUD(t *testing.T, s *keystore.Store) {
 
 // TestConcurrentWrites writes from many goroutines at once: SQLite makes writers wait for each other
 // instead of failing with SQLITE_BUSY.
+// TestObjectPermissionIsMigrated opens a database whose keys have no columns for the object permission yet.
+func TestObjectPermissionIsMigrated(t *testing.T) {
+	for _, url := range storeURLs(t) {
+		driver, dsn, err := keystore.DSN(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(driver, func(t *testing.T) {
+			k := apikey.Key{Token: apikey.Hash("sk-old"), KeyAlias: "old"}
+			if err := openStore(t, url).Create(t.Context(), k); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open(driver, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			for _, column := range []string{"vector_stores", "files"} {
+				if _, err := db.ExecContext(t.Context(), "ALTER TABLE api_keys DROP COLUMN "+column); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := keystore.Open(t.Context(), url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = s.Close() }()
+			if got, err := s.Get(t.Context(), k.Token); err != nil || got.KeyAlias != "old" || got.ObjectPermission.Set() {
+				t.Errorf("a key of before = %+v %v", got, err)
+			}
+			p := apikey.ObjectPermission{VectorStores: []string{"vs_a"}}
+			if got, err := s.Update(t.Context(), k.Token, apikey.Change{ObjectPermission: p, UpdatedAt: time.Now()}); err != nil || !reflect.DeepEqual(got.ObjectPermission, p) {
+				t.Errorf("granted = %+v %v", got.ObjectPermission, err)
+			}
+		})
+	}
+}
+
 // TestPrismaURL opens PostgreSQL with the URL LiteLLM gives Prisma: the keys go to the schema it names.
 func TestPrismaURL(t *testing.T) {
 	for _, url := range storeURLs(t) {

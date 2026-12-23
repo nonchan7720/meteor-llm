@@ -23,6 +23,10 @@ const (
 	FieldTeamID = "team_id"
 	// FieldMetadata holds the string denoting the metadata field in the database.
 	FieldMetadata = "metadata"
+	// FieldVectorStores holds the string denoting the vector_stores field in the database.
+	FieldVectorStores = "vector_stores"
+	// FieldFiles holds the string denoting the files field in the database.
+	FieldFiles = "files"
 	// FieldExpiresAt holds the string denoting the expires_at field in the database.
 	FieldExpiresAt = "expires_at"
 	// FieldBlocked holds the string denoting the blocked field in the database.
@@ -47,6 +51,8 @@ var Columns = []string{
 	FieldUserID,
 	FieldTeamID,
 	FieldMetadata,
+	FieldVectorStores,
+	FieldFiles,
 	FieldExpiresAt,
 	FieldBlocked,
 	FieldCreatedAt,
