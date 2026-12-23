@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -166,36 +167,99 @@ func TestUnknownCallType(t *testing.T) {
 	}
 }
 
+// attached writes attachments as "label", "label=image data URL" or "label:text".
+func attached(attachments []guardrail.Attachment) string {
+	out := make([]string, len(attachments))
+	for i, a := range attachments {
+		switch out[i] = a.Label; {
+		case a.Image != "":
+			out[i] += "=" + a.Image
+		case a.Text != "":
+			out[i] += ":" + a.Text
+		}
+	}
+	return strings.Join(out, "|")
+}
+
 // Content no guardrail can read as text or an inline image is named, so that a guardrail can refuse
-// it rather than let it through unchecked; images and document texts inside tool results and
-// documents are checked too.
+// it rather than let it through unchecked; images and documents inside tool results and documents are
+// checked too.
 func TestAnthropicAttachments(t *testing.T) {
 	t.Parallel()
 	body := decode(t, `{
 	  "messages": [
 	    {"role": "user", "content": [
-	      {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBE"}},
-	      {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "doc text"}},
-	      {"type": "document", "source": {"type": "content", "content": [{"type": "text", "text": "doc part"}]}},
+	      {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBE"}, "title": "pdf title"},
+	      {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "doc text"}, "title": "t", "context": "c"},
+	      {"type": "document", "source": {"type": "content", "content": [
+	        {"type": "text", "text": "doc part"},
+	        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA"}}
+	      ]}},
+	      {"type": "document", "source": {"type": "content", "content": "doc string"}},
 	      {"type": "image", "source": {"type": "file", "file_id": "file_1"}},
 	      {"type": "container_upload", "file_id": "file_2"},
-	      {"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "BBB"}}]}
+	      {"type": "tool_result", "tool_use_id": "t1", "content": [
+	        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "BBB"}},
+	        {"type": "document", "source": {"type": "text", "data": "tool doc"}}
+	      ]}
 	    ]}
 	  ]
 	}`)
-	slots, images := apiformat.RequestSlots(hook.CallTypeAnthropicMessages, body)
-	if got := strings.Join(texts(slots), "|"); got != "doc text|doc part" {
+	slots, _ := apiformat.RequestSlots(hook.CallTypeAnthropicMessages, body)
+	if got := strings.Join(texts(slots), "|"); got != "" {
 		t.Errorf("texts = %s", got)
 	}
-	if strings.Join(images, "|") != "data:image/png;base64,BBB" {
-		t.Errorf("images = %v", images)
+	want := "document:pdf title|document|document:t\nc\ndoc text|document:doc part|image=data:image/png;base64,AAA|document:doc string|" +
+		"image (url or file source)|container_upload|image=data:image/png;base64,BBB|document:tool doc"
+	if got := attached(apiformat.RequestAttachments(hook.CallTypeAnthropicMessages, body)); got != want {
+		t.Errorf("attachments =\n%s\nwant\n%s", got, want)
 	}
-	if got := strings.Join(apiformat.RequestAttachments(hook.CallTypeAnthropicMessages, body), "|"); got != "document|image (file)|container_upload" {
-		t.Errorf("attachments = %s", got)
+}
+
+// Documents in documents are read three deep; what is deeper is refused.
+func TestNestedDocuments(t *testing.T) {
+	t.Parallel()
+	block := `{"type": "text", "text": "deep"}`
+	var got []string
+	for range 4 {
+		block = `{"type": "document", "source": {"type": "content", "content": [` + block + `]}}`
+		body := decode(t, `{"messages": [{"role": "user", "content": [`+block+`]}]}`)
+		got = append(got, attached(apiformat.RequestAttachments(hook.CallTypeAnthropicMessages, body)))
 	}
-	upper(slots)
-	if got := canonical(t, body); !strings.Contains(got, `"data":"DOC TEXT"`) || !strings.Contains(got, `"text":"DOC PART"`) {
-		t.Errorf("masked document texts not written back: %s", got)
+	if want := "document:deep,document:deep,document:deep,document (nested too deep)"; strings.Join(got, ",") != want {
+		t.Errorf("attachments = %q, want %s", got, want)
+	}
+}
+
+// Any block with a text is read, whatever its type, and the results of MCP tools as those of tools.
+func TestTextOfAnyBlock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		callType hook.CallType
+		body     string
+		want     string
+	}{
+		{hook.CallTypeAnthropicMessages, `{"messages": [{"role": "user", "content": [
+		  {"type": "input_text", "text": "a"},
+		  {"type": "mcp_tool_result", "content": [{"type": "text", "text": "b"}]},
+		  {"type": "tool_result", "content": [{"type": "other", "text": "c"}]}]}]}`, "a|b|c"},
+		{hook.CallTypeCompletion, `{"messages": [{"role": "user", "content": [{"type": "input_text", "text": "a"}]}]}`, "a"},
+		{hook.CallTypeResponses, `{"input": [
+		  {"type": "compaction", "encrypted_content": "{\"type\":\"compaction\",\"content\":\"so far\"}"},
+		  {"type": "function_call_output", "call_id": "c", "output": {"k": "v"}},
+		  {"type": "tool_result", "call_id": "c", "output": "r"},
+		  {"type": "function_call_output", "call_id": "c", "output": [{"type": "input_file", "file_id": "f"}]}]}`, `so far|{"k": "v"}|r`},
+	} {
+		body := decode(t, tc.body)
+		slots, _ := apiformat.RequestSlots(tc.callType, body)
+		if got := strings.Join(texts(slots), "|"); got != tc.want {
+			t.Errorf("%s: texts = %s, want %s", tc.callType, got, tc.want)
+		}
+		upper(slots)
+		slots, _ = apiformat.RequestSlots(tc.callType, body)
+		if got := strings.Join(texts(slots), "|"); got != strings.ToUpper(tc.want) {
+			t.Errorf("%s: written back: %s", tc.callType, got)
+		}
 	}
 }
 
@@ -209,7 +273,8 @@ func TestResponsesAttachments(t *testing.T) {
 	      {"type": "input_audio", "input_audio": {"data": "AAA", "format": "wav"}},
 	      {"type": "input_image", "file_id": "file_2"}
 	    ]},
-	    {"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_image", "image_url": "data:image/png;base64,CCC"}]}
+	    {"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_image", "image_url": "data:image/png;base64,CCC"}]},
+	    {"type": "computer_call_output", "call_id": "c2", "output": {"type": "computer_screenshot", "image_url": "https://x/s.png"}}
 	  ]
 	}`)
 	slots, images := apiformat.RequestSlots(hook.CallTypeResponses, body)
@@ -219,7 +284,8 @@ func TestResponsesAttachments(t *testing.T) {
 	if strings.Join(images, "|") != "data:image/png;base64,CCC" {
 		t.Errorf("images = %v", images)
 	}
-	if got := strings.Join(apiformat.RequestAttachments(hook.CallTypeResponses, body), "|"); got != "input_file|input_audio|input_image (file)" {
+	want := "input_file|input_audio|input_image (remote URL or file id)|input_image=data:image/png;base64,CCC|computer_screenshot (remote URL or file id)"
+	if got := attached(apiformat.RequestAttachments(hook.CallTypeResponses, body)); got != want {
 		t.Errorf("attachments = %s", got)
 	}
 	if got := apiformat.RequestAttachments(hook.CallTypeResponses, decode(t, `{"input": "hi"}`)); len(got) != 0 {

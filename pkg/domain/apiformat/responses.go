@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
@@ -15,6 +17,7 @@ var toolOutputItemTypes = map[string]bool{
 	"custom_tool_call_output": true,
 	"local_shell_call_output": true,
 	"mcp_call_output":         true,
+	"tool_result":             true,
 }
 
 // toolOutputTextPartTypes are the parts of a list `output` that carry text.
@@ -42,6 +45,10 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 	for _, it := range asList(body["input"]) {
 		item, ok := asMap(it)
 		if !ok {
+			continue
+		}
+		if s, ok := compactionSlot(item); ok {
+			slots = append(slots, s)
 			continue
 		}
 		if t, _ := item["type"].(string); toolOutputItemTypes[t] {
@@ -82,69 +89,38 @@ func partImages(parts []any) []string {
 	return images
 }
 
-// unreadableParts are the content parts that are neither text nor an image: no guardrail reads them.
-var unreadableParts = map[string]bool{
-	"file": true, "input_file": true, "input_audio": true, "video_url": true, "audio_url": true,
-	"document": true, "container_upload": true,
-}
-
-// responsesAttachments names the parts of the input, and of its tool outputs, that are neither text
-// nor an image given inline or by URL: files, audio, video, and images given by file id.
-func responsesAttachments(body map[string]any) []string {
-	var out []string
-	for _, it := range asList(body["input"]) {
-		item, ok := asMap(it)
-		if !ok {
-			continue
-		}
-		parts := asList(item["content"])
-		if t, _ := item["type"].(string); toolOutputItemTypes[t] {
-			parts = asList(item["output"])
-		}
-		for _, p := range parts {
-			part, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			t, _ := part["type"].(string)
-			switch {
-			case unreadableParts[t]:
-				out = append(out, t)
-			case t == "input_image":
-				if url, _ := part["image_url"].(string); url == "" {
-					if _, ok := part["file_id"]; ok {
-						out = append(out, "input_image (file)")
-					} else {
-						out = append(out, "input_image")
-					}
-				}
-			}
-		}
-	}
-	return out
-}
-
+// toolOutputSlots are the texts of a tool's output: a string, or the texts of its parts. An output
+// that is neither, and has no attachment, reaches the model as its JSON, so that is its text.
 func toolOutputSlots(item map[string]any) []Slot {
+	output := item["output"]
 	if s, ok := fieldSlot(item, "output"); ok {
 		if s.Text == "" {
 			return nil
 		}
 		return []Slot{s}
 	}
+	parts, isList := output.([]any)
 	var slots []Slot
-	for _, p := range asList(item["output"]) {
+	asJSON := !isList && output != nil
+	for _, p := range parts {
 		part, ok := asMap(p)
 		if !ok {
+			asJSON = true
 			continue
 		}
-		if t, _ := part["type"].(string); !toolOutputTextPartTypes[t] {
+		t, _ := part["type"].(string)
+		if !toolOutputTextPartTypes[t] {
+			asJSON = true
 			continue
 		}
 		if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
 			slots = append(slots, s)
 		}
 	}
-	return slots
+	if len(slots) > 0 || !asJSON || len(RequestAttachments(hook.CallTypeResponses, map[string]any{"input": []any{item}})) > 0 {
+		return slots
+	}
+	return []Slot{{Text: pytext.Dumps(output), Set: func(v string) { item["output"] = v }}}
 }
 
 // placeKind is what a text of a Responses answer is.

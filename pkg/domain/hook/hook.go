@@ -118,7 +118,24 @@ type GuardrailInformation struct {
 	StartTime         float64         `json:"start_time"`
 	EndTime           float64         `json:"end_time"`
 	Duration          float64         `json:"duration"`
-	MaskedEntityCount map[string]int  `json:"masked_entity_count,omitempty"`
+	MaskedEntityCount map[string]int  `json:"masked_entity_count"`
+	GuardrailDetail
+}
+
+// GuardrailDetail is what a guardrail's provider reported of a run beside its verdict (LiteLLM's
+// GuardrailTracingDetail).
+type GuardrailDetail struct {
+	// ViolationCategories are the names of the policies that blocked, never what the user wrote.
+	ViolationCategories []string `json:"violation_categories,omitempty"`
+	GuardrailAction     string   `json:"guardrail_action,omitempty"`
+	// GuardrailUsage are the units the provider bills, by counter.
+	GuardrailUsage map[string]int64 `json:"guardrail_usage,omitempty"`
+	// GuardrailCost is what they cost in USD, nil when they were not priced; a counter without a
+	// price is null in GuardrailCostByUnit.
+	GuardrailCost       *float64            `json:"guardrail_cost,omitempty"`
+	GuardrailCostByUnit map[string]*float64 `json:"guardrail_cost_by_unit,omitempty"`
+	// Region is the provider's region, by which the units are priced.
+	Region string `json:"-"`
 }
 
 // PreCallHook runs before the request goes upstream (async_pre_call_hook). It may rewrite req.Body;

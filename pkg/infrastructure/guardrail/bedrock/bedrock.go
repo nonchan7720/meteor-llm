@@ -7,25 +7,28 @@
 //     or, with disable_exception_on_block, a successful response whose text is Bedrock's message;
 //   - otherwise (ANONYMIZED) the texts are replaced by the masked texts Bedrock returns.
 //
-// Not ported yet: InvokeGuardrailChecks (`checks`), contextual grounding qualifiers, images
-// in a proxied request (the apply_guardrail endpoint scans them: see ScanImages),
-// splitting inputs that are too large, experimental_use_latest_role_message_only and per-request
-// extra_body.
+// The images and documents of a request are checked before its texts, in calls of their own; what
+// Bedrock cannot check (a file, audio, an image by URL) blocks it (see scanAttachments).
+//
+// Not ported yet: InvokeGuardrailChecks (`checks`), contextual grounding qualifiers, splitting inputs
+// that are too large, scan_tool_calls_as_text, experimental_use_latest_role_message_only and
+// per-request extra_body.
 package bedrock
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/auth/bearer"
+	"github.com/aws/smithy-go/middleware"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -64,16 +67,11 @@ type Params struct {
 	Checks any `json:"checks"`
 }
 
-// API is the part of the Bedrock runtime client the guardrail uses.
-type API interface {
-	ApplyGuardrail(ctx context.Context, in *bedrockruntime.ApplyGuardrailInput, optFns ...func(*bedrockruntime.Options)) (*bedrockruntime.ApplyGuardrailOutput, error)
-}
-
 // Guardrail is a Bedrock guardrail.
 type Guardrail struct {
 	base   guardrail.Base
 	params Params
-	client API
+	client *bedrockruntime.Client
 }
 
 var _ guardrail.Guardrail = (*Guardrail)(nil)
@@ -98,13 +96,7 @@ func New(base guardrail.Base, raw guardrail.Params) (guardrail.Guardrail, error)
 	if err != nil {
 		return nil, fmt.Errorf("bedrock guardrail %s: %w", base.Name, err)
 	}
-	return NewWithClient(base, p, client), nil
-}
-
-// NewWithClient builds a Bedrock guardrail that calls client.
-func NewWithClient(base guardrail.Base, p Params, client API) *Guardrail {
-	base.Provider = Provider
-	return &Guardrail{base: base, params: p, client: client}
+	return &Guardrail{base: base, params: p, client: client}, nil
 }
 
 // Base implements guardrail.Guardrail.
@@ -125,6 +117,11 @@ func newClient(ctx context.Context, p Params) (*bedrockruntime.Client, error) {
 		return nil, err
 	}
 	return bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
+		// call retries what LiteLLM retries, and reads the answer as it came
+		o.Retryer = aws.NopRetryer{}
+		o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+			return stack.Deserialize.Add(keepAnswer, middleware.After)
+		})
 		if p.AWSBedrockRuntimeEndpoint != "" {
 			o.BaseEndpoint = aws.String(p.AWSBedrockRuntimeEndpoint)
 		}
@@ -152,34 +149,26 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 			continue
 		}
 		positions = append(positions, i)
-		content = append(content, &types.GuardrailContentBlockMemberText{Value: types.GuardrailTextBlock{Text: aws.String(text)}})
+		content = append(content, textBlock(text))
 	}
 	if len(content) == 0 {
 		return inputs, nil
 	}
 
-	out, err := g.call(ctx, inputType, content)
+	out, err := g.scan(ctx, inputType, content, req)
 	if err != nil {
 		return inputs, err
 	}
-	guardrail.RecordNativeResponse(ctx, responseJSON(out))
 
-	if shouldBlock(out) {
-		return inputs, g.blockError(out, req)
-	}
-
-	masked := outputTexts(out)
+	masked := out.texts()
 	if len(masked) == 0 {
 		return inputs, nil
 	}
 	if len(masked) != len(positions) {
 		// Writing the masked texts to the wrong positions would corrupt the request, and keeping the
 		// originals would pass on what Bedrock masked: fail closed.
-		return inputs, &hook.ServiceError{
-			Service:    "bedrock guardrail",
-			StatusCode: http.StatusInternalServerError,
-			Message:    fmt.Sprintf("bedrock returned %d masked texts for %d texts; cannot apply the masking", len(masked), len(positions)),
-		}
+		return inputs, serviceError(http.StatusInternalServerError,
+			fmt.Sprintf("bedrock returned %d masked texts for %d texts; cannot apply the masking", len(masked), len(positions)))
 	}
 	texts := append([]string(nil), inputs.Texts...)
 	for i, pos := range positions {
@@ -189,8 +178,61 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 	return inputs, nil
 }
 
-// call sends content to ApplyGuardrail, as the request (source INPUT) or the response (OUTPUT).
-func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock) (*bedrockruntime.ApplyGuardrailOutput, error) {
+func textBlock(text string) types.GuardrailContentBlock {
+	return &types.GuardrailContentBlockMemberText{Value: types.GuardrailTextBlock{Text: aws.String(text)}}
+}
+
+// scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so.
+func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request) (answer, error) {
+	start := time.Now()
+	out, err := g.call(ctx, inputType, content)
+	finding := guardrail.Finding{Status: hook.GuardrailSuccess, Start: start}
+	defer func() { guardrail.Record(ctx, finding) }()
+	if err != nil {
+		finding.Status = hook.GuardrailFailedToRespond
+		finding.Response = map[string]any{"error": err.Message}
+		return nil, err
+	}
+	finding.Response = map[string]any(out)
+	finding.Detail = out.detail()
+	if out.blocks() {
+		finding.Status = hook.GuardrailIntervened
+		return nil, g.blockError(out, req)
+	}
+	if out.failed() {
+		finding.Status = hook.GuardrailFailedToRespond
+	} else if out.guardedImages() < images(content) {
+		finding.Status = hook.GuardrailNotRun
+	}
+	if masked := out.outputs(); len(masked) > 0 {
+		// LiteLLM logs the masked texts under both of the names Bedrock's API has had for them
+		logged := maps.Clone(out)
+		logged["output"] = masked
+		finding.Response = map[string]any(logged)
+	}
+	return out, nil
+}
+
+// images counts the images of content.
+func images(content []types.GuardrailContentBlock) int {
+	n := 0
+	for _, c := range content {
+		if _, ok := c.(*types.GuardrailContentBlockMemberImage); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// The retries of a call Bedrock throttled: how many, and the wait before the first, which doubles.
+const (
+	throttleRetries = 3
+	throttleBackoff = 500 * time.Millisecond
+)
+
+// call sends content to ApplyGuardrail, as the request (source INPUT) or the response (OUTPUT). A
+// throttled call is retried, as LiteLLM does; any other failure is final.
+func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock) (answer, *hook.ServiceError) {
 	source := types.GuardrailContentSourceInput
 	if inputType == guardrail.InputResponse {
 		source = types.GuardrailContentSourceOutput
@@ -204,41 +246,35 @@ func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, con
 	if g.params.OutputScope != "" {
 		in.OutputScope = types.GuardrailOutputScope(g.params.OutputScope)
 	}
-	out, err := g.client.ApplyGuardrail(ctx, in)
-	if err != nil {
-		return nil, serviceError(err)
-	}
-	return out, nil
-}
-
-// outputTexts are the non-empty texts of the outputs (BedrockGuardrail._extract_masked_texts_from_response).
-func outputTexts(out *bedrockruntime.ApplyGuardrailOutput) []string {
-	var texts []string
-	for _, o := range out.Outputs {
-		if o.Text != nil && *o.Text != "" {
-			texts = append(texts, *o.Text)
+	for attempt := 0; ; attempt++ {
+		var raw rawAnswer
+		_, err := g.client.ApplyGuardrail(context.WithValue(ctx, rawAnswerKey{}, &raw), in)
+		if raw.status == http.StatusOK {
+			var out answer
+			if err := json.Unmarshal(raw.body, &out); err != nil {
+				return nil, serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+err.Error())
+			}
+			return out, nil
+		}
+		if raw.status == 0 {
+			return nil, serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+err.Error())
+		}
+		message := raw.message()
+		if raw.status != http.StatusTooManyRequests || tooLarge(message) || attempt == throttleRetries {
+			return nil, serviceError(raw.status, message)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+ctx.Err().Error())
+		case <-time.After(throttleBackoff << attempt):
 		}
 	}
-	return texts
 }
 
-// shouldBlock reports whether Bedrock intervened with a BLOCKED action; ANONYMIZED alone masks
-// (BedrockGuardrail._should_raise_guardrail_blocked_exception).
-func shouldBlock(out *bedrockruntime.ApplyGuardrailOutput) bool {
-	if out.Action != types.GuardrailActionGuardrailIntervened {
-		return false
-	}
-	return len(blockedAssessments(out)) > 0
-}
-
-func (g *Guardrail) blockError(out *bedrockruntime.ApplyGuardrailOutput, req *hook.Request) error {
-	message := strings.Join(outputTexts(out), "")
+func (g *Guardrail) blockError(out answer, req *hook.Request) error {
+	message := strings.Join(out.texts(), "")
 	if g.params.DisableExceptionOnBlock {
-		model := "bedrock-guardrail"
-		if req != nil && req.Model != "" {
-			model = req.Model
-		}
-		return &hook.ModifyResponseError{Message: message, Model: model, GuardrailName: g.base.Name}
+		return g.reply(message, req)
 	}
 	detail := map[string]any{
 		"error":                      "Violated guardrail policy",
@@ -246,23 +282,34 @@ func (g *Guardrail) blockError(out *bedrockruntime.ApplyGuardrailOutput, req *ho
 		"guardrailIdentifier":        g.params.GuardrailIdentifier,
 		"guardrailVersion":           g.params.GuardrailVersion,
 	}
-	if assessments := blockedAssessments(out); len(assessments) > 0 {
+	if assessments := out.blockedAssessments(); len(assessments) > 0 {
 		detail["assessments"] = guardrail.Redact(assessments)
 	}
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: detail}
 }
 
-// serviceError turns an SDK error into a failure to respond, with Bedrock's status and message
-// (BedrockGuardrail._parse_bedrock_guardrail_error_response).
-func serviceError(err error) error {
-	status := http.StatusInternalServerError
-	if respErr, ok := errors.AsType[*awshttp.ResponseError](err); ok {
-		status = respErr.HTTPStatusCode()
+// reply is a block answered with message as the model's reply (disable_exception_on_block).
+func (g *Guardrail) reply(message string, req *hook.Request) error {
+	model := "bedrock-guardrail"
+	if req != nil && req.Model != "" {
+		model = req.Model
 	}
-	message := "Bedrock guardrail request failed: " + err.Error()
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) && apiErr.ErrorMessage() != "" {
-		message = apiErr.ErrorMessage()
+	return &hook.ModifyResponseError{Message: message, Model: model, GuardrailName: g.base.Name}
+}
+
+// serviceError is a failure to respond, with Bedrock's status and message, as the HTTPException
+// LiteLLM raises for it.
+func serviceError(status int, message string) *hook.ServiceError {
+	kind := "invalid_request_error"
+	switch {
+	case status == http.StatusUnauthorized:
+		kind = "authentication_error"
+	case status == http.StatusForbidden:
+		kind = "permission_error"
+	case status == http.StatusTooManyRequests:
+		kind = "rate_limit_error"
+	case status >= http.StatusInternalServerError:
+		kind = "internal_server_error"
 	}
-	return &hook.ServiceError{Service: "bedrock guardrail", StatusCode: status, Message: message}
+	return &hook.ServiceError{Service: "bedrock guardrail", StatusCode: status, Message: message, Class: hook.ClassHTTPException, Type: kind}
 }
