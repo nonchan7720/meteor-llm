@@ -76,7 +76,7 @@ var known = []knownDiff{
 			"as null in a response, and null fields are dropped from stream events",
 		paths: []string{
 			"$.body.output[*].phase", "$.body.output[*].namespace", "$.body.tools[*].defer_loading",
-			"$.body.tools[*].strict", "$.body.usage.cost", "$.body.usage.input_tokens_details.*",
+			"$.body.usage.cost", "$.body.usage.input_tokens_details.*",
 			"$.body.usage.output_tokens_details.*", "$.body.provider_specific_fields",
 			"$.body[*].data.part.logprobs", "$.body[*].data.response.error",
 			"$.body[*].data.response.incomplete_details", "$.body[*].data.response.instructions",
@@ -253,30 +253,10 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "a translated call is logged with the request the client sent; LiteLLM logs the one it " +
-			"translated for the provider",
-		paths: []string{"$.log[*].messages*", "$.log[*].model_parameters.*"},
-		tests: []string{"TestCrossFormat/", "TestBedrockConverse/", "TestAzure/messages/", "TestDropParams/messages-to-openai/",
-			"TestDropParams/responses-to-anthropic/", "TestDropParams/responses-nova/",
-			"TestRouter/retry/stream-before-output", "TestRouter/fallback/from-request",
-			"TestRouterMidStream/responses/after-text-to-claude", "TestRouterMidStream/responses/after-text-twice",
-			"TestRouterMidStream/responses-to-anthropic/dropped-after-text", "TestResponseCache/responses-anthropic",
-			"TestResponseCache/responses-bedrock", "TestResponseCache/messages-azure"},
-	},
-	{
-		reason: "a complexity router's call translated for its tier (from the Messages API, or to an Anthropic " +
-			"deployment) is logged with the request the client sent; LiteLLM logs the one it translated for the " +
-			"provider. The classifier's row (log[1], after the routed call's by model) is compared",
-		paths: []string{"$.log[0].messages*", "$.log[0].model_parameters.*"},
-		tests: []string{"TestComplexityRouter/messages/", "TestComplexityRouter/raw/messages", "TestComplexityRouter/raw/responses",
-			"TestResponseCache/router-messages"},
-	},
-	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
 			"the Messages-to-Responses translation LiteLLM has for OpenAI; LiteLLM's completion bridges its chat " +
-			"translation to the Responses API instead, which asks for no encrypted reasoning and ends the " +
-			"stream's message_delta without stop_sequence",
-		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
+			"translation to the Responses API instead, which ends the stream's message_delta without stop_sequence",
+		paths: []string{"$.body[*].data.delta.stop_sequence"},
 		tests: []string{"TestAzure/messages/stream"},
 	},
 	{

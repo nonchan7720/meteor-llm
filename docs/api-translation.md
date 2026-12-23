@@ -36,6 +36,8 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 - Messages → OpenAI の `stop_sequences`。Responses API に対応するものがないためです（LiteLLM はこの場合 Chat Completions に回します）。
 - OpenAI モデルへの `/v1/messages/count_tokens`。
 
+変換した呼び出しのログは、LiteLLM と同じ内容で残します。`messages` はクライアントが送ったもの（Messages API の `system` は含めません）、`model_parameters` は変換後のパラメーターです。Responses API に変換した呼び出しでは上流に送ったパラメーター、Chat Completions の形を経由する呼び出し（Anthropic・Bedrock Converse・Azure の Chat Completions への変換）では、上流の形式にする前の Chat Completions のパラメーター（`max_tokens`・`response_format`・`reasoning_effort` など）になります。`drop_params` で外したパラメーターも、後者では LiteLLM と同じく残ります。
+
 ## 対応しないパラメータ（`drop_params`）
 
 上流の API やモデルに対応するものがないパラメータ（Messages → OpenAI の `top_k`、Responses → Anthropic の `text.verbosity`、サンプリングを廃止したモデルの `temperature` など）は、既定では 400 にします。`drop_params` を有効にすると、LiteLLM と同じくそれらを外して送ります（強制の `tool_choice` に応じられないモデルでは `auto` に下げます）。有効になるのは次のどれかです（上が優先）。
