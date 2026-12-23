@@ -18,12 +18,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/bodysafety"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -125,6 +127,11 @@ type ModelParams struct {
 	// StreamTimeout replaces Timeout for a stream when set.
 	StreamTimeout Number            `yaml:"stream_timeout"`
 	ExtraHeaders  map[string]string `yaml:"extra_headers"`
+	// Organization is the OpenAI organization of the deployment's Chat Completions calls.
+	Organization string `yaml:"organization"`
+	// ClientsideAuthParams are the parameters clients may set for the deployment in the request body:
+	// names, or {api_base: <regular expression of the values>}.
+	ClientsideAuthParams []any `yaml:"configurable_clientside_auth_params"`
 	// BaseModel is the model the deployment serves, when its name does not say.
 	BaseModel string `yaml:"base_model"`
 	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
@@ -287,8 +294,14 @@ type GeneralSettings struct {
 	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
 	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
 	// reads it as it is written).
-	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
-	Unsupported           map[string]any `yaml:",inline"`
+	PermitUnsafeMasterKey any `yaml:"dangerously_permit_weak_or_unset_master_key"`
+	// AllowClientSideCredentials, when true (LiteLLM takes no other value), lets clients set any
+	// parameter of the deployment their call goes to in the request body: api_base, ...
+	AllowClientSideCredentials any `yaml:"allow_client_side_credentials"`
+	// ClientSideS3Buckets and ClientSideS3EndpointURLs are the S3 buckets and endpoints clients may name.
+	ClientSideS3Buckets      []string       `yaml:"allowed_client_side_s3_buckets"`
+	ClientSideS3EndpointURLs []string       `yaml:"allowed_client_side_s3_endpoint_urls"`
+	Unsupported              map[string]any `yaml:",inline"`
 }
 
 // CostQueue types.
@@ -732,6 +745,34 @@ func (c *Config) DatabaseURL() string {
 	return c.GeneralSettings.DatabaseURL
 }
 
+// ClientParams is what clients may set for the deployment their call goes to, whichever it is.
+func (c *Config) ClientParams() bodysafety.Rules {
+	return bodysafety.Rules{AllowAll: c.GeneralSettings.AllowClientSideCredentials == true,
+		S3Buckets: c.GeneralSettings.ClientSideS3Buckets, S3EndpointURLs: c.GeneralSettings.ClientSideS3EndpointURLs}
+}
+
+// clientParams are the parameters clients may set for the deployment.
+func (p ModelParams) clientParams() ([]llm.ClientParam, error) {
+	var out []llm.ClientParam
+	for _, item := range p.ClientsideAuthParams {
+		if name, ok := item.(string); ok {
+			out = append(out, llm.ClientParam{Name: name})
+			continue
+		}
+		m, _ := item.(map[string]any)
+		pattern, ok := m["api_base"].(string)
+		if !ok {
+			return nil, fmt.Errorf("configurable_clientside_auth_params: %v: neither a parameter's name nor {api_base: <regular expression>}", item)
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("configurable_clientside_auth_params: api_base: %w", err)
+		}
+		out = append(out, llm.ClientParam{Name: "api_base", Pattern: re})
+	}
+	return out, nil
+}
+
 // MasterKeys are the keys that authenticate a request.
 func (c *Config) MasterKeys() []string {
 	return slices.Clone(c.GeneralSettings.MasterKey)
@@ -791,6 +832,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			UpstreamModel: model,
 			APIBase:       apiBase,
 			APIKey:        providerKey(p, m.LiteLLMParams.APIKey),
+			EnvAPIKey:     providerKey(p, ""),
+			Organization:  m.LiteLLMParams.Organization,
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
@@ -810,6 +853,9 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
 				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 			}
+		}
+		if out[len(out)-1].ClientParams, err = m.LiteLLMParams.clientParams(); err != nil {
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))

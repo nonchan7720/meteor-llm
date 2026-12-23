@@ -87,6 +87,13 @@ type Deployment struct {
 	// APIBase is the provider's base URL; empty for the provider's default.
 	APIBase string
 	APIKey  string
+	// EnvAPIKey is the provider's key of the environment, which a call that blanks APIKey falls back to.
+	EnvAPIKey string
+	// Organization is the OpenAI organization of the deployment's Chat Completions calls.
+	Organization string
+	// ClientParams are the parameters clients may set for the deployment
+	// (configurable_clientside_auth_params): each to any value, or to one its pattern matches.
+	ClientParams []ClientParam
 	// Timeout bounds each read of the provider's answer (its headers, then each read of its body),
 	// as LiteLLM's timeout does; none if 0.
 	Timeout time.Duration
@@ -401,6 +408,17 @@ func (d *Deployments) Find(modelName string) (Deployment, bool) {
 		}
 	}
 	return Deployment{}, false
+}
+
+// Group are the deployments of the model group.
+func (d *Deployments) Group(modelName string) []Deployment {
+	var out []Deployment
+	for _, dep := range d.list {
+		if dep.ModelName == modelName {
+			out = append(out, dep)
+		}
+	}
+	return out
 }
 
 // FindByID is the deployment with the id.

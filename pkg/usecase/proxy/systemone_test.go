@@ -77,7 +77,7 @@ func systemOneEnvWith(t *testing.T, srv *httptest.Server, settings router.Settin
 	for i := range ds {
 		ds[i].APIBase = srv.URL + ds[i].APIBase
 	}
-	deps := llm.NewDeployments(ds)
+	deps := keyed(ds)
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
@@ -257,7 +257,7 @@ func localJevEnv(t *testing.T, up *scripted, settings router.Settings, local llm
 		{ModelName: "gpt-mini", ID: "mini-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini", APIKey: "sk", APIBase: srv.URL + "/v1"},
 		local,
 	}
-	deps := llm.NewDeployments(ds)
+	deps := keyed(ds)
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)

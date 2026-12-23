@@ -75,7 +75,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	p.logs.reset()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	resp, err := p.do(ctx, c.req)
+	req := c.req
+	// each proxy's own server, as it is named in what is compared
+	req.Body = strings.ReplaceAll(req.Body, "<upstream>", p.upstream.srv.URL)
+	resp, err := p.do(ctx, req)
 	if err != nil {
 		t.Errorf("%s: %v", p.name, err)
 		return nil

@@ -57,6 +57,10 @@ func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallTyp
 	in := proxy.CallInput{
 		CallType: ct, Route: r.URL.Path, Body: body, Header: r.Header, Host: r.Host, Auth: who, RequesterIP: ClientIP(r),
 	}
+	if err := h.service.CheckBody(in); err != nil {
+		// LiteLLM reads the body before the key
+		authErr = err
+	}
 	if authErr != nil {
 		h.refuse(w, r, in, cred, authErr, writeErr)
 		return proxy.CallInput{}, false

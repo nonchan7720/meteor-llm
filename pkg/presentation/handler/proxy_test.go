@@ -36,8 +36,8 @@ func (g *fakeGateway) Send(_ context.Context, req llm.UpstreamRequest) (*llm.Ups
 func newProxy(t *testing.T, gw *fakeGateway) http.Handler {
 	t.Helper()
 	deps := llm.NewDeployments([]llm.Deployment{
-		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
-		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"},
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIKey: "key"},
 	})
 	// a failure is retried at once: the test waits for no backoff
 	r, err := router.New(deps.All(), router.DefaultSettings(),
@@ -153,7 +153,7 @@ func (f *failures) LogFailureEvent(_ context.Context, ev *callback.LogEvent) err
 // A key that does not authenticate is answered 401 and logged as a failure of that key.
 func TestProxyLogsAuthFailures(t *testing.T) {
 	t.Parallel()
-	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}})
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"}})
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	f := &failures{}
 	cbs.Add(f, callback.EventFailure)
@@ -182,5 +182,60 @@ func TestProxyLogsAuthFailures(t *testing.T) {
 	}
 	if !hashes[apikey.Hash("sk-wrong")] || !hashes[""] {
 		t.Errorf("key hashes %v, want the wrong key's and none", hashes)
+	}
+}
+
+// A body that sets what only the administrator may is refused before the key is looked at, and logged.
+func TestProxyRefusesUnsafeBodies(t *testing.T) {
+	t.Parallel()
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "key"}})
+	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+	f, gw := &failures{}, &fakeGateway{}
+	cbs.Add(f, callback.EventFailure)
+	mux := http.NewServeMux()
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, gw, nil, cbs)).Register(mux)
+
+	const refusal = "Rejected Request: api_base is not allowed in request body."
+	for _, path := range []string{"/v1/responses", "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens"} {
+		for _, key := range []string{"sk-1", "sk-wrong", ""} {
+			w := do(mux, "POST", path, key, `{"model":"gpt","fallbacks":[{"model":"gpt","api_base":"https://user:SECRET@evil.example"}]}`)
+			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"message":"Authentication Error, `+refusal) {
+				t.Errorf("%s with key %q: %d %s", path, key, w.Code, w.Body.String())
+			}
+			if typed := strings.Contains(w.Body.String(), `"litellm_error_type":"auth_error"`); typed != strings.HasPrefix(path, "/v1/messages") {
+				t.Errorf("%s: the answer names LiteLLM's error type: %t", path, typed)
+			}
+		}
+	}
+	if gw.last.Path != "" {
+		t.Errorf("the provider was called: %+v", gw.last)
+	}
+	if err := cbs.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range f.logs {
+		if l.Payload.ErrorStr == nil || !strings.HasPrefix(*l.Payload.ErrorStr, refusal) || l.Payload.ModelGroup != "gpt" {
+			t.Errorf("logged %v of %q", l.Payload.ErrorStr, l.Payload.ModelGroup)
+		}
+		// LiteLLM refuses the body before it reads anything else of the request
+		if e := l.Payload.ErrorInformation; e.ErrorClass != "ValueError" || e.ErrorCode != "" || e.NormalizedError != "UNCLASSIFIED" ||
+			len(l.Payload.ModelParameters) != 0 || l.Payload.RequesterIPAddress != "" || l.Payload.APIBase != "" {
+			t.Errorf("logged %+v with %v from %q", e, l.Payload.ModelParameters, l.Payload.RequesterIPAddress)
+		}
+	}
+	if len(f.logs) == 0 {
+		t.Error("nothing logged")
+	}
+}
+
+// A call the proxy fails with one of the exceptions of a provider's failure has the type such a failure has.
+func TestProxyTypesItsFailures(t *testing.T) {
+	t.Parallel()
+	deps := llm.NewDeployments([]llm.Deployment{{ModelName: "jev", ID: "jev", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest"}})
+	mux := http.NewServeMux()
+	handler.NewLLMProxy(auth.New([]string{"sk-1"}, nil), proxy.New(deps, &fakeGateway{}, nil, callback.NewManager(slog.New(slog.DiscardHandler)))).Register(mux)
+	w := do(mux, "POST", "/v1/systemone", "sk-1", `{"model":"jev","state":"x","questions":{"q":{"type":"noul","instructions":"yes?"}},"num_retries":0}`)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"type":"authentication_error"`) {
+		t.Errorf("%d %s", w.Code, w.Body.String())
 	}
 }

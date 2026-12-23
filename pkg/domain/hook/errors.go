@@ -178,6 +178,10 @@ type ProxyError struct {
 	Param string
 	// Class is the LiteLLM exception class the logs report it as; empty, ProxyException.
 	Class string
+	// Logged, when set, is the message of the Python exception (of class Class) LiteLLM refuses the
+	// request's body with before anything of the request is read, which its log reports in place of
+	// Message.
+	Logged string
 }
 
 func (e *ProxyError) Error() string {
