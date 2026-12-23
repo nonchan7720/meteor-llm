@@ -4,7 +4,7 @@ package mask
 func (m *Mask) Steps(s string) int {
 	read := readEscaped(s, m.client)
 	steps := len(read.chars)
-	return steps + m.finder.scan(read.chars, func(word, int, int) {})
+	return steps + m.scan(read.chars, func(word, int, int) {})
 }
 
 // Places are where the words are in s.
