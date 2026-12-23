@@ -626,12 +626,13 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
   # streams that fail before their output, retried and falling back (cooldown_time 0: every case
-  # fails a deployment)
+  # fails a deployment; the weights make both proxies pick the same one)
   - model_name: router-early
     litellm_params:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 1
     model_info:
       id: router-early-a
       cooldown_time: 0
@@ -640,6 +641,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 0
     model_info:
       id: router-early-b
       cooldown_time: 0
