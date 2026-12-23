@@ -360,3 +360,37 @@ func TestBedrockURL(t *testing.T) {
 		}
 	}
 }
+
+// An endpoint that cannot be called is named without its credentials.
+func TestSendErrorHidesCredentials(t *testing.T) {
+	t.Parallel()
+	g := upstream.New(http.DefaultClient)
+	for _, d := range []llm.Deployment{
+		{Provider: llm.ProviderOpenAI},
+		{Provider: llm.ProviderAzure, APIKey: "k"},
+		{Provider: llm.ProviderAnthropic},
+		{Provider: llm.ProviderBedrock, UpstreamModel: "converse/amazon.nova-lite-v1:0"},
+		{Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
+	} {
+		d.AWS = llm.AWS{Region: "us-east-1", AccessKeyID: "id", SecretAccessKey: "key"}
+		path, body := "/responses", `{"model":"m","input":"hi"}`
+		if d.Provider == llm.ProviderAnthropic || d.Provider == llm.ProviderBedrock {
+			path, body = "/v1/messages", `{"model":"m","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`
+		}
+		if strings.HasPrefix(d.UpstreamModel, "converse/") {
+			path, body = llm.BedrockConversePath, `{"messages":[{"role":"user","content":[{"text":"hi"}]}]}`
+		}
+		for _, host := range []string{"a b", "127.0.0.1:1x", "127.0.0.1:1", "%ZZ"} {
+			for _, password := range []string{"hunter2", "hunter2/x", "hunter2%ZZ"} {
+				d.APIBase = "http://user:" + password + "@" + host
+				_, err := g.Send(t.Context(), llm.UpstreamRequest{Deployment: d, Method: http.MethodPost, Path: path, Body: []byte(body)})
+				if err == nil || strings.Contains(err.Error(), "hunter2") {
+					t.Errorf("%s %s at %s: %v", d.Provider, d.UpstreamModel, d.APIBase, err)
+				}
+				if se, ok := errors.AsType[*llm.SendError](err); ok && strings.Contains(se.Err.Error(), "hunter2") {
+					t.Errorf("%s %s at %s, sent: %v", d.Provider, d.UpstreamModel, d.APIBase, se.Err)
+				}
+			}
+		}
+	}
+}
