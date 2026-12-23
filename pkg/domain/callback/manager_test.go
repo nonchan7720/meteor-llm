@@ -5,8 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"runtime"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -155,5 +158,97 @@ func TestManagerCloseStopsWaitingAtTheDeadline(t *testing.T) {
 	}
 	if time.Since(start) > time.Second {
 		t.Errorf("Close took %s", time.Since(start))
+	}
+}
+
+// slow logs the error of an event once it is released.
+type slow struct {
+	release map[string]chan struct{}
+	mu      sync.Mutex
+	logged  []string
+}
+
+func (s *slow) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	if c := s.release[ev.Err.Error()]; c != nil {
+		<-c
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logged = append(s.logged, ev.Err.Error())
+	return nil
+}
+
+// A callback gets the events of a call in their order, and one that takes long holds up no other call.
+func TestManagerKeepsTheOrderOfACall(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &slow{release: map[string]chan struct{}{"a1": make(chan struct{})}}
+		m := callback.NewManager(nil)
+		m.Add(s, callback.EventBoth)
+		for _, e := range []struct{ call, err string }{{"a", "a1"}, {"a", "a2"}, {"a", "a3"}, {"b", "b1"}, {"", "none"}} {
+			m.LogFailure(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: e.call}, Err: errors.New(e.err)})
+		}
+		synctest.Wait()
+		slices.Sort(s.logged)
+		if want := []string{"b1", "none"}; !slices.Equal(s.logged, want) {
+			t.Errorf("logged %v beside a slow call, want %v", s.logged, want)
+		}
+		s.logged = nil
+		close(s.release["a1"])
+		if err := m.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"a1", "a2", "a3"}; !slices.Equal(s.logged, want) {
+			t.Errorf("logged %v, want %v", s.logged, want)
+		}
+	})
+}
+
+// A shutdown that runs out of time sends the events that wait for a slow one.
+func TestManagerCloseSendsWhatWaits(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &slow{release: map[string]chan struct{}{"a1": make(chan struct{})}}
+		m := callback.NewManager(nil)
+		m.Add(s, callback.EventBoth)
+		for _, e := range []string{"a1", "a2", "a3"} {
+			m.LogFailure(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: "a"}, Err: errors.New(e)})
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		if err := m.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("closed with %v, want a timeout", err)
+		}
+		synctest.Wait()
+		slices.Sort(s.logged)
+		if want := []string{"a2", "a3"}; !slices.Equal(s.logged, want) {
+			t.Errorf("logged %v beside the slow event, want %v", s.logged, want)
+		}
+		close(s.release["a1"])
+	})
+}
+
+type exiting struct{ slow }
+
+func (e *exiting) LogFailureEvent(ctx context.Context, ev *callback.LogEvent) error {
+	if ev.Err.Error() == "exit" {
+		runtime.Goexit()
+	}
+	return e.slow.LogFailureEvent(ctx, ev)
+}
+
+func TestManagerGoesOnAfterAnExit(t *testing.T) {
+	t.Parallel()
+	e := &exiting{}
+	m := callback.NewManager(nil)
+	m.Add(e, callback.EventBoth)
+	for _, err := range []string{"a1", "exit", "a2", "a3"} {
+		m.LogFailure(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: "a"}, Err: errors.New(err)})
+	}
+	if err := m.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a1", "a2", "a3"}; !slices.Equal(e.logged, want) {
+		t.Errorf("logged %v, want %v", e.logged, want)
 	}
 }

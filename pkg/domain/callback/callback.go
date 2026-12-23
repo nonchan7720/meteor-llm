@@ -59,6 +59,18 @@ type Manager struct {
 	entries []entry
 	wg      sync.WaitGroup
 	logger  *slog.Logger
+
+	linesMu sync.Mutex
+	lines   map[line][]func()
+	// released is whether a call's events no longer wait for each other: a shutdown runs out of time
+	released bool
+}
+
+// line is the events of a call to a callback, which it gets one after the other: LiteLLM awaits the log
+// of a failed attempt before it goes on. The events of other calls do not wait for them.
+type line struct {
+	entry  int
+	callID string
 }
 
 // NewManager returns an empty manager. logger may be nil.
@@ -66,7 +78,7 @@ func NewManager(logger *slog.Logger) *Manager {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Manager{logger: logger}
+	return &Manager{logger: logger, lines: map[line][]func(){}}
 }
 
 // Add registers a callback for the events. A callback added twice is merged.
@@ -119,7 +131,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 	logged := redactedEvent(ev)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	for _, e := range m.entries {
+	for i, e := range m.entries {
 		if e.events&event == 0 {
 			continue
 		}
@@ -139,7 +151,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
-		m.wg.Go(func() {
+		run := func() {
 			defer func() {
 				if r := recover(); r != nil {
 					m.logger.Error("callback panicked", "callback", name, "panic", r)
@@ -148,12 +160,81 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			if err := send(); err != nil {
 				m.logger.Error("callback failed", "callback", name, "error", err)
 			}
-		})
+		}
+		if ev.Request == nil || ev.Request.CallID == "" {
+			m.wg.Go(run)
+			continue
+		}
+		m.inLine(line{i, ev.Request.CallID}, run)
 	}
 }
 
+// inLine runs run in the background once those before it in the line are done.
+func (m *Manager) inLine(l line, run func()) {
+	m.linesMu.Lock()
+	defer m.linesMu.Unlock()
+	if m.released {
+		m.wg.Go(run)
+		return
+	}
+	waiting, busy := m.lines[l]
+	m.lines[l] = append(waiting, run)
+	if !busy {
+		m.wg.Go(func() { m.work(l) })
+	}
+}
+
+// work runs what waits in the line until nothing does.
+func (m *Manager) work(l line) {
+	ended := false
+	defer func() {
+		if !ended {
+			// a callback ended its goroutine (runtime.Goexit): the events after it are still sent
+			m.wg.Go(func() { m.work(l) })
+		}
+	}()
+	for {
+		next := m.next(l)
+		if next == nil {
+			ended = true
+			return
+		}
+		next()
+	}
+}
+
+// next takes what is next in the line, and ends the line when nothing is.
+func (m *Manager) next(l line) func() {
+	m.linesMu.Lock()
+	defer m.linesMu.Unlock()
+	waiting := m.lines[l]
+	if len(waiting) == 0 {
+		delete(m.lines, l)
+		return nil
+	}
+	next := waiting[0]
+	// the array behind the slice would keep the event
+	waiting[0] = nil
+	m.lines[l] = waiting[1:]
+	return next
+}
+
+// release sends every event that still waits for one before it.
+func (m *Manager) release() {
+	m.linesMu.Lock()
+	defer m.linesMu.Unlock()
+	m.released = true
+	for _, waiting := range m.lines {
+		for _, run := range waiting {
+			m.wg.Go(run)
+		}
+	}
+	clear(m.lines)
+}
+
 // Close waits for the events in flight, until ctx is done, then closes every callback that
-// implements hook.Closer.
+// implements hook.Closer. The events of a call keep their order for half of that time: after it, an
+// event that waits for a slow one is sent beside it, so that the callback has it before it is closed.
 func (m *Manager) Close(ctx context.Context) error {
 	var errs []error
 	done := make(chan struct{})
@@ -161,6 +242,10 @@ func (m *Manager) Close(ctx context.Context) error {
 		m.wg.Wait()
 		close(done)
 	}()
+	if deadline, ok := ctx.Deadline(); ok {
+		late := time.AfterFunc(time.Until(deadline)/2, m.release)
+		defer late.Stop()
+	}
 	select {
 	case <-done:
 	case <-ctx.Done():
