@@ -17,6 +17,9 @@ func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream
 	if c.bridge != nil {
 		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
+		if s, ok := t.stream.(interface{ chat() *chatOut }); ok {
+			s.chat().chunks.Count = c.countTokens
+		}
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
 			t.answered = func() { c.answeredModel = m.AnsweredModel() }

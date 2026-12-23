@@ -109,6 +109,27 @@ func TestConverseStream(t *testing.T) {
 	}
 }
 
+func TestToolCallUsage(t *testing.T) {
+	w := New("m", true)
+	run(t, w, []string{`{"id":"c","choices":[{"index":0,"delta":{"tool_calls":[{"index":0}]}}]}`,
+		`{"id":"c","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}`})
+	usage, _, _ := w.Usage()
+	if g := encode(t, usage["usage"]); g != `{"completion_tokens":2,"prompt_tokens":1,"total_tokens":3}` {
+		t.Errorf("usage %s", g)
+	}
+}
+
+func TestReasoningUsage(t *testing.T) {
+	w := New("m", true)
+	w.Count = func(text string) int { return len(text) }
+	run(t, w, []string{`{"id":"c","choices":[{"index":0,"delta":{"reasoning_content":"ab"}},{"index":1,"delta":{"reasoning_content":"c"}}]}`,
+		`{"id":"c","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":5}}`})
+	usage, _, _ := w.Usage()
+	if g := encode(t, usage["usage"]); g != `{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":3,"text_tokens":2},"prompt_tokens":1,"total_tokens":6}` {
+		t.Errorf("usage %s", g)
+	}
+}
+
 func TestNoUsageReported(t *testing.T) {
 	w := New("m", true)
 	run(t, w, []string{`{"id":"c","choices":[{"index":0,"delta":{"content":"hi"}}]}`})

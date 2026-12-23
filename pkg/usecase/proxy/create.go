@@ -63,8 +63,10 @@ type call struct {
 	endpoint string
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
-	// preRefused is set when a pre_call guardrail or hook refused the call.
-	preRefused bool
+	// preRefused is set when a pre_call guardrail or hook refused the call, guardRefused when any did
+	// before the client had an answer of the provider's to be refused; overtaken when the provider had
+	// answered by then.
+	preRefused, guardRefused, overtaken bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
 	pinned string
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
@@ -118,6 +120,10 @@ type call struct {
 	// replaced is set once a guardrail's reply is the answer, with none of the headers of one;
 	// blockedStream once it replaces the provider's stream
 	replaced, blockedStream bool
+	// refusedAnswer is the answer the block replaced, nil when the request was refused
+	refusedAnswer map[string]any
+	// unchecked is set when a post_call guardrail could not check, or refused, a stream
+	unchecked bool
 	// cache is what the call does with the response cache
 	cache cacheCall
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
@@ -191,7 +197,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		if err := c.preCall(ctx); err != nil {
-			c.preRefused = true
+			c.preRefused, c.guardRefused = true, true
 			return c.blockOr(ctx, w, err)
 		}
 		if err := c.autoRoute(ctx, w); err != nil {
@@ -744,10 +750,19 @@ func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm
 	}()
 	for _, m := range moderations {
 		if err := m(ctx); err != nil {
-			cancel()
-			if r := <-done; r.resp != nil {
+			var r upstreamResult
+			select {
+			case r = <-done:
+				c.overtaken = r.err == nil
+				cancel()
+			default:
+				cancel()
+				r = <-done
+			}
+			if r.resp != nil {
 				_ = r.resp.Body.Close()
 			}
+			c.guardRefused = true
 			// a guardrail's verdict: no other deployment is asked
 			return nil, router.Final(err)
 		}
@@ -1067,6 +1082,7 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 		block.OriginalResponse = c.response
 	}
 	if c.whole {
+		c.refusedAnswer = c.response
 		// the provider billed the answer the block replaces
 		c.charge()
 		c.whole = false
@@ -1082,6 +1098,9 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	c.replaced = !c.blockedStream
 	if c.replaced {
 		unrouted(w.Header())
+		if c.in.CallType != hook.CallTypeAnthropicMessages {
+			w.Header().Del("x-litellm-call-id")
+		}
 	}
 	if c.req.Stream {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -1154,13 +1173,16 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 			w.Header().Del(k)
 		}
 	}
+	if !c.whole && neverLogged(err) {
+		c.ended = true
+	}
 	if c.unreadable {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
 		// though it logs the failure
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err):
+	case isStreamFailure(err) || c.unchecked:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
@@ -1168,16 +1190,27 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	case c.whole:
 		// a post_call guardrail refused the answer, after it was priced
 		unrouted(w.Header())
-		setHeaders(w.Header(), cost.FailedHeaders())
-		if c.in.CallType != hook.CallTypeAnthropicMessages {
+		if c.in.CallType == hook.CallTypeAnthropicMessages {
+			setHeaders(w.Header(), cost.FailedHeaders())
+		} else {
 			c.costHeaders(w.Header())
 		}
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
+		if c.overtaken && c.in.CallType != hook.CallTypeAnthropicMessages {
+			setHeaders(w.Header(), cost.StreamHeaders())
+		}
 	}
 	c.hookHeaders(ctx, w, nil)
 	c.log(ctx, err)
 	return out
+}
+
+// neverLogged is whether err, of a check of the request, is one LiteLLM logs no call for: the guardrail
+// could not be reached, or what it masked cannot be put back (its proxy only logs its own HTTP errors).
+func neverLogged(err error) bool {
+	se, ok := errors.AsType[*hook.ServiceError](err)
+	return ok && (se.Unreached || se.Class == apiformat.ClassUnappliableRewrite)
 }
 
 // isStreamFailure is whether err is the failure of a stream the provider opened, before its output.
@@ -1235,7 +1268,7 @@ func (c *call) log(ctx context.Context, err error) {
 		p.Metadata.RoutingDecision = nil
 	}
 	c.priced(p, in.Counted, err)
-	c.cacheHitLog(p)
+	c.cacheHitLog(p, err)
 	if err != nil {
 		if !c.ended {
 			c.logFailure(ctx, in, p, failedCall)
@@ -1299,6 +1332,14 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if in.Err != nil {
 		p.Stream = false
+		if c.guardRefused {
+			// LiteLLM's proxy logs it, which knows of the parameters only whether the client asked for a stream
+			maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool {
+				_, asked := in.Request.Body[k]
+				return k != "stream" || !asked
+			})
+			p.APIBase, p.HiddenParams.APIBase = "", ""
+		}
 	}
 	if c.in.CallType == hook.CallTypeCompletion && (c.preRefused || c.cache.hit && len(c.s.guardrailsFor(c.req, guardrail.PreCall)) > 0) {
 		// LiteLLM's Chat Completions logs name none of a request refused so early, nor of one a
@@ -1390,6 +1431,11 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
 		}
 	}
+	count := c.countTokens
+	if c.bridge != nil {
+		// LiteLLM logs the usage of the provider's own answer
+		count = nil
+	}
 	return callback.PayloadInput{
 		Request:             c.req,
 		Err:                 err,
@@ -1403,6 +1449,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		RequesterIP:         c.in.RequesterIP,
 		NoModel:             c.unknownModel,
 		Unreadable:          c.unreadable,
+		CountTokens:         count,
 	}
 }
 
