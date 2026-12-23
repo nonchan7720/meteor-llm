@@ -457,7 +457,7 @@ func TestCrossFormat(t *testing.T) {
 		},
 		{
 			name:    "responses-to-anthropic/upstream-404",
-			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"claude-native","input":"hi"}`},
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-missing-claude","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusNotFound, anthropicError404, nil)},
 			logs:    1,
 		},
