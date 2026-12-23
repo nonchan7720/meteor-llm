@@ -17,7 +17,11 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/pyyaml"
 )
 
-const includeKey = "include"
+const (
+	includeKey = "include"
+	// tagTuple is the tag of a pair of an ordered map (see pyyaml)
+	tagTuple = "!!python/tuple"
+)
 
 // readDocument reads the config b of the file at path as LiteLLM does: as YAML 1.1 (see pyyaml), with the
 // configs its include names merged into it.
@@ -38,6 +42,9 @@ func readDocument(b []byte, path string) (*yaml.Node, error) {
 	if err := mergeIncludes(root, path); err != nil {
 		return nil, err
 	}
+	if err := checkMappings(root); err != nil {
+		return nil, err
+	}
 	if err := checkStrings(root); err != nil {
 		return nil, err
 	}
@@ -50,9 +57,89 @@ func topLevel(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return errors.New("the config is not a YAML mapping")
 	}
+	return checkKeys(n)
+}
+
+// checkKeys refuses a mapping with a key that is not a string. The error does not show the key, as it does not
+// show a value (see checkStrings).
+func checkKeys(n *yaml.Node) error {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
 	for i := 0; i < len(n.Content); i += 2 {
-		if k := n.Content[i]; k.Tag != "!!str" {
-			return fmt.Errorf("line %d: the key %s is not a string", k.Line, k.Value)
+		if k := n.Content[i]; k.Tag != "!!str" && k.Tag != "!!binary" {
+			return fmt.Errorf("line %d, column %d: a key is not a string: quote it", k.Line, k.Column)
+		}
+	}
+	return nil
+}
+
+// checkMappings refuses what LiteLLM does not start with: a key that is not a string in an entry of the
+// model_list and its parameters, what its router cannot hold in them, and what is no JSON in the settings.
+func checkMappings(root *yaml.Node) error {
+	if models := field(root, "model_list"); models != nil {
+		for _, m := range models.Content {
+			if err := checkKeys(m); err != nil {
+				return err
+			}
+			for _, n := range []*yaml.Node{field(m, "litellm_params"), field(m, "model_info")} {
+				if err := cmp.Or(checkKeys(n), checkHeld(n)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, name := range []string{"litellm_settings", "general_settings", "router_settings"} {
+		if err := checkJSON(field(root, name)); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// checkHeld refuses an integer of more than 64 bits, and a key that is a date or bytes.
+func checkHeld(n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	if n.Tag == "!!int" && isBig(n.Value) {
+		return fmt.Errorf("line %d, column %d: the number is too large", n.Line, n.Column)
+	}
+	for i, c := range n.Content {
+		if n.Tag == "!!map" && i%2 == 0 && (c.Tag == "!!timestamp" || c.Tag == "!!binary") {
+			return fmt.Errorf("line %d, column %d: a key is not a string: quote it", c.Line, c.Column)
+		}
+		if err := checkHeld(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isBig(value string) bool {
+	v, ok := new(big.Int).SetString(value, 10)
+	return ok && !v.IsInt64() && !v.IsUint64()
+}
+
+// checkJSON refuses a date, a list of pairs, and a key that is not a string.
+func checkJSON(n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	switch n.Tag {
+	case "!!timestamp":
+		return fmt.Errorf("line %d, column %d: YAML reads the value as a date: quote it", n.Line, n.Column)
+	case tagTuple:
+		return fmt.Errorf("line %d, column %d: an ordered map cannot be a setting", n.Line, n.Column)
+	case "!!set":
+	default:
+		if err := checkKeys(n); err != nil {
+			return err
+		}
+	}
+	for _, c := range n.Content {
+		if err := checkJSON(c); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -266,9 +353,11 @@ func goValues(n *yaml.Node) {
 	case "!!timestamp":
 		asString(n, n.Value)
 	case "!!int":
-		if v, ok := new(big.Int).SetString(n.Value, 10); ok && !v.IsInt64() && !v.IsUint64() {
+		if isBig(n.Value) {
 			n.Tag = "!!float"
 		}
+	case tagTuple:
+		n.Tag = "!!seq"
 	}
 	for _, c := range n.Content {
 		goValues(c)

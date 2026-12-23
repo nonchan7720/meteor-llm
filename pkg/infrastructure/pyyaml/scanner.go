@@ -27,6 +27,10 @@ type scanner struct {
 	nonSpecific map[position]bool
 	// anchorAt is where the anchor is that the last token was, if it was one
 	anchorAt *position
+	// anchors are the anchors so far
+	anchors map[string]bool
+	// loneKey is the place after a "?" in a flow collection that was the last token, loneLine its line; 0 for none
+	loneKey, loneLine int
 	// edits are what go.yaml.in/yaml does not take, in what it does
 	edits []edit
 	// moved is the line of the last edit that moves what follows it, and by how many columns
@@ -60,7 +64,7 @@ func in(set string, r rune) bool { return strings.ContainsRune(set, r) }
 
 // scan reads the whole of text.
 func scan(text string) (*scanner, error) {
-	s := &scanner{text: []rune(text), indent: -1, simpleKey: true, keys: map[int]simpleKey{}, nonSpecific: map[position]bool{}}
+	s := &scanner{text: []rune(text), indent: -1, simpleKey: true, keys: map[int]simpleKey{}, nonSpecific: map[position]bool{}, anchors: map[string]bool{}}
 	for {
 		more, err := s.token()
 		if err != nil {
@@ -119,6 +123,22 @@ func (s *scanner) token() (more bool, err error) {
 	s.anchorAt = nil
 	r := s.peek(0)
 	indicator := in(blank, s.peek(1))
+	if s.loneKey > 0 && in(",:]", r) {
+		// go.yaml.in/yaml takes no "?" without a key, nor then a ":" without a space after it
+		shift := len(" ~")
+		s.edits = append(s.edits, edit{pos: s.loneKey, text: " ~"})
+		if s.loneLine != s.line {
+			shift = 0
+		}
+		if r == ':' && !indicator {
+			s.edits = append(s.edits, edit{pos: s.pos + 1, text: " "})
+			shift++
+		}
+		if shift > 0 {
+			s.moved = position{s.line + 1, s.at().column - s.col - 1 + shift}
+		}
+	}
+	s.loneKey = 0
 	switch {
 	case r == 0:
 		s.unwind(-1)
@@ -300,6 +320,9 @@ func (s *scanner) blockIndicator(what string, simpleKey bool) error {
 		return err
 	}
 	s.forward(1)
+	if s.flow > 0 {
+		s.loneKey, s.loneLine = s.pos, s.line
+	}
 	return nil
 }
 
@@ -375,17 +398,25 @@ func (s *scanner) directive() error {
 }
 
 func (s *scanner) anchor() error {
-	if s.peek(0) == '&' {
+	defined := s.peek(0) == '&'
+	if defined {
 		at := s.at()
 		s.anchorAt = &at
 	}
+	start := *s
 	s.forward(1)
-	if _, err := s.word(); err != nil {
+	name, err := s.word()
+	switch {
+	case err != nil:
 		return err
-	}
-	if !in(blank+"?:,]}%@`", s.peek(0)) {
+	case !in(blank+"?:,]}%@`", s.peek(0)):
 		return s.fail("expected an alphabetic or numeric character")
+	case defined && s.anchors[name]:
+		return start.fail("found duplicate anchor")
+	case !defined && !s.anchors[name]:
+		return start.fail("found undefined alias")
 	}
+	s.anchors[name] = true
 	return nil
 }
 
@@ -573,7 +604,7 @@ func (s *scanner) plain() error {
 		if s.flow > 0 && s.peek(0) == ':' && in(flowEnd, s.peek(1)) {
 			// go.yaml.in/yaml takes a ":" before a "," or a bracket as part of the scalar
 			s.edits = append(s.edits, edit{pos: s.pos + 1, text: " "})
-			s.moved = position{s.line + 1, s.at().column - s.col}
+			s.moved = position{s.line + 1, s.at().column - s.col - 1 + len(" ")}
 		}
 		if s.pos == start {
 			break

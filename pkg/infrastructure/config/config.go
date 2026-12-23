@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -472,7 +473,7 @@ func decodeScalar[T any](node *yaml.Node, what string, parse func(string) (T, bo
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
 		v, ok := parse(strings.TrimSpace(node.Value))
 		if !ok {
-			return v, fmt.Errorf("line %d: %q is not %s", node.Line, node.Value, what)
+			return v, fmt.Errorf("line %d: the value is not %s", node.Line, what)
 		}
 		return v, nil
 	}
@@ -561,7 +562,7 @@ func parse(b []byte, path string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(resolved))
 	dec.KnownFields(true)
 	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, withoutValues(err)
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -584,6 +585,18 @@ func parse(b []byte, path string) (*Config, error) {
 	cfg.costMap = m
 	cfg.permitUnsafeMasterKey = permitUnsafe
 	return cfg, nil
+}
+
+var quotedValue = regexp.MustCompile("(?s) `.*?` into ")
+
+// withoutValues is the error of a decoder without the start of each value it could not decode, which may be a key.
+func withoutValues(err error) error {
+	if t := (*yaml.TypeError)(nil); errors.As(err, &t) {
+		for i, e := range t.Errors {
+			t.Errors[i] = quotedValue.ReplaceAllString(e, " into ")
+		}
+	}
+	return err
 }
 
 // CostMap is the model cost map calls are priced with: the one bundled (LiteLLM's), with the rows of
@@ -794,7 +807,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params %v: not true or false", i, m.ModelName, v))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params is not true or false", i, m.ModelName))
 			}
 			drop.Default = on
 		}
@@ -897,14 +910,14 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	if v := c.LiteLLMSettings.DropParams; v != nil {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("litellm_settings.drop_params %v: not true or false", v)
+			return llm.DropParams{}, errors.New("litellm_settings.drop_params is not true or false")
 		}
 		return llm.DropParams{Always: on, NoAgentDefault: !on}, nil
 	}
 	if v := strings.TrimSpace(os.Getenv(EnvDropParams)); v != "" {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("%s=%q: not true or false", EnvDropParams, v)
+			return llm.DropParams{}, fmt.Errorf("%s is not true or false", EnvDropParams)
 		}
 		return llm.DropParams{Always: on}, nil
 	}

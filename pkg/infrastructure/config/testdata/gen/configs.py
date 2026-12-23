@@ -3,7 +3,8 @@ r"""Writes testdata/configs.json: how LiteLLM's proxy reads config files.
 includes are directories of files, with the config LiteLLM makes of main.yaml and what it includes
 (ProxyConfig._get_config_from_file). deployments are model_list entries whose values YAML 1.1 reads as another
 type than they look, with the name and id the router (ProxyConfig.load_config) serves the deployment under; null
-is one it does not serve: load_config fails, or leaves the deployment out.
+is one it does not serve: load_config fails, or leaves the deployment out. settings are configs with values and
+keys of the types only YAML has: read is whether load_config takes them.
 
 Run it inside the pinned LiteLLM image, from the repository root:
 
@@ -63,6 +64,20 @@ DEPLOYMENTS = [
     *(("m", "", i) for i in ("id: 010", "id: '010'", "id: yes", "id: 1.50", "id: 2024-10-21", "id: 1e3", "base_model: 5", "base_model: gpt-4o", "base_model: on")),
 ]
 
+MODEL = "model_list:\n- model_name: m\n  litellm_params: {model: openai/x, api_key: k%s}\n%s"
+VALUES = ("2024-10-21", "2024-10-21T10:11:12+09:00", "!!set {a, b}", "!!set {1, 2}", "!!set {2024-10-21}", "!!binary aGk=", "!!omap [a: 1]", "!!pairs [a: 1]", "!!omap []", ".inf",
+          "123456789012345678901234567890", "{1: a}", "{2.5: a}", "{~: a}", "{yes: a}", "{2024-10-21: a}", "{!!binary aGk= : a}", "{a: {b: {1: c}}}", "[{1: a}]", "[2024-10-21]", "[[~, 1, a, 1.5]]", "0o17")
+SETTINGS = [
+    *(MODEL % ("", f"{section}: {{something: {v}}}\n") for section in ("litellm_settings", "general_settings", "router_settings") for v in VALUES),
+    *(MODEL % ("", f"something: {v}\n") for v in VALUES),
+    *(MODEL % ("", f"  model_info: {{something: {v}}}\n") for v in VALUES),
+    *(MODEL % (f", something: {v}", "") for v in VALUES),
+    *(MODEL % ("", text) for text in (
+        "1: a\n", "1.5: a\n", "on: a\n", "~: a\n", "2024-10-21: a\n", "!!binary aGk= : a\n", "=: a\n", "'1': a\n",
+        "litellm_settings: {1: a}\n", "general_settings: {yes: a}\n", "router_settings: {~: a}\n", "general_settings: {!!binary aGk= : a}\n", "  model_info: {1: a}\n", "  model_info: {!!binary aGk= : a}\n")),
+    MODEL % (", 1: a", ""), MODEL % (", ~: a", ""), MODEL % (", !!binary aGk= : a", ""),
+]
+
 
 def write(directory, files):
     for name, text in files.items():
@@ -98,9 +113,19 @@ async def served(name, params, info):
     return {"config": text, "served": out[0] if out else None}
 
 
+async def read(text):
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            await ProxyConfig().load_config(router=None, config_file_path=write(directory, {"main.yaml": text}))
+        except Exception:
+            return {"config": text, "read": False}
+    return {"config": text, "read": True}
+
+
 async def main():
     out = {
         "includes": [{"name": name, "files": files, "config": await merged(files)} for name, files in INCLUDES.items()],
+        "settings": [await read(text) for text in SETTINGS],
         "deployments": [await served(*d) for d in DEPLOYMENTS],
     }
     with open("/pkg/testdata/configs.json", "w", encoding="utf-8") as f:

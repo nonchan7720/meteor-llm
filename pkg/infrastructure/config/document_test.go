@@ -18,6 +18,10 @@ func readConfigs(t *testing.T) (golden struct {
 		Files  map[string]string
 		Config map[string]any
 	}
+	Settings []struct {
+		Config string
+		Read   bool
+	}
 	Deployments []struct {
 		Config string
 		Served *struct{ Name, ID string }
@@ -28,7 +32,7 @@ func readConfigs(t *testing.T) (golden struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(b, &golden); err != nil || len(golden.Includes) == 0 || len(golden.Deployments) == 0 {
+	if err := json.Unmarshal(b, &golden); err != nil || len(golden.Includes) == 0 || len(golden.Settings) == 0 || len(golden.Deployments) == 0 {
 		t.Fatal(err)
 	}
 	return golden
@@ -135,11 +139,11 @@ litellm_settings: {request_timeout: 1e3, drop_params: on, cache: No}
 model_list:
   - model_name: a
     litellm_params:
-      <<: [*common, *other]
+      <<: [*other, *common]
       model: openai/x
       model: openai/y
       stream_timeout: yes
-    model_info: {input_cost_per_token: 1e-6, since: 2024-10-21, 5: 1, on: 2}
+    model_info: {input_cost_per_token: 1e-6, since: 2024-10-21}
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +160,7 @@ model_list:
 	if r.CooldownTime != 60 || r.DisableCooldowns || *r.NumRetries != 16 || cfg.LiteLLMSettings.Cache || cfg.LiteLLMSettings.RequestTimeout != 1000 {
 		t.Errorf("%+v %+v", r, cfg.LiteLLMSettings)
 	}
-	if info, err := json.Marshal(cfg.ModelList[0].ModelInfo); err != nil || string(info) != `{"5":1,"input_cost_per_token":"1e-6","since":"2024-10-21","true":2}` {
+	if info, err := json.Marshal(cfg.ModelList[0].ModelInfo); err != nil || string(info) != `{"input_cost_per_token":"1e-6","since":"2024-10-21"}` {
 		t.Errorf("%s %v", info, err)
 	}
 }
@@ -196,12 +200,35 @@ func TestCostMapOfYAML11(t *testing.T) {
 	}
 }
 
-// The types only YAML has reach a setting this proxy ignores without an error.
+// The types only YAML has reach a setting this proxy ignores without an error, but where LiteLLM does not start.
 func TestOtherTypes(t *testing.T) {
 	t.Parallel()
-	for _, v := range []string{"2024-10-21T10:11:12+09:00", "!!set {a, b}", "!!binary aGk=", "!!omap [a: 1]", ".inf", "123456789012345678901234567890", "{1: a, 2.5: b, ~: c}", "0o17"} {
-		if _, err := config.Parse([]byte("litellm_settings:\n  something: " + v + "\n")); err != nil {
-			t.Errorf("%s: %v", v, err)
+	for _, tt := range readConfigs(t).Settings {
+		if _, err := config.Parse([]byte(tt.Config)); (err == nil) != tt.Read {
+			t.Errorf("%s: err = %v", tt.Config, err)
+		}
+	}
+}
+
+// An error does not show a value of another type than the setting has: it may be a key in the wrong place.
+func TestErrorsDoNotShowValues(t *testing.T) {
+	t.Parallel()
+	deployment := func(params string) string {
+		return "model_list:\n- model_name: a\n  litellm_params: {model: openai/x, " + params + "}\n"
+	}
+	for _, body := range []string{
+		"918273: x\n", "model_list: sk-918273\n", "model_list: [sk-918273]\n", "general_settings: sk-918273\n", "general_settings: {918273: x}\n",
+		"router_settings: {num_retries: sk-918273}\n", "router_settings: {cooldown_time: sk-918273}\n", "router_settings: {disable_cooldowns: sk-918273}\n",
+		"litellm_settings: {drop_params: sk-918273}\n", "litellm_settings: {drop_params: 918273}\n", "litellm_settings: {something: {918273: x}}\n",
+		"include: sk-918273\n", deployment("extra_headers: sk-918273"), deployment("timeout: sk-918273"), deployment("aws_region_name: 918273"), deployment("drop_params: sk-918273"), deployment("918273: x"),
+		deployment("api_key: [sk-918273]"), deployment("api_key: {sk: 918273}"), deployment("weight: sk-918273"), deployment("num_retries: sk-918273"),
+	} {
+		cfg, err := config.Parse([]byte(body))
+		if err == nil {
+			_, err = cfg.Deployments()
+		}
+		if err == nil || strings.Contains(err.Error(), "9182") || strings.Contains(err.Error(), "sk-") {
+			t.Errorf("%s: err = %v", body, err)
 		}
 	}
 }

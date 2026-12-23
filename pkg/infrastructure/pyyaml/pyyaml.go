@@ -31,8 +31,10 @@ const (
 	tagSet       = "!!set"
 	tagOmap      = "!!omap"
 	tagPairs     = "!!pairs"
-	tagMerge     = "!!merge"
-	tagValue     = "!!value"
+	// tagTuple is a pair of an ordered map: Python makes a tuple of it
+	tagTuple = "!!python/tuple"
+	tagMerge = "!!merge"
+	tagValue = "!!value"
 )
 
 // maxNodes bounds the tree of a document, whose aliases are written out.
@@ -56,21 +58,17 @@ func Load(b []byte) (*yaml.Node, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, nil
 		}
-		return nil, unquoted(err)
+		return nil, err
 	}
 	var next yaml.Node
 	switch err := dec.Decode(&next); {
 	case err == nil:
 		return nil, at(&next, "expected a single document in the stream, but found another document")
 	case !errors.Is(err, io.EOF):
-		return nil, unquoted(err)
-	}
-	l := &loader{nonSpecific: s.nonSpecific, anchors: map[string]bool{}, open: map[*yaml.Node]bool{}}
-	root := doc.Content[0]
-	if err := l.checkAnchors(root); err != nil {
 		return nil, err
 	}
-	return l.value(root)
+	l := &loader{nonSpecific: s.nonSpecific, open: map[*yaml.Node]bool{}}
+	return l.value(doc.Content[0])
 }
 
 var (
@@ -123,14 +121,6 @@ func checkText(b []byte) error {
 	return nil
 }
 
-// unquoted is an error of go.yaml.in/yaml without the text of the document some quote.
-func unquoted(err error) error {
-	if strings.Contains(err.Error(), "'") && strings.Contains(err.Error(), "anchor") {
-		return errors.New("found undefined alias")
-	}
-	return err
-}
-
 func at(n *yaml.Node, what string) error {
 	return fmt.Errorf("line %d, column %d: %s", n.Line, n.Column, what)
 }
@@ -139,26 +129,9 @@ type loader struct {
 	// nonSpecific are the places of the nodes with the tag "!", which PyYAML then reads as plain ones and
 	// which yaml.Node does not tell
 	nonSpecific map[position]bool
-	anchors     map[string]bool
 	// open are the collections being read: an alias in one to itself has no value here
 	open  map[*yaml.Node]bool
 	nodes int
-}
-
-// checkAnchors refuses an anchor that is defined twice.
-func (l *loader) checkAnchors(n *yaml.Node) error {
-	if n.Kind != yaml.AliasNode && n.Anchor != "" {
-		if l.anchors[n.Anchor] {
-			return at(n, "found duplicate anchor")
-		}
-		l.anchors[n.Anchor] = true
-	}
-	for _, c := range n.Content {
-		if err := l.checkAnchors(c); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // tag is the short tag of n, resolved as YAML 1.1's when it is written without one.
@@ -350,7 +323,7 @@ func object(key *yaml.Node) any {
 	return key
 }
 
-// pairs are the pairs of an ordered map, as lists of two.
+// pairs are the pairs of an ordered map.
 func (l *loader) pairs(n *yaml.Node) (*yaml.Node, error) {
 	if n.Kind != yaml.SequenceNode {
 		return nil, at(n, "expected a sequence")
@@ -361,7 +334,7 @@ func (l *loader) pairs(n *yaml.Node) (*yaml.Node, error) {
 		if c.Kind != yaml.MappingNode || len(c.Content) != 2 {
 			return nil, at(c, "expected a mapping of length 1")
 		}
-		pair := &yaml.Node{Kind: yaml.SequenceNode, Tag: tagSeq, Line: c.Line, Column: c.Column}
+		pair := &yaml.Node{Kind: yaml.SequenceNode, Tag: tagTuple, Line: c.Line, Column: c.Column}
 		for _, item := range c.Content {
 			v, err := l.value(item)
 			if err != nil {
@@ -374,21 +347,24 @@ func (l *loader) pairs(n *yaml.Node) (*yaml.Node, error) {
 	return out, nil
 }
 
-// binary is base64 text as Python's base64.decodebytes reads it, encoded again.
+// binary is base64 text as Python's base64.decodebytes reads it, encoded again: only the padding at the end
+// counts, and what is no base64 is skipped.
 func binary(text string) (string, error) {
+	var digits []byte
+	pads := 0
 	for _, r := range text {
-		if r > 0x7f {
+		switch {
+		case r > 0x7f:
 			return "", errors.New("failed to convert base64 data into ascii")
+		case r == '=':
+			pads++
+		case r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '+' || r == '/':
+			digits, pads = append(digits, byte(r)), 0
 		}
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '+' || r == '/' || r == '=' {
-			return r
-		}
-		return -1
-	}, text))
-	if err != nil {
+	if rest := len(digits) % 4; rest == 1 || rest > 1 && rest+pads < 4 {
 		return "", errors.New("failed to decode base64 data")
 	}
-	return base64.StdEncoding.EncodeToString(raw), nil
+	raw, err := base64.RawStdEncoding.DecodeString(string(digits))
+	return base64.StdEncoding.EncodeToString(raw), err
 }

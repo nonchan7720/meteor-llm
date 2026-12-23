@@ -69,7 +69,8 @@ DOCUMENTS = [
     "a: [x,#\tc\n b]\n", "a: x,#\tc\n", "a: &x\t1\n", "a: !!str\t1\n", "a: &x 1\nb: *x\t\n", "? a\t\n: b\n", "?\ta\n", "---\t\na: 1\n", "--- \t\n", "a: 1\n...\t\n", "a: 1\n---\ta\n",
     "%YAML 1.1\t\n---\na: 1\n", "%YAML 1.1 #\tc\n---\na: 1\n", "%FOO \tx\n---\na: 1\n", "\t\n", "a: 1\n\t", "a: -\tb\n", "a: b\\\tc\n", 'a: "\\\t"\n',
     # structure
-    "- a\n- b: 1\n  c: 2\n- - d\n", "a:\n- 1\n- 2\n", "a: [1, two, 3.0, yes, ]\n", "{a: 1, b, c: }\n", "{a:}\n", "[a:, b:]\n", "{a:, b: {c:}, d: [e:[1], ! '010']}\n", "{a:{b: 1}, 'c':}\n", "[a:b, http://x:]\n", "[a: 1, b: 2]\n", "a: {b: [c, {d: e}]}\n", "a: b: c\n", "a: 1\n b: 2\n", "a\nb: 1\n",
+    "- a\n- b: 1\n  c: 2\n- - d\n", "a:\n- 1\n- 2\n", "a: [1, two, 3.0, yes, ]\n", "{a: 1, b, c: }\n", "{a:}\n", "[?]\n", "{?:a, ?:! '010', b: 1}\n", "[?, a]\n", "[? , ?\n , ! '010', ?]\n", "{?, a: ?}\n", "{?}\n", "{a: [? # c\n ], b: [? b, ? : c]}\n", "[?,, a]\n",
+    "[? : ! '010', ?]\n", "a: !!binary =\n", "a: !!binary aG==aG\n", "a: !!binary aGk==\n", "a: !!binary aGk=aGk\n", "a: !!binary a=Gk=\n", "a: !!binary aG=k\n", "a: !!binary aGkx=\n", "a: !!binary aG=\n", "[a:, b:]\n", "{a:, b: {c:}, d: [e:[1], ! '010']}\n", "{a:{b: 1}, 'c':}\n", "[a:b, http://x:]\n", "[a: 1, b: 2]\n", "a: {b: [c, {d: e}]}\n", "a: b: c\n", "a: 1\n b: 2\n", "a\nb: 1\n",
     "a: [1\n", "a: }\n", "{\"a\":1}\n", "? a\n: b\n? c\n", "- \n- ~\n- ''\n", "a: @x\n", "a: `x`\n", "a: %x\n", "plain\n", "- [a, b]: c\n",
     # characters
     "\ufeffa: 1\n", "\ufeff# c\na: yes\n", "a: \ufeffb\n", "a: 日本\n", "a: \u00a0\n", "a: x\u0085b: 2\n", "a: x\u2028y\n", "a: \x01\n", "a: \x7f\n", "a: \U0001f600\n", 'a: "\\u65e5\\U0001F600"\n',
@@ -97,7 +98,9 @@ def value(v):
             return ["binary", base64.b64encode(v).decode()]
         case datetime.date():
             return ["timestamp", str(v)]
-        case list() | tuple():
+        case tuple():
+            return ["tuple", [value(x) for x in v]]
+        case list():
             return ["seq", [value(x) for x in v]]
         case dict():
             return ["map", [[value(k), value(x)] for k, x in v.items()]]
