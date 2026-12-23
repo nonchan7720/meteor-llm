@@ -90,6 +90,9 @@ type Deployment struct {
 	// Timeout bounds each read of the provider's answer (its headers, then each read of its body),
 	// as LiteLLM's timeout does; none if 0.
 	Timeout time.Duration
+	// ChatTimeout replaces Timeout for a Chat Completions call when it is set: LiteLLM's router gives
+	// one another default than the other APIs' calls.
+	ChatTimeout time.Duration
 	// StreamTimeout replaces Timeout for a stream when it is set (LiteLLM's stream_timeout).
 	StreamTimeout time.Duration
 	ExtraHeaders  map[string]string

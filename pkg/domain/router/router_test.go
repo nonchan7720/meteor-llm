@@ -246,6 +246,8 @@ func TestCooldown(t *testing.T) {
 	if _, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt); err == nil || len(s.got) != 2 {
 		t.Fatalf("%v %v, want both tried, then the failure (both cooling down)", s.got, err)
 	}
+	// what the client is told is how long the cooldown was set for, not what is left of it
+	c.at = c.at.Add(10 * time.Second)
 	s = &script{}
 	_, err := r.Run(context.Background(), router.Call{Group: "g"}, s.attempt)
 	nd, ok := errors.AsType[*router.NoDeploymentsError](err)
@@ -284,6 +286,42 @@ func TestCooldownRule(t *testing.T) {
 			_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a"}, s.attempt)
 		}
 		// random 0 picks a, the first, unless it is cooling down
+		s := &script{}
+		_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
+		if cooled := err != nil || s.got[0] != "a"; cooled != tc.cools {
+			t.Errorf("%s: cooled down %v, want %v", tc.name, cooled, tc.cools)
+		}
+	}
+}
+
+// TestCooldownRatioWindow: the calls the ratio rule counts are those of a minute from the first success,
+// and from the first failure, whenever the minute of the clock ends.
+func TestCooldownRatioWindow(t *testing.T) {
+	t.Parallel()
+	const ok, failed = false, true
+	type call struct {
+		after  time.Duration // since the call before
+		failed bool
+	}
+	for _, tc := range []struct {
+		name  string
+		calls []call
+		cools bool
+	}{
+		{"across the clock's minute", []call{{0, failed}, {0, ok}, {10 * time.Second, failed}, {0, ok}, {10 * time.Second, failed}}, true},
+		{"the first failures are over", []call{{0, failed}, {0, failed}, {50 * time.Second, ok}, {0, ok}, {11 * time.Second, failed}}, false},
+		{"the first successes are over", []call{{0, ok}, {0, ok}, {0, ok}, {0, ok}, {50 * time.Second, failed}, {0, failed}, {0, failed}, {0, failed}, {11 * time.Second, failed}}, true},
+	} {
+		r, c := newRouter(t, []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.DefaultSettings())
+		c.at = time.Unix(1_765_000_000/60*60+55, 0) // five seconds before the clock's minute ends
+		for _, call := range tc.calls {
+			c.at = c.at.Add(call.after)
+			s := &script{}
+			if call.failed {
+				s.errs = []error{fail(500)}
+			}
+			_, _ = r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0), Pinned: "a"}, s.attempt)
+		}
 		s := &script{}
 		_, err := r.Run(context.Background(), router.Call{Group: "g", NumRetries: new(0)}, s.attempt)
 		if cooled := err != nil || s.got[0] != "a"; cooled != tc.cools {

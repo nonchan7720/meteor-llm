@@ -240,9 +240,10 @@ func (c *call) classifierLog(p *callback.StandardLoggingPayload) {
 
 // passThroughLog shapes the row of an answered classifier call on TypeSafe as LiteLLM's: its
 // classifier's client posts to TypeSafe under the pass-through logging, which logs no call type,
-// api_base, call id, messages, guardrails or cost breakdown, and the model TypeSafe answered with.
+// api_base, call id, deployment, messages, guardrails or cost breakdown, and the model TypeSafe
+// answered with.
 func (c *call) passThroughLog(p *callback.StandardLoggingPayload) {
-	p.CallType, p.APIBase, p.LiteLLMCallID = "", "", ""
+	p.CallType, p.APIBase, p.LiteLLMCallID, p.ModelID = "", "", "", ""
 	p.CostBreakdown, p.Messages = nil, nil
 	p.HiddenParams.LiteLLMModelName, p.HiddenParams.LiteLLMOverheadTimeMs = "", nil
 	p.Metadata.AppliedGuardrails = nil

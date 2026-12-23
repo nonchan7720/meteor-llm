@@ -115,13 +115,11 @@ var known = []knownDiff{
 		tests:  []string{"TestNative/messages/count-tokens"},
 	},
 	{
-		reason: "response headers: deployment id (LiteLLM hashes the params), model group/name/api base, " +
-			"retry and fallback counts, timeout, security headers, stream cache headers, and which " +
-			"provider headers are passed",
+		reason: "response headers: the deployment id of a reply that names none, model group/name/api base, " +
+			"timeout, stream cache headers, and which provider headers are passed",
 		paths: []string{
 			"$.header.x-litellm-model-id", "$.header.x-litellm-model-group", "$.header.x-litellm-model-name",
 			"$.header.x-litellm-model-api-base", "$.header.x-litellm-timeout",
-			"$.header.content-security-policy", "$.header.x-content-type-options", "$.header.x-frame-options",
 			"$.header.cache-control", "$.header.x-accel-buffering", "$.header.llm_provider-*",
 		},
 	},
@@ -255,9 +253,9 @@ var known = []knownDiff{
 		paths: []string{"$.log[*].response_cost", "$.log[*].hidden_params.response_cost"},
 	},
 	{
-		reason: "a deployment without model_info.id is named by its model name, LiteLLM's by a hash of its " +
-			"params; LiteLLM leaves the hidden params' copy of it and of the api_base unset on most routes",
-		paths: []string{"$.log[*].model_id", "$.log[*].hidden_params.model_id", "$.log[*].hidden_params.api_base"},
+		reason: "LiteLLM leaves the hidden params' copy of the deployment's id and of the api_base unset on " +
+			"most routes",
+		paths: []string{"$.log[*].hidden_params.model_id", "$.log[*].hidden_params.api_base"},
 	},
 	{
 		reason: "the response is logged as the client got it; LiteLLM logs it in its own types (a chat " +

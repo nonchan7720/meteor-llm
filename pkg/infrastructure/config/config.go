@@ -79,6 +79,9 @@ type ModelEntry struct {
 	ModelName     string         `yaml:"model_name"`
 	LiteLLMParams ModelParams    `yaml:"litellm_params"`
 	ModelInfo     map[string]any `yaml:"model_info"`
+
+	// id is the deployment's id (see deploymentID)
+	id string
 }
 
 // ModelParams is where a deployment's requests go.
@@ -537,6 +540,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := yaml.Unmarshal(b, &root); err != nil {
 		return nil, err
 	}
+	deployments := deploymentIDs(&root)
 	permitUnsafe := permitsUnsafeMasterKey(&root)
 	if err := resolveEnv(&root); err != nil {
 		return nil, err
@@ -553,6 +557,9 @@ func Parse(b []byte) (*Config, error) {
 		if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}
+	}
+	for i := range min(len(deployments), len(cfg.ModelList)) {
+		cfg.ModelList[i].id = deployments[i]
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -741,9 +748,8 @@ func (c *Config) MasterKeys() []string {
 // forward to is an error.
 func (c *Config) Deployments() ([]llm.Deployment, error) {
 	var out []llm.Deployment
-	var from []int // the model_list index of each deployment
 	var errs []error
-	fallback, err := c.requestTimeout()
+	fallback, set, err := c.requestTimeout()
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -772,10 +778,6 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		} else if m.LiteLLMParams.MessagesAPI != "" {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
 		}
-		id, _ := m.ModelInfo["id"].(string)
-		if id == "" {
-			id = m.ModelName
-		}
 		drop := dropParams
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
@@ -786,7 +788,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		}
 		out = append(out, llm.Deployment{
 			ModelName:     m.ModelName,
-			ID:            id,
+			ID:            m.id,
 			Provider:      p,
 			UpstreamModel: model,
 			APIBase:       apiBase,
@@ -798,6 +800,9 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			AWS:           m.LiteLLMParams.aws(),
 			Azure:         az,
 		})
+		if !set && m.LiteLLMParams.Timeout == 0 {
+			out[len(out)-1].ChatTimeout = defaultChatTimeout
+		}
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
 		out[len(out)-1].Prices = m.prices()
@@ -819,9 +824,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
 		out[len(out)-1].Routing = routing
-		from = append(from, i)
 	}
-	uniqueIDs(c.ModelList, out, from)
 	errs = append(errs, checkLocalJev(out))
 	return out, errors.Join(errs...)
 }
@@ -861,20 +864,25 @@ func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
 const defaultRequestTimeout = 600 * time.Second
 
-// requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
-// the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
-func (c *Config) requestTimeout() (time.Duration, error) {
+// defaultChatTimeout is the one LiteLLM's router gives a Chat Completions call then (request_timeout's
+// default, which it passes on as the call's own timeout).
+const defaultChatTimeout = 6000 * time.Second
+
+// requestTimeout is the timeout of a deployment without one, and whether it is configured:
+// litellm_settings.request_timeout, else the REQUEST_TIMEOUT environment variable, else LiteLLM's
+// default.
+func (c *Config) requestTimeout() (timeout time.Duration, set bool, err error) {
 	if t := c.LiteLLMSettings.RequestTimeout; t > 0 {
-		return seconds(t), nil
+		return seconds(t), true, nil
 	}
 	if v := strings.TrimSpace(os.Getenv(EnvRequestTimeout)); v != "" {
 		t, err := strconv.ParseFloat(v, 64)
 		if err != nil || t <= 0 {
-			return defaultRequestTimeout, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
+			return defaultRequestTimeout, false, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
 		}
-		return seconds(t), nil
+		return seconds(t), true, nil
 	}
-	return defaultRequestTimeout, nil
+	return defaultRequestTimeout, false, nil
 }
 
 // dropParams is what litellm_settings.drop_params, else the LITELLM_DROP_PARAMS environment

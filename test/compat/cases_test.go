@@ -162,6 +162,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	b = bytes.ReplaceAll(b, []byte(p.logs.srv.URL), []byte("<logs>"))
 	// the Host header a client sent the proxy, which LiteLLM logs with a Chat Completions call
 	b = bytes.ReplaceAll(b, []byte(strings.TrimPrefix(p.url, "http://")), []byte("<proxy>"))
+	for id, placeholder := range p.deploymentIDs {
+		b = bytes.ReplaceAll(b, []byte(id), []byte(placeholder))
+	}
 	for value, placeholder := range c.placeholders {
 		b = bytes.ReplaceAll(b, []byte(value), []byte(placeholder))
 	}
