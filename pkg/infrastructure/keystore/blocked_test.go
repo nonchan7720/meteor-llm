@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -125,6 +126,54 @@ func TestBlockedTexts(t *testing.T) {
 			}
 			if _, err := decrypt(t, db, "sk-secret", rows[0], ""); err == nil {
 				t.Error("a row given to another user opened")
+			}
+		})
+	}
+}
+
+// The oldest rows go first, and several processes may delete at once.
+func TestDeleteBlockedTexts(t *testing.T) {
+	for _, url := range storeURLs(t) {
+		driver, _, _ := keystore.DSN(url)
+		t.Run(driver, func(t *testing.T) {
+			s := openStore(t, url)
+			// a server database outlives the test: start empty
+			for {
+				if n, err := s.DeleteBlockedTexts(t.Context(), time.Now().Add(time.Hour), 1000); err != nil {
+					t.Fatal(err)
+				} else if n == 0 {
+					break
+				}
+			}
+			now := time.Now().UTC().Truncate(time.Second)
+			for i := range 50 {
+				call := blockedtext.Call{ID: ids.UUID(), At: now.Add(-time.Duration(i) * time.Second)}
+				if err := s.AddBlockedText(t.Context(), blockedtext.Row{ID: ids.UUID(), Call: call, Sealed: "x"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// 40 are before then: the one of that very time is kept
+			before := now.Add(-9 * time.Second)
+			if n, err := s.DeleteBlockedTexts(t.Context(), before, 7); n != 7 || err != nil {
+				t.Errorf("deleted %d, %v", n, err)
+			}
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Go(func() {
+					for {
+						n, err := s.DeleteBlockedTexts(t.Context(), before, 5)
+						if err != nil {
+							t.Error(err)
+						}
+						if n == 0 || err != nil {
+							return
+						}
+					}
+				})
+			}
+			wg.Wait()
+			if n, err := s.DeleteBlockedTexts(t.Context(), now.Add(time.Second), 100); n != 10 || err != nil {
+				t.Errorf("%d were left, %v", n, err)
 			}
 		})
 	}
