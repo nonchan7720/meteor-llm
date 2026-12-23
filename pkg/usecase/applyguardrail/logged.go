@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -25,14 +27,12 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 	}
 	req := *ev.Request
 	messages, answer := req.Body["messages"], any(map[string]any{"response": body})
-	refused := false
 	for _, g := range s.loggingOnly {
 		logged := req
 		logged.GuardrailInformation, logged.Masked = nil, nil
 		check := func(text string, inputType guardrail.InputType, key string, v *any) bool {
 			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{text}}, &logged, inputType, guardrail.LoggingOnly)
 			if err != nil {
-				refused = refused || guardrail.IsBlock(err)
 				return false
 			}
 			if !slices.Equal(out.Texts, []string{text}) {
@@ -48,15 +48,50 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 		guardrail.Price(logged.GuardrailInformation, s.prices)
 		ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 		req.Masked = append(slices.Clip(req.Masked), logged.Masked...)
-	}
-	if refused {
-		messages = []any{map[string]any{"role": "user", "content": callback.Blocked}}
-		answer = map[string]any{"response": callback.Blocked}
+		req.LogRefusals = logged.LogRefusals
 	}
 	req.Body = maps.Clone(req.Body)
 	req.Body["messages"] = messages
+	for i := range req.LogRefusals {
+		// the guardrails were asked about JSON; the log is searched for the texts in it
+		b := &req.LogRefusals[i]
+		if b.Answer {
+			b.Texts = texts(answer)
+		} else {
+			b.Texts = texts(messages)
+		}
+	}
+	blockedtext.Keep(s.blocked, &req, ev.StartTime, req.LogRefusals...)
+	if req.Block = hook.LoggedBlock(req.LogRefusals); req.Block != nil {
+		req.Block.Texts = append(texts(messages), texts(answer)...)
+	}
+	req.LogRefusals = nil
 	ev.Request, ev.Response = &req, answer
 	ev.Payload.Messages, ev.Payload.Response = callback.LoggedMessages(&req), answer
+}
+
+// texts are the texts in v, a decoded JSON value, but for the role, the types and the images of a message.
+func texts(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case string:
+		if v != "" {
+			out = []string{v}
+		}
+	case []any:
+		for _, item := range v {
+			out = append(out, texts(item)...)
+		}
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if k != "role" && k != "type" && k != "image_url" {
+				out = append(out, texts(v[k])...)
+			}
+		}
+	case json.RawMessage:
+		out = []string{string(v)}
+	}
+	return out
 }
 
 // rewritten is what a guardrail made of a JSON text: its value under key, or all of it.

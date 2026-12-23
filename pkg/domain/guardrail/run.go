@@ -37,10 +37,10 @@ func refused(req *hook.Request, g Guardrail, event EventHook, inputType InputTyp
 	}
 }
 
-// Refuse records on req that inputs were refused with err for the sake of g. A logging_only guardrail
-// refuses nothing.
+// Refuse records on req that inputs were refused with err for the sake of g. What a logging_only guardrail
+// refuses goes on, but for its log.
 func Refuse(req *hook.Request, g Guardrail, event EventHook, inputType InputType, inputs Inputs, err error) {
-	if req == nil || event == LoggingOnly {
+	if req == nil {
 		return
 	}
 	texts := slices.Clone(inputs.Texts)
@@ -49,7 +49,13 @@ func Refuse(req *hook.Request, g Guardrail, event EventHook, inputType InputType
 			texts = append(texts, a.Text)
 		}
 	}
-	req.Refuse(hook.Block{GuardrailName: g.Base().Name, Mode: string(event), Answer: inputType == InputResponse, Texts: texts, Err: err})
+	b := hook.Block{GuardrailName: g.Base().Name, Mode: string(event), Answer: inputType == InputResponse, Texts: texts}
+	if event == LoggingOnly {
+		req.RefuseLog(b)
+		return
+	}
+	b.Err = err
+	req.Refuse(b)
 }
 
 // ScanImages runs s.ScanImages and records the run on req as Apply does. An image the guardrail
