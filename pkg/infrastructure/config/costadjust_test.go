@@ -16,10 +16,12 @@ func TestCostAdjustmentsKeepTheirOrder(t *testing.T) {
     openai: 5e-2
     anthropic: true
     bedrock: "0.2"
+    azure: a tenth
   cost_margin_config:
     openai: 0.1
     anthropic: {percentage: 0.05, fixed_amount: 1}
-    bedrock: ten percent
+    bedrock: "0.1"
+    azure: {percentage: "0.1", fixed_amount: 1e-3}
     global: {fixed_amount: 0.25}
 `))
 	if err != nil {
@@ -27,13 +29,14 @@ func TestCostAdjustmentsKeepTheirOrder(t *testing.T) {
 	}
 	f := func(v float64) *float64 { return &v }
 	want := cost.Adjustments{
-		// a string is no number: left out
-		Discounts: []cost.Discount{{Key: "openai/gpt-5*", Fraction: 0.1}, {Key: "openai", Fraction: 0.05}, {Key: "anthropic", Fraction: 1}},
+		// what is no number is left out
+		Discounts: []cost.Discount{{Key: "openai/gpt-5*", Fraction: 0.1}, {Key: "openai", Fraction: 0.05}, {Key: "anthropic", Fraction: 1}, {Key: "bedrock", Fraction: 0.2}},
 		Margins: []cost.Margin{
 			{Key: "openai", Percentage: f(0.1)},
 			{Key: "anthropic", Percentage: f(0.05), Fixed: f(1)},
 			// adds nothing, but bedrock has its margin
 			{Key: "bedrock"},
+			{Key: "azure", Percentage: f(0.1), Fixed: f(0.001)},
 			{Key: "global", Fixed: f(0.25)},
 		},
 	}
