@@ -58,8 +58,14 @@ func OpenAIBody(err error) (int, map[string]any) {
 		"param":   nil,
 		"code":    strconv.Itoa(status),
 	}
-	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Param != "" {
-		e["param"] = he.Param
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if he.Param != "" {
+			e["param"] = he.Param
+		}
+		if he.Class == "APIConnectionError" || he.Class == "APIError" {
+			// a call that failed in LiteLLM is typed as a provider's failure is
+			e["type"] = providerType(status)
+		}
 	}
 	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
 		if se.Param != "" {
