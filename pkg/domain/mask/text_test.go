@@ -2,7 +2,11 @@ package mask_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
@@ -53,18 +57,21 @@ func TestSpellings(t *testing.T) {
 	t.Parallel()
 	const out = mask.Redacted
 	for word, texts := range map[string][]string{
-		"José García":             {"Jose\u0301 Garci\u0301a", "JOSÉ\u00a0GARCÍA", "José_García"},
+		"José García":             {"Jose\u0301 Garci\u0301a", "JOSÉ\u00a0GARCÍA", "José_García", "Jose Garcia", "JOSE GARCIA"},
 		"Jose\u0301 Garci\u0301a": {"José García"},
 		"John Smith": {
 			"Ｊｏｈｎ　Ｓｍｉｔｈ", "John/Smith", "john:smith", "John'Smith", "John(Smith", "John=Smith", "JohnSmith", "John&nbsp;Smith",
 			"John&#32;Smith", "John, Smith", "John\u200bSmith", "Jo\u00adhn Smith", "John -- Smith",
 		},
+		"Jose Garcia":           {"José García", "Jose\u0301 Garci\u0301a"},
+		"Nguyen Van Thi":        {"Nguyễn Văn Thị"},
 		"ヤマダ タロウ":               {"ﾔﾏﾀﾞ ﾀﾛｳ", "ﾔﾏﾀﾞﾀﾛｳ", "ヤマタ\u3099 タロウ", "ヤマダ・タロウ"},
 		"42":                    {"４２", "42"},
 		"O'Brien-Jones":         {"O'Brien Jones", "O’Brien‐Jones", "OBrien Jones", `O\'Brien-Jones`, "O&#39;Brien-Jones"},
 		"Zoe-7f3a":              {"ZOE 7F3A", "zoe_7f3a", "Zoe7f3a"},
 		`DOMAIN\jsmith`:         {`DOMAIN\jsmith`, `DOMAIN\\jsmith`, `domain\\\\JSMITH`},
 		`a\jsmith@b.io`:         {`a\jsmith@b.io`, `a\\jsmith@b.io`, `a\\\\jsmith%40b.io`},
+		"0123456@789":           {"0123456@789"},
 		"+1 555 123 4567":       {"15551234567", "1-555-123-4567", "1 (555) 123 4567", "１５５５１２３４５６７", "1.555.123.4567"},
 		"4111111111111111":      {"4111 1111 1111 1111", "4111-1111-1111-1111"},
 		"Straße 7":              {"STRASSE 7", "strasse 7", "STRAẞE 7"},
@@ -83,13 +90,76 @@ func TestSpellings(t *testing.T) {
 	}
 	for word, text := range map[string]string{
 		"john.smith@example.com": "john.smith+tag@example.com johnsmith@example.com",
-		"Jose Garcia":            "José García",
 		"ヤマタ":                    "ヤマダ",
 		"가나":                     "가난",
 		"12345":                  "1 2 345",
 	} {
 		if got := mask.New([]string{word}).Text(text); got != text {
 			t.Errorf("%q: got %q for %q", word, got, text)
+		}
+	}
+	if got := mask.Client([]string{"Jose Garcia"}).Text("José García"); got != "José García" {
+		t.Errorf("a client got %q", got)
+	}
+}
+
+// A text twice as long takes twice as long, however its words and those that are masked repeat.
+func TestLongTexts(t *testing.T) {
+	t.Parallel()
+	var alike []string
+	for i := range 200 {
+		alike = append(alike, fmt.Sprintf("a%03d aaaaaaa", i))
+	}
+	for name, c := range map[string]struct {
+		words []string
+		text  string
+		most  int // steps of a character
+	}{
+		"a repeated word":            {[]string{strings.Repeat("a ", 500)}, "a ", 20},
+		"a repeated word, not whole": {[]string{strings.Repeat("a ", 500) + "b"}, "a ", 20},
+		"words that start alike":     {alike, "a", 100},
+		"backslashes":                {[]string{"John Smith", `a\b@c.d`}, `\`, 0},
+	} {
+		m := mask.New(c.words)
+		steps := func(n int) int { return m.Steps(strings.Repeat(c.text, n)) }
+		few, many := steps(4000), steps(8000)
+		if many > 2*few+few/10+100 || many > c.most*8000*len(c.text)+100 {
+			t.Errorf("%s: %d steps, and %d of a text twice as long", name, few, many)
+		}
+	}
+}
+
+// The words are found as they are one by one, whatever they have in common.
+func TestManyWords(t *testing.T) {
+	t.Parallel()
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same texts each time
+	text := func(n int) string {
+		var b strings.Builder
+		for range n {
+			b.WriteString([]string{"a", "b", "A", "é", "1", "2", "山", "田", " ", "-", "@", "x", `\`}[random.IntN(13)])
+		}
+		return b.String()
+	}
+	for range 3000 {
+		var words []string
+		for range 1 + random.IntN(30) {
+			words = append(words, text(1+random.IntN(12)))
+		}
+		in := text(60)
+		for _, of := range []func([]string) *mask.Mask{mask.New, mask.Client} {
+			got := of(words).Places(in)
+			var want [][2]int
+			for _, w := range words {
+				want = append(want, of([]string{w}).Places(in)...)
+			}
+			for i := range in {
+				covered := func(at [][2]int) bool {
+					return slices.ContainsFunc(at, func(p [2]int) bool { return p[0] <= i && i < p[1] })
+				}
+				if covered(got) != covered(want) {
+					t.Fatalf("%q in %q: %v, one by one %v", words, in, got, want)
+				}
+			}
 		}
 	}
 }
