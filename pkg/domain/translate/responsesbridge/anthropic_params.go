@@ -212,7 +212,7 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 			if thinkingType != "disabled" && thinkingType != "between_tools" && isAdaptiveThinkingModel(model) {
 				mapped, ok := outputConfigEffort[effort]
 				if !ok {
-					return nil, invalidRequest(unknownEffort(effort), "reasoning.effort")
+					return nil, invalidRequest(unknownEffort(effort))
 				}
 				optional["output_config"] = map[string]any{"effort": mapped}
 			}
@@ -230,9 +230,9 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 				continue
 			}
 			if !known {
-				return nil, invalidRequest(model+" does not support service_tier "+describe(tier)+
-					": Anthropic takes auto, standard_only, or OpenAI's default (sent as standard_only). "+
-					translate.DropParamsHint, "service_tier")
+				return nil, invalidRequest(model + " does not support service_tier " + describe(tier) +
+					": Anthropic takes auto, standard_only, or OpenAI's default (sent as standard_only). " +
+					translate.DropParamsHint)
 			}
 			optional["service_tier"] = mapped
 		}
@@ -285,7 +285,7 @@ func applySamplingParam(optional map[string]any, model, param string, value any)
 	if param == "temperature" {
 		hint = "Only a temperature of 1 is supported. "
 	}
-	return invalidRequest(model+" does not support "+param+" "+describe(value)+". "+hint+translate.DropParamsHint, param)
+	return invalidRequest(model + " does not support " + param + " " + describe(value) + ". " + hint + translate.DropParamsHint)
 }
 
 // mapToolChoice is _map_tool_choice.
@@ -339,9 +339,9 @@ func forcedToolChoice(model string, choice map[string]any, drop bool) (map[strin
 		}
 		return auto, nil
 	}
-	return nil, invalidRequest(model+" does not support forced tool use (tool_choice required or a named tool). "+
-		"Use tool_choice auto and tell the model in the prompt when to call the tool, or set `drop_params: true` "+
-		"to turn the choice into auto.", "tool_choice")
+	return nil, invalidRequest(model + " does not support forced tool use (tool_choice required or a named tool). " +
+		"Use tool_choice auto and tell the model in the prompt when to call the tool, or set `drop_params: true` " +
+		"to turn the choice into auto.")
 }
 
 // unknownEffort refuses a reasoning effort Anthropic has no equivalent for.
@@ -356,8 +356,7 @@ func mapReasoningEffort(effort, model string) (map[string]any, error) {
 			if supports(model, "supports_between_tools_thinking") {
 				return map[string]any{"type": "between_tools"}, nil
 			}
-			return nil, invalidRequest(model+" does not support reasoning.effort none: the model cannot turn thinking off",
-				"reasoning.effort")
+			return nil, invalidRequest(model + " does not support reasoning.effort none: the model cannot turn thinking off")
 		}
 		if thinksByDefault(model) {
 			return map[string]any{"type": "disabled"}, nil
@@ -369,7 +368,7 @@ func mapReasoningEffort(effort, model string) (map[string]any, error) {
 	}
 	budget, ok := thinkingBudgets[effort]
 	if !ok {
-		return nil, invalidRequest(unknownEffort(effort), "reasoning.effort")
+		return nil, invalidRequest(unknownEffort(effort))
 	}
 	return map[string]any{"type": "enabled", "budget_tokens": int64(budget)}, nil
 }
@@ -419,7 +418,7 @@ func mapChatTool(tool map[string]any) (map[string]any, error) {
 		}
 		if eager != nil {
 			if _, isBool := eager.(bool); !isBool {
-				return nil, invalidRequest("eager_input_streaming must be a boolean", "tools")
+				return nil, invalidRequest("eager_input_streaming must be a boolean")
 			}
 			out["eager_input_streaming"] = eager
 		}
@@ -427,14 +426,14 @@ func mapChatTool(tool map[string]any) (map[string]any, error) {
 			out["description"] = d
 		}
 	case strings.HasPrefix(toolType, "computer_"):
-		return nil, invalidRequest("Missing required parameter: parameters", "tools")
+		return nil, invalidRequest("Missing required parameter: parameters")
 	case slices.ContainsFunc(hostedToolPrefixes, func(p string) bool { return strings.HasPrefix(toolType, p) }):
 		name := tool["name"]
 		if name == nil {
 			name = function["name"]
 		}
 		if _, ok := name.(string); !ok {
-			return nil, invalidRequest("Missing required parameter: name", "tools")
+			return nil, invalidRequest("Missing required parameter: name")
 		}
 		out = map[string]any{}
 		for k, v := range tool {
@@ -445,7 +444,7 @@ func mapChatTool(tool map[string]any) (map[string]any, error) {
 		out["type"] = toolType
 		out["name"] = name
 	default:
-		return nil, invalidRequest("unsupported tool type "+describe(tool["type"]), "tools")
+		return nil, invalidRequest("unsupported tool type " + describe(tool["type"]))
 	}
 	if cc := tool["cache_control"]; cc != nil {
 		out["cache_control"] = jsonvalue.Clone(cc)
@@ -454,12 +453,12 @@ func mapChatTool(tool map[string]any) (map[string]any, error) {
 	}
 	if d := tool["defer_loading"]; d != nil {
 		if _, ok := d.(bool); !ok {
-			return nil, invalidRequest("defer_loading must be a boolean", "tools")
+			return nil, invalidRequest("defer_loading must be a boolean")
 		}
 		out["defer_loading"] = d
 	} else if d := function["defer_loading"]; d != nil {
 		if _, ok := d.(bool); !ok {
-			return nil, invalidRequest("defer_loading must be a boolean", "tools")
+			return nil, invalidRequest("defer_loading must be a boolean")
 		}
 		out["defer_loading"] = d
 	}
