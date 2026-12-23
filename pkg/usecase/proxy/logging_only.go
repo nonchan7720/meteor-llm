@@ -8,6 +8,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // scanLogged is what the logging_only guardrails do before the success ev is logged, nil when there
@@ -18,7 +19,7 @@ import (
 // Of a stream that a post_call guardrail replaced they check the answer it replaced, and of one it could
 // not check the request alone, as LiteLLM does. LiteLLM logs a whole answer that a guardrail replaced as
 // a failure, which they do not check.
-func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
+func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
 	guards := c.loggingOnly()
 	if len(guards) == 0 || c.replaced && c.refusedAnswer != nil {
 		return nil
@@ -33,27 +34,28 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 		response = deepCopy(response)
 	}
 	own := c.refusedAnswer == nil
-	return func(ctx context.Context) {
+	return func(ctx context.Context) scanned {
 		var request, answer bool
-		var masked []string
+		var found scanned
 		for _, g := range guards {
 			logged := *req
 			logged.GuardrailInformation, logged.Masked = nil, nil
 			inRequest, inAnswer := apiformat.GuardLogged(ctx, g, &logged, response)
 			request, answer = request || inRequest, answer || inAnswer
-			masked = append(masked, logged.Masked...)
+			req.LogRefusals = logged.LogRefusals
+			found.masked = append(found.masked, logged.Masked...)
 			guardrail.Price(logged.GuardrailInformation, c.s.costs)
 			if ev == nil {
 				continue
 			}
 			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 		}
+		found.refused = req.LogRefusals
 		if ev == nil {
-			return
+			return found
 		}
-		// what they masked is masked in the log, though the client got it
 		r := *ev.Request
-		r.Masked = append(slices.Clip(r.Masked), masked...)
+		found.apply(&r)
 		if request {
 			r.Body = req.Body
 			ev.Payload.Messages = callback.LoggedMessages(&r)
@@ -69,15 +71,31 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 			ev.Payload.Response = callback.LoggedResponse(r.CallType, response)
 		}
 		ev.Request = &r
+		return found
+	}
+}
+
+// scanned is what the logging_only guardrails found of a call. The client got it as it was; the log has neither what
+// they masked nor what they refused.
+type scanned struct {
+	masked  []string
+	refused []hook.Block
+}
+
+// apply sets on req, the request of a log, what is not to be in it.
+func (s scanned) apply(req *hook.Request) {
+	req.Masked = append(slices.Clip(req.Masked), s.masked...)
+	if req.Block == nil {
+		req.Block = hook.LoggedBlock(s.refused)
 	}
 }
 
 // scanRefused has the logging_only guardrails check the request of a stream a post_call guardrail
-// refused. LiteLLM runs them, and pays for them, though it logs nothing of what they find.
+// refused, or could not check. LiteLLM runs them, and pays for them, though it logs nothing of what they find.
 func (c *call) scanRefused(ctx context.Context) {
 	c.unchecked = true
 	if scan := c.scanLogged(nil); scan != nil {
-		c.s.callbacks.Go(ctx, scan)
+		c.hold(ctx, heldLog{scan: scan, send: func() {}})
 	}
 }
 

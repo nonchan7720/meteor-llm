@@ -112,8 +112,12 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		var checked string
 		body, checked, err = apply(ctx, g, req, &in)
 		messages = loggedMessages(&in, checked)
-		if err != nil && blocked(req) {
-			messages = withheld()
+	}
+	if req.Block != nil {
+		req.Block.Err = err
+		if len(req.Block.Texts) == 0 && in.Text != "" {
+			// refused for its images
+			req.Block.Texts = []string{in.Text}
 		}
 	}
 	end := time.Now()
@@ -177,18 +181,6 @@ func requestData(in Input) map[string]any {
 		data["metadata"] = in.Metadata
 	}
 	return data
-}
-
-// withheld is what the log shows for the messages of a call that a guardrail blocked.
-func withheld() []any {
-	return []any{map[string]any{"role": "user", "content": blockedText}}
-}
-
-// blocked is whether the guardrail blocked what it checked, which no log shows.
-func blocked(req *hook.Request) bool {
-	return slices.ContainsFunc(req.GuardrailInformation, func(info hook.GuardrailInformation) bool {
-		return info.GuardrailStatus == hook.GuardrailIntervened
-	})
 }
 
 // loggedMessages are the messages the log shows (LiteLLM's _logged_user_message): those of the request,

@@ -19,10 +19,12 @@ import (
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
 // end_time; kwargs["standard_logging_object"] is the payload).
 type LogEvent struct {
-	Payload   *StandardLoggingPayload
-	Request   *hook.Request
-	Response  any
-	Err       error
+	Payload  *StandardLoggingPayload
+	Request  *hook.Request
+	Response any
+	Err      error
+	// Reply is whether Response is what a guardrail answered in place of the model.
+	Reply     bool
 	StartTime time.Time
 	EndTime   time.Time
 }
@@ -109,19 +111,19 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventSuccess)
 }
 
-// Go runs f, which logs nothing itself, without blocking the caller. Close waits for it.
-func (m *Manager) Go(ctx context.Context, f func(context.Context)) {
+// After runs log, which sends events, once complete added to them what it takes time to tell, without blocking the
+// caller. Close waits for both.
+func (m *Manager) After(ctx context.Context, complete func(context.Context), log func()) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() { m.run("log event", func() error { f(ctx); return nil }) })
+	m.wg.Go(func() {
+		m.run("log event", func() error { complete(ctx); return nil })
+		log()
+	})
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
-	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() {
-		m.run("log event", func() error { complete(ctx); return nil })
-		m.dispatch(ctx, ev, EventSuccess)
-	})
+	m.After(ctx, complete, func() { m.dispatch(ctx, ev, EventSuccess) })
 }
 
 // LogFailure sends ev to every failure logger, without blocking the caller.
@@ -193,17 +195,22 @@ func (m *Manager) Close(ctx context.Context) error {
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
-// callback sees the key or another credential the caller sent; and it is without what a guardrail masked
-// of the call (see withoutMasked).
+// callback sees the key or another credential the caller sent. When a guardrail refused the call it has
+// nothing of what was written in it (see withoutBlocked), and it is without what a guardrail masked of the
+// call (see withoutMasked).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
-	if ev.Request != nil {
-		req := *ev.Request
-		req.Headers = redactedHeader(ev.Request.Headers)
-		out.Request = &req
-		if len(req.Masked) > 0 {
-			return withoutMasked(&out)
-		}
+	if ev.Request == nil {
+		return &out
+	}
+	req := *ev.Request
+	req.Headers = redactedHeader(ev.Request.Headers)
+	out.Request = &req
+	if req.Block != nil {
+		out = *withoutBlocked(&out)
+	}
+	if len(req.Masked) > 0 {
+		out = *withoutMasked(&out)
 	}
 	return &out
 }

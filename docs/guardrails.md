@@ -7,7 +7,7 @@
 - **`pre_call`**: プロバイダに送る前に検査し、マスクはリクエストに書き戻します。ブロックは 400 です。
 - **`during_call`**: プロバイダの呼び出しと並行して検査します。ブロックするだけで、マスクはしません。
 - **`post_call`**: 応答を検査し、マスクした応答は書き換えて返します。
-- **`logging_only`**: 成功した呼び出しの内容を、ログを出す前に検査して結果をログに載せます。呼び出しは止めず、内容も変えません。`logging_only_scope`（`input` / `output`、既定は両方）で検査する側を絞れます。リクエストの検査がブロックや失敗で終わると応答は検査しませんが、`logging_only_continue_on_input_failure: true` なら続けて検査します。
+- **`logging_only`**: 成功した呼び出しの内容を、ログを出す前に検査して結果をログに載せます。呼び出しは止めず、クライアントへの応答も変えません。ブロックしたときは、ログにだけ文章を載せません（[ブロックした呼び出しのログ](#ブロックした呼び出しのログ)）。`logging_only_scope`（`input` / `output`、既定は両方）で検査する側を絞れます。リクエストの検査がブロックや失敗で終わると応答は検査しませんが、`logging_only_continue_on_input_failure: true` なら続けて検査します。
 
 検査するのは、LiteLLM と同じく次のテキストです。
 
@@ -102,6 +102,28 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 - JSON の中の日本語などを `\uXXXX` に変えずに渡すので、名前なども検査できます。
 
 `messages` に含まれる base64 のデータ（画像の data URL など）は、LiteLLM と同じく、64 文字を超えるとデータの大きさ（`[base64_data truncated: 12.3KB]`）に置き換えます。64 文字は固定で、LiteLLM の環境変数 `MAX_BASE64_LENGTH_FOR_LOGGING` には対応していません。
+
+### ブロックした呼び出しのログ
+
+ガードレールがブロックした呼び出しのログには、クライアントとモデルが書いた文章を載せません。これは LiteLLM との意図した違いです（LiteLLM はブロックした文章をそのままログに残します）。対象は `pre_call` / `during_call` / `post_call` / `logging_only` のブロックすべてで、`disable_exception_on_block` の応答、ストリーム、レスポンスキャッシュからの応答、`/guardrails/apply_guardrail` を含みます。どのコールバック（generic_api・datadog・otel・s3 など）にも同じ内容を渡します。
+
+| 項目 | ログの内容 |
+|---|---|
+| `messages`（システムプロンプト・文書・ツールの結果を含む） | `[{"role": "user", "content": "[blocked by guardrail]"}]` |
+| `response` | 応答の文章は `[blocked by guardrail]`。`id`・`model`・終わり方・`usage` は残します。ガードレールがモデルの代わりに返した応答は残しますが、呼び出しの文章を引用した部分は `[blocked by guardrail]` にします |
+| `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）は `[blocked by guardrail]`、知らない名前のものは載せません |
+| `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
+| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]`。名前も、呼び出しの文章にある語を含むときは同じです |
+| `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]`（大文字と小文字、空白、エスケープの違いは無視します）。ほかのガードレールが伏せ字にした文章も、ここから取り除きます |
+| `cache_key` | `null`（リクエストのハッシュのため） |
+| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
+| `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
+
+- 応答だけがブロックされたときも、入力を載せません。応答は入力の文章を繰り返すことが多いためです。
+- ブロックより前に失敗した試行（リトライ・フォールバックの前）と、オートルーターの分類の呼び出しのログも同じ扱いです。`during_call`・`post_call`・`logging_only` のガードレールが付く呼び出しでは、これらのログを呼び出しが終わるまで待ってから送ります。
+- `logging_only` のガードレールは呼び出しを止めないので、クライアントには応答がそのまま届き、ログは成功のままです。リクエストと応答のどちらをブロックしても、ログには両方とも載せません。
+- `logging_only` が検査するのは成功した呼び出しだけです。どの試行も失敗した呼び出しは検査しないので、ログには文章が残ります。
+- 伏せ字にした（マスクした）だけの呼び出しは対象外で、伏せ字にした後の文章を載せます。
 
 ## Bedrock Guardrails
 
