@@ -4,15 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
 // OpInput is a call on a stored response: GET or DELETE /v1/responses/{id},
@@ -52,9 +58,21 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 }
 
 func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
-	original := llm.OriginalResponseID(in.ResponseID)
-	dep, err := c.s.responseDeployment(in.ResponseID)
+	addressed, err := c.s.responseIDs.Authorize(in.ResponseID, in.Auth)
 	if err != nil {
+		// refused before it is sent: LiteLLM tells a breakdown of zeros
+		setHeaders(w.Header(), cost.StreamHeaders())
+		return err
+	}
+	c.addressed = addressed
+	original := llm.OriginalResponseID(addressed.ID)
+	if !pathSegment(original) {
+		setHeaders(w.Header(), cost.StreamHeaders())
+		return badRequest(fmt.Sprintf("%q is not the id of a response", original))
+	}
+	dep, err := c.s.responseDeployment(addressed.ID)
+	if err != nil {
+		setHeaders(w.Header(), cost.StreamHeaders())
 		return err
 	}
 	c.deployment = dep
@@ -74,6 +92,10 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	if resp.StatusCode >= http.StatusBadRequest {
 		return providerError(dep.Provider, resp)
 	}
+	if in.CallType == hook.CallTypeGetResponses && hasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		c.opStream(ctx, w, resp)
+		return nil
+	}
 	raw, err := io.ReadAll(resp.Body)
 	c.completionStart = time.Now()
 	if err != nil {
@@ -82,10 +104,15 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var body map[string]any
+	var logged string
 	if dec.Decode(&body) == nil && body != nil {
 		c.response = body
-		if id, _ := body["id"].(string); id == original && id != "" {
-			body["id"] = c.responseID(id)
+		if id, _ := body["id"].(string); id != "" && in.CallType != hook.CallTypeListInputItems {
+			body["id"], logged = c.advertise(c.responseID(id))
+			if in.CallType == hook.CallTypeDeleteResponses && body["id"] == logged {
+				// a deletion is answered with the id the client holds, else the provider's
+				body["id"] = id
+			}
 			if raw, err = json.Marshal(body); err != nil {
 				return err
 			}
@@ -93,8 +120,50 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	}
 	c.writeHeader(ctx, w, resp.Header, body, resp.StatusCode)
 	_, _ = w.Write(raw)
+	if logged != "" {
+		body["id"] = logged
+	}
 	c.logSuccess(ctx)
 	return nil
+}
+
+// pathSegment is whether id can only be one segment of a URL's path, wherever on the way to the provider's API the
+// path is unescaped or its dots resolved. More would reach another API of the provider's with the deployment's key.
+func pathSegment(id string) bool {
+	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, `/\?#%`) && !strings.ContainsFunc(id, unicode.IsControl)
+}
+
+// opStream relays the events of a response read as a stream (GET /v1/responses/{id}?stream=true), each
+// with the id the client gets for it.
+func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) {
+	c.req.Stream = true
+	c.writeHeader(ctx, w, resp.Header, nil, resp.StatusCode)
+	ids, assembler := &streamIDs{c: c}, apiformat.NewStreamAssembler(hook.CallTypeResponses)
+	reader := sse.NewReader(resp.Body)
+	for {
+		ev, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			c.log(ctx, unreachable(ctx, c.deployment.Provider, err))
+			return
+		}
+		if c.completionStart.IsZero() {
+			c.completionStart = time.Now()
+		}
+		raw, data := ids.rewrite(ev)
+		assembler.Add(data)
+		if _, err := w.Write(raw); err != nil {
+			c.log(ctx, &clientGone{err})
+			return
+		}
+		w.Flush()
+	}
+	if c.response = assembler.Response(); c.response != nil && ids.logged != "" {
+		c.response["id"] = ids.logged
+	}
+	c.logSuccess(ctx)
 }
 
 // responseDeployment is the deployment that holds a response: the one its id names, else the only

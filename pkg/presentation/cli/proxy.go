@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
@@ -88,9 +89,14 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	}
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
+	responseIDs, warning := cfg.ResponseIDs()
+	if warning != "" {
+		logger.Warn(warning)
+	}
 	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
-		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt)).Register(a.mux)
+		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt,
+		proxy.WithResponseIDSecurity(responseid.New(responseIDs)))).Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)

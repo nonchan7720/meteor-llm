@@ -15,6 +15,7 @@
 
 - キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
+- `user_id` / `team_id` は、保存されたレスポンス（Responses API）の持ち主も決めます（[持ち主の確認](api-translation.md#持ち主の確認)）。
 - モデル制限・予算・レート制限・チームは持ちません。これらの項目を指定したリクエストは 400 にします（`rpm_limit: 0` や `max_budget: 0` も「上限なし」ではなく上限なので同じく 400。既定が 0 の `spend: 0` だけは受け付けます）。LiteLLM は存在しないチームの `team_id` を持つキーを拒否しますが、ここではチームを確かめません。
 - `key_alias` / `user_id` / `team_id` は 255 文字までです（超えると 400）。master key と同じ値のキーは作れません（400）。
 - 削除したキーの記録は残しません（`GET /key/list?status=deleted` は常に空です）。

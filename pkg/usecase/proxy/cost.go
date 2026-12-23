@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -239,8 +240,13 @@ func (c *call) charge() {
 	if !ok {
 		return
 	}
+	id, background := c.backgroundID()
+	if background && !c.finished() {
+		// what it used is charged whole by the read that finds it finished
+		return
+	}
 	c.charged = true
-	if id, ok := backgroundID(c.response); ok && !c.s.background.add(id) {
+	if background && !c.s.background.add(id) {
 		// charged already: by the stream that made it, or by an earlier read
 		return
 	}
@@ -271,22 +277,40 @@ func (c *call) hand(r cost.Record) {
 func (c *call) unbilled() bool {
 	switch c.in.CallType {
 	case hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems:
-		_, background := backgroundID(c.response)
-		return !background
+		_, background := c.backgroundID()
+		return !background || !c.finished()
 	}
 	return false
 }
 
-// backgroundID is the provider's id of resp, a response made with background=true.
-func backgroundID(resp map[string]any) (string, bool) {
-	if inner, ok := resp["response"].(map[string]any); ok {
-		resp = inner
+// backgroundID is the provider's id of the call's response, when it was made with background=true.
+func (c *call) backgroundID() (string, bool) { return backgroundID(c.responsesAnswer(), c.encodedID) }
+
+// finished reports whether the call's response will use no more.
+func (c *call) finished() bool {
+	switch c.responsesAnswer()["status"] {
+	case "completed", "failed", "cancelled", "incomplete":
+		return true
 	}
+	return false
+}
+
+// responsesAnswer is the call's Responses answer, which a stream's last event holds.
+func (c *call) responsesAnswer() map[string]any {
+	if inner, ok := c.response["response"].(map[string]any); ok {
+		return inner
+	}
+	return c.response
+}
+
+// backgroundID is the provider's id of resp, a response the router made the id encoded for ("" for none), when it
+// was made with background=true.
+func backgroundID(resp map[string]any, encoded string) (string, bool) {
 	id, _ := resp["id"].(string)
 	if resp["background"] != true || id == "" {
 		return "", false
 	}
-	return llm.OriginalResponseID(id), true
+	return llm.OriginalResponseID(cmp.Or(encoded, id)), true
 }
 
 // countedBreakdown is the cost breakdown LiteLLM logs for a stream that failed: what the usage it
@@ -299,7 +323,7 @@ func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 	return priced.Breakdown()
 }
 
-// chargeCut counts against the call's scopes what u, the usage of a stream a fallback took over
+// chargeCut counts against the call's scopes what u, the usage of a stream which a fallback took over
 // after it sent text, cost on the deployment that streamed it: the provider billed it as the
 // fallback's answer is billed.
 func (c *call) chargeCut(u *callback.CountedUsage) {

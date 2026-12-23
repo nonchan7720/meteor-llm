@@ -86,6 +86,23 @@ func ParseFallbacks(list []any) (FallbackList, error) {
 	return out, nil
 }
 
+// EachParams calls f with the parameters each target overrides, which f may change, up to its first error.
+func (l FallbackList) EachParams(f func(params map[string]any) error) error {
+	chains := [][]Target{l.chain}
+	for _, e := range l.entries {
+		chains = append(chains, e.chain)
+	}
+	for _, t := range slices.Concat(chains...) {
+		if len(t.Params) == 0 {
+			continue
+		}
+		if err := f(t.Params); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // clientSide reads a list that is one chain for every group: all group names, or all targets with a
 // parameter (LiteLLM's check_non_standard_fallback_format).
 func clientSide(list []any) ([]Target, bool, error) {

@@ -463,8 +463,12 @@ func (h *hop) logged(err error) error {
 // tokens its start reported and the output tokens its last message_delta did, else the tokens of
 // what it generated; without that start, LiteLLM's
 // estimate of a stream that generated something, from the request it answers: a chat stream's chat
-// messages, else a Responses stream's request (translated or not); nil else.
+// messages, else a Responses stream's request (translated or not); nil else, and for a background response,
+// which goes on at the provider and is charged whole once a read finds it finished.
 func (h *hop) counted() *callback.CountedUsage {
+	if _, background := backgroundID(h.assembler.Response(), h.ids.encoded); background {
+		return nil
+	}
 	c := h.cs.c
 	generated := h.progress.Generated()
 	if h.started != nil {
@@ -606,13 +610,19 @@ func (cs *clientStream) routed(h *hop) {
 	}
 }
 
+// answer makes the response of h's stream, as far as it came, the call's.
+func (cs *clientStream) answer(h *hop) {
+	c := cs.c
+	c.response, c.encodedID = h.assembler.Response(), h.ids.encoded
+	c.deployment, c.endpoint = h.deployment, h.resp.URL
+}
+
 // end ends the client's stream after h, its last stream, with the failure err, and logs the call
 // (see logStream) unless the post_call guardrails block what the client got, whose verdict end
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	cs.answer(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
 		h.held = nil
@@ -721,8 +731,7 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	cs.detached, h.held = true, nil
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
-	c.response = h.assembler.Response()
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	cs.answer(h)
 	c.log(ctx, h.gone)
 	return nil
 }
@@ -813,7 +822,7 @@ func (c *call) countTokens(text string) int {
 // finish ends the client's stream after h, its last stream, ended.
 func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	c := cs.c
-	c.response = h.assembler.Response()
+	cs.answer(h)
 	if h.cut != nil {
 		// a failure that is neither retried nor continued
 		return cs.end(ctx, h, h.cut)

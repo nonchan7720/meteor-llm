@@ -140,6 +140,7 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(stored) {
 		return c.replayBridged(stored)
 	}
+	stored = c.advertiseStored(stored)
 	body, ok := decodeBody(stored)
 	if !ok || !hasOutput(c.in.CallType, body) {
 		return nil, nil, false
@@ -315,7 +316,7 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 	case c.in.CallType == hook.CallTypeAnthropicMessages:
 		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
 	default:
-		value, err = json.Marshal(c.response)
+		value, err = json.Marshal(c.encoded(c.response))
 	}
 	if err != nil {
 		return
@@ -367,6 +368,12 @@ func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []
 		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
 			return nil, c.blockOr(ctx, w, err)
 		}
+	}
+	// LiteLLM's own hooks run after those of the config
+	if logged, advertised := c.advertiseAnswer(body); advertised {
+		raw, err := json.Marshal(body)
+		body["id"] = logged
+		return raw, err
 	}
 	if changed || len(postCall) > 0 || len(hooks) > 0 {
 		return json.Marshal(body)

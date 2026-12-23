@@ -54,6 +54,7 @@ general_settings:
   #   type: redis
   #   redis_url: os.environ/REDIS_URL
   #   consume: false                           # 送るだけにして meteor-llm cost-worker が DB に書く
+  # allow_unmanaged_response_ids: true       # このプロキシが返していないレスポンス ID も、どのキーにも許す（docs/api-translation.md）
   # cache_hit_cost_ratio: 1                  # 応答キャッシュのヒットにも、プロバイダが答えた場合の額を付ける（既定 0）
 
 litellm_settings:

@@ -24,12 +24,16 @@ type keyStep struct {
 	req  clientRequest
 	// capture names the key (body.key) the step makes, for later steps.
 	capture string
+	// captureID names the id (body.id) of the step's answer, for later steps.
+	captureID string
 	// wait is how long to wait before the step (for a key to expire).
 	wait    time.Duration
 	replies []reply
 	allow   []string
 	// logs is how many generic_api payloads the step logs (0: none are compared).
 	logs int
+	// owners compares whom the response ids the step answers with and logs were made for.
+	owners bool
 }
 
 // keyScenario is steps run in order on each proxy, on a database with no keys.
@@ -40,6 +44,10 @@ type keyScenario struct {
 
 // runKeyScenarios runs each scenario on litellmDB and meteorDB and compares them step by step.
 func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
+	runKeyScenariosOn(t, litellmDB, meteorDB, scenarios)
+}
+
+func runKeyScenariosOn(t *testing.T, litellmDB, meteorDB *proxy, scenarios []keyScenario) {
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
 			vars := map[*proxy]map[string]string{litellmDB: {}, meteorDB: {}}
@@ -49,7 +57,14 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 			for i, st := range sc.steps {
 				time.Sleep(st.wait)
 				want, got := onBoth(litellmDB, meteorDB, func(p *proxy) map[string]any {
-					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, logs: st.logs, placeholders: placeholders(vars[p])}
+					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, logs: st.logs, placeholders: placeholders(vars[p]), owners: st.owners}
+					if st.captureID != "" {
+						c.answered = func(r clientResponse) {
+							var b struct{ ID string }
+							_ = json.Unmarshal(r.Body, &b)
+							vars[p][st.captureID] = b.ID
+						}
+					}
 					snap := snapshot(t, p, c)
 					if snap == nil {
 						return nil

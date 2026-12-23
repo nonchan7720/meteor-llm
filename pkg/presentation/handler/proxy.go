@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
@@ -105,7 +106,8 @@ func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 		}
 		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{
 			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery,
-			Route: r.URL.Path, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
+			// logged with the id as a parameter (normalize_request_route)
+			Route: strings.TrimSuffix(r.URL.Path, r.PathValue("id")+suffix) + "{response_id}" + suffix, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
 		}, newSink(w))
 		if err != nil {
 			writeError(r.Context(), w, apierror.WriteOpenAI, err)
