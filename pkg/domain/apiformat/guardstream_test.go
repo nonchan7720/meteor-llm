@@ -320,6 +320,40 @@ func TestGuardMessagesStream(t *testing.T) {
 	})
 }
 
+// A Messages stream that is masked is event for event the same with mask_response_content and without it.
+func TestMaskedMessagesStreamIsOne(t *testing.T) {
+	t.Parallel()
+	thinking := []string{
+		`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"c","content":[],"stop_reason":null,"usage":{"input_tokens":5,"output_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"one"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"c2ln"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"fine MA"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"SKME"}}`,
+		`{"type":"content_block_stop","index":1}`,
+		`{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"second MASKME"}}`,
+		`{"type":"content_block_stop","index":2}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}`,
+		`{"type":"message_stop"}`,
+	}
+	for name, events := range map[string][]string{"a tool call": messagesMasked, "thinking and two texts": thinking} {
+		var got [2]string
+		for i, masksResponse := range []bool{true, false} {
+			s := streamOf(hook.CallTypeAnthropicMessages, events...)
+			if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(masksResponse), s); err != nil {
+				t.Fatal(err)
+			}
+			got[i] = sent(s)
+		}
+		if got[0] != got[1] || !strings.Contains(got[1], "{NAME}") || strings.Contains(got[1], "MASKME") {
+			t.Errorf("%s: with mask_response_content\n%s\nwithout\n%s", name, got[0], got[1])
+		}
+	}
+}
+
 // A mask reaches the results of the MCP tools the provider ran, and a stream that failed after what is masked is
 // refused: no event may tell it.
 func TestGuardMessagesStreamParts(t *testing.T) {

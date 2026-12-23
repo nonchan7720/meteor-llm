@@ -133,7 +133,7 @@ func named(err error, base *Base) error {
 			detail["guardrail_name"] = base.Name
 		}
 		if _, ok := detail["guardrail_mode"]; !ok && len(base.Mode) > 0 {
-			detail["guardrail_mode"] = base.Mode.value()
+			detail["guardrail_mode"] = base.modeValue()
 		}
 		out.Detail = detail
 	}

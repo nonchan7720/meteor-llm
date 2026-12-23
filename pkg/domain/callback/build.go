@@ -193,7 +193,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			AppliedGuardrails:      append([]string{}, req.AppliedGuardrails...),
 			RoutingDecision:        req.RoutingDecision,
 		},
-		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
+		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), ResponseCost: new(float64), LiteLLMOverheadTimeMs: new(float64)},
 	}
 	if in.Provider != "" {
 		// a call no deployment was picked for has no model of LiteLLM's
