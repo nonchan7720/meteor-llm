@@ -184,10 +184,14 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 }
 
 func (c *call) run(ctx context.Context, w Sink) error {
-	if err := c.parse(); err != nil {
-		if c.unreadable {
-			return err
-		}
+	err := c.parse()
+	if c.unreadable {
+		return err
+	}
+	if err := c.authorizeGrants(); err != nil {
+		return err
+	}
+	if err != nil {
 		// LiteLLM's hooks run before it looks the model up and what the call misses
 		return cmp.Or(c.authorize(ctx), err)
 	}

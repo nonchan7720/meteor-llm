@@ -105,7 +105,7 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
 		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt,
-		proxy.WithResponseIDSecurity(responseid.New(responseIDs)))).Register(a.mux)
+		proxy.WithResponseIDSecurity(responseid.New(responseIDs)), proxy.WithVectorStores(cfg.VectorStores()))).Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)

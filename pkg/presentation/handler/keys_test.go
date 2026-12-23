@@ -99,6 +99,66 @@ func TestKeyLifecycle(t *testing.T) {
 	}
 }
 
+// The object permission of a key: what LiteLLM 1.113.0 answers to the same requests.
+func TestKeyObjectPermission(t *testing.T) {
+	t.Parallel()
+	e := newKeysEnv(t)
+	shown := func(out map[string]any) string {
+		b, _ := json.Marshal(out["object_permission"])
+		return string(b)
+	}
+	for given, want := range map[string]string{
+		`{"vector_stores":["vs_a","vs_b"]}`: `{"vector_stores":["vs_a","vs_b"]}`,
+		`{"vector_stores":[]}`:              `{"vector_stores":[]}`,
+		`{"vector_stores":null}`:            `{"vector_stores":[]}`,
+		`{"mcp_servers":[]}`:                `{"vector_stores":[]}`,
+		`null`:                              `null`,
+	} {
+		code, gen := e.do(t, "sk-master", "POST", "/key/generate", `{"object_permission":`+given+`}`)
+		if code != 200 || shown(gen) != "null" {
+			t.Errorf("generate %s: %d %v", given, code, gen)
+		}
+		_, info := e.do(t, "sk-master", "GET", "/key/info?key="+gen["key"].(string), "")
+		if got := shown(info["info"].(map[string]any)); got != want {
+			t.Errorf("info of %s = %s, want %s", given, got, want)
+		}
+	}
+
+	_, gen := e.do(t, "sk-master", "POST", "/key/generate", `{"object_permission":{"vector_stores":["vs_a"]}}`)
+	key := gen["key"].(string)
+	for _, c := range []struct{ body, want string }{
+		{`,"object_permission":{"vector_stores":["vs_c"]}`, `{"vector_stores":["vs_c"]}`},
+		{`,"object_permission":{}`, `{"vector_stores":["vs_c"]}`},
+		{`,"object_permission":null`, `{"vector_stores":["vs_c"]}`},
+		{`,"key_alias":"zz"`, `{"vector_stores":["vs_c"]}`},
+		{`,"object_permission":{"vector_stores":[]}`, `{"vector_stores":[]}`},
+	} {
+		if code, upd := e.do(t, "sk-master", "POST", "/key/update", `{"key":"`+key+`"`+c.body+`}`); code != 200 || shown(upd) != c.want {
+			t.Errorf("update %s: %d %s, want %s", c.body, code, shown(upd), c.want)
+		}
+	}
+	if code, blk := e.do(t, "sk-master", "POST", "/key/block", `{"key":"`+key+`"}`); code != 200 || shown(blk) != "null" {
+		t.Errorf("block: %d %v", code, blk)
+	}
+
+	for body, want := range map[string]string{
+		`{"object_permission":{"vector_stores":"vs_a"}}`:     `{"detail":[{"loc":["body","object_permission","vector_stores"],"msg":"Input should be a valid list","type":"list_type"}]}`,
+		`{"object_permission":{"vector_stores":["a",1]}}`:    `{"detail":[{"loc":["body","object_permission","vector_stores",1],"msg":"Input should be a valid string","type":"string_type"}]}`,
+		`{"object_permission":["vs"]}`:                       `{"detail":[{"loc":["body","object_permission"],"msg":"Input should be a valid dictionary or object to extract fields from","type":"model_attributes_type"}]}`,
+		`{"object_permission":{"mcp_servers":["x"]}}`:        "object_permission.mcp_servers",
+		`{"object_permission":{"vector_store":["vs_typo"]}}`: "object_permission.vector_store",
+	} {
+		code, out := e.do(t, "sk-master", "POST", "/key/generate", body)
+		b, _ := json.Marshal(out)
+		if refused := strings.HasPrefix(want, "{"); refused && (code != 422 || string(b) != want) || !refused && (code != 400 || !strings.HasSuffix(errorMessage(out), ": "+want)) {
+			t.Errorf("%s: %d %s, want %s", body, code, b, want)
+		}
+	}
+	if code, out := e.do(t, "sk-master", "POST", "/key/update", `{"key":"`+key+`","object_permission":{"vector_stores":null}}`); code != 400 {
+		t.Errorf("a null list: %d %v", code, out)
+	}
+}
+
 func TestKeyRoutesNeedTheMasterKey(t *testing.T) {
 	t.Parallel()
 	e := newKeysEnv(t)

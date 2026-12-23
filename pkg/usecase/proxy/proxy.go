@@ -69,6 +69,8 @@ type Proxy struct {
 	cache *responseCache
 	// responseIDs protects the ids of the stored responses, nil for no protection
 	responseIDs *responseid.Security
+	// vectorStores decides which vector stores a request may name
+	vectorStores responseid.VectorStores
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
 }

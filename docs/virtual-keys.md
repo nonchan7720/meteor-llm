@@ -16,9 +16,33 @@
 - キーそのものは保存せず、LiteLLM と同じ SHA-256（hex）だけを保存します（テーブル `api_keys`）。
 - キーの `key_alias` / `user_id` / `team_id` は、ログ（StandardLoggingPayload の `metadata.user_api_key_alias` など）に記録されます。master key の呼び出しは `user_id` が `default_user_id` です。
 - `user_id` / `team_id` は、保存されたレスポンス（Responses API）の持ち主も決めます（[持ち主の確認](api-translation.md#持ち主の確認)）。
+- 使えるベクトルストアは、キーごとに一覧で決めます（[使えるベクトルストア](#使えるベクトルストア)）。
 - モデル制限・予算・レート制限・チームは持ちません。これらの項目を指定したリクエストは 400 にします（`rpm_limit: 0` や `max_budget: 0` も「上限なし」ではなく上限なので同じく 400。既定が 0 の `spend: 0` だけは受け付けます）。LiteLLM は存在しないチームの `team_id` を持つキーを拒否しますが、ここではチームを確かめません。
 - `key_alias` / `user_id` / `team_id` は 255 文字までです（超えると 400）。master key と同じ値のキーは作れません（400）。
 - 削除したキーの記録は残しません（`GET /key/list?status=deleted` は常に空です）。
+
+## 使えるベクトルストア
+
+OpenAI・Azure の `file_search` は、ベクトルストアを ID だけで選びます。ID を知っていれば中の文書を検索できるので、キーごとに使えるものを決めます。**既定では、キーの `object_permission.vector_stores` にない ID を含むリクエストを断ります**。
+
+```sh
+curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
+  -d '{"key_alias": "docs-bot", "object_permission": {"vector_stores": ["vs_abc", "vs_def"]}}'
+```
+
+| キーの `vector_stores` | `vector_store_deny_by_default: true`（既定） | `false` |
+| --- | --- | --- |
+| 指定なし、`null`、`[]` | どれも使えない（401） | どれも使える |
+| ID の一覧 | 一覧のものだけ使える（ほかは 401） | 一覧のものだけ使える（ほかは 401） |
+
+- LiteLLM の既定は `false` です。LiteLLM と同じ動きにするには `general_settings.vector_store_deny_by_default: false` と書きます。
+- 断るときのエラー（種類は `key_vector_store_access_denied`）と、調べる順番（モデル名より先）は LiteLLM と同じです。
+- `vector_store_ids` が文字列の一覧でなければ、既定の設定では master key でも 400 です。
+- 調べるのは、`tools`（`additional_tools` の中も）、`vector_store_ids`、`retrieval_config.vector_store_id`、`extra_body`、`tool_resources`、リクエストの `fallbacks` などが上書きする値です。すべての API の呼び出し（`POST /v1/messages/count_tokens` も）が対象です。LiteLLM は `extra_body` と `fallbacks` の中を調べません。
+- `metadata`、ツールの引数、JSON Schema の中は、プロバイダが読まないので調べません。
+- master key はすべて使えます。
+- ここではチームを管理しないので、LiteLLM のチームの `object_permission` やアクセスグループにあたるものはありません。`team_id` を持つキーも、キー自身の一覧だけで決まります。
+- `object_permission` のほかの項目（`mcp_servers`、`agents` など）は、対応する機能がないので 400 にします。
 
 ## 管理 API
 
@@ -26,8 +50,8 @@
 
 | メソッドとパス | 内容 |
 | --- | --- |
-| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる 16 文字以上の任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します。すでにあるキーを指定すると 400 です（LiteLLM は上書きします） |
-| `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` か `"-1"` で無期限、`""` で変更なし |
+| `POST /key/generate` | キーを発行。`key_alias`、`user_id`、`team_id`、`metadata`、`object_permission`（[使えるベクトルストア](#使えるベクトルストア)）、`duration`（`30s` / `10m` / `2h` / `30d` / `1w` / `1mo` / `daily` など。省略で無期限）、`blocked`、`key`（`sk-` で始まる 16 文字以上の任意のキー。省略で生成）。キーそのものは応答の `key` でこのときだけ返します。すでにあるキーを指定すると 400 です（LiteLLM は上書きします） |
+| `POST /key/update` | `key`（または `key_alias`）で指定したキーの上記の項目を変更。`duration` は今からの期間で、`null` か `"-1"` で無期限、`""` で変更なし。`object_permission` は `null` か `{}` で変更なし、`{"vector_stores": []}` で一覧を空にします |
 | `POST /key/delete` | `keys`（なければ `key_aliases`）のキーを削除。ひとつも見つからなければ 404 |
 | `GET /key/info?key=...` | キーの情報と `status`（`active` / `expired` / `revoked`）。`key` を省くと呼び出したキー自身 |
 | `GET /key/list` | キーの一覧（`page`、`size`、`user_id`、`team_id`、`key_alias`、`substring_matching`、`key_hash`、`search`、`status`、`expires`、`sort_by`、`sort_order`、`return_full_object`） |
