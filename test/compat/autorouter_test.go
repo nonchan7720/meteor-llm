@@ -49,6 +49,14 @@ func TestComplexityRouter(t *testing.T) {
 			logs:    2,
 		},
 		{
+			// what the tier overrides are parameters of the call: credentials, an endpoint and headers,
+			// which the log masks
+			name:    "responses/tier-credentials",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-own-smart",` + ownInput + `,"api_key":"sk-own-secret"}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
 			// the Messages API's system prompt is not quoted to the classifier
 			name: "messages/deployment",
 			req: clientRequest{Path: "/v1/messages",

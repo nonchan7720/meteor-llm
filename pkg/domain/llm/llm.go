@@ -89,6 +89,9 @@ type Deployment struct {
 	APIKey  string
 	// EnvAPIKey is the provider's key of the environment, which a call that blanks APIKey falls back to.
 	EnvAPIKey string
+	// ClientOnly is set for a deployment at an endpoint the client chose (see ForCall): only the credentials
+	// it holds are used for it, none the environment, a profile or a role gives the proxy.
+	ClientOnly bool
 	// Organization is the OpenAI organization of the deployment's Chat Completions calls.
 	Organization string
 	// ClientParams are the parameters clients may set for the deployment

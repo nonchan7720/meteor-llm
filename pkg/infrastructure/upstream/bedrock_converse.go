@@ -116,7 +116,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, errInvalidEndpoint(d)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if err := signConverse(ctx, httpReq, payload, d, conn.cfg); err != nil {
@@ -177,7 +177,7 @@ func converseBase(endpoint string) string {
 // SDK's bearer auth does (LiteLLM sends it to any endpoint), else the request is signed with the
 // deployment's credentials. The deployment's extra_headers go with it (extraHeaders).
 func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.Deployment, cfg aws.Config) error {
-	token := cmpOr(d.APIKey, os.Getenv("AWS_BEARER_TOKEN_BEDROCK"))
+	token := bedrockToken(d)
 	signed, after := extraHeaders(d.ExtraHeaders, token != "")
 	defer maps.Copy(r.Header, after)
 	if token != "" {

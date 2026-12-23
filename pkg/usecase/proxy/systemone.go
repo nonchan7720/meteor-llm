@@ -32,6 +32,9 @@ type systemOne struct {
 	// hop is the body the deployment last tried was prepared from: the client's, with what its
 	// fallback overrides
 	hop *decisions.Body
+	// extraHeaders is the extra_headers the call sets for that deployment, setsHeaders whether it does
+	extraHeaders any
+	setsHeaders  bool
 	// call is the request prepared for the deployment last tried
 	call *decisions.Call
 	// silent: the body was refused before routing, which LiteLLM's route does without a log
@@ -129,7 +132,7 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 		return unprepared(d.Provider, err)
 	}
 	c.sys.hop = body
-	extra, err := c.systemOneExtraHeaders(d, params)
+	extra, err := c.systemOneExtraHeaders(d)
 	if err != nil {
 		return err
 	}
@@ -162,15 +165,12 @@ func (c *call) useSystemOne(d llm.Deployment, params map[string]any) error {
 	return nil
 }
 
-// systemOneExtraHeaders is the extra_headers the call carries: the fallback hop's (params) or the
-// body's when it has the member, whatever its value, else the deployment's, as LiteLLM's router
+// systemOneExtraHeaders is the extra_headers the call carries: the fallback hop's or the body's (see
+// withCallParams) when it has the member, whatever its value, else the deployment's, as LiteLLM's router
 // lays the call's parameters over the deployment's.
-func (c *call) systemOneExtraHeaders(d llm.Deployment, params map[string]any) (any, error) {
-	if v, ok := params["extra_headers"]; ok {
-		return v, nil
-	}
-	if v, ok := c.req.Body["extra_headers"]; ok {
-		return v, nil
+func (c *call) systemOneExtraHeaders(d llm.Deployment) (any, error) {
+	if c.sys.setsHeaders {
+		return c.sys.extraHeaders, nil
 	}
 	if len(d.ExtraHeaders) == 0 {
 		return nil, nil
