@@ -121,13 +121,14 @@ func TestAnthropicEnvelope(t *testing.T) {
 	}
 }
 
+// The proxy sets the headers of a failed call: the error adds the type of its body alone.
 func TestProviderErrorPassesThrough(t *testing.T) {
 	err := &hook.ServiceError{Service: "openai", StatusCode: 429, Message: "slow", Body: []byte(`{"error":{"message":"slow"}}`),
-		Header: map[string][]string{"Retry-After": {"3"}}}
+		Header: map[string][]string{"Content-Type": {"application/problem+json"}, "Llm_provider-Retry-After": {"3"}}}
 	for _, write := range []func(http.ResponseWriter, error){apierror.WriteOpenAI, apierror.WriteAnthropic} {
 		w := httptest.NewRecorder()
 		write(w, err)
-		if w.Code != 429 || w.Body.String() != `{"error":{"message":"slow"}}` || w.Header().Get("Retry-After") != "3" || w.Header().Get("Content-Type") != "application/json" {
+		if w.Code != 429 || w.Body.String() != `{"error":{"message":"slow"}}` || len(w.Header()) != 1 || w.Header().Get("Content-Type") != "application/problem+json" {
 			t.Errorf("%d %s %v", w.Code, w.Body.String(), w.Header())
 		}
 	}

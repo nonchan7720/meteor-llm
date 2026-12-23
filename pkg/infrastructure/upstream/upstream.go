@@ -3,7 +3,9 @@ package upstream
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +42,20 @@ func New(client *http.Client) *Gateway {
 // timeout bounds the wait for the answer's headers, then each read of its body, as LiteLLM's aiohttp
 // transport (sock_read) does; a failure reading the body is an llm.ReadError.
 func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	resp, err := g.send(ctx, req)
+	if err == nil {
+		return resp, nil
+	}
+	// also an endpoint that is no URL: the error quotes it
+	bases := []string{req.Deployment.APIBase, req.Deployment.AWS.RuntimeEndpoint}
+	if se, ok := errors.AsType[*llm.SendError](err); ok {
+		// the caller takes its Err out
+		se.Err = llm.SafeURLError(se.Err, bases...)
+	}
+	return nil, llm.SafeURLError(err, bases...)
+}
+
+func (g *Gateway) send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 	if req.Deployment.Provider == llm.ProviderBedrock {
 		return g.sendBedrock(ctx, req)
 	}
@@ -105,20 +121,68 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 			setExtraHeaders(httpReq.Header, req.Deployment)
 		}
 	}
+	if httpReq.Header.Get("Accept-Encoding") == "" {
+		// what net/http asks for by itself, but then it hides how the answer was framed: see decoded
+		httpReq.Header.Set("Accept-Encoding", "gzip")
+	}
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
 		idle.cancel()
 		if idle.expired() {
-			return nil, fmt.Errorf("no answer within %s: %w", req.Deployment.ReadTimeout(req.Stream), context.DeadlineExceeded)
+			err = fmt.Errorf("no answer within %s: %w", req.Deployment.ReadTimeout(req.Stream), context.DeadlineExceeded)
 		}
-		return nil, err
+		return nil, &llm.SendError{URL: logged, Err: err}
 	}
+	provider := providerHeader(resp)
+	header, answer := decoded(resp)
 	return &llm.UpstreamResponse{
 		StatusCode: resp.StatusCode,
-		Header:     resp.Header,
-		Body:       newReadErrorBody(resp.Body, idle),
+		Header:     header,
+		Body:       newReadErrorBody(answer, idle),
 		URL:        logged,
+		Provider:   provider,
 	}, nil
+}
+
+// decoded is the answer without its compression, and the headers that then describe it.
+func decoded(resp *http.Response) (http.Header, io.ReadCloser) {
+	if !strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		return resp.Header, resp.Body
+	}
+	h := resp.Header.Clone()
+	h.Del("Content-Encoding")
+	h.Del("Content-Length")
+	return h, &gzipBody{ReadCloser: resp.Body}
+}
+
+// gzipBody decompresses a body as it is read: the first read waits for the gzip header.
+type gzipBody struct {
+	io.ReadCloser
+	gz  *gzip.Reader
+	err error
+}
+
+func (b *gzipBody) Read(p []byte) (int, error) {
+	if b.gz == nil && b.err == nil {
+		b.gz, b.err = gzip.NewReader(b.ReadCloser)
+	}
+	if b.err != nil {
+		return 0, b.err
+	}
+	return b.gz.Read(p)
+}
+
+// providerHeader are the headers of resp as the provider sent them: with the chunked framing net/http
+// takes out of them, which LiteLLM passes on too.
+func providerHeader(resp *http.Response) http.Header {
+	h := resp.Header.Clone()
+	if h == nil {
+		h = http.Header{}
+	}
+	if len(resp.TransferEncoding) > 0 {
+		h["Transfer-Encoding"] = resp.TransferEncoding
+	}
+	return h
 }
 
 func setExtraHeaders(h http.Header, d llm.Deployment) {

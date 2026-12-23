@@ -126,9 +126,6 @@ func TestAzure(t *testing.T) {
 			name:    "responses/get",
 			req:     clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + llm.EncodeResponseID("azure", "gpt-azure", "resp_up_1")},
 			replies: []reply{jsonReply(openAIText)},
-			// LiteLLM answers a read of a stored response with the cost and retry headers of a call;
-			// meteor-llm does not, for OpenAI's either (not Azure's own)
-			allow: []string{"$.header.x-litellm-*"},
 		},
 		{
 			// the Messages API reaches Azure through its Chat Completions, as LiteLLM sends it

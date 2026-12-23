@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -235,6 +236,179 @@ func TestResponsesForward(t *testing.T) {
 	}
 }
 
+// TestProviderCredentialHeaders: a provider's cookies and credentials reach neither the client nor the
+// logs, of an answer, a stream or an error.
+func TestProviderCredentialHeaders(t *testing.T) {
+	t.Parallel()
+	secrets := []string{"Set-Cookie", "Set-Cookie2", "Cookie", "Authorization", "Proxy-Authorization", "Www-Authenticate",
+		"Proxy-Authenticate", "X-Auth-Token", "X-Api-Key", "X-Amz-Security-Token", "X-Client-Secret"}
+	tallies := map[string]string{"X-Ratelimit-Remaining-Tokens": "9", "X-Amzn-Bedrock-Input-Token-Count": "12",
+		"X-Amzn-Bedrock-Output-Token-Count": "5", "X-Amzn-Bedrock-Cache-Read-Input-Token-Count": "0", "X-Token-Usage": "17.5"}
+	const input = `{"model":"gpt","input":"hi"`
+	for name, tt := range map[string]struct {
+		status            int
+		contentType, body string
+		request           string
+	}{
+		"answer": {200, "application/json", `{"id":"resp_up","object":"response","output":[]}`, input + `}`},
+		"stream": {200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_up\"}}\n\n", input + `,"stream":true}`},
+		"error":  {400, "application/json", `{"error":{"message":"no"}}`, input + `}`},
+	} {
+		e := newEnv(t)
+		answer := reply(tt.status, tt.contentType, tt.body)
+		e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			resp, err := answer(ctx, req)
+			for _, k := range secrets {
+				resp.Header.Set(k, "sekret")
+			}
+			// a name that says a number, whose value is none
+			resp.Header.Set("X-Token-Limit", "sekret")
+			resp.Header.Set("X-Auth-Request-Id", "sekret")
+			for k, v := range tallies {
+				resp.Header.Set(k, v)
+			}
+			return resp, err
+		}
+		w, err := e.create(t, hook.CallTypeResponses, tt.request)
+		h := w.Header().Clone()
+		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
+			maps.Copy(h, svc.Header)
+		}
+		if h.Get("llm_provider-x-request-id") != "up-1" {
+			t.Errorf("%s: the provider's request id is missing: %v", name, h)
+		}
+		for k, v := range tallies {
+			if got := h.Get("llm_provider-" + k); got != v {
+				t.Errorf("%s: %s is %q, want %q", name, k, got, v)
+			}
+		}
+		e.flush(t)
+		logs := e.rec.successes
+		if err != nil {
+			logs = e.rec.failures
+		}
+		if len(logs) != 1 {
+			t.Fatalf("%s: %d logs", name, len(logs))
+		}
+		logged, err := json.Marshal(logs[0].Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, got := range map[string]string{"the client's headers": fmt.Sprint(h), "the log": string(logged)} {
+			if strings.Contains(got, "sekret") {
+				t.Errorf("%s: a credential is in %s: %s", name, what, got)
+			}
+		}
+	}
+}
+
+// TestAnswerBrokenOff: a failure reading an answer that is not a stream is the attempt's, as LiteLLM
+// reads it: it is retried, answered with the timeout of the attempt and without the router's headers,
+// and of the class LiteLLM's handler of the API gives a broken connection.
+func TestAnswerBrokenOff(t *testing.T) {
+	t.Parallel()
+	dep := func(name string, p llm.Provider, model string) llm.Deployment {
+		return llm.Deployment{ModelName: name, ID: name, Provider: p, UpstreamModel: model, Timeout: 30 * time.Second}
+	}
+	deployments := llm.NewDeployments([]llm.Deployment{
+		dep("openai", llm.ProviderOpenAI, "gpt-4o"), dep("azure", llm.ProviderAzure, "gpt"), dep("anthropic", llm.ProviderAnthropic, "claude"),
+		dep("invoke", llm.ProviderBedrock, "anthropic.claude-3-haiku-20240307-v1:0"), dep("converse", llm.ProviderBedrock, "amazon.nova-pro-v1:0"),
+	})
+	for _, tt := range []struct {
+		model  string
+		ct     hook.CallType
+		err    error
+		status int
+		class  string
+		by     string
+	}{
+		{"openai", hook.CallTypeResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeCompletion, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeGetResponses, incomplete, 500, "InternalServerError", "openai"},
+		{"openai", hook.CallTypeResponses, timedOut, 408, "", "openai"},
+		{"azure", hook.CallTypeResponses, incomplete, 500, "APIError", "azure"},
+		{"azure", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "azure"},
+		{"anthropic", hook.CallTypeAnthropicMessages, incomplete, 500, "InternalServerError", "anthropic"},
+		{"invoke", hook.CallTypeAnthropicMessages, incomplete, 503, "ServiceUnavailableError", "bedrock"},
+		{"converse", hook.CallTypeAnthropicMessages, incomplete, 500, "APIConnectionError", "bedrock"},
+		{"converse", hook.CallTypeResponses, timedOut, 408, "", "litellm-httpx-handler"},
+	} {
+		name := fmt.Sprintf("%s %s %v", tt.model, tt.ct, tt.err)
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(io.MultiReader(strings.NewReader(`{"id":`), failReader{tt.err}))}, nil
+		}
+		w := httptest.NewRecorder()
+		var err error
+		switch tt.ct {
+		case hook.CallTypeGetResponses:
+			err = e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: tt.ct, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", tt.model, "resp_up")}, w)
+		default:
+			w, err = e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":2,"messages":[{"role":"user","content":"hi"}],"input":"hi"}`)
+		}
+		svc, ok := errors.AsType[*hook.ServiceError](err)
+		if !ok || svc.StatusCode != tt.status || svc.Class != tt.class || svc.Service != tt.by {
+			t.Errorf("%s: %#v", name, err)
+		}
+		if tt.ct != hook.CallTypeGetResponses && len(e.gw.reqs) != 3 {
+			t.Errorf("%s: %d calls upstream, want 3", name, len(e.gw.reqs))
+		}
+		h := w.Header()
+		if h.Get("x-litellm-timeout") != "30.0" || h.Get("x-litellm-attempted-retries") != "" {
+			t.Errorf("%s: headers %v", name, h)
+		}
+	}
+}
+
+// TestFailureLogURL: the log of a call names the URL called, also when the answer fails while it is read
+// or none comes, and never a credential of it; a timeout of LiteLLM's Converse handler is its HTTP
+// client's.
+func TestFailureLogURL(t *testing.T) {
+	t.Parallel()
+	const base = "https://user:pass@b.example"
+	deployments := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude", APIBase: base + "?sig=abc"},
+		{ModelName: "invoke", ID: "invoke", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0", APIBase: base},
+		{ModelName: "nova", ID: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0", APIBase: base + "/openai/v1"},
+	})
+	for _, tt := range []struct {
+		name, model string
+		ct          hook.CallType
+		url         string
+		read        error
+		send        error
+		want, by    string
+	}{
+		{"read", "nova", hook.CallTypeCompletion, base + "/model/m/converse", incomplete, nil, "https://b.example/model/m/converse", "bedrock"},
+		{"late", "nova", hook.CallTypeCompletion, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "nova", hook.CallTypeAnthropicMessages, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "invoke", hook.CallTypeAnthropicMessages, base + "/model/m/invoke", timedOut, nil, "https://b.example/model/m/invoke", "bedrock"},
+		{"unanswered", "invoke", hook.CallTypeAnthropicMessages, "", nil, &llm.SendError{URL: base + "/model/m/invoke", Err: incomplete}, "https://b.example/model/m/invoke", "bedrock"},
+		{"no URL", "claude", hook.CallTypeAnthropicMessages, "", nil, incomplete, "https://b.example?sig=*****", "anthropic"},
+	} {
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			if tt.send != nil {
+				return nil, tt.send
+			}
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, URL: tt.url, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(failReader{tt.read})}, nil
+		}
+		if _, err := e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":0,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+			t.Fatalf("%s %s: no failure", tt.model, tt.name)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 {
+			t.Fatalf("%s %s: %d failures logged", tt.model, tt.name, len(e.rec.failures))
+		}
+		p := e.rec.failures[0].Payload
+		if p.APIBase != tt.want || *p.ErrorInformation.LLMProvider != tt.by {
+			t.Errorf("%s %s: logged %s of %s, want %s of %s", tt.model, tt.name, p.APIBase, *p.ErrorInformation.LLMProvider, tt.want, tt.by)
+		}
+	}
+}
+
 func TestPreCallGuardrailMasks(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}
@@ -348,6 +522,47 @@ func TestModifyResponseBlock(t *testing.T) {
 	e.rec.failWith = &hook.HTTPError{StatusCode: http.StatusForbidden, Detail: "no"}
 	if w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]}`); err != nil || w.Code != 200 {
 		t.Errorf("a failure hook changed the block's reply: %v %d", err, w.Code)
+	}
+}
+
+// TestBlockReplyHeaders: LiteLLM's proxy answers a block with a reply it makes itself, which names
+// neither the deployment nor what the call cost: only a Messages one has the call's id. A streamed one
+// asks not to be buffered, except on Chat Completions.
+func TestBlockReplyHeaders(t *testing.T) {
+	t.Parallel()
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.ModifyResponseError{Message: "no", Model: "gpt"}
+	}}
+	for _, tt := range []struct {
+		ct         hook.CallType
+		body       string
+		id, cached bool
+	}{
+		{hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[{"role":"user","content":"bad"}]`, true, true},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"bad"`, false, true},
+		{hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"bad"}]`, false, false},
+	} {
+		for _, stream := range []bool{false, true} {
+			body := tt.body + "}"
+			if stream {
+				body = tt.body + `,"stream":true}`
+			}
+			w, err := newEnv(t, g).create(t, tt.ct, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for k := range w.Header() {
+				if strings.HasPrefix(k, "X-Litellm-") && (k != "X-Litellm-Call-Id" || !tt.id) {
+					t.Errorf("%s, stream %v: %s is sent", tt.ct, stream, k)
+				}
+			}
+			if tt.id != (w.Header().Get("x-litellm-call-id") != "") {
+				t.Errorf("%s, stream %v: call id %q", tt.ct, stream, w.Header().Get("x-litellm-call-id"))
+			}
+			if got := w.Header().Get("Cache-Control") == "no-cache" && w.Header().Get("X-Accel-Buffering") == "no"; got != (stream && tt.cached) {
+				t.Errorf("%s, stream %v: buffering headers %v", tt.ct, stream, w.Header())
+			}
+		}
 	}
 }
 
@@ -710,6 +925,51 @@ func TestPreviousResponseIDRoutes(t *testing.T) {
 				t.Errorf("upstream %+v %v", req.Deployment, body)
 			}
 		})
+	}
+}
+
+// TestResponsesOpFailures: a call on a stored response is not retried on the deployment its id names, and
+// is, as any call of the group, when the id names a model group.
+func TestResponsesOpFailures(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		id    string
+		calls int
+	}{{"gpt-b-dep", 1}, {"gpt-b", 3}} {
+		e := newEnv(t)
+		e.gw.reply = reply(500, "application/json", `{"error":{"message":"down"}}`)
+		w := httptest.NewRecorder()
+		err := e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet,
+			ResponseID: llm.EncodeResponseID("openai", tt.id, "resp_up")}, w)
+		if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != http.StatusInternalServerError {
+			t.Errorf("%s: %v", tt.id, err)
+		}
+		if len(e.gw.reqs) != tt.calls {
+			t.Errorf("%s: %d calls upstream, want %d", tt.id, len(e.gw.reqs), tt.calls)
+		}
+		if h := w.Header(); h.Get("x-litellm-model-id") != "gpt-b-dep" || h.Get("x-litellm-model-name") != "openai/gpt-4o-mini" {
+			t.Errorf("%s: headers %v", tt.id, h)
+		}
+	}
+}
+
+// TestUnknownResponseKeepsDeployment: the 404 of a stored response, whose id names a model group or a
+// deployment, does not cool the deployment down, and is answered as the provider's error.
+func TestUnknownResponseKeepsDeployment(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"gpt-b", "gpt-b-dep"} {
+		e := newEnv(t)
+		in := proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", id, "resp_up")}
+		e.gw.reply = reply(http.StatusNotFound, "application/json", `{"error":{"message":"no such response"}}`)
+		w := httptest.NewRecorder()
+		err := e.svc.ResponsesOp(t.Context(), in, w)
+		if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != http.StatusNotFound || w.Header().Get("x-litellm-timeout") == "" {
+			t.Fatalf("%s: the unknown response: %v, headers %v", id, err, w.Header())
+		}
+		e.gw.reply = reply(http.StatusOK, "application/json", `{"id":"resp_up"}`)
+		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
+			t.Errorf("%s: the next call: %v", id, err)
+		}
 	}
 }
 
