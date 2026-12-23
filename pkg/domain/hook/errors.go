@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,10 @@ type HTTPError struct {
 	NamesProvider bool
 	// NoProvider is another exception LiteLLM raises naming no provider (most name it).
 	NoProvider bool
+	// ClientStatus is the status the client gets where it is not StatusCode, which the logs, the retries and
+	// the fallbacks go by: LiteLLM's proxy answers 400 for a call that failed on the shape of one of its
+	// fields (an AttributeError). 0 for StatusCode.
+	ClientStatus int
 }
 
 // Refusal is how far LiteLLM gets with a call before it refuses it.
@@ -208,7 +213,7 @@ func (e *ProxyError) Error() string {
 func Describe(err error) (status int, message string, fields map[string]any, ok bool) {
 	if e, ok := errors.AsType[*HTTPError](err); ok {
 		msg, f := e.MessageAndFields()
-		return orDefault(e.StatusCode, http.StatusBadRequest), msg, f, true
+		return orDefault(cmp.Or(e.ClientStatus, e.StatusCode), http.StatusBadRequest), msg, f, true
 	}
 	if e, ok := errors.AsType[*GuardrailRaisedError](err); ok {
 		return orDefault(e.StatusCode, http.StatusBadRequest), e.Message, nil, true

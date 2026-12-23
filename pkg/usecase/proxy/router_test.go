@@ -496,21 +496,26 @@ func TestRouterRetryCounts(t *testing.T) {
 func TestExtraBodyNoObject(t *testing.T) {
 	t.Parallel()
 	ds := llm.NewDeployments([]llm.Deployment{
-		{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
-		{ModelName: "azure", ID: "azure-dep", Provider: llm.ProviderAzure, UpstreamModel: "dep"},
+		{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIBase: "https://up/v1"},
+		{ModelName: "azure", ID: "azure-dep", Provider: llm.ProviderAzure, UpstreamModel: "dep", APIBase: "https://up"},
 	})
 	for _, tt := range []struct {
-		call hook.CallType
-		body string
+		call   hook.CallType
+		body   string
+		client int
 	}{
-		{hook.CallTypeResponses, `{"model":"gpt","input":"hi","max_output_tokens":4,"num_retries":0,"extra_body":"x"}`},
-		{hook.CallTypeResponses, `{"model":"azure","input":"hi","max_output_tokens":4,"num_retries":0,"extra_body":[["input","other"]]}`},
-		{hook.CallTypeAnthropicMessages, `{"model":"gpt","messages":[{"role":"user","content":"hi"}],"max_tokens":4,"num_retries":0,"extra_body":1}`},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"hi","max_output_tokens":4,"num_retries":0,"extra_body":"x"}`, 400},
+		{hook.CallTypeResponses, `{"model":"gpt","input":"hi","max_output_tokens":4,"num_retries":0,"stream":true,"extra_body":"x"}`, 500},
+		{hook.CallTypeResponses, `{"model":"azure","input":"hi","max_output_tokens":4,"num_retries":0,"extra_body":[["input","other"]]}`, 400},
+		{hook.CallTypeAnthropicMessages, `{"model":"gpt","messages":[{"role":"user","content":"hi"}],"max_tokens":4,"num_retries":0,"extra_body":1}`, 500},
 	} {
 		e := newEnvOf(t, ds)
 		_, err := e.create(t, tt.call, tt.body)
 		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != 500 || he.Class != "APIConnectionError" || len(e.gw.reqs) != 0 {
 			t.Errorf("%s: %v, %d sent", tt.body, err, len(e.gw.reqs))
+		}
+		if status, _, _, _ := hook.Describe(err); status != tt.client {
+			t.Errorf("%s: the client gets %d, want %d", tt.body, status, tt.client)
 		}
 		e.flush(t)
 		if len(e.rec.failures) != 1 {

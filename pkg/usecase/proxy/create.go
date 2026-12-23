@@ -796,7 +796,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 		c.logsParams(body)
 		if !viaChat {
-			if err := nativeparams.CheckExtraBody(given); err != nil {
+			if err := nativeparams.CheckExtraBody(given, c.req.Stream || !native); err != nil {
 				return nil, err
 			}
 		}
