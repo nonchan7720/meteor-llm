@@ -384,6 +384,47 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_secret_access_key: compat-secret
       extra_headers:
         x-team: compat
+  - model_name: profile-bedrock
+    litellm_params:
+      model: bedrock/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+  - model_name: profile-bedrock-claude
+    litellm_params:
+      model: bedrock/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-claude
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+  - model_name: profile-bedrock-cooled
+    litellm_params:
+      model: bedrock/invoke/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+    model_info:
+      cooldown_time: 30
+  - model_name: profile-bedrock-invoke
+    litellm_params:
+      model: bedrock/invoke/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+    model_info:
+      cooldown_time: 0
+  - model_name: profile-bedrock-invoke-claude
+    litellm_params:
+      model: bedrock/invoke/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-claude
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+    model_info:
+      cooldown_time: 0
   - model_name: nova-bedrock
     litellm_params:
       model: bedrock/amazon.nova-lite-v1:0
