@@ -42,7 +42,7 @@ func ownOf(plain string) line { return line{plain: strings.Fields(plain), own: t
 // only, not wherever its key is used: all is encrypted of a line that is not here, and of a group.
 var lines = map[string]line{
 	"listening": of("addr"),
-	"config settings this proxy does not support are ignored": of("keys"),
+	"config settings this proxy does not support are ignored": of("count"),
 	"spends go through a queue":                               {plain: []string{"type", "consumed here"}},
 	"writing the spend queue's batches to the database":       of("type"),
 	"a library reports":                                       of("library"),

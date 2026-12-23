@@ -96,7 +96,7 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 		logger.Warn("neither LITELLM_SALT_KEY nor a master key is set: the texts of the calls are left out of the log, as there is no key to encrypt them with")
 	}
 	if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
-		logger.Warn("config settings this proxy does not support are ignored", "keys", keys)
+		logger.Warn("config settings this proxy does not support are ignored", "count", len(keys), "names", keys)
 	}
 	warning, err = cfg.CheckMasterKey()
 	if err != nil {
