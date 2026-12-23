@@ -585,6 +585,7 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	if _, err := cs.w.Write(raw); err != nil {
 		return &clientGone{err}
 	}
+	c.recordStreamed(context.Background(), raw)
 	cs.w.Flush()
 	return nil
 }
@@ -876,6 +877,7 @@ func (cs *clientStream) writeGuarded() {
 	}
 	for _, raw := range cs.guarded {
 		_, _ = cs.w.Write(raw)
+		cs.c.recordStreamed(context.Background(), raw)
 	}
 	cs.guarded = nil
 	cs.w.Flush()

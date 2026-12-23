@@ -281,6 +281,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 		if _, err := w.Write(ev.Raw); err != nil {
 			break
 		}
+		c.recordStreamed(ctx, ev.Raw)
 	}
 	w.Flush()
 	c.log(ctx, nil)
@@ -353,6 +354,7 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	if err != nil {
 		return err
 	}
+	c.recordMessage(ctx, raw)
 	h := w.Header()
 	c.costHeaders(h)
 	h.Set("x-litellm-cache-key", c.cache.key)

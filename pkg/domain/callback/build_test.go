@@ -340,7 +340,7 @@ func TestNewPayloadDroppedStream(t *testing.T) {
 func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group",
-		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5}}
+		Body: map[string]any{"messages": []any{}, "max_tokens": 10, "top_k": 5, "stream": nil}}
 	for _, tt := range []struct {
 		name string
 		err  error
@@ -370,6 +370,10 @@ func TestNewPayloadRefusedBeforeTheProvider(t *testing.T) {
 		}},
 		{"before the parameters", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedBeforeParams, Detail: "no thread"}, map[string]string{
 			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{}`,
+			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,
+		}},
+		{"by a hook", &hook.HTTPError{StatusCode: 404, Class: "HTTPException", Refused: hook.RefusedByHook, Detail: "no thread"}, map[string]string{
+			"custom_llm_provider": `"bedrock"`, "api_base": `""`, "model_parameters": `{"stream":null}`,
 			"error_information.llm_provider": `""`, "error_information.error_class": `"HTTPException"`,
 		}},
 		{"by the proxy's checks", &hook.HTTPError{StatusCode: 400, Class: "ProxyMissingRequiredParamError", Refused: hook.RefusedBeforeDefaults, Detail: "max_tokens"}, map[string]string{

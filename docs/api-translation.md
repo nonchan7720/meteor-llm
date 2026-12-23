@@ -35,7 +35,7 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 - Messages API のまま Anthropic に送る呼び出し: クライアントのヘッダ、デプロイメントの `extra_headers`、リクエストが使う機能（`thread`・`compaction`・`context_management`・`output_config.format`・`safeguards`・一部のツールなど）に必要なもの。知らない名前もそのまま送ります。
 - Responses から Anthropic に変換した呼び出し: クライアントのヘッダ（なければ `extra_headers`）と、必要なもの。LiteLLM が Anthropic 用に知らない名前は外します。
 - Bedrock: Bedrock が受け付けるものだけを、Bedrock の名前で送ります（InvokeModel と、Converse の Claude ではボディの `anthropic_beta` にも入れます）。
-- OpenAI・Azure: 送りません。
+- OpenAI・Azure: 送りません（スレッドの続きの場合を除く）。
 
 ## ストリーミングとエラー
 
@@ -46,6 +46,18 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 - OpenAI モデルへの `/v1/messages/count_tokens`。
 
 変換した呼び出しのログは、LiteLLM と同じ内容で残します。`messages` はクライアントが送ったもの（Messages API の `system` は含めません）、`model_parameters` は変換後のパラメーターです。Responses API に変換した呼び出しでは上流に送ったパラメーター、Chat Completions の形を経由する呼び出し（Anthropic・Bedrock Converse・Azure の Chat Completions への変換）では、上流の形式にする前の Chat Completions のパラメーター（`max_tokens`・`response_format`・`reasoning_effort` など）になります。`drop_params` で外したパラメーターも、後者では LiteLLM と同じく残ります。
+
+## メッセージのスレッド（`thread` と `diagnostics`）
+
+Anthropic は上流のキーごとにメッセージを覚えるため、そのままでは、同じデプロイメントを使う別の仮想キーのスレッドを続けられます。meteor-llm は LiteLLM の `MessageThreadOwnership` と同じく、メッセージの持ち主を覚えて防ぎます（`pkg/domain/threads`）。
+
+- `thread` か `diagnostics` のある Messages API の呼び出し（`extra_body` の中でも同じ）が返したメッセージ ID を、呼び出したキーのものとして 1 時間覚えます。先に覚えた持ち主が優先です。キーのない呼び出しは、エンドユーザー（`x-litellm-customer-id`・`x-litellm-end-user-id` ヘッダ、`user`、`litellm_metadata.user`、`metadata.user_id`、`safety_identifier`）で見分けます。master key はいくつあっても同じ持ち主です。
+- `thread: {"type": "continue", "previous_message_id": ...}` が自分のものでない（または誰のものか分からない）メッセージなら 404（`error.details.error_code: thread_not_found`）、`diagnostics.previous_message_id` が他人のものなら 403 です。誰のものか分からないメッセージとの比較は、`previous_message_id` を `null` にして送ります。
+- この確認は、モデルの API によらず Messages・Responses・Chat Completions・System One と `/v1/responses/{id}` の操作のすべてで、ガードレールの後、モデル名の確認と応答キャッシュの前にします。LiteLLM は `count_tokens` ではこの確認をしませんが、meteor-llm はします。他人のスレッドの長さ（トークン数）が分かってしまうためです。
+- スレッドを続ける呼び出しには、続けるメッセージを作ったときの `anthropic-beta` を足します。このとき LiteLLM と同じく、デプロイメントの `extra_headers` は送りません。
+- 持ち主はプロセスごとに 2 万件まで覚えます。`litellm_settings.cache` の Redis か、環境変数 `REDIS_URL`・`REDIS_HOST` の Redis があれば、そこで共有します（LiteLLM のプロセスとも共有できます）。`router_settings` の `redis_*` は使いません。プロセスが複数あるのに Redis がないと、別のプロセスが始めたスレッドは 404 になります。Redis が読めないときも 404 です。
+
+スレッドを持たないプロバイダー（Bedrock・Azure・OpenAI）では、Messages API の新しい `thread` は 400（`thread_unsupported_request`、`drop_params` で外せます）、続きの `thread` は 404 です。
 
 ## 対応しないパラメータ（`drop_params`）
 

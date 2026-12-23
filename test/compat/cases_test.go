@@ -37,6 +37,8 @@ type compatCase struct {
 	raced map[string][]string
 	// placeholders replace values that differ by proxy (keys it made, ...) in what is compared.
 	placeholders map[string]string
+	// answered is given what the proxy answered, before what differs by proxy is masked.
+	answered func(clientResponse)
 }
 
 // upstreamHeaders are the request headers compared at the upstream.
@@ -82,6 +84,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	if err != nil {
 		t.Errorf("%s: %v", p.name, err)
 		return nil
+	}
+	if c.answered != nil {
+		c.answered(resp)
 	}
 	header := map[string]any{}
 	for k, vs := range resp.Header {

@@ -169,6 +169,9 @@ func (c *call) systemOneExtraHeaders(d llm.Deployment, params map[string]any) (a
 	if v, ok := params["extra_headers"]; ok {
 		return v, nil
 	}
+	if c.threadBeta != "" {
+		return c.threadHeaders(), nil
+	}
 	if v, ok := c.req.Body["extra_headers"]; ok {
 		return v, nil
 	}
@@ -227,7 +230,12 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 // systemOneLog makes p the log of a System One call as LiteLLM writes it: the call's fields as its
 // one message, no model parameters, and a call that failed before it was prepared for a deployment
 // with its model group alone.
-func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
+func (c *call) systemOneLog(p *callback.StandardLoggingPayload, err error) {
+	if hook.RefusalOf(err) == hook.RefusedByHook {
+		// refused before asystemone logs what the call asks
+		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
+		return
+	}
 	p.ModelParameters = map[string]any{}
 	switch {
 	case c.unreadable:

@@ -59,6 +59,11 @@ type call struct {
 	bridge *bridge
 	// beta is the anthropic-beta header the request is sent with, on a provider that takes one.
 	beta string
+	// threadBeta is the anthropic-beta header of the message the call continues a thread from (see
+	// checkThread).
+	threadBeta string
+	// streamSettled is set once the first event of the stream said which message it is, if any
+	streamSettled bool
 	// completionStart is when the first byte of the response arrived.
 	completionStart time.Time
 	// response is the response as it is logged.
@@ -95,6 +100,8 @@ type call struct {
 	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
+	// stored: the call is one on a stored response (see ResponsesOp), which generates nothing
+	stored bool
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
@@ -189,7 +196,11 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 
 func (c *call) run(ctx context.Context, w Sink) error {
 	if err := c.parse(); err != nil {
-		return err
+		if c.unreadable || c.sys != nil && c.sys.silent {
+			return err
+		}
+		// LiteLLM's hooks run before it looks the model up and what the call misses
+		return cmp.Or(c.checkThread(ctx), err)
 	}
 	if c.sys == nil {
 		// a System One call names its deployment once it is prepared for it
@@ -515,6 +526,9 @@ func (c *call) parse() error {
 		return he
 	}
 	c.req.Body = body
+	if !c.refused {
+		c.req.Auth.EndUserID = cmp.Or(c.req.Auth.EndUserID, hook.EndUser(c.in.Header, body))
+	}
 	if c.sys == nil {
 		// what the proxy owns of the client's metadata, LiteLLM's proxy drops before it reads it
 		hook.StripProxyOwnedMetadata(jsonvalue.Map(body["metadata"]), jsonvalue.Map(body["litellm_metadata"]))
@@ -644,7 +658,8 @@ func (c *call) runPreCall(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	// LiteLLM's own hooks run after those of the config
+	return c.checkThread(ctx)
 }
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
@@ -782,15 +797,16 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 func (c *call) namedBetas() []string {
 	client := c.in.Header.Values(anthropicbeta.Header)
 	if c.bridge != nil && len(client) > 0 {
-		return anthropicbeta.Split(client...)
+		return anthropicbeta.Split(append(client, c.threadBeta)...)
 	}
-	return anthropicbeta.Split(append(anthropicbeta.InHeaders(c.deployment.ExtraHeaders), client...)...)
+	return anthropicbeta.Split(append(anthropicbeta.InHeaders(c.extraHeaders()), client...)...)
 }
 
 // upstreamHeader is the header the call is sent with, and the deployment it is sent to: the betas of
 // its extra_headers are among the header's (beta) on a provider that takes betas.
 func (c *call) upstreamHeader() (http.Header, llm.Deployment) {
 	d := c.deployment
+	d.ExtraHeaders = c.extraHeaders()
 	header := forwardHeaders(d.API(c.in.CallType), c.in.Header)
 	if d.Provider != llm.ProviderAnthropic && d.Provider != llm.ProviderBedrock {
 		return header, d
@@ -1130,6 +1146,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
 		return err
 	}
+	c.recordMessage(ctx, raw)
 	c.costHeaders(w.Header())
 	upstream := resp.Header
 	if c.sys != nil {
@@ -1247,6 +1264,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
+		setHeaders(w.Header(), cost.StreamHeaders())
+	case c.stored:
+		// a call that generates nothing: LiteLLM breaks its cost of 0 down (_ZERO_COST_BREAKDOWN)
+		setHeaders(w.Header(), cost.FailedHeaders())
 		setHeaders(w.Header(), cost.StreamHeaders())
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
@@ -1379,6 +1400,9 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	if _, ok := errors.AsType[*router.NoDeploymentsError](in.Err); ok {
 		// no deployment was picked, so LiteLLM's proxy knows of no parameters
 		p.ModelParameters = map[string]any{}
+	}
+	if c.stored && hook.RefusalOf(in.Err) == hook.RefusedByHook {
+		p.Messages = []any{}
 	}
 	if in.Err != nil {
 		p.Stream = false
@@ -1531,7 +1555,7 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 		return
 	}
 	if c.sys != nil {
-		c.systemOneLog(p)
+		c.systemOneLog(p, in.Err)
 	}
 	if c.classifies != nil {
 		c.classifierLog(p)
