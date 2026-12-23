@@ -164,7 +164,7 @@ func nodeTexts(out []callText, node any, at string, depth int, key string) ([]ca
 	if key != "" {
 		out = append(out, callText{text: key})
 	}
-	ok := true
+	var ok bool
 	switch n := node.(type) {
 	case object:
 		for i, m := range n {

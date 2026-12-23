@@ -155,7 +155,7 @@ LiteLLM がツールの結果として扱わない文章は、`skip_tool_message
 
 **設定しても検査しないもの**は次のとおりです。
 
-- プロバイダが実行するツールの呼び出し: 履歴の `server_tool_use`（検索語は本文として検査します）、`tool_search_call`・`mcp_call`・`shell_call`・`computer_call` など。応答では `mcp_call`・`shell_call`・`computer_call`・コード実行など
+- プロバイダが実行するツールの呼び出し: 履歴の `server_tool_use`（検索語も含む）、`tool_search_call`・`mcp_call`・`shell_call`・`computer_call` など。応答では `mcp_call`・`shell_call`・`computer_call`・コード実行など
 - ツールの定義のうち `description` でないもの: 名前、引数の項目名、`enum` の値、`title` など
 - `logging_only` での、古い形のツールの定義（`functions`）
 

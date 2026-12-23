@@ -184,7 +184,7 @@ func chatCall(call map[string]any) callSlot {
 			return callSlot{guardrail.ToolCall{Name: name, Arguments: v}, setField(source, field)}
 		}
 	}
-	return callSlot{ToolCall: guardrail.ToolCall{Name: name}}
+	return callSlot{Name: name}
 }
 
 // messagesCalls is the call of a tool_use or mcp_tool_use block. The query of a server_tool_use is a text of
@@ -203,7 +203,7 @@ func serverCalls(resp map[string]any) []callSlot {
 	for _, b := range asList(resp["content"]) {
 		if block, _ := asMap(b); block["type"] == "server_tool_use" {
 			name, _ := block["name"].(string)
-			out = append(out, callSlot{ToolCall: guardrail.ToolCall{Name: name, Arguments: block["input"]}})
+			out = append(out, callSlot{Name: name, Arguments: block["input"]})
 		}
 	}
 	return out
@@ -216,7 +216,7 @@ func responsesCallSlots(item map[string]any) []callSlot {
 		if v := item[key]; v != nil {
 			return callSlot{guardrail.ToolCall{Name: name, Arguments: v}, setText(item, key)}
 		}
-		return callSlot{ToolCall: guardrail.ToolCall{Name: name}}
+		return callSlot{Name: name}
 	}
 	switch item["type"] {
 	case "function_call":
@@ -245,7 +245,7 @@ func hostedCall(item map[string]any) []callSlot {
 	action, _ := asMap(item["action"])
 	for typ, of := range map[string][2]string{"search": {"web_search", "query"}, "open_page": {"web_fetch", "url"}} {
 		if v, ok := action[of[1]].(string); ok && action["type"] == typ {
-			return []callSlot{{ToolCall: guardrail.ToolCall{Name: of[0], Arguments: map[string]any{of[1]: v}}}}
+			return []callSlot{{Name: of[0], Arguments: map[string]any{of[1]: v}}}
 		}
 	}
 	return nil
