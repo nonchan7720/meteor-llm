@@ -579,6 +579,114 @@
   {
    "pattern": "a{1,2}{3}",
    "python": false
+  },
+  {
+   "pattern": "\\N{latin small letter a}",
+   "python": true
+  },
+  {
+   "pattern": "\\N{LINE FEED}",
+   "python": true
+  },
+  {
+   "pattern": "\\N{NBSP}",
+   "python": true
+  },
+  {
+   "pattern": "\\N{HANGUL SYLLABLE GAGG}",
+   "python": true
+  },
+  {
+   "pattern": "\\N{CJK UNIFIED IDEOGRAPH-4E00}",
+   "python": true
+  },
+  {
+   "pattern": "[\\N{CJK UNIFIED IDEOGRAPH-4E00}-\\N{CJK UNIFIED IDEOGRAPH-9FFF}]",
+   "python": true
+  },
+  {
+   "pattern": "[\\N{DIGIT ZERO}-\\N{DIGIT NINE}]",
+   "python": true
+  },
+  {
+   "pattern": "\\N{KHITAN SMALL SCRIPT CHARACTER-18CD5}",
+   "python": true
+  },
+  {
+   "pattern": "\\N{EGYPTIAN HIEROGLYPH A001}",
+   "python": true
+  },
+  {
+   "pattern": "[\\t-\\r]",
+   "python": true
+  },
+  {
+   "pattern": "[\\a-\\f]",
+   "python": true
+  },
+  {
+   "pattern": "[\\b-\\v]",
+   "python": true
+  },
+  {
+   "pattern": "[\\n-Z]",
+   "python": true
+  },
+  {
+   "pattern": "\\N{KEYCAP NUMBER SIGN}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{CJK UNIFIED IDEOGRAPH-04E00}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{CJK UNIFIED IDEOGRAPH-FA0E}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{HANGUL SYLLABLE GAX}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{HANGUL SYLLABLE }",
+   "python": false
+  },
+  {
+   "pattern": "\\N{}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{ SPACE}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{SPACE;20}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{\\u00e9}",
+   "python": false
+  },
+  {
+   "pattern": "[\\N{LATIN SMALL LETTER Z}-\\N{LATIN SMALL LETTER A}]",
+   "python": false
+  },
+  {
+   "pattern": "[\\\\-\\n]",
+   "python": false
+  },
+  {
+   "pattern": "[\\r-\\t]",
+   "python": false
+  },
+  {
+   "pattern": "\\N{LATIN CAPITAL LETTER S WITH DIAGONAL STROKE}",
+   "python": false
+  },
+  {
+   "pattern": "\\N{GARAY DIGIT ZERO}",
+   "python": false
   }
  ],
  "schemas": [

@@ -30,6 +30,14 @@ REGEX_CORPUS = [
     "(?Q)", "(?<x)", "(?P<1>a)", "(?P<a>x)(?P<a>y)", "(?P=b)", "\\2", "(a)\\2", "a{3,2}", "[z-a]", "(?i", "a(?i)",
     "(?<=a+)b", "\\N", "\\N{NO SUCH NAME}", "[\\B]", "[\\Z]", "[\\A]", "\\8", "(?P<a", "(?P>a)", "(?&a)", "(?R)",
     "(?(a)b)", "(?(1)a|b|c)", "x{2}{3}", "\\u{41}", "[[:alpha:]", "a{1,2}{3}",
+    # names of characters, and the characters of a set's ranges
+    "\\N{latin small letter a}", "\\N{LINE FEED}", "\\N{NBSP}", "\\N{HANGUL SYLLABLE GAGG}",
+    "\\N{CJK UNIFIED IDEOGRAPH-4E00}", "[\\N{CJK UNIFIED IDEOGRAPH-4E00}-\\N{CJK UNIFIED IDEOGRAPH-9FFF}]", "[\\N{DIGIT ZERO}-\\N{DIGIT NINE}]", "\\N{KHITAN SMALL SCRIPT CHARACTER-18CD5}",
+    "\\N{EGYPTIAN HIEROGLYPH A001}", "[\\t-\\r]", "[\\a-\\f]", "[\\b-\\v]",
+    "[\\n-Z]", "\\N{KEYCAP NUMBER SIGN}", "\\N{CJK UNIFIED IDEOGRAPH-04E00}", "\\N{CJK UNIFIED IDEOGRAPH-FA0E}",
+    "\\N{HANGUL SYLLABLE GAX}", "\\N{HANGUL SYLLABLE }", "\\N{}", "\\N{ SPACE}",
+    "\\N{SPACE;20}", "\\N{\\u00e9}", "[\\N{LATIN SMALL LETTER Z}-\\N{LATIN SMALL LETTER A}]", "[\\\\-\\n]",
+    "[\\r-\\t]", "\\N{LATIN CAPITAL LETTER S WITH DIAGONAL STROKE}", "\\N{GARAY DIGIT ZERO}",
 ]
 
 _BASE = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
