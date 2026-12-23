@@ -21,6 +21,7 @@ import (
 // cannot translate is refused, naming the provider and model as LiteLLM does.
 func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
 	req := jsonvalue.CloneObject(body)
+	dropUnsignedThinking(req, model)
 	kwargs, err := bridgeKwargs(req, provider, model)
 	if err != nil {
 		return nil, nil, err

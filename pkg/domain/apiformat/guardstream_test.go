@@ -172,6 +172,43 @@ func TestGuardContinuedResponsesStream(t *testing.T) {
 	}
 }
 
+// What a guardrail masked of a stream that a fallback continued stays masked when the next one checks it.
+func TestGuardContinuedStreamTwice(t *testing.T) {
+	t.Parallel()
+	masking := func(word string, masks bool) *fakeGuard {
+		return &fakeGuard{base: guardrail.Base{Name: word, MaskResponseContent: masks}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) {
+			in.Texts = slices.Clone(in.Texts)
+			for i, text := range in.Texts {
+				in.Texts[i] = strings.ReplaceAll(text, word, "X")
+			}
+			return in, nil
+		}}
+	}
+	for _, words := range [][]string{{"SECRET", "OTHER"}, {"nothing", "SECRET", "OTHER"}, {"SECRET", "nothing", "OTHER"}} {
+		for _, first := range []bool{true, false} {
+			s := streamOf(hook.CallTypeResponses,
+				`{"type":"response.created","response":{"id":"r1","output":[]}}`,
+				`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"SECRET "}`,
+				`{"type":"response.created","response":{"id":"r2","output":[]}}`,
+				`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"OTHER"}`,
+				`{"type":"response.completed","response":{"id":"r2","output":[{"type":"message","content":[{"type":"output_text","text":"OTHER"}]}]}}`)
+			s.Earlier = "SECRET "
+			for i, word := range words {
+				g := masking(word, first || i == len(words)-1)
+				if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
+					t.Fatal(err)
+				}
+				if seen := strings.Join(g.texts()[0], "|"); strings.Count(seen, " ") != 1 {
+					t.Errorf("%v: %s scanned %q", words, word, seen)
+				}
+			}
+			if got := sent(s); strings.Contains(got, "SECRET") || strings.Contains(got, "OTHER") || !strings.Contains(got, `"text":"X X"`) {
+				t.Errorf("%v, all mask events %v: sent %s", words, first, got)
+			}
+		}
+	}
+}
+
 func TestGuardResponsesReasoningPlaces(t *testing.T) {
 	t.Parallel()
 	resp := jsonMap(t, `{"output":[
@@ -179,7 +216,7 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 		 "encrypted_content":"[{\"type\":\"thinking\",\"thinking\":\"MASKME one\",\"signature\":\"s\"}]"},
 		{"type":"compaction","encrypted_content":"{\"type\":\"compaction\",\"content\":\"MASKME said\"}"},
 		{"type":"message","content":[{"type":"output_text","text":"answer"},{"type":"refusal","refusal":"MASKME no"}]}],
-		"provider_specific_fields":{"thinking_blocks":[{"type":"thinking","thinking":"MASKME three"}]}}`)
+		"provider_specific_fields":{"thinking_blocks":[{"type":"thinking","thinking":"MASKME three","signature":"s"}]}}`)
 	g := marker(false)
 	req := &hook.Request{CallType: hook.CallTypeResponses}
 	if err := apiformat.GuardResponse(context.Background(), g, req, resp, guardrail.PostCall); err != nil {
@@ -189,7 +226,8 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 	if got := g.texts(); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("scanned %q, want %q", got, want)
 	}
-	if b, _ := json.Marshal(resp); strings.Contains(string(b), "MASKME") || strings.Count(string(b), "{NAME}") != 6 {
+	if b, _ := json.Marshal(resp); strings.Contains(string(b), "MASKME") || strings.Count(string(b), "{NAME}") != 6 ||
+		strings.Contains(string(b), `"s"`) || strings.Contains(string(b), `\"s\"`) {
 		t.Errorf("masked response %s", b)
 	}
 }
@@ -197,7 +235,7 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 func TestGuardChatStream(t *testing.T) {
 	t.Parallel()
 	g, s := marker(false), streamOf(hook.CallTypeCompletion,
-		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}`,
+		`{"id":"c","created":1,"model":"m","service_tier":"flex","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"a MAS"}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"KME"}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"refusal":"no BLOCKME"}}]}`,
@@ -216,7 +254,7 @@ func TestGuardChatStream(t *testing.T) {
 	chunk := jsonMap(t, s.Events[0].Data)
 	choice := chunk["choices"].([]any)[0].(map[string]any)
 	delta := choice["delta"].(map[string]any)
-	if chunk["object"] != "chat.completion.chunk" || choice["finish_reason"] != "tool_calls" || delta["content"] != "a {NAME}" ||
+	if chunk["object"] != "chat.completion.chunk" || chunk["service_tier"] != "flex" || choice["finish_reason"] != "tool_calls" || delta["content"] != "a {NAME}" ||
 		delta["refusal"] != nil || delta["tool_calls"].([]any)[0].(map[string]any)["index"] != 0.0 || chunk["usage"] == nil {
 		t.Errorf("chunk %s", s.Events[0].Data)
 	}
@@ -283,6 +321,17 @@ func TestGuardMessagesStream(t *testing.T) {
 	}
 	t.Run("mask_response_content", func(t *testing.T) { masked(t, true) })
 	t.Run("default", func(t *testing.T) { masked(t, false) })
+	t.Run("cache usage as decoded with its digits", func(t *testing.T) {
+		t.Parallel()
+		s := streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
+		s.Response["usage"].(map[string]any)["cache_read_input_tokens"] = json.Number("4")
+		if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(true), s); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent(s); !strings.Contains(got, `"cache_read_input_tokens":4`) {
+			t.Errorf("sent %s", got)
+		}
+	})
 	t.Run("block with mask_response_content", func(t *testing.T) {
 		t.Parallel()
 		g, s := marker(true), streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
