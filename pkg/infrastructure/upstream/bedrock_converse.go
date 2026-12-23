@@ -20,7 +20,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -94,11 +93,9 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	// api_base, else the region's
 	base := cmpOr(d.AWS.RuntimeEndpoint, os.Getenv("AWS_BEDROCK_RUNTIME_ENDPOINT"), d.APIBase)
 	if base == "" {
-		ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(conn.cfg.Region)})
-		if err != nil {
-			return nil, fmt.Errorf("bedrock: endpoint of %s: %w", conn.cfg.Region, err)
+		if base, err = runtimeEndpoint(ctx, conn.cfg.Region); err != nil {
+			return nil, err
 		}
-		base = ep.URI.String()
 	}
 	op := "converse"
 	if stream {
@@ -127,9 +124,9 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	if err != nil {
 		cancel()
 		if idle.expired() {
-			return nil, fmt.Errorf("bedrock: no answer within %s: %w", d.ReadTimeout(stream), context.DeadlineExceeded)
+			err = fmt.Errorf("bedrock: no answer within %s: %w", d.ReadTimeout(stream), context.DeadlineExceeded)
 		}
-		return nil, err
+		return nil, &llm.SendError{URL: u, Err: llm.SafeURLError(err)}
 	}
 	if !stream || resp.StatusCode != http.StatusOK {
 		return &llm.UpstreamResponse{
@@ -137,6 +134,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 			Header:     resp.Header,
 			Provider:   providerHeader(resp),
 			Body:       newReadErrorBody(resp.Body, idle),
+			URL:        u,
 		}, nil
 	}
 	relayed := newRelayedBody(cancel)
@@ -150,6 +148,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 		Header:     withContentType(resp.Header, "text/event-stream"),
 		Provider:   providerHeader(resp),
 		Body:       relayed,
+		URL:        u,
 	}, nil
 }
 

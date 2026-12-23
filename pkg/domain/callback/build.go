@@ -273,7 +273,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.ErrorInformation = &ErrorInformation{
 			ErrorCode:       cmp.Or(code, strconv.Itoa(status)),
 			ErrorClass:      errClass,
-			LLMProvider:     new(provider),
+			LLMProvider:     new(raisedBy(in.Err, provider)),
 			ErrorMessage:    message,
 			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
@@ -295,6 +295,18 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 	}
 	return p
+}
+
+// HTTPXHandler is what LiteLLM's HTTP client names as the provider of a timeout it raised itself.
+const HTTPXHandler = "litellm-httpx-handler"
+
+// raisedBy is the provider the exception err names: the deployment's, unless LiteLLM's HTTP client
+// raised it.
+func raisedBy(err error, provider string) string {
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.Service == HTTPXHandler {
+		return svc.Service
+	}
+	return provider
 }
 
 // usageObject is the usage in the chat completions shape LiteLLM logs, whichever API the call used:

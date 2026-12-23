@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -296,5 +297,66 @@ func TestReadFailure(t *testing.T) {
 	}
 	if string(b) != "data: 1\n\n" {
 		t.Errorf("read %q", b)
+	}
+}
+
+// TestBedrockURL: the URL called is known of every answer, an error's and a stream's included, and of a
+// call Bedrock did not answer: as LiteLLM writes it, with InvokeModel's model id as it is and Converse's
+// escaped.
+func TestBedrockURL(t *testing.T) {
+	t.Parallel()
+	const claude, nova = "anthropic.claude-3-haiku-20240307-v1:0", "amazon.nova-lite-v1:0"
+	const arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/" + claude
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"message":"no"}`)
+	}))
+	defer srv.Close()
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, `{"a":`)
+	}))
+	defer broken.Close()
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	for _, tt := range []struct {
+		model, path string
+		stream      bool
+		want        string
+	}{
+		{claude, "/v1/messages", false, "/model/" + claude + "/invoke"},
+		{claude, "/v1/messages", true, "/model/" + claude + "/invoke-with-response-stream"},
+		{arn, "/v1/messages", false, "/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fanthropic.claude-3-haiku-20240307-v1%3A0/invoke"},
+		{nova, llm.BedrockConversePath, false, "/model/amazon.nova-lite-v1%3A0/converse"},
+		{nova, llm.BedrockConversePath, true, "/model/amazon.nova-lite-v1%3A0/converse-stream"},
+	} {
+		send := func(base string) (*llm.UpstreamResponse, error) {
+			body := fmt.Sprintf(`{"max_tokens":10,"stream":%t,"messages":[]}`, tt.stream)
+			return upstream.New(srv.Client()).Send(t.Context(), llm.UpstreamRequest{Deployment: bedrockDeployment(base, tt.model),
+				Method: http.MethodPost, Path: tt.path, Body: []byte(body), Stream: tt.stream})
+		}
+		resp, err := send(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.URL != srv.URL+tt.want {
+			t.Errorf("%s %t: refused at %s, want %s", tt.model, tt.stream, resp.URL, srv.URL+tt.want)
+		}
+		_, err = send(closed.URL)
+		if se, ok := errors.AsType[*llm.SendError](err); !ok || se.URL != closed.URL+tt.want {
+			t.Errorf("%s %t: %#v, want the URL %s", tt.model, tt.stream, err, closed.URL+tt.want)
+		}
+		if tt.path == llm.BedrockConversePath || tt.stream {
+			continue // read by the caller
+		}
+		_, err = send(broken.URL)
+		if se, ok := errors.AsType[*llm.SendError](err); !ok || se.URL != broken.URL+tt.want {
+			t.Errorf("%s: broken off: %#v, want the URL %s", tt.model, err, broken.URL+tt.want)
+		}
+		if _, ok := errors.AsType[*llm.ReadError](err); !ok {
+			t.Errorf("%s: %#v is no failure of reading", tt.model, err)
+		}
 	}
 }

@@ -361,6 +361,54 @@ func TestAnswerBrokenOff(t *testing.T) {
 	}
 }
 
+// TestFailureLogURL: the log of a call names the URL called, also when the answer fails while it is read
+// or none comes, and never a credential of it; a timeout of LiteLLM's Converse handler is its HTTP
+// client's.
+func TestFailureLogURL(t *testing.T) {
+	t.Parallel()
+	const base = "https://user:pass@b.example"
+	deployments := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude", APIBase: base + "?sig=abc"},
+		{ModelName: "invoke", ID: "invoke", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0", APIBase: base},
+		{ModelName: "nova", ID: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0", APIBase: base + "/openai/v1"},
+	})
+	for _, tt := range []struct {
+		name, model string
+		ct          hook.CallType
+		url         string
+		read        error
+		send        error
+		want, by    string
+	}{
+		{"read", "nova", hook.CallTypeCompletion, base + "/model/m/converse", incomplete, nil, "https://b.example/model/m/converse", "bedrock"},
+		{"late", "nova", hook.CallTypeCompletion, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "nova", hook.CallTypeAnthropicMessages, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "invoke", hook.CallTypeAnthropicMessages, base + "/model/m/invoke", timedOut, nil, "https://b.example/model/m/invoke", "bedrock"},
+		{"unanswered", "invoke", hook.CallTypeAnthropicMessages, "", nil, &llm.SendError{URL: base + "/model/m/invoke", Err: incomplete}, "https://b.example/model/m/invoke", "bedrock"},
+		{"no URL", "claude", hook.CallTypeAnthropicMessages, "", nil, incomplete, "https://b.example?sig=*****", "anthropic"},
+	} {
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			if tt.send != nil {
+				return nil, tt.send
+			}
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, URL: tt.url, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(failReader{tt.read})}, nil
+		}
+		if _, err := e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":0,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+			t.Fatalf("%s %s: no failure", tt.model, tt.name)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 {
+			t.Fatalf("%s %s: %d failures logged", tt.model, tt.name, len(e.rec.failures))
+		}
+		p := e.rec.failures[0].Payload
+		if p.APIBase != tt.want || *p.ErrorInformation.LLMProvider != tt.by {
+			t.Errorf("%s %s: logged %s of %s, want %s of %s", tt.model, tt.name, p.APIBase, *p.ErrorInformation.LLMProvider, tt.want, tt.by)
+		}
+	}
+}
+
 func TestPreCallGuardrailMasks(t *testing.T) {
 	t.Parallel()
 	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.PreCall}, DefaultOn: true}, apply: upper}

@@ -279,6 +279,7 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 			c.last = previous
 		}
 	}()
+	c.endpoint = ""
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -815,6 +816,9 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 	if err == nil {
 		return resp, nil
 	}
+	if se, ok := errors.AsType[*llm.SendError](err); ok {
+		c.endpoint, err = se.URL, se.Err
+	}
 	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
 		if hook.ProxyClass(he.Class) {
 			// the proxy's own check, which LiteLLM makes before it routes: no deployment takes it
@@ -835,7 +839,7 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 func (c *call) timedOut(err error) error {
 	svc, ok := errors.AsType[*hook.ServiceError](err)
 	if ok && svc.StatusCode == http.StatusRequestTimeout && c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse {
-		svc.Service = "litellm-httpx-handler"
+		svc.Service = callback.HTTPXHandler
 	}
 	return err
 }
@@ -1468,15 +1472,16 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 	c.s.callbacks.LogSuccess(ctx, ev)
 }
 
-// apiBase is where the call was sent, for the log: none when it was refused.
+// apiBase is where the call was sent, for the log, without a credential in it (llm.SafeURL): none
+// when it was refused.
 func (c *call) apiBase() string {
 	if c.refused {
 		return ""
 	}
 	if c.bridge != nil && c.bridge.logsAPIBase {
-		return c.deployment.APIBase
+		return llm.SafeURL(c.deployment.APIBase)
 	}
-	return cmp.Or(c.endpoint, c.deployment.APIBase)
+	return llm.SafeURL(cmp.Or(c.endpoint, c.deployment.APIBase))
 }
 
 func badRequest(msg string) error {

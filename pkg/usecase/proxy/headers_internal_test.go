@@ -1,7 +1,10 @@
 package proxy
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -44,5 +47,31 @@ func TestReportedAPIBase(t *testing.T) {
 		if got := reportedAPIBase(answer{deployment: tt.d, url: tt.url}); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
+	}
+}
+
+func TestSafeURL(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]string{
+		"": "",
+		"https://a.example/openai/responses?api-version=preview": "https://a.example/openai/responses?api-version=preview",
+		"https://user:p@ss@a.example/v1/@x":                      "https://a.example/v1/@x",
+		"https://a.example/v1?key=abcdefghijkl":                  "https://a.example/v1?key=*****ijkl",
+		"https://a.example/v1?api_key=abcdefghij&b=12":           "https://a.example/v1?api_key=*****b=12",
+		"https://a.example/v1?key=abcde":                         "https://a.example/v1?key=*****",
+		"https://a.example/v1?sv=1&sig=abc%2F&x_auth_token=t&n":  "https://a.example/v1?sv=1&sig=*****&x_auth_token=*****&n",
+		"https://a.example/v1?api_key=abcdefghij&sig=secret":     "https://a.example/v1?api_key=*********",
+	} {
+		if got := llm.SafeURL(raw); got != want {
+			t.Errorf("%s: %s, want %s", raw, got, want)
+		}
+	}
+}
+
+func TestSafeURLError(t *testing.T) {
+	t.Parallel()
+	err := llm.SafeURLError(fmt.Errorf("send: %w", &url.Error{Op: "Post", URL: "http://u:p@a.example/v1?token=t", Err: errors.New("refused")}))
+	if want := `Post "http://a.example/v1?token=*****": refused`; errors.Unwrap(err).Error() != want {
+		t.Errorf("%v, want %s", errors.Unwrap(err), want)
 	}
 }

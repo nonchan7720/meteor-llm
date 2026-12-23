@@ -315,12 +315,6 @@ var known = []knownDiff{
 		tests: []string{"TestAzure/messages/stream"},
 	},
 	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
-	},
-	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
 		paths:  []string{"$.log[*].cache_hit"},
 	},
