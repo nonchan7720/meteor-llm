@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // Store is a store the proxy's instances share (Redis), as the router's state uses it. Its errors
@@ -229,6 +231,31 @@ func (s *SharedState) AddUsage(ctx context.Context, by map[string]float64, ttl t
 		return nil
 	}
 	return totals
+}
+
+// routerUsageTTL is how long the router-wide usage of a minute is kept (RoutingArgs.ttl).
+const routerUsageTTL = time.Minute
+
+// routerUsageKey is the key of the deployment's router-wide usage this minute (UTC).
+func routerUsageKey(d llm.Deployment, kind usageKind, now time.Time) string {
+	return "global_router:" + sharedUsageKey(d, kind, now)
+}
+
+// AddServed adds to the deployment's router-wide usage, giving both counts their time to live again;
+// it writes nothing for no usage (router_usage's increment_deployment).
+func (s *SharedState) AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time) {
+	if tokens == 0 && calls == 0 {
+		return
+	}
+	_, _ = s.store.IncrMany(ctx, map[string]float64{
+		routerUsageKey(d, tokensUsed, now): float64(tokens), routerUsageKey(d, requests, now): float64(calls),
+	}, routerUsageTTL)
+}
+
+// AddFailed adds a failed call to the deployment's router-wide usage; a count that has a time to live
+// keeps it (router_usage's increment).
+func (s *SharedState) AddFailed(ctx context.Context, d llm.Deployment, now time.Time) {
+	_, _ = s.store.IncrBy(ctx, routerUsageKey(d, requests, now), 1, routerUsageTTL)
 }
 
 func latencyKey(group string) string { return group + "_map" }

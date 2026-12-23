@@ -166,13 +166,13 @@ func TestUsagePicksTheFewestTokens(t *testing.T) {
 	}
 }
 
-// A deployment at its rpm, or with no room for the request's tokens, is not picked; with none left
+// A deployment one call short of its rpm (as LiteLLM filters it), or with no room for the request's tokens, is not picked; with none left
 // the call is refused with a 429 that asks for a minute, retried as a provider's would be and not
 // cooled down.
 func TestUsageNoRoom(t *testing.T) {
 	t.Parallel()
 	a, b := dep("g", "a"), dep("g", "b")
-	a.Routing.RPM, b.Routing.RPM = new(2.0), new(2.0)
+	a.Routing.RPM, b.Routing.RPM = new(3.0), new(3.0)
 	s := strategy(router.UsageBasedV2)
 	s.CooldownTime = time.Hour
 	r, c := newRouter(t, []llm.Deployment{a, b}, s)

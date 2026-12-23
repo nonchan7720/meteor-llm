@@ -95,6 +95,129 @@ func sharedUsageKey(d llm.Deployment, kind usageKind, now time.Time) string {
 	return d.ID + ":" + d.Model() + ":" + kind.String() + ":" + now.UTC().Format("15-04")
 }
 
+// routerUsage is a state that shares the router-wide usage: the requests and tokens of every
+// deployment by minute, which LiteLLM counts whatever strategy picks (its router core's
+// global_router:... counters). meteor-llm reads them nowhere: LiteLLM proxies on the same Redis do.
+type routerUsage interface {
+	AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time)
+	AddFailed(ctx context.Context, d llm.Deployment, now time.Time)
+}
+
+// inOrder runs its writes to the shared state in the background, one after another in the order they
+// were added: a call's failure is counted after the stream it ends was, as LiteLLM's are.
+type inOrder struct {
+	mu      sync.Mutex
+	pending []func()
+	running bool
+}
+
+func (q *inOrder) add(background func(func()), write func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.pending = append(q.pending, write)
+	if q.running {
+		return
+	}
+	q.running = true
+	background(q.run)
+}
+
+func (q *inOrder) run() {
+	for {
+		q.mu.Lock()
+		if len(q.pending) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		next := q.pending[0]
+		q.pending = q.pending[1:]
+		q.mu.Unlock()
+		next()
+	}
+}
+
+// countServed counts a call the deployment served on the router-wide usage: only a deployment with a
+// limit of requests or tokens has its calls counted (_deployment_tracks_usage).
+func (r *Router) countServed(ctx context.Context, q *inOrder, d llm.Deployment, tokens, calls int) {
+	shared, ok := r.state.(routerUsage)
+	if !ok || d.Routing.RPM == nil && d.Routing.TPM == nil && !d.Routing.TokenLimits {
+		return
+	}
+	now := r.now()
+	q.add(r.usage.background, func() { shared.AddServed(context.WithoutCancel(ctx), d, tokens, calls, now) })
+}
+
+// countFailed counts a call the deployment failed on the router-wide usage: a request, whether the
+// deployment has limits or not (async_deployment_callback_on_failure).
+func (r *Router) countFailed(ctx context.Context, q *inOrder, d llm.Deployment) {
+	if shared, ok := r.state.(routerUsage); ok {
+		now := r.now()
+		q.add(r.usage.background, func() { shared.AddFailed(context.WithoutCancel(ctx), d, now) })
+	}
+}
+
+// CountAside counts on the router-wide usage a call LiteLLM's router serves and this one does not
+// pick for: a hit of the response cache, or an operation on a stored response. tokens are its
+// answer's (see Outcome.Counted), err its failure.
+func (r *Router) CountAside(ctx context.Context, d llm.Deployment, stream bool, tokens int, err error) {
+	var q inOrder
+	switch {
+	case err != nil:
+		r.countFailed(ctx, &q, d)
+	case stream:
+		r.countServed(ctx, &q, d, 0, 1)
+		r.countServed(ctx, &q, d, tokens, 0)
+	default:
+		r.countServed(ctx, &q, d, tokens, 1)
+	}
+}
+
+// attemptUsage counts one attempt on the router-wide usage at the moments LiteLLM does: a response at
+// once, a stream's request when LiteLLM's attempt returns it and its tokens when it ends, a failure as
+// one more request.
+type attemptUsage struct {
+	r *Router
+	d llm.Deployment
+	w *walk
+	// after is whether an attempt of the call failed before this one: LiteLLM logs a call's failure
+	// once, so it does not record that of a stream it returned after that.
+	after  bool
+	opened atomic.Bool
+}
+
+// open counts the request of a stream.
+func (a *attemptUsage) open(ctx context.Context) {
+	if !a.opened.Swap(true) {
+		a.r.countServed(ctx, &a.w.counts, a.d, 0, 1)
+	}
+}
+
+func (a *attemptUsage) fail(ctx context.Context) {
+	a.w.failureLogged = true
+	if !a.opened.Load() || !a.after {
+		a.r.countFailed(ctx, &a.w.counts, a.d)
+	}
+}
+
+// end counts how the response ended. A stream whose client went away is closed there, and counts
+// nothing more; any other response is read, and is a failure when it was no answer.
+func (a *attemptUsage) end(ctx context.Context, o Outcome) {
+	failed := o.Unfinished || o.Err != nil && !o.PassedOn
+	switch opened := a.opened.Load(); {
+	case opened && ctx.Err() != nil:
+	case failed:
+		a.fail(ctx)
+	case opened && (o.Answered || o.PassedOn):
+		a.r.countServed(ctx, &a.w.counts, a.d, o.Counted, 0)
+	case opened:
+	case o.Answered:
+		a.r.countServed(ctx, &a.w.counts, a.d, o.Counted, 1)
+	default:
+		a.fail(ctx)
+	}
+}
+
 func (a StrategyArgs) usageTTL() time.Duration {
 	if a.TTL > 0 {
 		return a.TTL
@@ -262,7 +385,9 @@ func overRPM(d llm.Deployment, limit, n float64) error {
 }
 
 // choose is usage-based routing's pick among the candidates: at random among those with the
-// fewest tokens this minute, of those whose rpm and tpm leave room for the call. With none, the
+// fewest tokens this minute, of those whose rpm and tpm leave room for the call. As LiteLLM filters
+// (rpm + 1 >= limit), a deployment is left out one call short of its rpm: one of rpm N is picked N-1
+// times a minute, or once with rpm 1, as it has no count before its first call. With none left, the
 // call is refused for now, or for good when it alone is over every tpm limit of the group (all
 // its deployments, the cooling ones included).
 func (u *usage) choose(group string, candidates, all []llm.Deployment, inputTokens int, now time.Time, random func() float64) (int, error) {
@@ -275,7 +400,7 @@ func (u *usage) choose(group string, candidates, all []llm.Deployment, inputToke
 		if tpm+float64(inputTokens) > tpmLimit(d) {
 			continue
 		}
-		if rpm, ok := u.get(d.ID, requests, now); ok && d.Routing.RPM != nil && rpm+1 > *d.Routing.RPM {
+		if rpm, ok := u.get(d.ID, requests, now); ok && d.Routing.RPM != nil && rpm+1 >= *d.Routing.RPM {
 			continue
 		}
 		switch {

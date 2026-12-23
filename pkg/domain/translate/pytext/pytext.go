@@ -172,6 +172,14 @@ func Str(v any) string {
 	return Repr(v)
 }
 
+// StrWith is Str with dict keys in the order keys gives.
+func StrWith(v any, keys func(map[string]any) []string) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return reprWith(v, keys)
+}
+
 // Int reads a value Python holds as an int: an integral number written without a fraction or exponent.
 // A float, even an integral one, is not an int.
 func Int(v any) (int64, bool) {

@@ -163,6 +163,9 @@ type Routing struct {
 	// them when no deployment has a weight, latency- and usage-based routing hold the deployment
 	// to them. Nil for unset.
 	RPM, TPM *float64
+	// TokenLimits is whether the deployment sets itpm or otpm, which meteor-llm does not hold the
+	// deployment to: LiteLLM counts the usage of a deployment with any of these limits.
+	TokenLimits bool
 	// Order is the deployment's priority tier: the lowest order present is picked first, the next
 	// ones serve as fallbacks. Nil for none.
 	Order *int

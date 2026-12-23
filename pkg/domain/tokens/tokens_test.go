@@ -1,6 +1,7 @@
 package tokens_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -16,21 +17,41 @@ func TestInputOfAnUnknownBlock(t *testing.T) {
 	body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
 		map[string]any{"type": "text", "text": "hi"}, map[string]any{"type": "hologram"},
 	}}}}
-	if got := tokens.NewCounter(runes).Input(hook.CallTypeAnthropicMessages, body); got != 0 {
+	if got := tokens.NewCounter(runes).Input(hook.CallTypeAnthropicMessages, body, nil); got != 0 {
 		t.Errorf("%d, want 0", got)
 	}
 }
 
-// A tool added by its definition is not counted (LiteLLM renders it as OpenAI's function namespace):
-// the request is estimated at 0.
+// A tool added by its definition is counted as OpenAI's function namespace, its parameters in the
+// order the request gives them; those the request does not have (added since) come last, sorted.
 func TestInputOfAToolDefinition(t *testing.T) {
 	t.Parallel()
-	body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
-		map[string]any{"type": "text", "text": "hi"},
-		map[string]any{"type": "tool_addition", "tool": map[string]any{"type": "tool_definition", "definition": map[string]any{"name": "f"}}},
-	}}}}
-	if got := tokens.NewCounter(runes).Input(hook.CallTypeAnthropicMessages, body); got != 0 {
-		t.Errorf("%d, want 0", got)
+	sent := `{"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":` +
+		`{"name":"f","description":"F","input_schema":{"properties":{"b":{"type":"string"},"a":{"type":"object","properties":{"z":{},"y":true}}},"required":["a"]}}}}]}]}`
+	var body map[string]any
+	if err := json.Unmarshal([]byte(sent), &body); err != nil {
+		t.Fatal(err)
+	}
+	block := body["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+	schema := block["tool"].(map[string]any)["definition"].(map[string]any)["input_schema"].(map[string]any)
+	schema["properties"].(map[string]any)["A"] = map[string]any{"type": "null"}
+	var texts []string
+	tokens.NewCounter(func(text string) int { texts = append(texts, text); return 1 }).Input(hook.CallTypeAnthropicMessages, body, []byte(sent))
+	want := `namespace functions {
+
+// F
+type f = (_: {
+b?: string,
+a: {
+  z?: any,
+  y?: any,
+},
+A?: null,
+}) => any;
+
+} // namespace functions`
+	if !slices.Contains(texts, want) {
+		t.Errorf("counted %q, want %q", texts, want)
 	}
 }
 

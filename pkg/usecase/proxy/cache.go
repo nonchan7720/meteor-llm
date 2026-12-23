@@ -90,7 +90,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		if !ok {
 			return false, nil
 		}
-		c.cache.hit, c.cache.store = true, false
+		c.hitCache(ctx, body)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
@@ -107,8 +107,15 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 	}
-	c.cache.hit, c.cache.store = true, false
+	c.hitCache(ctx, body)
 	return true, c.serveCached(ctx, w, body, raw)
+}
+
+// hitCache notes a hit that answers body. LiteLLM looks the cache up within the router's attempt, so
+// its router-wide usage counts a hit as a call.
+func (c *call) hitCache(ctx context.Context, body map[string]any) {
+	c.cache.hit, c.cache.store = true, false
+	c.s.router.CountAside(ctx, c.deployment, c.req.Stream, c.countedTokens(body), nil)
 }
 
 func decodeBody(raw []byte) (map[string]any, bool) {

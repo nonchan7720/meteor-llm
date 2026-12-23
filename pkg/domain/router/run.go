@@ -66,8 +66,10 @@ type Result struct {
 	Retries, MaxRetries int
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
-	// done ends the call on its deployment.
-	done func(Outcome)
+	// done ends the call on its deployment; freeSlot gives back the deployment's slot before, opened
+	// counts a stream.
+	done             func(Outcome)
+	freeSlot, opened func()
 	// where the call was served, for a response that fails under way to fall back from
 	router *Router
 	walk   *walk
@@ -83,17 +85,46 @@ type Outcome struct {
 	FirstByte time.Time
 	// OutputTokens and TotalTokens are the tokens the response reported; 0 when it reported none.
 	OutputTokens, TotalTokens int
+	// Counted are the tokens LiteLLM's router-wide usage counts for the response, which are not always
+	// those it reported.
+	Counted int
+	// PassedOn is an Err the response only told the client of: LiteLLM relays such a stream without
+	// noticing, and its router-wide usage counts an answer.
+	PassedOn bool
+	// Unfinished is an answer whose stream closed before its end, though without an error: LiteLLM's
+	// router-wide usage counts a failure.
+	Unfinished bool
 	// Err is the failure that cut the response short once under way (a stream that failed): it
 	// counts as the deployment's failure, as a failed attempt does.
 	Err error
 }
 
 // Done tells the router the deployment is done with the call, and how: its response was read to
-// the end, or given up. A call counts in flight, for least-busy and max_parallel_requests, until
-// then; latency- and usage-based routing learn from an answered one. Only the first Done counts.
+// the end, or given up. A call counts in flight, for least-busy and max_parallel_requests (see
+// FreeSlot), until then; latency- and usage-based routing learn from an answered one. Only the first
+// Done counts.
 func (r Result) Done(o Outcome) {
 	if r.done != nil {
 		r.done(o)
+	}
+}
+
+// FreeSlot gives back the deployment's max_parallel_requests slot while the call goes on: LiteLLM
+// holds it around the attempt, which ends once a Responses or Messages stream opened, and only a chat
+// stream takes it along (router_rust/invoke/slots.py). Done gives it back otherwise. An attempt may
+// call it on the Result it is told of.
+func (r Result) FreeSlot() {
+	if r.freeSlot != nil {
+		r.freeSlot()
+	}
+}
+
+// Opened tells the router the attempt has a stream LiteLLM's attempt would return, though the call may
+// still be retried: its router-wide usage counts the request then. It acts once, and only on the
+// Result an attempt is told of.
+func (r Result) Opened() {
+	if r.opened != nil {
+		r.opened()
 	}
 }
 
@@ -115,7 +146,8 @@ func (r Result) FallBack(ctx context.Context, cause error, attempt Attempt) (Res
 
 // Attempting is what an attempt is told of itself (see AttemptingOf).
 type Attempting struct {
-	// Result is how the router answers if the attempt serves the call (Done does nothing).
+	// Result is how the router answers if the attempt serves the call (Done does nothing; FreeSlot
+	// and Opened do).
 	Result Result
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
@@ -171,6 +203,10 @@ type walk struct {
 	// failed is set once a deployment failed the call: latency-based routing learns from the
 	// first failure only, as LiteLLM logs one failure per request
 	failed bool
+	// failureLogged is set once LiteLLM logged a failure of the call (see attemptUsage)
+	failureLogged bool
+	// counts are the call's writes to the router-wide usage
+	counts inOrder
 }
 
 // level is one level of the walk: the group it serves (or an order tier of it), the request
@@ -382,10 +418,9 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
 	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
 	res := Result{Group: lv.group, Fallbacks: lv.depth, router: r, walk: w, level: lv}
-	d, done, err := r.try(ctx, w, lv, in, res)
+	served, d, err := r.try(ctx, w, lv, in, res)
 	if err == nil {
-		res.Deployment, res.done = d, done
-		return res, nil
+		return served, nil
 	}
 	f := FailureOf(err)
 	if f.final || f.hopeless {
@@ -417,10 +452,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 			return res, err
 		}
 		res.Retries, res.MaxRetries = retry+1, budget
-		d, done, err = r.try(ctx, w, lv, in, res)
+		served, d, err = r.try(ctx, w, lv, in, res)
 		if err == nil {
-			res.Deployment, res.done = d, done
-			return res, nil
+			return served, nil
 		}
 		if f = FailureOf(err); f.final || f.hopeless {
 			return res, err
@@ -429,55 +463,71 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 	return res, err
 }
 
-// try picks a deployment and sends the call to it, recording how it went. A call it served is in
-// flight until done; a pick that failed for want of a deployment returns a zero one.
-func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res Result) (llm.Deployment, func(Outcome), error) {
+// try picks a deployment and sends the call to it, recording how it went. It returns res served by
+// the deployment, in flight until done, and the deployment picked: a zero one for a pick that failed
+// for want of one.
+func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res Result) (Result, llm.Deployment, error) {
 	in.refused, in.stream, in.inputTokens = w.refused, w.call.Stream, w.inputTokens
 	strategy := cmp.Or(w.call.Strategy, r.settings.Strategy)
 	r.use(strategy)
-	d, done, err := r.pick(ctx, in, strategy)
+	d, fl, err := r.pick(ctx, in, strategy)
 	if err != nil {
 		if d.ID != "" {
 			// a full deployment: least-busy counts it busy for the rest of the call, as LiteLLM's
 			// reservation of a pick that never started does
 			w.refused[d.ID]++
+		} else {
+			// LiteLLM logs a pick that found no deployment as the call's failure (_log_refused_pick),
+			// and no full one
+			w.failureLogged = true
 		}
-		return d, nil, err
+		return Result{}, d, err
 	}
 	served := false
 	// the call ends on the deployment however the attempt does, a panic included, unless it served
 	defer func() {
 		if !served {
-			done()
+			fl.end()
 		}
 	}()
 	if strategy == UsageBasedV2 {
 		// within the deployment's slot, as LiteLLM's pre-call check runs
 		if err := r.usage.admit(ctx, d, r.now(), r.settings.StrategyArgs); err != nil {
+			// a failure LiteLLM logs, unlike a full deployment's
+			w.failureLogged = true
 			r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
-			return d, nil, err
+			return Result{}, d, err
 		}
 	}
 	start := r.now()
-	res.Deployment = d
+	counts := &attemptUsage{r: r, d: d, w: w, after: w.failureLogged}
+	res.Deployment, res.freeSlot, res.opened = d, fl.freeSlot, func() { counts.open(ctx) }
 	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
+		switch {
+		case f.unsent:
+			// not counted, though LiteLLM logs it as the call's failure
+			w.failureLogged = true
+		case !f.final:
+			counts.fail(ctx)
+		}
 		if !f.unsent && !f.final && !w.failed {
 			w.failed = true
 			if f.is("Timeout") {
 				r.latencies.timedOut(ctx, in.group, d.ID, r.now(), r.settings.StrategyArgs)
 			}
 		}
-		return d, nil, err
+		return Result{}, d, err
 	}
 	r.succeeded(ctx, d)
 	served = true
 	var once sync.Once
-	return d, func(o Outcome) {
+	res.done = func(o Outcome) {
 		once.Do(func() {
-			done()
+			fl.end()
+			counts.end(ctx, o)
 			if o.Err != nil {
 				r.failed(ctx, d, FailureOf(o.Err), o.Err.Error(), w.call.CooldownTime)
 				return
@@ -486,7 +536,8 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 				r.learn(ctx, in.group, d, w.call.Stream, start, o)
 			}
 		})
-	}, nil
+	}
+	return res, d, nil
 }
 
 // learn records a call the deployment answered for latency- and usage-based routing: its seconds
