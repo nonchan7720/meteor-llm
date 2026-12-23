@@ -30,6 +30,8 @@ type options struct {
 	logLevel   string
 	// sealer encrypts the texts of the log; it has no key until the config is loaded
 	sealer logseal.Sealer
+	// config is the one loaded, whose secrets the command's error must not quote
+	config *config.Config
 }
 
 // NewRootCommand returns the meteor-llm command.
@@ -46,7 +48,16 @@ func NewRootCommand() *cobra.Command {
 	return root
 }
 
+// addFlags gives a server command its flags, and hides the secrets its error quotes.
 func (o *options) addFlags(cmd *cobra.Command) {
+	run := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		err := run(cmd, args)
+		if o.config != nil {
+			err = o.config.HideSecrets(err)
+		}
+		return err
+	}
 	cmd.Flags().StringVarP(&o.configPath, "config", "c", "", "config file (default $"+config.EnvConfigPath+")")
 	cmd.Flags().StringVar(&o.host, "host", "0.0.0.0", "address to listen on")
 	cmd.Flags().IntVar(&o.port, "port", 4000, "port to listen on")
@@ -75,6 +86,7 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	o.config = cfg
 	secret, warning := cfg.SealingKey()
 	o.sealer.SetSecret(secret)
 	if warning != "" {
@@ -84,7 +96,7 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 		logger.Warn("neither LITELLM_SALT_KEY nor a master key is set: the texts of the calls are left out of the log, as there is no key to encrypt them with")
 	}
 	if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
-		logger.Warn("config settings this proxy does not support are ignored", "keys", keys)
+		logger.Warn("config settings this proxy does not support are ignored", "count", len(keys), "names", keys)
 	}
 	warning, err = cfg.CheckMasterKey()
 	if err != nil {
