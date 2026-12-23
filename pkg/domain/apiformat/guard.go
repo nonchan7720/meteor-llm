@@ -25,15 +25,19 @@ func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request,
 
 // GuardResponse runs g over the texts of resp and writes the texts it returns back. What the model
 // thought, of a Responses answer, is scanned on its own after what it answered, as LiteLLM's
-// OpenAIResponsesHandler scans it.
+// OpenAIResponsesHandler scans it. What no guardrail reads of an answer that was masked is masked too (see
+// unreadMask).
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
 	if err := guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil, callsTools(req.CallType, resp)); err != nil {
 		return err
 	}
-	if req.CallType != hook.CallTypeResponses {
-		return nil
+	if req.CallType == hook.CallTypeResponses {
+		if err := guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil, false); err != nil {
+			return err
+		}
 	}
-	return guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil, false)
+	unreadOf(req).in(resp)
+	return nil
 }
 
 // ClassUnappliableRewrite is LiteLLM's exception for masked texts that cannot be put back in a request.

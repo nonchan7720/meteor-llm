@@ -64,6 +64,7 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 			}
 		}
 		if answer && own {
+			r.AnswerMasked = true
 			ev.Response = response
 			ev.Payload.Response = callback.LoggedResponse(r.CallType, response)
 		}

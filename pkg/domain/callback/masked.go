@@ -1,45 +1,67 @@
 package callback
 
 import (
-	"bytes"
-	"cmp"
-	"encoding/json"
-	"errors"
-	"regexp"
+	"maps"
+	"net/http"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 )
 
 // withoutMasked is ev as the callbacks get it when a guardrail masked something of the call: without what it
 // masked (hook.Request.Masked), wherever the call repeats it. The guardrail's own rewrite reaches the texts it
-// checked; a provider may quote the request a during_call guardrail masked meanwhile, and an answer may repeat
-// a name in what no guardrail reads (its reasoning, a tool's arguments, a citation).
+// checked; a provider may quote the request a during_call guardrail masked meanwhile, an answer may repeat a name
+// in what no guardrail reads (its reasoning, a tool's arguments, a citation), and a client in what it says of
+// itself (its user, metadata, tags, headers).
 func withoutMasked(ev *LogEvent) *LogEvent {
-	m := NewMask(ev.Request.Masked)
+	m := mask.New(ev.Request.Masked)
 	if m == nil {
 		return ev
 	}
 	out := *ev
 	req := *ev.Request
-	req.Body, _ = m.value(req.Body).(map[string]any)
-	req.RoutingDecision, _ = m.value(req.RoutingDecision).(map[string]any)
+	req.Body = m.Map(req.Body)
+	if req.Metadata != nil {
+		req.Metadata, _ = m.Free(req.Metadata).(map[string]any)
+	}
+	req.Headers, req.Host = maskedHeader(m, req.Headers), m.Text(req.Host)
+	req.TraceID, req.Auth.EndUserID = m.Text(req.TraceID), m.Text(req.Auth.EndUserID)
+	req.AppliedGuardrails = maskedAll(m.ID, req.AppliedGuardrails)
+	req.GuardrailInformation = maskedRuns(m, req.GuardrailInformation)
+	req.RoutingDecision = m.Map(req.RoutingDecision)
+	answerMasked := req.AnswerMasked
 	req.Masked = nil
 	out.Request = &req
-	out.Response = m.value(ev.Response)
+	out.Response = maskedAnswer(m, ev.Response, answerMasked)
 	out.Err = m.Err(ev.Err)
 	if ev.Payload == nil {
 		return &out
 	}
 	p := *ev.Payload
-	p.Messages, p.Response = m.value(p.Messages), m.value(p.Response)
-	p.ModelParameters, _ = m.value(p.ModelParameters).(map[string]any)
-	p.Metadata.RoutingDecision, _ = m.value(p.Metadata.RoutingDecision).(map[string]any)
-	p.GuardrailInfo = slices.Clone(p.GuardrailInfo)
-	for i := range p.GuardrailInfo {
-		p.GuardrailInfo[i].GuardrailResponse = m.value(p.GuardrailInfo[i].GuardrailResponse)
+	p.TraceID, p.SessionID = m.Text(p.TraceID), m.Text(p.SessionID)
+	p.EndUser, p.UserAgent = OptionalString(m.Text(string(p.EndUser))), OptionalString(m.Text(string(p.UserAgent)))
+	p.RequestTags = maskedAll(m.Text, p.RequestTags)
+	p.Messages, p.Response = m.Value(p.Messages), maskedAnswer(m, p.Response, answerMasked)
+	p.ModelParameters = m.Map(p.ModelParameters)
+	p.GuardrailInfo = maskedRuns(m, p.GuardrailInfo)
+	meta := &p.Metadata
+	meta.KeyEndUserID, meta.UserAgent = OptionalString(m.Text(string(meta.KeyEndUserID))), OptionalString(m.Text(string(meta.UserAgent)))
+	meta.AppliedGuardrails = maskedAll(m.ID, meta.AppliedGuardrails)
+	meta.RoutingDecision = m.Map(meta.RoutingDecision)
+	if meta.RequesterMetadata != nil {
+		meta.RequesterMetadata, _ = m.Free(meta.RequesterMetadata).(map[string]any)
+	}
+	if meta.RequesterCustomHeaders != nil {
+		headers := make(map[string]string, len(meta.RequesterCustomHeaders))
+		for _, name := range slices.Sorted(maps.Keys(meta.RequesterCustomHeaders)) {
+			masked := m.ID(name)
+			if masked != name {
+				masked = mask.Unused(masked, meta.RequesterCustomHeaders, headers)
+			}
+			headers[masked] = m.Text(meta.RequesterCustomHeaders[name])
+		}
+		meta.RequesterCustomHeaders = headers
 	}
 	if p.ErrorStr != nil {
 		p.ErrorStr = new(m.Text(*p.ErrorStr))
@@ -54,142 +76,40 @@ func withoutMasked(ev *LogEvent) *LogEvent {
 	return &out
 }
 
-// maskedWord stands for what a guardrail masked where its own rewrite does not reach.
-const maskedWord = "[REDACTED]"
-
-// structural are the fields of a request or an answer that name things of the API, not what was written.
-var structural = map[string]bool{
-	"id": true, "object": true, "type": true, "role": true, "model": true, "status": true, "finish_reason": true,
-	"stop_reason": true, "call_id": true, "tool_call_id": true, "tool_use_id": true, "action": true,
-}
-
-// Mask takes words out of texts; nil takes none.
-type Mask struct{ words *regexp.Regexp }
-
-// NewMask is the mask of words, nil without any. A word of letters or digits is found as a word of its own
-// only: a short one (an age) is part of unrelated ones.
-func NewMask(words []string) *Mask {
-	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.TrimSpace(w) == "" })
-	if len(words) == 0 {
-		return nil
-	}
-	// the longest first, so that none is taken out in parts
-	slices.SortFunc(words, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) })
-	var out strings.Builder
-	for i, w := range slices.Compact(words) {
-		if i > 0 {
-			out.WriteString("|")
-		}
-		if first, _ := utf8.DecodeRuneInString(w); isWord(first) {
-			out.WriteString(`\b`)
-		}
-		out.WriteString(regexp.QuoteMeta(w))
-		if last, _ := utf8.DecodeLastRuneInString(w); isWord(last) {
-			out.WriteString(`\b`)
-		}
-	}
-	re, err := regexp.Compile(out.String())
-	if err != nil {
-		return nil
-	}
-	return &Mask{re}
-}
-
-// isWord is whether \b tells r from what is around it.
-func isWord(r rune) bool {
-	return r == '_' || '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z'
-}
-
-// Text is s without the words.
-func (m *Mask) Text(s string) string {
-	if m == nil {
-		return s
-	}
-	return m.words.ReplaceAllLiteralString(s, maskedWord)
-}
-
-// JSON is data, of JSON or else plain text, without the words.
-func (m *Mask) JSON(data []byte) []byte {
-	if m == nil || len(data) == 0 {
-		return data
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if dec.Decode(&v) != nil || dec.More() {
-		return []byte(m.Text(string(data)))
-	}
-	before, err := json.Marshal(v)
-	if err != nil {
-		return []byte(m.Text(string(data)))
-	}
-	after, err := json.Marshal(m.value(v))
-	if err != nil || bytes.Equal(before, after) {
-		return data
-	}
-	return after
-}
-
-// value is a copy of v without the words, but for its structural fields.
-func (m *Mask) value(v any) any {
-	switch n := v.(type) {
-	case string:
-		return m.Text(n)
-	case map[string]any:
-		if n == nil {
-			return n
-		}
-		out := make(map[string]any, len(n))
-		for k, child := range n {
-			if s, ok := child.(string); ok && structural[k] {
-				out[k] = s
-				continue
-			}
-			out[k] = m.value(child)
-		}
-		return out
-	case []any:
-		out := make([]any, len(n))
-		for i, child := range n {
-			out[i] = m.value(child)
-		}
-		return out
-	case []map[string]any:
-		out := make([]any, len(n))
-		for i, child := range n {
-			out[i] = m.value(child)
-		}
-		return out
+// maskedAnswer is the answer v without what m masks. The log probabilities of a masked one spell it token by
+// token, so they are left out.
+func maskedAnswer(m *mask.Mask, v any, answerMasked bool) any {
+	v = m.Value(v)
+	if answerMasked {
+		mask.DropLogprobs(v)
 	}
 	return v
 }
 
-// Err is err without the words, of the same kind; err itself when it has none.
-func (m *Mask) Err(err error) error {
-	if m == nil || err == nil {
-		return err
+func maskedRuns(m *mask.Mask, infos []hook.GuardrailInformation) []hook.GuardrailInformation {
+	out := slices.Clone(infos)
+	for i := range out {
+		out[i].GuardrailResponse = m.Finding(out[i].GuardrailResponse)
 	}
-	se, ok := errors.AsType[*hook.ServiceError](err)
-	if ok && bytes.Equal(m.JSON(se.Body), se.Body) && !m.words.MatchString(err.Error()) || !ok && !m.words.MatchString(err.Error()) {
-		return err
+	return out
+}
+
+func maskedAll(masked func(string) string, list []string) []string {
+	out := slices.Clone(list)
+	for i := range out {
+		out[i] = masked(out[i])
 	}
-	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
-		out := *he
-		out.Detail = m.value(he.Detail)
-		return &out
+	return out
+}
+
+func maskedHeader(m *mask.Mask, h http.Header) http.Header {
+	if h == nil {
+		return nil
 	}
-	if ok {
-		out := *se
-		out.Message = m.Text(se.Message)
-		out.Body = m.JSON(se.Body)
-		out.Fields, _ = m.value(se.Fields).(map[string]any)
-		return &out
+	out := make(http.Header, len(h))
+	for name, values := range h {
+		name = m.ID(name)
+		out[name] = append(out[name], maskedAll(m.Text, values)...)
 	}
-	if me, ok := errors.AsType[*hook.ModifyResponseError](err); ok {
-		out := *me
-		out.Message = m.Text(me.Message)
-		out.OriginalResponse, _ = m.value(me.OriginalResponse).(map[string]any)
-		return &out
-	}
-	return errors.New(m.Text(err.Error()))
+	return out
 }

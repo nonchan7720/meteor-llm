@@ -1,6 +1,7 @@
 package apiformat
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -27,6 +28,8 @@ var unreadableParts = map[string]bool{
 type attachmentBlock struct {
 	block map[string]any
 	depth int
+	// in says where it is, of one in a block that LiteLLM does not look into
+	in string
 }
 
 // RequestAttachments returns what a request carries beside its texts, in order: its images, the texts
@@ -68,14 +71,20 @@ func classified(blocks []attachmentBlock, classify func(map[string]any) (guardra
 	var out []guardrail.Attachment
 	for _, b := range blocks {
 		if b.depth >= maxDocumentDepth && documentBlocks(b.block) != nil {
-			out = append(out, guardrail.Attachment{Label: "document (nested too deep)"})
+			out = append(out, guardrail.Attachment{Label: "document (nested too deep)" + b.in})
 			continue
 		}
-		if text := documentText(b); text != "" {
-			out = append(out, guardrail.Attachment{Label: "document", Text: text})
-		}
-		if a, ok := classify(b.block); ok {
+		text := documentText(b)
+		a, ok := classify(b.block)
+		switch {
+		case ok && b.block["type"] == "document":
+			a.Label, a.Text, a.Unscannable = a.Label+b.in, text, true
 			out = append(out, a)
+		case ok:
+			a.Label += b.in
+			out = append(out, a)
+		case text != "":
+			out = append(out, guardrail.Attachment{Label: "document", Text: text})
 		}
 	}
 	return out
@@ -84,18 +93,41 @@ func classified(blocks []attachmentBlock, classify func(map[string]any) (guardra
 // messageBlocks are the blocks of the content of each of messages, and those in the results of tools.
 func messageBlocks(messages any) []attachmentBlock {
 	var blocks []attachmentBlock
-	for msg := range objects(messages) {
-		blocks = appendContent(blocks, msg["content"])
+	for i, m := range asList(messages) {
+		msg, _ := asMap(m)
+		for j, b := range blocksOf(msg["content"]) {
+			block, ok := asMap(b)
+			if !ok {
+				continue
+			}
+			in := ""
+			if t, _ := block["type"].(string); t != "tool_result" {
+				if !serverResults[t] {
+					t = "a content block"
+				}
+				in = fmt.Sprintf(" in %s (messages[%d].content[%d])", t, i, j)
+			}
+			blocks = appendDocument(blocks, attachmentBlock{block: block})
+			if !unread(block) {
+				blocks = appendContent(blocks, block["content"], in)
+			}
+		}
 	}
 	return blocks
 }
 
-// appendContent appends the blocks of content, and for the result of a tool those in it, at any depth.
-func appendContent(blocks []attachmentBlock, content any) []attachmentBlock {
+// serverResults are the blocks with what a tool that the provider ran found.
+var serverResults = map[string]bool{
+	"web_search_tool_result": true, "web_fetch_tool_result": true, "code_execution_tool_result": true, "mcp_tool_result": true,
+	"bash_code_execution_tool_result": true, "text_editor_code_execution_tool_result": true, "tool_search_tool_result": true,
+}
+
+// appendContent appends the blocks of content, which is in the block that in says, and those in them, at any depth.
+func appendContent(blocks []attachmentBlock, content any, in string) []attachmentBlock {
 	for block := range objects(blocksOf(content)) {
-		blocks = appendDocument(blocks, attachmentBlock{block: block})
+		blocks = appendDocument(blocks, attachmentBlock{block: block, in: in})
 		if !unread(block) {
-			blocks = appendContent(blocks, block["content"])
+			blocks = appendContent(blocks, block["content"], in)
 		}
 	}
 	return blocks
@@ -119,7 +151,7 @@ func appendDocument(blocks []attachmentBlock, b attachmentBlock) []attachmentBlo
 		return blocks
 	}
 	for inner := range objects(documentBlocks(b.block)) {
-		blocks = appendDocument(blocks, attachmentBlock{block: inner, depth: b.depth + 1})
+		blocks = appendDocument(blocks, attachmentBlock{block: inner, depth: b.depth + 1, in: b.in})
 	}
 	return blocks
 }

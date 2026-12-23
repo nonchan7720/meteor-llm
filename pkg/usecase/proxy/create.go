@@ -23,6 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
@@ -1211,9 +1212,9 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	return out
 }
 
-// masked is the mask of what the guardrails masked of the call: a provider asked before a during_call
+// masked is the mask, for the client, of what the guardrails masked of the call: a provider asked before a during_call
 // guardrail masked the request may quote it in its error.
-func (c *call) masked() *callback.Mask { return callback.NewMask(c.req.Masked) }
+func (c *call) masked() *mask.Mask { return mask.Client(c.req.Masked) }
 
 // neverLogged is whether err, of a check of the request, is one LiteLLM logs no call for: the guardrail
 // could not be reached, or what it masked cannot be put back (its proxy only logs its own HTTP errors).

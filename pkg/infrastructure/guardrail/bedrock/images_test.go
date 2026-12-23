@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -138,6 +139,25 @@ func applyInputs(t *testing.T, g guardrail.Guardrail, inputs guardrail.Inputs) (
 	return req, err
 }
 
+// A proxied request with an image that Bedrock did not evaluate is refused, unless it may have what cannot be checked.
+func TestRequestImagesNotEvaluated(t *testing.T) {
+	t.Parallel()
+	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":2}}}`)
+	url, _ := pngDataURL(t, 2, 2)
+	inputs := guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{{Label: "image", Image: url}, {Label: "image", Image: url}}}
+	req, err := applyInputs(t, newGuardrail(t, srv.URL, nil), inputs)
+	if !guardrail.IsBlock(err) || !strings.Contains(err.Error(), "cannot scan 1 attachment(s) (image (not evaluated by the guardrail))") || len(reqs()) != 1 {
+		t.Fatalf("err = %v, %d requests", err, len(reqs()))
+	}
+	if info := req.GuardrailInformation; len(info) != 2 || info[0].GuardrailStatus != hook.GuardrailNotRun || info[1].GuardrailStatus != hook.GuardrailIntervened {
+		t.Errorf("logged %v", info)
+	}
+	req, err = applyInputs(t, newGuardrail(t, srv.URL, map[string]any{"skip_unscannable_attachments": true}), inputs)
+	if err != nil || len(reqs()) != 3 || req.GuardrailInformation[0].GuardrailStatus != hook.GuardrailNotRun {
+		t.Errorf("err = %v, %d requests", err, len(reqs()))
+	}
+}
+
 // The images of a proxied request are checked before its texts (LiteLLM's
 // async_scan_request_attachments in the pre_call hook).
 func TestRequestImagesAreScanned(t *testing.T) {
@@ -216,11 +236,17 @@ func TestUnscannableAttachmentsBlock(t *testing.T) {
 	}
 
 	g = newGuardrail(t, srv.URL, map[string]any{"skip_unscannable_attachments": true})
+	// the title of a document that cannot be checked can be
+	inputs.Attachments = append(inputs.Attachments, guardrail.Attachment{Label: "document", Text: "a title", Unscannable: true})
 	if _, err := applyInputs(t, g, inputs); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(reqs()); n != 1 {
-		t.Errorf("%d requests, want the texts only", n)
+	if n := len(reqs()); n != 2 {
+		t.Errorf("%d requests, want one for the title and one for the texts", n)
+	}
+	_, err = applyInputs(t, newGuardrail(t, srv.URL, nil), guardrail.Inputs{Attachments: inputs.Attachments[3:]})
+	if !errors.As(err, &httpErr) || !strings.Contains(fmt.Sprint(httpErr.Detail), "cannot scan 1 attachment(s) (document)") {
+		t.Errorf("a document that has a title: %v", err)
 	}
 }
 
