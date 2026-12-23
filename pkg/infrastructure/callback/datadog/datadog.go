@@ -4,12 +4,13 @@
 // It is configured from the environment as in LiteLLM: DD_API_KEY and DD_SITE for the direct API,
 // or LITELLM_DD_AGENT_HOST (and LITELLM_DD_AGENT_PORT) for a Datadog agent; DD_BASE_URL overrides
 // the intake. DD_SOURCE, DD_SERVICE, DD_ENV, DD_VERSION, HOSTNAME, POD_NAME and DD_TAGS fill the
-// log entry and its tags; DD_BATCH_SIZE sets the batch size (at most 1000).
+// log entry and its tags; DD_BATCH_SIZE sets the batch size (at most 1000). As in LiteLLM, a variable
+// set to an empty text is used as it is (an empty DD_SOURCE is the source), except
+// LITELLM_DD_AGENT_HOST, DD_BASE_URL and DD_BATCH_SIZE, which count as unset.
 package datadog
 
 import (
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -67,13 +68,12 @@ type DataDogLogger struct {
 
 // New builds the callback from the environment; the settings are not used, as in LiteLLM.
 func New(_ callback.Settings, logger *slog.Logger) (*DataDogLogger, error) {
-	apiKey := os.Getenv("DD_API_KEY")
 	if os.Getenv("LITELLM_DD_AGENT_HOST") == "" {
-		if apiKey == "" {
-			return nil, errors.New("datadog: DD_API_KEY is not set")
-		}
-		if os.Getenv("DD_SITE") == "" {
-			return nil, errors.New("datadog: DD_SITE is not set")
+		// one set to an empty text is set
+		for _, name := range []string{"DD_API_KEY", "DD_SITE"} {
+			if _, ok := os.LookupEnv(name); !ok {
+				return nil, fmt.Errorf("datadog: %s is not set", name)
+			}
 		}
 	}
 	if logger == nil {
@@ -81,7 +81,7 @@ func New(_ callback.Settings, logger *slog.Logger) (*DataDogLogger, error) {
 	}
 	l := &DataDogLogger{
 		url:    IntakeURL(),
-		apiKey: apiKey,
+		apiKey: os.Getenv("DD_API_KEY"),
 		client: &http.Client{Timeout: requestTimeout},
 		logger: logger.With("callback", Name),
 	}
@@ -96,7 +96,7 @@ func IntakeURL() string {
 		return base + "/api/v2/logs"
 	}
 	if host := os.Getenv("LITELLM_DD_AGENT_HOST"); host != "" {
-		return fmt.Sprintf("http://%s:%s/api/v2/logs", host, cmp.Or(os.Getenv("LITELLM_DD_AGENT_PORT"), "10518"))
+		return fmt.Sprintf("http://%s:%s/api/v2/logs", host, batch.Env("LITELLM_DD_AGENT_PORT", "10518"))
 	}
 	return "https://http-intake.logs." + os.Getenv("DD_SITE") + "/api/v2/logs"
 }
@@ -147,7 +147,7 @@ func newEntry(p *callback.StandardLoggingPayload) (Entry, error) {
 		status = "error"
 	}
 	return Entry{
-		DDSource: cmp.Or(os.Getenv("DD_SOURCE"), "litellm"),
+		DDSource: batch.Env("DD_SOURCE", "litellm"),
 		DDTags:   strings.Join(Tags(p), ","),
 		Hostname: os.Getenv("HOSTNAME"),
 		Message:  msg,
@@ -156,7 +156,7 @@ func newEntry(p *callback.StandardLoggingPayload) (Entry, error) {
 	}, nil
 }
 
-func service() string { return cmp.Or(os.Getenv("DD_SERVICE"), "litellm-server") }
+func service() string { return batch.Env("DD_SERVICE", "litellm-server") }
 
 // truncatedJSON is the payload as JSON with messages, response and error_str cut to 10,000
 // characters when longer (LiteLLM's truncate_standard_logging_payload_content). The payload, shared
@@ -219,11 +219,11 @@ func normalizeTag(v string) string {
 // tagged already.
 func Tags(p *callback.StandardLoggingPayload) []string {
 	tags := []string{
-		"env:" + cmp.Or(os.Getenv("DD_ENV"), "unknown"),
+		"env:" + batch.Env("DD_ENV", "unknown"),
 		"service:" + service(),
-		"version:" + cmp.Or(os.Getenv("DD_VERSION"), "unknown"),
+		"version:" + batch.Env("DD_VERSION", "unknown"),
 		"HOSTNAME:" + os.Getenv("HOSTNAME"),
-		"POD_NAME:" + cmp.Or(os.Getenv("POD_NAME"), "unknown"),
+		"POD_NAME:" + batch.Env("POD_NAME", "unknown"),
 	}
 	if p != nil {
 		for _, t := range p.RequestTags {

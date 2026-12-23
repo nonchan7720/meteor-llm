@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -70,10 +71,13 @@ func setEnv(t *testing.T, base string) {
 	t.Helper()
 	for k, v := range map[string]string{
 		"DD_API_KEY": "dd-key", "DD_SITE": "datadoghq.com", "DD_BASE_URL": base, "LITELLM_DD_AGENT_HOST": "",
-		"DD_SOURCE": "", "DD_SERVICE": "", "HOSTNAME": "host-1", "DD_ENV": "prod", "DD_VERSION": "",
-		"POD_NAME": "", "DD_TAGS": "region:jp,env:ignored", "DD_BATCH_SIZE": "",
+		"HOSTNAME": "host-1", "DD_ENV": "prod", "DD_TAGS": "region:jp,env:ignored", "DD_BATCH_SIZE": "",
 	} {
 		t.Setenv(k, v)
+	}
+	for _, name := range []string{"DD_SOURCE", "DD_SERVICE", "DD_VERSION", "POD_NAME", "LITELLM_DD_AGENT_PORT"} {
+		t.Setenv(name, "") // restored after the test
+		_ = os.Unsetenv(name)
 	}
 }
 
@@ -186,15 +190,51 @@ func TestEndpoints(t *testing.T) {
 	if got := datadog.IntakeURL(); got != "http://agent:10518/api/v2/logs" {
 		t.Errorf("agent: %s", got)
 	}
-	t.Setenv("LITELLM_DD_AGENT_HOST", "")
-	t.Setenv("DD_SITE", "")
-	if _, err := datadog.New(nil, slog.Default()); err == nil {
-		t.Error("no DD_SITE accepted")
+	t.Setenv("LITELLM_DD_AGENT_PORT", "") // an empty port is the port
+	if got := datadog.IntakeURL(); got != "http://agent:/api/v2/logs" {
+		t.Errorf("agent without a port: %s", got)
 	}
-	t.Setenv("DD_SITE", "datadoghq.com")
-	t.Setenv("DD_API_KEY", "")
-	if _, err := datadog.New(nil, slog.Default()); err == nil {
-		t.Error("no DD_API_KEY accepted")
+	t.Setenv("LITELLM_DD_AGENT_HOST", "")
+	for _, name := range []string{"DD_SITE", "DD_API_KEY"} {
+		set := os.Getenv(name)
+		t.Setenv(name, "") // set to an empty text: LiteLLM starts
+		l, err := datadog.New(nil, slog.Default())
+		if err != nil {
+			t.Fatalf("empty %s: %v", name, err)
+		}
+		_ = l.Close(t.Context())
+		_ = os.Unsetenv(name)
+		if _, err := datadog.New(nil, slog.Default()); err == nil {
+			t.Errorf("no %s accepted", name)
+		}
+		t.Setenv(name, set)
+	}
+}
+
+// Variables set to an empty text are the entry's fields, as LiteLLM's os.getenv(name, default)
+// answers them.
+func TestEmptyFields(t *testing.T) {
+	srv := &intake{}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	setEnv(t, ts.URL)
+	for _, name := range []string{"DD_API_KEY", "DD_SOURCE", "DD_SERVICE", "DD_ENV", "DD_VERSION", "HOSTNAME", "POD_NAME", "DD_TAGS"} {
+		t.Setenv(name, "")
+	}
+	l, err := datadog.New(nil, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a", callback.StatusSuccess)}); err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close(t.Context())
+	batches, keys := srv.got()
+	if len(batches) != 1 || len(batches[0]) != 1 || keys[0] != "" {
+		t.Fatalf("batches %+v, keys %q", batches, keys)
+	}
+	if e := batches[0][0]; e.DDSource != "" || e.Service != "" || !strings.HasPrefix(e.DDTags, "env:,service:,version:,HOSTNAME:,POD_NAME:") {
+		t.Errorf("entry %+v", e)
 	}
 }
 
