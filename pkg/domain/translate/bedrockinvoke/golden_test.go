@@ -78,6 +78,7 @@ type goldenCapabilities struct {
 	NativeOutput       bool     `json:"nativeOutput"`
 	NativeOutputOptIn  bool     `json:"nativeOutputOptIn"`
 	NativeOutputMapped bool     `json:"nativeOutputMapped"`
+	CacheTTL           bool     `json:"cacheTTL"`
 }
 
 func loadGolden(t *testing.T) golden {
@@ -95,9 +96,7 @@ func loadGolden(t *testing.T) golden {
 	return g
 }
 
-// canon is v as compact JSON with sorted keys. A cache_control ttl is left out: LiteLLM drops it on
-// the models its cost map does not list as taking one, which is not ported (TestRequestKeepsCacheTTL).
-// A text block holding a JSON object, as the inlined output schema, is compared as JSON: LiteLLM keeps the
+// canon is v as compact JSON with sorted keys. A text block holding a JSON object, as the inlined output schema, is compared as JSON: LiteLLM keeps the
 // schema's key order, which a Go map does not have.
 func canon(t *testing.T, v any) string {
 	t.Helper()
@@ -111,9 +110,6 @@ func canon(t *testing.T, v any) string {
 func normalized(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
-		if cc, ok := x["cache_control"].(map[string]any); ok {
-			delete(cc, "ttl")
-		}
 		if text, ok := x["text"].(string); ok && x["type"] == "text" && strings.HasPrefix(text, "{") {
 			d := json.NewDecoder(strings.NewReader(text))
 			d.UseNumber()
@@ -150,7 +146,7 @@ func TestInvokeGoldenRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if g, w := canon(t, got), canon(t, c.Want.Body); g != w {
+			if g, w := canon(t, got.Body), canon(t, c.Want.Body); g != w {
 				t.Fatalf("body\n got %s\nwant %s", g, w)
 			}
 		})
@@ -213,6 +209,7 @@ func TestInvokeGoldenCapabilities(t *testing.T) {
 				EffortParam: c.effortParam, OutputConfig: c.outputConfig, Ceiling: c.ceiling, ToolSearch: c.toolSearch,
 				PerTurnControl: c.perTurnControl, NativeOutput: c.nativeOutput,
 				NativeOutputOptIn: c.nativeOutputOptIn, NativeOutputMapped: c.nativeOutputMapped,
+				CacheTTL: c.cacheTTL,
 			}
 			for _, level := range effortLevels {
 				if c.supportsEffort(level) {
@@ -226,21 +223,46 @@ func TestInvokeGoldenCapabilities(t *testing.T) {
 	}
 }
 
-func TestRequestKeepsCacheTTL(t *testing.T) {
+// TestRequestCacheTTL checks the ttl of each cache_control: only a model with a price for a cache write
+// above an hour takes one, "5m" or "1h"; the log's request has the tools, and the messages once sent, as
+// they are sent.
+func TestRequestCacheTTL(t *testing.T) {
 	t.Parallel()
-	// Claude 3 Haiku does not take a ttl by LiteLLM's cost map, which drops it there; the client's ttl is sent
-	body := map[string]any{
-		"max_tokens": json.Number("10"),
-		"system":     []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": "1h", "scope": "global"}}},
-		"messages":   []any{map[string]any{"role": "user", "content": "hi"}},
-	}
-	got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `[{"cache_control":{"ttl":"1h","type":"ephemeral"},"text":"s","type":"text"}]`
-	if b, _ := json.Marshal(got["system"]); string(b) != want {
-		t.Fatalf("system %s, want %s", b, want)
+	for _, c := range []struct{ model, ttl, want string }{
+		{"anthropic.claude-3-haiku-20240307-v1:0", "1h", `{"type":"ephemeral"}`},
+		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", "1h", `{"ttl":"1h","type":"ephemeral"}`},
+		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", "5m", `{"ttl":"5m","type":"ephemeral"}`},
+		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", "30m", `{"type":"ephemeral"}`},
+		{"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0", "1h",
+			`{"ttl":"1h","type":"ephemeral"}`},
+		// the fallback rules for an id the cost map does not name say nothing of a ttl
+		{"anthropic.claude-opus-4-6-20990101-v1:0", "1h", `{"type":"ephemeral"}`},
+	} {
+		t.Run(c.model+"/"+c.ttl, func(t *testing.T) {
+			block := func() []any {
+				return []any{map[string]any{"type": "text", "text": "s", "cache_control": map[string]any{"type": "ephemeral", "ttl": c.ttl, "scope": "global"}}}
+			}
+			body := map[string]any{
+				"max_tokens": json.Number("10"), "system": block(), "tools": block(),
+				"messages": []any{map[string]any{"role": "user", "content": block()}},
+			}
+			got, err := InvokeRequest(c.model, body, http.Header{}, translate.RequestOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, req := range map[string]map[string]any{"body": got.Body, "logged": got.Logged} {
+				content := jsonvalue.Maps(req["messages"])[0]["content"]
+				for field, v := range map[string]any{"system": req["system"], "tools": req["tools"], "messages": content} {
+					b, _ := json.Marshal(jsonvalue.Maps(v)[0]["cache_control"])
+					if string(b) != c.want {
+						t.Errorf("%s: cache_control of %s %s, want %s", name, field, b, c.want)
+					}
+				}
+			}
+			if cc := body["system"].([]any)[0].(map[string]any)["cache_control"].(map[string]any); cc["scope"] != "global" {
+				t.Error("the client's request was changed")
+			}
+		})
 	}
 }
 
@@ -257,6 +279,36 @@ func TestRequestWithoutMaxTokens(t *testing.T) {
 			Message: "anthropic_messages: Missing required parameter: 'max_tokens'."})
 		if msg != "missing required parameter: max_tokens" {
 			t.Errorf("max_tokens %v: %s", maxTokens, msg)
+		}
+	}
+}
+
+// The schema inlined into the last user turn keeps the key order of the client's body.
+func TestRequestInlinesSchemaInOrder(t *testing.T) {
+	t.Parallel()
+	for name, client := range map[string]string{
+		"output_format": `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"output_format":{"type":"json_schema","schema":` +
+			`{"type":"object","required":["b"],"properties":{"b":{"type":"string","enum":["é"]},"a":{"anyOf":[{"type":"null"},{"minimum":1.0,"const":2}]}}}}}`,
+		"output_config": `{"max_tokens":10,"messages":[{"role":"user","content":"hi"}],"output_config":{"format":{"type":"json_schema","schema":` +
+			`{"type":"object","required":["b"],"properties":{"b":{"type":"string","enum":["é"]},"a":{"anyOf":[{"type":"null"},{"minimum":1.0,"const":2}]}}}}}}`,
+	} {
+		var body map[string]any
+		dec := json.NewDecoder(strings.NewReader(client))
+		dec.UseNumber()
+		if err := dec.Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		got, err := InvokeRequest("anthropic.claude-3-haiku-20240307-v1:0", body, http.Header{}, translate.RequestOptions{Client: []byte(client)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"type": "object", "required": ["b"], "properties": {"b": {"type": "string", "enum": ["\u00e9"]}, ` +
+			`"a": {"anyOf": [{"type": "null"}, {"minimum": 1.0, "const": 2}]}}}`
+		for of, req := range map[string]map[string]any{"body": got.Body, "logged": got.Logged} {
+			blocks := jsonvalue.Maps(jsonvalue.Maps(req["messages"])[0]["content"])
+			if len(blocks) != 2 || blocks[1]["text"] != want {
+				t.Errorf("%s: %s %v, want %s", name, of, blocks, want)
+			}
 		}
 	}
 }

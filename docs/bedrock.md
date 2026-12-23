@@ -29,7 +29,7 @@ model_list:
 
 ## InvokeModel（Claude）
 
-InvokeModel のボディは LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じく変換します（`pkg/domain/translate/bedrockinvoke`。期待値は LiteLLM の公式イメージ内で LiteLLM 自身を動かして生成）。`anthropic_version: bedrock-2023-05-31` を入れ、`model` と `stream` を外し、`reasoning_effort` や `thinking` をモデルが受け付ける形（adaptive thinking と `output_config.effort`、thinking の予算、モデルごとの effort 上限）に直し、structured output はモデルに応じて `output_config.format` か最後の user ターンへの埋め込みにし、`context_management` は Bedrock が受け付ける edit だけを残します。`anthropic_beta` はクライアントの `anthropic-beta` と使っている機能から作り、Bedrock の名前に変換します（クライアントの beta のうち Bedrock が受け付けるものは、LiteLLM と同じく `anthropic-beta` ヘッダでも送ります）。`cache_control` からは Bedrock が拒否する `scope` を外し、LiteLLM が拒否するリクエスト（`speed`、サンプリングパラメータを持たないモデルへの `temperature` など）は LiteLLM と同じステータスとメッセージで返します。
+InvokeModel のボディは LiteLLM の `AmazonAnthropicClaudeMessagesConfig` と同じく変換します（`pkg/domain/translate/bedrockinvoke`。期待値は LiteLLM の公式イメージ内で LiteLLM 自身を動かして生成）。`anthropic_version: bedrock-2023-05-31` を入れ、`model` と `stream` を外し、`reasoning_effort` や `thinking` をモデルが受け付ける形（adaptive thinking と `output_config.effort`、thinking の予算、モデルごとの effort 上限）に直し、structured output はモデルに応じて `output_config.format` か最後の user ターンへの埋め込みにし、`context_management` は Bedrock が受け付ける edit だけを残します。`anthropic_beta` はクライアントの `anthropic-beta` と使っている機能から作り、Bedrock の名前に変換します（クライアントの beta のうち Bedrock が受け付けるものは、LiteLLM と同じく `anthropic-beta` ヘッダでも送ります）。`cache_control` からは Bedrock が拒否する `scope` を外し、`ttl` は LiteLLM のモデル情報が受け付けるとするモデル（Claude 4.5 以降）で `5m` / `1h` のときだけ送り（ほかは外します）、LiteLLM が拒否するリクエスト（`speed`、サンプリングパラメータを持たないモデルへの `temperature` など）は LiteLLM と同じステータスとメッセージで返します。
 
 InvokeModel のストリームは LiteLLM と同じく、`amazon-bedrock-invocationMetrics` をそのチャンクの `usage` に移し、`message_delta` の usage を `message_stop` の時点で補い、`message_stop` なしで終わったストリームは LiteLLM の incomplete-stream エラーで閉じます。
 
@@ -63,4 +63,4 @@ Bedrock でも `timeout` は他のプロバイダと同じく、応答ヘッダ�
 
 ### InvokeModel での LiteLLM との違い
 
-`cache_control.ttl` はモデルを問わずクライアントの指定どおり送ります（LiteLLM は Claude 4.5 より前のモデルでは外します）。ほかの違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。
+違いは `pkg/domain/translate/bedrockinvoke` のパッケージ文書にあります。

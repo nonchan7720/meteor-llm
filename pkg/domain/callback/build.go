@@ -20,6 +20,9 @@ import (
 // PayloadInput is what a StandardLoggingPayload is built from.
 type PayloadInput struct {
 	Request *hook.Request
+	// Sent, if set, is the request as the provider's gateway translated it: LiteLLM logs its messages,
+	// system prompt and parameters in place of Request's.
+	Sent map[string]any
 	// Response is the response (assembled, for a stream), if there is one.
 	Response map[string]any
 	// Err is the error the call failed with; nil on success.
@@ -127,6 +130,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if refused >= hook.RefusedBeforeParams {
 		in.APIBase = ""
 	}
+	logged := req.Body
+	if in.Sent != nil {
+		logged = in.Sent
+	}
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
 		userAgent, requesterIP = "", ""
@@ -169,7 +176,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(req),
+		Messages:           messages(logged),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -212,7 +219,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
-		for k, v := range req.Body {
+		for k, v := range logged {
 			if loggedParam(k, v) {
 				p.ModelParameters[k] = v
 			}
@@ -405,21 +412,21 @@ func tags(m map[string]any) []string {
 	return out
 }
 
-// messages is the conversation of the request as LiteLLM logs it: Anthropic's messages after the
+// messages is the conversation of the request (body) as LiteLLM logs it: Anthropic's messages after the
 // system prompt, or the Responses API's input (a string input is one user message).
-func messages(req *hook.Request) any {
-	if m, ok := req.Body["messages"]; ok {
+func messages(body map[string]any) any {
+	if m, ok := body["messages"]; ok {
 		list, isList := m.([]any)
-		system, hasSystem := req.Body["system"]
+		system, hasSystem := body["system"]
 		if !isList || !hasSystem || system == nil || system == "" {
 			return m
 		}
 		return append([]any{map[string]any{"role": "system", "content": system}}, list...)
 	}
-	if s, ok := req.Body["input"].(string); ok {
+	if s, ok := body["input"].(string); ok {
 		return []any{map[string]any{"role": "user", "content": s}}
 	}
-	return req.Body["input"]
+	return body["input"]
 }
 
 func intOf(v any) int {

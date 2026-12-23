@@ -32,19 +32,31 @@ var invokeFields = []string{
 	"context_management", "compaction",
 }
 
+// Invocation is what LiteLLM makes of a Messages request it sends to InvokeModel.
+type Invocation struct {
+	// Body is the InvokeModel body.
+	Body map[string]any
+	// Logged is the request as LiteLLM logs it. Its messages and system are Body's, once there is one
+	// (model_call_details.update(request_body)); its parameters are the client's, less those dropped
+	// before the translation, their tools shaped as sent (LiteLLM shapes the client's in place).
+	Logged map[string]any
+}
+
 // InvokeRequest is the InvokeModel body of a Messages request (body, as decoded with json.Number numbers) to the
 // Bedrock model id model (an id, a cross-region inference profile id or an ARN), with the client's
 // anthropic-beta in header, as LiteLLM's AmazonAnthropicClaudeMessagesConfig makes it. A request LiteLLM
-// refuses is a *hook.HTTPError with LiteLLM's status; with opts.DropParams, what the model
-// cannot serve is left out instead. body is not changed.
-func InvokeRequest(model string, body map[string]any, header http.Header, opts translate.RequestOptions) (map[string]any, error) {
+// refuses is a *hook.HTTPError with LiteLLM's status, the Invocation then holding the request it logs once
+// it got as far as shaping it; with opts.DropParams, what the model cannot serve is left out instead. body
+// is not changed.
+func InvokeRequest(model string, body map[string]any, header http.Header, opts translate.RequestOptions) (Invocation, error) {
+	var out Invocation
 	if body["max_tokens"] == nil {
 		// the proxy's own check, before it routes the request (a ProxyException)
-		return nil, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
+		return out, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
 			Refused: hook.RefusedBeforeDefaults, Detail: "missing required parameter: max_tokens"}
 	}
 	if err := refuseUnsupported(body, opts.DropParams); err != nil {
-		return nil, err
+		return out, err
 	}
 	c := modelCapabilities(model)
 	params := map[string]any{}
@@ -63,8 +75,11 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	if opts.DropParams {
 		dropParams(c, params)
 	} else if err := checkParams(model, c, params); err != nil {
-		return nil, err
+		return out, err
 	}
+	sanitizeCacheControl(jsonvalue.Maps(params["tools"]), c.cacheTTL)
+	normalizeTools(params)
+	out.Logged = loggedRequest(body, params)
 	messages := jsonvalue.Clone(body["messages"])
 	requestedThinking := params["thinking"]
 
@@ -72,7 +87,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	maxTokens := params["max_tokens"]
 	delete(params, "max_tokens")
 	if err := translateThinking(model, c, params, maxTokens, opts.DropParams); err != nil {
-		return nil, err
+		return out, err
 	}
 	if system, ok := params["system"]; ok {
 		if filtered := withoutBillingHeader(system); filtered != nil {
@@ -109,23 +124,22 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 	}
 	normalizeSystemMessages(c, req)
 	if err := refuseWebSearch(model, req); err != nil {
-		return nil, err
+		return out, err
 	}
 	req["anthropic_version"] = anthropicVersion
 	delete(req, "stream")
 	ensureThinkingForClearThinking(model, c, req)
-	dropCacheScope(req)
+	sanitizeCacheControl(promptBlocks(req), c.cacheTTL)
 	if oc, ok := req["output_config"].(map[string]any); ok {
 		req["output_config"] = maps.Clone(oc)
 	}
-	structuredOutput(c, req)
+	structuredOutput(c, req, opts.Client)
 	clampEffort(c, jsonvalue.Map(req["output_config"]))
 	stripUnsupportedOutputConfig(c, req)
-	normalizeTools(req)
 
 	invokeBetas, err := betas(model, c, params, req, header)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	if len(invokeBetas) > 0 {
 		req["anthropic_beta"] = invokeBetas
@@ -136,20 +150,43 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 		}
 	}
 	if tools, ok := req["tools"].([]any); ok && len(jsonvalue.Maps(tools)) == len(tools) {
-		out := make([]any, len(tools))
+		sent := make([]any, len(tools))
 		for i, t := range jsonvalue.Maps(tools) {
 			t = maps.Clone(t)
 			delete(t, "eager_input_streaming")
-			out[i] = t
+			sent[i] = t
 		}
-		req["tools"] = out
+		req["tools"] = sent
 	}
 	for k := range req {
 		if !slices.Contains(invokeFields, k) {
 			delete(req, k)
 		}
 	}
-	return req, nil
+	out.Body = req
+	out.Logged["messages"] = req["messages"]
+	if system, ok := req["system"]; ok {
+		out.Logged["system"] = system
+	}
+	return out, nil
+}
+
+// loggedRequest is the request LiteLLM logs of body until its messages are the ones sent: the parameters
+// params kept of it (get_requested_anthropic_messages_optional_param) as the client wrote them, but for the
+// tools, shaped in place. What a provider without message threads or diagnostics drops is not among them,
+// nor is service_tier, which LiteLLM drops for every provider but Anthropic.
+func loggedRequest(body, params map[string]any) map[string]any {
+	logged := map[string]any{"messages": body["messages"]}
+	for k := range params {
+		logged[k] = body[k]
+	}
+	if tools, ok := params["tools"]; ok {
+		logged["tools"] = tools
+	}
+	for _, k := range []string{"service_tier", "thread", "diagnostics"} {
+		delete(logged, k)
+	}
+	return logged
 }
 
 // refuseUnsupported is the proxy's refusal of a message thread and of diagnostics, which Bedrock does not
@@ -227,17 +264,27 @@ func refuseWebSearch(model string, req map[string]any) error {
 	return nil
 }
 
-// dropCacheScope drops the scope of each cache_control of the tools, the system blocks and the message
-// blocks, which Bedrock refuses. Unlike LiteLLM, the ttl is kept on every model (see the package doc).
-func dropCacheScope(req map[string]any) {
-	blocks := jsonvalue.Maps(req["tools"])
-	blocks = append(blocks, jsonvalue.Maps(req["system"])...)
+// promptBlocks are the system blocks and the message blocks of req.
+func promptBlocks(req map[string]any) []map[string]any {
+	blocks := jsonvalue.Maps(req["system"])
 	for _, m := range jsonvalue.Maps(req["messages"]) {
 		blocks = append(blocks, jsonvalue.Maps(m["content"])...)
 	}
+	return blocks
+}
+
+// sanitizeCacheControl takes out of the cache_control of each block, in place, what Bedrock refuses, as
+// LiteLLM's _remove_ttl_from_cache_control: its scope, and its ttl unless the model takes one (cacheTTL)
+// and it is one Bedrock knows.
+func sanitizeCacheControl(blocks []map[string]any, cacheTTL bool) {
 	for _, b := range blocks {
-		if cc, ok := b["cache_control"].(map[string]any); ok {
-			delete(cc, "scope")
+		cc, ok := b["cache_control"].(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(cc, "scope")
+		if ttl := cc["ttl"]; !cacheTTL || ttl != "5m" && ttl != "1h" {
+			delete(cc, "ttl")
 		}
 	}
 }
