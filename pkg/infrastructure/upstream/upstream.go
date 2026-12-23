@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,6 +42,20 @@ func New(client *http.Client) *Gateway {
 // timeout bounds the wait for the answer's headers, then each read of its body, as LiteLLM's aiohttp
 // transport (sock_read) does; a failure reading the body is an llm.ReadError.
 func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	resp, err := g.send(ctx, req)
+	if err == nil {
+		return resp, nil
+	}
+	// also an endpoint that is no URL: the error quotes it
+	bases := []string{req.Deployment.APIBase, req.Deployment.AWS.RuntimeEndpoint}
+	if se, ok := errors.AsType[*llm.SendError](err); ok {
+		// the caller takes its Err out
+		se.Err = llm.SafeURLError(se.Err, bases...)
+	}
+	return nil, llm.SafeURLError(err, bases...)
+}
+
+func (g *Gateway) send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 	if req.Deployment.Provider == llm.ProviderBedrock {
 		return g.sendBedrock(ctx, req)
 	}
@@ -116,7 +131,7 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		if idle.expired() {
 			err = fmt.Errorf("no answer within %s: %w", req.Deployment.ReadTimeout(req.Stream), context.DeadlineExceeded)
 		}
-		return nil, &llm.SendError{URL: logged, Err: llm.SafeURLError(err)}
+		return nil, &llm.SendError{URL: logged, Err: err}
 	}
 	provider := providerHeader(resp)
 	header, answer := decoded(resp)

@@ -61,6 +61,16 @@ func TestSafeURL(t *testing.T) {
 		"https://a.example/v1?key=abcde":                         "https://a.example/v1?key=*****",
 		"https://a.example/v1?sv=1&sig=abc%2F&x_auth_token=t&n":  "https://a.example/v1?sv=1&sig=*****&x_auth_token=*****&n",
 		"https://a.example/v1?api_key=abcdefghij&sig=secret":     "https://a.example/v1?api_key=*********",
+		// a password that is not escaped
+		"https://user:hun/ter2@a.example/v1":            "https://a.example/v1",
+		"https://user:hun#ter2@a.example/v1":            "https://a.example/v1",
+		"https://user:hun?ter2@a.example/v1":            "https://a.example/v1",
+		"https://a.example:8443/v1/@x?b=c@d":            "https://a.example:8443/v1/@x?b=c@d",
+		"http://[::1]:80/v1/@x":                         "http://[::1]:80/v1/@x",
+		"https://a.example/v1?accessToken=t&pwd=p&b=1":  "https://a.example/v1?accessToken=*****&pwd=*****&b=1",
+		"https://a.example/v1?x=1;token=t&credentials=": "https://a.example/v1?x=1;token=*****&credentials=",
+		"https://a.example/v1?api_key2=t&%74oken=t":     "https://a.example/v1?api_key2=*****&%74oken=*****",
+		"https://a.example/v1;token=t/x?b=1#token=t":    "https://a.example/v1;token=*****/x?b=1#*****",
 	} {
 		if got := llm.SafeURL(raw); got != want {
 			t.Errorf("%s: %s, want %s", raw, got, want)
@@ -71,7 +81,7 @@ func TestSafeURL(t *testing.T) {
 func TestSafeURLError(t *testing.T) {
 	t.Parallel()
 	err := llm.SafeURLError(fmt.Errorf("send: %w", &url.Error{Op: "Post", URL: "http://u:p@a.example/v1?token=t", Err: errors.New("refused")}))
-	if want := `Post "http://a.example/v1?token=*****": refused`; errors.Unwrap(err).Error() != want {
-		t.Errorf("%v, want %s", errors.Unwrap(err), want)
+	if want := `send: Post "http://a.example/v1?token=*****": refused`; err.Error() != want {
+		t.Errorf("%v, want %s", err, want)
 	}
 }

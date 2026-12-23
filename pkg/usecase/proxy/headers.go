@@ -167,8 +167,8 @@ func reportedAPIBase(a answer) string {
 			base = called
 		}
 	}
-	base, _, _ = strings.Cut(base, "?")
-	return llm.WithoutUserinfo(base)
+	base, _, _ = strings.Cut(llm.WithoutUserinfo(base), "?")
+	return base
 }
 
 // origin is the scheme and host of a URL, without its credentials.

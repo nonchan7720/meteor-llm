@@ -226,7 +226,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	}
 	resp, err := g.sendInvoke(ctx, req, conn.client, modelID, body, stream)
 	if err != nil {
-		return nil, &llm.SendError{URL: target, Err: llm.SafeURLError(err)}
+		return nil, &llm.SendError{URL: target, Err: err}
 	}
 	resp.URL = target
 	return resp, nil

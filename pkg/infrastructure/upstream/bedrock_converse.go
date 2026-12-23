@@ -126,7 +126,7 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 		if idle.expired() {
 			err = fmt.Errorf("bedrock: no answer within %s: %w", d.ReadTimeout(stream), context.DeadlineExceeded)
 		}
-		return nil, &llm.SendError{URL: u, Err: llm.SafeURLError(err)}
+		return nil, &llm.SendError{URL: u, Err: err}
 	}
 	if !stream || resp.StatusCode != http.StatusOK {
 		return &llm.UpstreamResponse{

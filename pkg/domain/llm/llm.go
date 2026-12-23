@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -567,9 +568,16 @@ func (e *SendError) Unwrap() error { return e.Err }
 
 const maskedValue = "*****"
 
-// secretParams are the words of a query parameter's name that make its value a credential.
-var secretParams = []string{
-	"token", "secret", "password", "passwd", "credential", "auth", "authorization", "sig", "signature", "code", "apikey",
+// secretQuery matches the names of query parameters that carry a credential.
+var secretQuery = regexp.MustCompile(`(?i)key|token|secret|pass|pwd|signature|sig|credential|auth|code|jwt|session`)
+
+// IsSecretQuery is whether the query parameter of this name, as it is written in a URL, may carry a
+// credential.
+func IsSecretQuery(name string) bool {
+	if s, err := url.QueryUnescape(name); err == nil {
+		name = s
+	}
+	return secretQuery.MatchString(name)
 }
 
 // WithoutUserinfo is a URL as it is written, less its user name and password.
@@ -580,8 +588,9 @@ func WithoutUserinfo(raw string) string {
 	} else {
 		scheme += "://"
 	}
-	end := strings.IndexAny(rest, "/#")
-	if end < 0 {
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 || !strings.Contains(rest[:end], "@") && !isHostPort(rest[:end]) {
+		// the "/", "?" or "#" is one of a password that is not escaped
 		end = len(rest)
 	}
 	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
@@ -590,40 +599,88 @@ func WithoutUserinfo(raw string) string {
 	return scheme + rest
 }
 
+// isHostPort is whether what follows the host in s, if anything, is a port.
+func isHostPort(s string) bool {
+	_, port, _ := strings.Cut(s[strings.LastIndexByte(s, ']')+1:], ":")
+	return strings.Trim(port, "0123456789") == ""
+}
+
+var (
+	// queryParam is a parameter of a URL's query, pathParam one of its path (/v1;token=...).
+	queryParam = regexp.MustCompile(`([?&;])([^=&;#]*)=([^&;#]+)`)
+	pathParam  = regexp.MustCompile(`(;)([^=;/]*)=([^;/]+)`)
+)
+
 // SafeURL is a URL as a log may name it. LiteLLM masks what follows the first "key=" but its last
 // four characters (mask_api_base_credentials); meteor-llm also leaves out the user name and password,
-// and masks the other credentials of the query.
+// and masks the other credentials of the URL and its fragment, which is never sent.
 func SafeURL(raw string) string {
-	raw = WithoutUserinfo(raw)
-	base, query, ok := strings.Cut(raw, "?")
-	if ok {
-		params := strings.Split(query, "&")
-		for i, p := range params {
-			name, value, _ := strings.Cut(p, "=")
-			words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' })
-			if value != "" && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(secretParams, w) }) {
-				params[i] = name + "=" + maskedValue
-			}
-		}
-		raw = base + "?" + strings.Join(params, "&")
+	raw, fragment, _ := strings.Cut(WithoutUserinfo(raw), "#")
+	path, query, hasQuery := strings.Cut(raw, "?")
+	raw = maskParams(pathParam, path)
+	if hasQuery {
+		raw += maskParams(queryParam, "?"+query)
+	}
+	if fragment != "" {
+		fragment = "#" + maskedValue
 	}
 	i := strings.Index(raw, "key=")
 	if i < 0 {
-		return raw
+		return raw + fragment
 	}
 	i += len("key=")
 	key := raw[i:]
 	if len(key) < 2*4 {
 		// four characters would be most of it
-		return raw[:i] + maskedValue
+		return raw[:i] + maskedValue + fragment
 	}
-	return raw[:i] + maskedValue + key[len(key)-4:]
+	return raw[:i] + maskedValue + key[len(key)-4:] + fragment
 }
 
-// SafeURLError is err with the URL a *url.Error in it names as SafeURL has it.
-func SafeURLError(err error) error {
-	if ue, ok := errors.AsType[*url.Error](err); ok {
-		ue.URL = SafeURL(ue.URL)
-	}
-	return err
+// maskParams is s with the credentials of its parameters masked but those SafeURL masks as LiteLLM does.
+func maskParams(param *regexp.Regexp, s string) string {
+	return param.ReplaceAllStringFunc(s, func(p string) string {
+		m := param.FindStringSubmatch(p)
+		if strings.HasSuffix(m[2], "key") || !IsSecretQuery(m[2]) {
+			return p
+		}
+		return m[1] + m[2] + "=" + maskedValue
+	})
 }
+
+// errInvalidURL stands for what net/url says of a URL it cannot read, which quotes parts of it: also of
+// a password.
+var errInvalidURL = errors.New("the URL is not valid")
+
+// SafeURLError is err with the URL a *url.Error in it names, and each of bases it quotes, as SafeURL has
+// them.
+func SafeURLError(err error, bases ...string) error {
+	safe := err.Error()
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		before := ue.Error()
+		ue.URL = SafeURL(ue.URL)
+		if ue.Op == "parse" {
+			ue.Err = errInvalidURL
+		}
+		// also in the text of an error around it, which was written before
+		safe = strings.ReplaceAll(safe, before, ue.Error())
+	}
+	for _, base := range bases {
+		if base = strings.TrimRight(base, "/"); base != "" {
+			safe = strings.ReplaceAll(safe, base, SafeURL(base))
+		}
+	}
+	if safe == err.Error() {
+		return err
+	}
+	return &safeError{text: safe, err: err}
+}
+
+type safeError struct {
+	text string
+	err  error
+}
+
+func (e *safeError) Error() string { return e.text }
+
+func (e *safeError) Unwrap() error { return e.err }
