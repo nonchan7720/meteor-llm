@@ -124,9 +124,7 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 			// refused for its images
 			req.Block.Texts = []string{in.Text}
 		}
-		if s.blocked != nil {
-			s.blocked.Add(blockedtext.Of(req, start))
-		}
+		blockedtext.Keep(s.blocked, req, start, *req.Block)
 	}
 	end := time.Now()
 	// the call has no other guardrail, so LiteLLM's log lists none as applied

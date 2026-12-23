@@ -112,19 +112,19 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventSuccess)
 }
 
-// Go runs f, which logs nothing itself, without blocking the caller. Close waits for it.
-func (m *Manager) Go(ctx context.Context, f func(context.Context)) {
+// After runs log, which sends events, once complete added to them what it takes time to tell, without blocking the
+// caller. Close waits for both.
+func (m *Manager) After(ctx context.Context, complete func(context.Context), log func()) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(safego.Guarded(func() { m.run("log event", func() error { f(ctx); return nil }) }))
+	m.wg.Go(safego.Guarded(func() {
+		m.run("log event", func() error { complete(ctx); return nil })
+		log()
+	}))
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
-	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(safego.Guarded(func() {
-		m.run("log event", func() error { complete(ctx); return nil })
-		m.dispatch(ctx, ev, EventSuccess)
-	}))
+	m.After(ctx, complete, func() { m.dispatch(ctx, ev, EventSuccess) })
 }
 
 // LogFailure sends ev to every failure logger, without blocking the caller.
