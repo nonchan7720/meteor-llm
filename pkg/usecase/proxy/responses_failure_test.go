@@ -52,7 +52,7 @@ func TestFailureCodeOfTheClient(t *testing.T) {
 		{`{"type":"response.failed","response":{"error":{"code":"odd"}}}`, 500, `{"code":"odd","message":"m","provider_specific_fields":{"code":"odd"}}`},
 		{`{"type":"response.failed","response":{"error":{"code":"odd","type":"rate_limit_error"}}}`, 429, `{"code":"rate_limit_exceeded","message":"m","provider_specific_fields":{"code":"odd"}}`},
 		{`{"type":"error","error":{"code":"odd","type":"insufficient_quota"}}`, 429, `{"code":"insufficient_quota","message":"m","provider_specific_fields":{"code":"odd"}}`},
-		{`{"type":"response.failed","response":{"error":{"type":"insufficient_quota"}}}`, 429, `{"code":"insufficient_quota","message":"m"}`},
+		{`{"type":"response.failed","response":{"error":{"type":"insufficient_quota"}}}`, 429, `{"code":"rate_limit_exceeded","message":"m"}`},
 		{`{"type":"response.failed","response":{"error":{"code":500,"type":"insufficient_quota"}}}`, 429, `{"code":"insufficient_quota","message":"m"}`},
 		{`{"type":"error","error":{"type":"rate_limit_error"}}`, 429, `{"code":"rate_limit_exceeded","message":"m","provider_specific_fields":{"code":"unknown_error"}}`},
 		{`{"type":"response.failed","response":{"error":{"code":"insufficient_quota","type":"rate_limit_error"}}}`, 429, `{"code":"insufficient_quota","message":"m","provider_specific_fields":{"code":"insufficient_quota"}}`},

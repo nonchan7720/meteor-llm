@@ -354,7 +354,8 @@ func (e reportedError) clientCode(status int) string {
 	if uncoded[e.code] {
 		return responsesbridge.FailureCode(status)
 	}
-	for _, v := range []string{e.code, e.typ} {
+	// without a code of the provider's, LiteLLM's exception has the status as its code
+	for _, v := range []string{cmp.Or(e.code, strconv.Itoa(status)), e.typ} {
 		switch {
 		case v == "insufficient_quota":
 			return v
