@@ -172,6 +172,35 @@ func cmpOr(vs ...string) string {
 	return ""
 }
 
+// runtimeEndpoint is the endpoint of the Bedrock runtime in region.
+func runtimeEndpoint(ctx context.Context, region string) (string, error) {
+	ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(region)})
+	if err != nil {
+		return "", fmt.Errorf("bedrock: endpoint of %s: %w", region, err)
+	}
+	return ep.URI.String(), nil
+}
+
+// invokeURL is the URL of LiteLLM's invoke route for the model (get_complete_url of its
+// AmazonInvokeConfig): the model's id as it is, but an ARN's reserved characters escaped.
+func invokeURL(ctx context.Context, d llm.Deployment, region, modelID string, stream bool) (string, error) {
+	base := invokeEndpoint(d)
+	if base == "" {
+		var err error
+		if base, err = runtimeEndpoint(ctx, region); err != nil {
+			return "", err
+		}
+	}
+	if strings.HasPrefix(modelID, "arn:") {
+		modelID = escapeModelID(modelID)
+	}
+	op := "invoke"
+	if stream {
+		op = "invoke-with-response-stream"
+	}
+	return strings.TrimRight(base, "/") + "/model/" + modelID + "/" + op, nil
+}
+
 // sendBedrock sends a Messages request to Bedrock's InvokeModel, or InvokeModelWithResponseStream
 // whose chunks are written back as the Messages API's server-sent events.
 func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -191,7 +220,22 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if err != nil {
 		return nil, err
 	}
-	client := conn.client
+	target, err := invokeURL(ctx, d, conn.cfg.Region, modelID, stream)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.sendInvoke(ctx, req, conn.client, modelID, body, stream)
+	if err != nil {
+		return nil, &llm.SendError{URL: target, Err: llm.SafeURLError(err)}
+	}
+	resp.URL = target
+	return resp, nil
+}
+
+// sendInvoke sends body to the model with client, for sendBedrock.
+func (g *Gateway) sendInvoke(ctx context.Context, req llm.UpstreamRequest, client *bedrockruntime.Client, modelID string,
+	body []byte, stream bool) (*llm.UpstreamResponse, error) {
+	d := req.Deployment
 	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
 	// transport (sock_read) does.
 	var idle *idleTimer

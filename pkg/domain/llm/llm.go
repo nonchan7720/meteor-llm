@@ -5,8 +5,10 @@ package llm
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -550,4 +552,78 @@ func (r *UpstreamResponse) ProviderHeader() http.Header {
 // Gateway sends requests to providers.
 type Gateway interface {
 	Send(ctx context.Context, req UpstreamRequest) (*UpstreamResponse, error)
+}
+
+// SendError is a call the provider did not answer, once the gateway knew where it goes.
+type SendError struct {
+	// URL is where the request was sent, as an UpstreamResponse has it.
+	URL string
+	Err error
+}
+
+func (e *SendError) Error() string { return e.Err.Error() }
+
+func (e *SendError) Unwrap() error { return e.Err }
+
+const maskedValue = "*****"
+
+// secretParams are the words of a query parameter's name that make its value a credential.
+var secretParams = []string{
+	"token", "secret", "password", "passwd", "credential", "auth", "authorization", "sig", "signature", "code", "apikey",
+}
+
+// WithoutUserinfo is a URL as it is written, less its user name and password.
+func WithoutUserinfo(raw string) string {
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		scheme, rest = "", raw
+	} else {
+		scheme += "://"
+	}
+	end := strings.IndexAny(rest, "/#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
+		rest = rest[at+1:]
+	}
+	return scheme + rest
+}
+
+// SafeURL is a URL as a log may name it. LiteLLM masks what follows the first "key=" but its last
+// four characters (mask_api_base_credentials); meteor-llm also leaves out the user name and password,
+// and masks the other credentials of the query.
+func SafeURL(raw string) string {
+	raw = WithoutUserinfo(raw)
+	base, query, ok := strings.Cut(raw, "?")
+	if ok {
+		params := strings.Split(query, "&")
+		for i, p := range params {
+			name, value, _ := strings.Cut(p, "=")
+			words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' })
+			if value != "" && slices.ContainsFunc(words, func(w string) bool { return slices.Contains(secretParams, w) }) {
+				params[i] = name + "=" + maskedValue
+			}
+		}
+		raw = base + "?" + strings.Join(params, "&")
+	}
+	i := strings.Index(raw, "key=")
+	if i < 0 {
+		return raw
+	}
+	i += len("key=")
+	key := raw[i:]
+	if len(key) < 2*4 {
+		// four characters would be most of it
+		return raw[:i] + maskedValue
+	}
+	return raw[:i] + maskedValue + key[len(key)-4:]
+}
+
+// SafeURLError is err with the URL a *url.Error in it names as SafeURL has it.
+func SafeURLError(err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		ue.URL = SafeURL(ue.URL)
+	}
+	return err
 }

@@ -242,6 +242,8 @@ func TestProviderCredentialHeaders(t *testing.T) {
 	t.Parallel()
 	secrets := []string{"Set-Cookie", "Set-Cookie2", "Cookie", "Authorization", "Proxy-Authorization", "Www-Authenticate",
 		"Proxy-Authenticate", "X-Auth-Token", "X-Api-Key", "X-Amz-Security-Token", "X-Client-Secret"}
+	tallies := map[string]string{"X-Ratelimit-Remaining-Tokens": "9", "X-Amzn-Bedrock-Input-Token-Count": "12",
+		"X-Amzn-Bedrock-Output-Token-Count": "5", "X-Amzn-Bedrock-Cache-Read-Input-Token-Count": "0", "X-Token-Usage": "17.5"}
 	const input = `{"model":"gpt","input":"hi"`
 	for name, tt := range map[string]struct {
 		status            int
@@ -259,7 +261,12 @@ func TestProviderCredentialHeaders(t *testing.T) {
 			for _, k := range secrets {
 				resp.Header.Set(k, "sekret")
 			}
-			resp.Header.Set("X-Ratelimit-Remaining-Tokens", "9")
+			// a name that says a number, whose value is none
+			resp.Header.Set("X-Token-Limit", "sekret")
+			resp.Header.Set("X-Auth-Request-Id", "sekret")
+			for k, v := range tallies {
+				resp.Header.Set(k, v)
+			}
 			return resp, err
 		}
 		w, err := e.create(t, hook.CallTypeResponses, tt.request)
@@ -267,8 +274,13 @@ func TestProviderCredentialHeaders(t *testing.T) {
 		if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
 			maps.Copy(h, svc.Header)
 		}
-		if h.Get("llm_provider-x-ratelimit-remaining-tokens") != "9" || h.Get("llm_provider-x-request-id") != "up-1" {
-			t.Errorf("%s: the provider's other headers are missing: %v", name, h)
+		if h.Get("llm_provider-x-request-id") != "up-1" {
+			t.Errorf("%s: the provider's request id is missing: %v", name, h)
+		}
+		for k, v := range tallies {
+			if got := h.Get("llm_provider-" + k); got != v {
+				t.Errorf("%s: %s is %q, want %q", name, k, got, v)
+			}
 		}
 		e.flush(t)
 		logs := e.rec.successes
@@ -345,6 +357,54 @@ func TestAnswerBrokenOff(t *testing.T) {
 		h := w.Header()
 		if h.Get("x-litellm-timeout") != "30.0" || h.Get("x-litellm-attempted-retries") != "" {
 			t.Errorf("%s: headers %v", name, h)
+		}
+	}
+}
+
+// TestFailureLogURL: the log of a call names the URL called, also when the answer fails while it is read
+// or none comes, and never a credential of it; a timeout of LiteLLM's Converse handler is its HTTP
+// client's.
+func TestFailureLogURL(t *testing.T) {
+	t.Parallel()
+	const base = "https://user:pass@b.example"
+	deployments := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude", APIBase: base + "?sig=abc"},
+		{ModelName: "invoke", ID: "invoke", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0", APIBase: base},
+		{ModelName: "nova", ID: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "amazon.nova-pro-v1:0", APIBase: base + "/openai/v1"},
+	})
+	for _, tt := range []struct {
+		name, model string
+		ct          hook.CallType
+		url         string
+		read        error
+		send        error
+		want, by    string
+	}{
+		{"read", "nova", hook.CallTypeCompletion, base + "/model/m/converse", incomplete, nil, "https://b.example/model/m/converse", "bedrock"},
+		{"late", "nova", hook.CallTypeCompletion, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "nova", hook.CallTypeAnthropicMessages, base + "/model/m/converse", timedOut, nil, "https://b.example/model/m/converse", "litellm-httpx-handler"},
+		{"late", "invoke", hook.CallTypeAnthropicMessages, base + "/model/m/invoke", timedOut, nil, "https://b.example/model/m/invoke", "bedrock"},
+		{"unanswered", "invoke", hook.CallTypeAnthropicMessages, "", nil, &llm.SendError{URL: base + "/model/m/invoke", Err: incomplete}, "https://b.example/model/m/invoke", "bedrock"},
+		{"no URL", "claude", hook.CallTypeAnthropicMessages, "", nil, incomplete, "https://b.example?sig=*****", "anthropic"},
+	} {
+		e := newEnvOf(t, deployments)
+		e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			if tt.send != nil {
+				return nil, tt.send
+			}
+			return &llm.UpstreamResponse{StatusCode: http.StatusOK, URL: tt.url, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(failReader{tt.read})}, nil
+		}
+		if _, err := e.create(t, tt.ct, `{"model":"`+tt.model+`","max_tokens":9,"num_retries":0,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+			t.Fatalf("%s %s: no failure", tt.model, tt.name)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 {
+			t.Fatalf("%s %s: %d failures logged", tt.model, tt.name, len(e.rec.failures))
+		}
+		p := e.rec.failures[0].Payload
+		if p.APIBase != tt.want || *p.ErrorInformation.LLMProvider != tt.by {
+			t.Errorf("%s %s: logged %s of %s, want %s of %s", tt.model, tt.name, p.APIBase, *p.ErrorInformation.LLMProvider, tt.want, tt.by)
 		}
 	}
 }

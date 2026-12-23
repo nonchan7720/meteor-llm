@@ -15,29 +15,33 @@ import (
 )
 
 // providerHeaders are headers of every kind a provider's answer has: rate limits (OpenAI's names and
-// Anthropic's), request ids, a retry-after, and those no upstream may set on the proxy's own response
-// (a browser's security headers, LiteLLM's own names).
+// Anthropic's), token counts (Bedrock's), request ids, a retry-after, and those no upstream may set on
+// the proxy's own response (a browser's security headers, LiteLLM's own names).
 var providerHeaders = map[string]string{
 	"X-Ratelimit-Limit-Requests": "100", "X-Ratelimit-Remaining-Requests": "99", "X-Ratelimit-Reset-Requests": "1s",
 	"X-Ratelimit-Limit-Tokens": "10000", "X-Ratelimit-Remaining-Tokens": "9900", "X-Ratelimit-Reset-Tokens": "2s",
-	"X-Ratelimit-Other":                      "7",
-	"Anthropic-Ratelimit-Requests-Limit":     "50",
-	"Anthropic-Ratelimit-Requests-Remaining": "49",
-	"Anthropic-Ratelimit-Tokens-Limit":       "5000",
-	"Anthropic-Ratelimit-Tokens-Remaining":   "4900",
-	"Anthropic-Ratelimit-Tokens-Reset":       "2026-12-22T00:00:00Z",
-	"X-Request-Id":                           "xreq_up_1",
-	"X-Ms-Request-Id":                        "ms_up_1",
-	"Retry-After":                            "3",
-	"X-Frame-Options":                        "SAMEORIGIN",
-	"Content-Security-Policy":                "default-src 'self'",
-	"Access-Control-Allow-Origin":            "*",
-	"Strict-Transport-Security":              "max-age=1",
-	"X-Litellm-Model-Id":                     "spoofed",
-	"X-Litellm-Attempted-Fallbacks":          "9",
-	"X-Custom-Up":                            "custom",
-	"Cache-Control":                          "private",
-	"Keep-Alive":                             "timeout=5",
+	"X-Ratelimit-Other":                           "7",
+	"Anthropic-Ratelimit-Requests-Limit":          "50",
+	"Anthropic-Ratelimit-Requests-Remaining":      "49",
+	"Anthropic-Ratelimit-Tokens-Limit":            "5000",
+	"Anthropic-Ratelimit-Tokens-Remaining":        "4900",
+	"Anthropic-Ratelimit-Tokens-Reset":            "2026-12-22T00:00:00Z",
+	"X-Request-Id":                                "xreq_up_1",
+	"X-Ms-Request-Id":                             "ms_up_1",
+	"Retry-After":                                 "3",
+	"X-Frame-Options":                             "SAMEORIGIN",
+	"Content-Security-Policy":                     "default-src 'self'",
+	"Access-Control-Allow-Origin":                 "*",
+	"Strict-Transport-Security":                   "max-age=1",
+	"X-Litellm-Model-Id":                          "spoofed",
+	"X-Litellm-Attempted-Fallbacks":               "9",
+	"X-Custom-Up":                                 "custom",
+	"Cache-Control":                               "private",
+	"Keep-Alive":                                  "timeout=5",
+	"X-Amzn-Bedrock-Input-Token-Count":            "12",
+	"X-Amzn-Bedrock-Output-Token-Count":           "5",
+	"X-Amzn-Bedrock-Cache-Read-Input-Token-Count": "0",
+	"X-Token-Usage":                               "17",
 }
 
 // credentialHeaders are the headers of a provider's answer that are about a credential.

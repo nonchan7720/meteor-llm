@@ -169,25 +169,7 @@ func reportedAPIBase(a answer) string {
 		}
 	}
 	base, _, _ = strings.Cut(base, "?")
-	return withoutUserinfo(base)
-}
-
-// withoutUserinfo is a URL as it is written, less its user name and password.
-func withoutUserinfo(raw string) string {
-	scheme, rest, ok := strings.Cut(raw, "://")
-	if !ok {
-		scheme, rest = "", raw
-	} else {
-		scheme += "://"
-	}
-	end := strings.IndexAny(rest, "/#")
-	if end < 0 {
-		end = len(rest)
-	}
-	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
-		rest = rest[at+1:]
-	}
-	return scheme + rest
+	return llm.WithoutUserinfo(base)
 }
 
 // origin is the scheme and host of a URL, without its credentials.
@@ -250,11 +232,12 @@ func providerHeaders(h, provider http.Header, pass passed) {
 		return
 	}
 	for k, vs := range provider {
-		if callback.IsCredentialResponseHeader(k) {
+		// httpx joins the values of a header sent more than once
+		v := strings.Join(vs, ", ")
+		if callback.IsCredentialResponseHeader(k, v) {
 			continue
 		}
-		// httpx joins the values of a header sent more than once
-		setHeader(h, "llm_provider-"+k, strings.Join(vs, ", "))
+		setHeader(h, "llm_provider-"+k, v)
 	}
 	names := limitHeaders
 	if pass != passLimits {
