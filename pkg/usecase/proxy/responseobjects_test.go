@@ -16,6 +16,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -630,5 +631,139 @@ func TestObjectStoreDown(t *testing.T) {
 	_, err := e.asks(t, hook.CallTypeAnthropicMessages, aliceKey, `{"model":"claude","max_tokens":9,"container":"container_1","messages":[]}`)
 	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusServiceUnavailable || e.sent() != 0 {
 		t.Errorf("err = %v after %d calls", err, e.sent())
+	}
+}
+
+// What a System One call has is its client's own data, whatever its names are.
+func TestObjectsOfSystemOne(t *testing.T) {
+	t.Parallel()
+	security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})
+	jev := llm.NewDeployments([]llm.Deployment{{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "k"}})
+	const own = `"state":{"container_id":"MSKU123","event":{"file_ids":["f"]}},"questions":{"q":{"type":"choice","instructions":"what is it?","criteria":{"box":"a box","container":"a shipping container"}}}`
+	for _, body := range []string{`{"model":"jev",` + own + `}`, `{"model":"jev",` + own + `,"fallbacks":[{"model":"jev",` + own + `}]}`} {
+		e := newEnvOf(t, jev)
+		e.svc = proxy.New(jev, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+		e.gw.reply = reply(200, "application/json", `{"model":"jev-1","answers":{"q":{"type":"choice","choice":"box","confidence":0.9,"probabilities":{"box":0.9,"container":0.1}}},"usage":{"input_tokens":1,"output_tokens":1}}`)
+		if _, err := (&ownedEnv{e}).asks(t, hook.CallTypeSystemOne, bobKey, body); isForbidden(err) || (&ownedEnv{e}).sent() != 1 {
+			t.Errorf("%s: sent %d times, %v", body, (&ownedEnv{e}).sent(), err)
+		}
+	}
+}
+
+// A container the operator's fallback runs in is not asked of the caller, one the client names there is.
+func TestObjectsOfTheOperators(t *testing.T) {
+	t.Parallel()
+	const runs = `"tools":[{"type":"code_interpreter","container":"cntr_company"}]`
+	ran := func(id string) []any {
+		return []any{map[string]any{"type": "code_interpreter", "container": id}}
+	}
+	for _, target := range []string{"gpt-az", "gpt"} {
+		for _, tt := range []struct {
+			fields string
+			sent   int
+		}{
+			{"", 2},
+			// refused as it is
+			{"," + runs, 0},
+			{`,"fallbacks":[{"model":"` + target + `",` + runs + `}]`, 0},
+		} {
+			settings := router.DefaultSettings()
+			settings.NumRetries = 0
+			var err error
+			if settings.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"gpt": []any{map[string]any{"model": target, "tools": ran("cntr_company")}}}}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := router.New(azureDeployments.All(), settings, noWait)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &ownedEnv{newEnvOf(t, azureDeployments)}
+			e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithRouter(r),
+				proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})))
+			e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"down"}}`),
+				reply(200, "application/json", strings.ReplaceAll(interpreted, "cntr_1", "cntr_company")))
+			_, err = e.as(bobKey, `{"model":"gpt","input":"x"`+tt.fields+`}`)
+			if (err == nil) != (tt.sent == 2) || e.sent() != tt.sent {
+				t.Errorf("to %s%s: sent %d times, want %d: %v", target, tt.fields, e.sent(), tt.sent, err)
+			}
+			if tt.sent == 0 {
+				continue
+			}
+			if _, body := e.gw.last(t); !strings.Contains(fmt.Sprint(body["tools"]), "cntr_company") {
+				t.Errorf("to %s%s: sent %v", target, tt.fields, body)
+			}
+			if _, err := e.as(bobKey, `{"model":"gpt","input":"x",`+runs+`}`); !isForbidden(err) {
+				t.Errorf("to %s: the container became the caller's: %v", target, err)
+			}
+		}
+	}
+}
+
+// A fallback of the client's that names what may be another's says nothing of an answer it did not make.
+func TestUnprovenFallbacksThatNeverRun(t *testing.T) {
+	t.Parallel()
+	for _, runs := range []bool{false, true} {
+		for _, params := range []string{`"previous_response_id":"` + routedID + `"`, `"tools":[{"type":"code_interpreter","container":"cntr_1"}]`} {
+			e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(responseid.New(
+				responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}, AllowUnmanaged: true})))
+			ok := reply(200, "application/json", strings.Replace(interpreted, "cntr_echoed", "cntr_1", 1))
+			e.gw.reply = ok
+			if runs {
+				e.gw.reply = replies(reply(400, "application/json", `{"error":{"message":"no"}}`), ok)
+			}
+			if _, err := e.as(aliceKey, `{"model":"gpt","input":"x","fallbacks":[{"model":"gpt-b",`+params+`}]}`); err != nil {
+				t.Fatal(err)
+			}
+			e.gw.reply = reply(200, "application/json", storedReply)
+			_, err := e.as(bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`)
+			if isForbidden(err) == runs {
+				t.Errorf("%s, sent with it: %v: another names the container: %v", params, runs, err)
+			}
+		}
+	}
+}
+
+// The id of a cached answer with a container no record is of says so, streamed or not: a call that goes on from it
+// makes its container no one's.
+func TestCachedUnprovenContainers(t *testing.T) {
+	t.Parallel()
+	for _, streamed := range []bool{false, true} {
+		cache := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+		settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes, MaxMessages: responsecache.DefaultMaxMessages, TTL: time.Minute}
+		store := &itemStore{}
+		e := newOwnedEnv(t, nil, proxy.WithResponseCache(settings, cache, 0), proxy.WithResponseIDSecurity(responseid.New(
+			responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})))
+		ask := `{"model":"gpt","input":"x"}`
+		e.gw.reply = reply(200, "application/json", interpreted)
+		if streamed {
+			ask = `{"model":"gpt","input":"x","stream":true}`
+			e.gw.reply = reply(200, "text/event-stream", sseBody(`{"type":"response.completed","response":`+interpreted+`}`))
+		}
+		if _, err := e.as(aliceKey, ask); err != nil {
+			t.Fatal(err)
+		}
+		for range 200 {
+			cache.mu.Lock()
+			stored := len(cache.m)
+			cache.mu.Unlock()
+			if stored > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		store.items = nil
+		w, err := e.as(aliceKey, ask)
+		if err != nil || e.sent() != 1 {
+			t.Fatalf("sent %d times, %v", e.sent(), err)
+		}
+		_, rest, _ := strings.Cut(w.Body.String(), `"id":"resp_`)
+		id, _, _ := strings.Cut(rest, `"`)
+		e.gw.reply = reply(200, "application/json", interpreted)
+		if _, err := e.as(aliceKey, `{"model":"gpt","input":"y","previous_response_id":"resp_`+id+`"}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.as(bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`); err != nil {
+			t.Errorf("streamed %v: the container became the caller's: %v", streamed, err)
+		}
 	}
 }
