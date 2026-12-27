@@ -20,7 +20,7 @@ Chat Completions API（`/v1/chat/completions`）は、LiteLLM と同じく `lite
 LiteLLM の proxy と同じく次のように扱います。
 
 - 応答とストリームのチャンクの `model` は、クライアントが指定したモデル名に書き換えます。ストリームは `data: [DONE]` で終わり、途中で失敗したときは `data: {"error": ...}` の後に `[DONE]` を送ります。
-- ストリームでは上流に `stream_options.include_usage: true` を付けて usage を受け取ります。上流が usage を返さなければ、LiteLLM と同じくプロキシが送ったメッセージと生成した分（本文、推論、ツール呼び出しの JSON）のトークンを数え、それをログとコストに使います。クライアントが `include_usage` を求めていなければ usage のチャンクは返しません（ログには記録します）。求めていれば、最後にコスト（`usage.cost`）入りの usage のチャンクを返します。各チャンクの `finish_reason` は終わるまで `null`、`role` は最初のチャンクだけです。ツールを呼び出したのに上流が `stop` で終えたときは、`finish_reason` を `tool_calls` にします。
+- ストリームでは上流に `stream_options.include_usage: true` を付けて usage を受け取ります。上流が usage を返さなければ、LiteLLM と同じくプロキシが送ったメッセージと生成した分（本文、推論、ツール呼び出しの JSON）のトークンを、モデルのエンコーディング（`gpt-4o` 以降は `o200k_base`、ほかは `cl100k_base`。名前で分からないデプロイメントは `base_model` で判断）で数え、それをログとコストに使います。クライアントが `include_usage` を求めていなければ usage のチャンクは返しません（ログには記録します）。求めていれば、最後にコスト（`usage.cost`）入りの usage のチャンクを返します。各チャンクの `finish_reason` は終わるまで `null`、`role` は最初のチャンクだけです。ツールを呼び出したのに上流が `stop` で終えたときは、`finish_reason` を `tool_calls` にします。
 - ボディの `metadata` は LiteLLM と同じくプロキシのメタデータとして扱い、上流には送りません。ログの `requester_metadata` には、リクエストヘッダ（キーのヘッダを除き、認証情報は伏せたもの）と `metadata` の内容を記録します。
 - `messages` のない呼び出しは上流に送らず 400（`ProxyMissingRequiredParamError`）にします。OpenAI・Azure のエラーは、LiteLLM の proxy と同じくステータスを `code` に、上流の `param` と `code`（`provider_specific_fields`）を付けた OpenAI のエラーで返します。
 
