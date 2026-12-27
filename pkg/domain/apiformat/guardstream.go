@@ -302,8 +302,8 @@ type responsesStream struct {
 	// last is where the stream that answered starts: the events before it are of the streams a
 	// fallback continued. final is the index of the event with the whole response, -1 without one.
 	last, final int
-	// dropped is whether the events before last are not sent as they are (see retold)
-	dropped bool
+	// blanked is whether the text of the events before last is told by those after them
+	blanked bool
 }
 
 func parseResponsesStream(events []sse.Event) *responsesStream {
@@ -342,20 +342,18 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	if len(answer) == 0 {
 		answer = responsesResponseSlots(streamed, to)
 	}
-	told := func() {}
 	if s.Earlier != "" || s.joined {
-		if first := slices.IndexFunc(answer, answers); first >= 0 && s.joined && to != nil {
-			slot := answer[first]
-			told = func() { slot.Set(slot.Text) }
-		}
 		answer = s.withEarlier(answer, func(v string, written bool) {
-			rs.dropped = to != nil
-			told = func() {}
 			switch {
-			case written && (to != nil || inFinal):
+			case written && to != nil:
+				s.Earlier, s.joined = "", true
+				rs.blanked = true
+				rs.writeEarlier("")
+			case written && inFinal:
 				s.Earlier, s.joined = "", true
 			case !written && to != nil:
 				s.Earlier = v
+				rs.writeEarlier(v)
 			}
 		})
 	}
@@ -366,15 +364,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			outside = append(outside, slot)
 		}
 	}
-	earlier := rs.earlier()
-	for _, stream := range earlier {
-		for _, slot := range reasoningSlots(map[string]any{"output": stream.output}, nil) {
-			outside = append(outside, Slot{Text: slot.Text, Set: func(v string) {
-				slot.Set(v)
-				rs.dropped = to != nil
-			}})
-		}
-	}
+	outside = append(outside, rs.earlierSlots(s.Earlier, to != nil)...)
 
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
 		if err := guardStreamed(ctx, g, req, slots, i == 0 && callsTools(req.CallType, envelope)); err != nil {
@@ -384,32 +374,90 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	switch {
 	case rs.final < 0 && to != nil && streamed != nil:
 		s.Response = streamed
+		s.Response["output"] = slices.DeleteFunc(asList(streamed["output"]), func(item any) bool { return item == nil })
 	case rs.final >= 0 && rs.changed[rs.final]:
 		s.Response = plain(envelope)
 	}
-	if rs.dropped {
-		told()
-	}
-	s.Events = rs.encoded(earlier, s.Earlier)
+	s.Events = rs.encoded()
 	return nil
 }
 
-// earlierStream is a stream that a fallback continued: where it starts, and the items it carries.
-type earlierStream struct {
-	from   int
-	output []any
-}
-
-func (rs *responsesStream) earlier() []earlierStream {
-	var out []earlierStream
+// earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers; they are
+// written into the events of their stream when masks is set.
+func (rs *responsesStream) earlierSlots(checked string, masks bool) []Slot {
+	var out []Slot
 	from := 0
 	for i := 1; i <= rs.last; i++ {
-		if i == rs.last || rs.parsed[i]["type"] == "response.created" {
-			out = append(out, earlierStream{from, asList(rs.streamed(from, i)["output"])})
-			from = i
+		if i < rs.last && rs.parsed[i]["type"] != "response.created" {
+			continue
+		}
+		start, end := from, i
+		from = i
+		var to deliver
+		if masks {
+			to = func(at place, v string) { rs.write(start, end, at, v) }
+		}
+		resp := rs.streamed(start, end)
+		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to)) {
+			if !answers(slot) {
+				out = append(out, slot)
+				continue
+			}
+			if isRefusal(resp, slot.at) {
+				out = append(out, slot)
+			} else if !strings.Contains(checked, slot.Text) {
+				set := slot.Set
+				slot.Set = func(v string) {
+					if rs.blanked {
+						v = ""
+					}
+					set(v)
+				}
+				out = append(out, slot)
+			}
 		}
 	}
 	return out
+}
+
+// isRefusal is whether the part at of the answer resp is a refusal.
+func isRefusal(resp map[string]any, at place) bool {
+	item, _ := asMap(asList(resp["output"])[at.output])
+	part, _ := asMap(asList(item["content"])[at.part])
+	return partTextField(part) == "refusal"
+}
+
+// writeEarlier writes v as the answer of the streams that a fallback continued: the first event with a part of
+// it says all, and the others nothing.
+func (rs *responsesStream) writeEarlier(v string) {
+	said := map[any]bool{}
+	for i, ev := range rs.parsed[:rs.last] {
+		typ := ev["type"]
+		say := func(m map[string]any, field string) {
+			m[field] = v
+			if said[typ] {
+				m[field] = ""
+			}
+			said[typ], rs.changed[i] = true, true
+			hideTokens(m)
+		}
+		var parts []any
+		switch item, _ := asMap(ev["item"]); {
+		case typ == "response.output_text.delta":
+			say(ev, "delta")
+		case typ == "response.output_text.done":
+			say(ev, "text")
+		case ev["part"] != nil:
+			parts = []any{ev["part"]}
+		case item["type"] == "message":
+			parts = asList(item["content"])
+		}
+		for _, p := range parts {
+			if part, _ := asMap(p); part["type"] == "output_text" && part["text"] != "" {
+				say(part, "text")
+			}
+		}
+	}
 }
 
 // answers is whether s is a text of the answer.
@@ -427,7 +475,8 @@ func (p place) reasoning() bool {
 	return p.kind == placeSummary || p.kind == placeContent || p.kind == placeContentOnly
 }
 
-// streamed is the response the events from up to to carry, without the final event's.
+// streamed is the response the events from up to to carry, without the final event's. Its items are where the
+// events say, with nil for one that they skip.
 func (rs *responsesStream) streamed(from, to int) map[string]any {
 	asm := NewStreamAssembler(hook.CallTypeResponses)
 	for i := from; i < to; i++ {
@@ -436,7 +485,11 @@ func (rs *responsesStream) streamed(from, to int) map[string]any {
 		}
 	}
 	asm.final = false
-	return asm.Response()
+	resp := asm.Response()
+	if len(asm.output) > 0 {
+		resp["output"] = asm.output
+	}
+	return resp
 }
 
 // withEarlier puts the text of the streams a fallback continued ahead of the first text of slots, so
@@ -482,8 +535,13 @@ func (rs *responsesStream) deliver(at place, v string) {
 		rs.deliverProvider(at.part, v)
 		return
 	}
+	rs.write(rs.last, len(rs.events), at, v)
+}
+
+// write writes v into the events from up to to of the text at.
+func (rs *responsesStream) write(from, to int, at place, v string) {
 	next := v
-	for i := rs.last; i < len(rs.events); i++ {
+	for i := from; i < to; i++ {
 		if ev := rs.parsed[i]; i != rs.final && ev != nil && index(ev["output_index"]) == at.output {
 			rs.changed[i] = at.write(ev, v, &next) || rs.changed[i]
 		}
@@ -550,8 +608,10 @@ func (p place) write(ev map[string]any, v string, next *string) bool {
 		return writePart(ev["part"], v)
 	case "delta":
 		ev["delta"], *next = *next, ""
+		hideTokens(ev)
 	default:
 		ev[field] = v
+		hideTokens(ev)
 	}
 	return true
 }
@@ -567,7 +627,15 @@ func writePart(p any, v string) bool {
 		return false
 	}
 	part[field] = v
+	hideTokens(part)
 	return true
+}
+
+// hideTokens empties the logprobs beside a masked text, which name the tokens of the original.
+func hideTokens(m map[string]any) {
+	if len(asList(m["logprobs"])) > 0 {
+		m["logprobs"] = []any{}
+	}
 }
 
 func (p place) writeItem(item map[string]any, v string) bool {
@@ -595,70 +663,15 @@ func (p place) writeItem(item map[string]any, v string) bool {
 	return false
 }
 
-// encoded are the events as the client gets them. When something is masked in the streams a fallback continued,
-// their events are made anew of what they said: earlier, whose reasoning is masked, and text.
-func (rs *responsesStream) encoded(earlier []earlierStream, text string) []sse.Event {
+// encoded are the events as the client gets them.
+func (rs *responsesStream) encoded() []sse.Event {
 	out := slices.Clone(rs.events)
 	for i, changed := range rs.changed {
 		if changed {
 			out[i] = event(rs.events[i].Name, rs.parsed[i])
 		}
 	}
-	if !rs.dropped {
-		return out
-	}
-	var retold []sse.Event
-	for i, stream := range earlier {
-		if rs.parsed[stream.from]["type"] == "response.created" {
-			retold = append(retold, out[stream.from])
-		}
-		n := 0
-		say := func(typ string, data map[string]any) {
-			n++
-			data["type"], data["sequence_number"] = typ, n
-			retold = append(retold, event(typ, data))
-		}
-		output := stream.output
-		isMessage := func(it any) bool { item, _ := asMap(it); return item["type"] == "message" }
-		if i == len(earlier)-1 && text != "" && !slices.ContainsFunc(output, isMessage) {
-			output = append(slices.Clone(output), map[string]any{"type": "message"})
-		}
-		for at, it := range output {
-			switch item, _ := asMap(it); item["type"] {
-			case "reasoning":
-				retellReasoning(item, at, say)
-			case "message":
-				retellText(item, at, text, say)
-				text = ""
-			}
-		}
-	}
-	return append(retold, out[rs.last:]...)
-}
-
-func retellReasoning(item map[string]any, output int, say func(string, map[string]any)) {
-	say("response.output_item.added", map[string]any{"output_index": output,
-		"item": map[string]any{"id": item["id"], "type": "reasoning", "summary": []any{}}})
-	for _, field := range []struct{ name, index, event string }{
-		{"summary", "summary_index", "response.reasoning_summary_text.delta"}, {"content", "content_index", "response.reasoning_text.delta"},
-	} {
-		for i, p := range asList(item[field.name]) {
-			if part, _ := asMap(p); part["text"] != nil && part["text"] != "" {
-				say(field.event, map[string]any{"output_index": output, field.index: i, "item_id": item["id"], "delta": part["text"]})
-			}
-		}
-	}
-}
-
-func retellText(item map[string]any, output int, text string, say func(string, map[string]any)) {
-	if text == "" {
-		return
-	}
-	say("response.output_item.added", map[string]any{"output_index": output,
-		"item": map[string]any{"id": item["id"], "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}})
-	say("response.content_part.added", map[string]any{"output_index": output, "content_index": 0, "item_id": item["id"],
-		"part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}}})
-	say("response.output_text.delta", map[string]any{"output_index": output, "content_index": 0, "item_id": item["id"], "delta": text})
+	return out
 }
 
 // plain is m as json.Unmarshal reads it.
