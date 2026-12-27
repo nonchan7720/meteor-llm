@@ -130,11 +130,16 @@ func AddAllowed(optional, chat map[string]any, names []string) {
 func ProviderSpecific(chat map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range chat {
-		if v != nil && !slices.Contains(openAI, k) && !slices.Contains(litellmOwned, k) && !strings.HasPrefix(k, internalKwargPrefix) {
+		if v != nil && PassedOn(k) {
 			out[k] = jsonvalue.Clone(v)
 		}
 	}
 	return out
+}
+
+// PassedOn is whether the field k is no OpenAI parameter and none LiteLLM owns, so that a call passes it on.
+func PassedOn(k string) bool {
+	return !slices.Contains(openAI, k) && !slices.Contains(litellmOwned, k) && !strings.HasPrefix(k, internalKwargPrefix)
 }
 
 // throughOpenAI are the providers LiteLLM calls through the OpenAI SDK: the fields that are no OpenAI

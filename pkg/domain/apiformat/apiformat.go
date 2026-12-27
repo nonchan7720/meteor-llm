@@ -28,7 +28,8 @@ func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string
 	default:
 		return nil, nil
 	}
-	return append(compactionSlots(body), slots...), images
+	slots = append(compactionSlots(body), slots...)
+	return append(slots, besideMessagesSlots(callType, body)...), images
 }
 
 // compactionSlots are the instructions of the compaction edits of a request's context_management (Anthropic's
