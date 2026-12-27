@@ -34,8 +34,9 @@ type State interface {
 	// AddFailure counts a failure under key within window (the window starts with the first) and
 	// returns the count.
 	AddFailure(ctx context.Context, key string, window time.Duration, now time.Time) int
-	// Outcome counts a call of the deployment in the current minute and returns the minute's calls and
-	// failures. LiteLLM counts these in each process, even with a shared store.
+	// Outcome counts a call of the deployment and returns its calls and failures of about a minute: its
+	// successes and its failures are counted apart, each for a minute from the first. LiteLLM counts
+	// these in each process, even with a shared store.
 	Outcome(ctx context.Context, id string, failed bool, now time.Time) (calls, failures int)
 }
 
@@ -44,7 +45,7 @@ type MemoryState struct {
 	mu        sync.Mutex
 	cooldowns map[string]Cooldown
 	failures  map[string]window
-	outcomes  map[string]minute
+	outcomes  map[string]outcomeWindows
 }
 
 type window struct {
@@ -52,14 +53,32 @@ type window struct {
 	end   time.Time
 }
 
-type minute struct {
-	at              int64
-	calls, failures int
+// add counts one more, in a new window of d once the last one is over.
+func (w window) add(d time.Duration, now time.Time) window {
+	if !now.Before(w.end) {
+		w = window{end: now.Add(d)}
+	}
+	w.count++
+	return w
 }
+
+// at is the count at now.
+func (w window) at(now time.Time) int {
+	if !now.Before(w.end) {
+		return 0
+	}
+	return w.count
+}
+
+// outcomeWindow is how long LiteLLM counts a deployment's successes, and its failures, from the first
+// (increment_deployment_successes_for_current_minute): not the minute of the clock.
+const outcomeWindow = time.Minute
+
+type outcomeWindows struct{ successes, failures window }
 
 // NewMemoryState is a state kept in the process.
 func NewMemoryState() *MemoryState {
-	return &MemoryState{cooldowns: map[string]Cooldown{}, failures: map[string]window{}, outcomes: map[string]minute{}}
+	return &MemoryState{cooldowns: map[string]Cooldown{}, failures: map[string]window{}, outcomes: map[string]outcomeWindows{}}
 }
 
 func (m *MemoryState) Cooldowns(_ context.Context, ids []string, now time.Time) map[string]Cooldown {
@@ -100,27 +119,21 @@ func (m *MemoryState) backfill(id string, c Cooldown, now time.Time) Cooldown {
 func (m *MemoryState) AddFailure(_ context.Context, key string, d time.Duration, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	w := m.failures[key]
-	if !now.Before(w.end) {
-		w = window{end: now.Add(d)}
-	}
-	w.count++
+	w := m.failures[key].add(d, now)
 	m.failures[key] = w
 	return w.count
 }
 
-func (m *MemoryState) Outcome(_ context.Context, id string, failed bool, now time.Time) (int, int) {
+func (m *MemoryState) Outcome(_ context.Context, id string, failed bool, now time.Time) (calls, failures int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	at := now.Unix() / 60
 	o := m.outcomes[id]
-	if o.at != at {
-		o = minute{at: at}
-	}
-	o.calls++
 	if failed {
-		o.failures++
+		o.failures = o.failures.add(outcomeWindow, now)
+	} else {
+		o.successes = o.successes.add(outcomeWindow, now)
 	}
 	m.outcomes[id] = o
-	return o.calls, o.failures
+	failures = o.failures.at(now)
+	return o.successes.at(now) + failures, failures
 }

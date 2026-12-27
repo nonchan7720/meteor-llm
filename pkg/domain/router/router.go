@@ -283,12 +283,12 @@ func valueOr[T any](p *T, def T) T {
 
 // noDeployments is the 429 of a group none of whose deployments may take the call.
 func (r *Router) noDeployments(group string, cooling map[string]Cooldown) error {
+	// the shortest cooldown as it was set, not what is left of it (LiteLLM's min_cooldown)
 	wait := r.settings.CooldownTime
-	now := r.now()
 	first := true
 	for _, c := range cooling {
-		if rem := c.remaining(now); first || rem < wait {
-			wait, first = rem, false
+		if set := time.Duration(c.CooldownTime * float64(time.Second)); first || set < wait {
+			wait, first = set, false
 		}
 	}
 	all := len(cooling) == len(r.groups[group])
@@ -309,7 +309,7 @@ func (r *Router) noDeployments(group string, cooling map[string]Cooldown) error 
 // NoDeploymentsError is a call no deployment of its group may take now.
 type NoDeploymentsError struct {
 	hook.ProxyError
-	// RetryAfter is when one may, in whole seconds.
+	// RetryAfter is the shortest of its deployments' cooldowns, in whole seconds.
 	RetryAfter int
 }
 

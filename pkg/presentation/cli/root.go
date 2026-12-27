@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -102,8 +103,28 @@ func runCleanup(ctx context.Context, cleanup func(context.Context) error) error 
 	return cleanup(cleanupCtx)
 }
 
+// envEnableHSTS (true) adds Strict-Transport-Security to every response, as LiteLLM's.
+const envEnableHSTS = "LITELLM_ENABLE_HSTS"
+
+// secured answers with the security headers LiteLLM's proxy sends with every response
+// (SecurityHeadersMiddleware): no page may frame it, no browser may guess its content type. A handler's
+// own value of one wins.
+func secured(h http.Handler) http.Handler {
+	hsts := strings.EqualFold(strings.TrimSpace(os.Getenv(envEnableHSTS)), "true")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("X-Frame-Options", "DENY")
+		header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		header.Set("X-Content-Type-Options", "nosniff")
+		if hsts {
+			header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
 func serveListener(ctx context.Context, logger *slog.Logger, ln net.Listener, h http.Handler, cleanup func(context.Context) error) error {
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 30 * time.Second}
+	srv := &http.Server{Handler: secured(h), ReadHeaderTimeout: 30 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", ln.Addr().String())

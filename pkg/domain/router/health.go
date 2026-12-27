@@ -80,7 +80,7 @@ func (r *Router) cooldownTime(d llm.Deployment, f Failure, call *time.Duration) 
 	return r.settings.CooldownTime
 }
 
-// outcomes are a deployment's calls and failures this minute.
+// outcomes are a deployment's calls and failures of about a minute (see State.Outcome).
 type outcomes struct{ calls, failures int }
 
 // LiteLLM's ratio rule cools a deployment down once most of a minute's calls fail.

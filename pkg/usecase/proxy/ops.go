@@ -97,11 +97,15 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	return nil
 }
 
-// responseDeployment is the deployment that holds a response: the one its id names, else the only
-// OpenAI deployment.
+// responseDeployment is the deployment that holds a response: the one its id names, or of the model group
+// it names, else the only OpenAI deployment.
 func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
-		if dep, ok := s.deployments.FindByID(d.ModelID); ok {
+		dep, ok := s.deployments.FindByID(d.ModelID)
+		if !ok {
+			dep, ok = s.deployments.Find(d.ModelID)
+		}
+		if ok {
 			if !dep.StoresResponses() {
 				// a response translated from another API: nothing stores it
 				return llm.Deployment{}, &hook.HTTPError{StatusCode: http.StatusNotFound,

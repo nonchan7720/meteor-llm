@@ -259,6 +259,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
+	if c.in.CallType == hook.CallTypeCompletion {
+		d.Timeout = cmp.Or(d.ChatTimeout, d.Timeout)
+	}
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -1329,7 +1332,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		// no deployment was picked: the log names the group alone
 		return callback.PayloadInput{
 			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
-			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
+			RequesterIP: c.in.RequesterIP,
 		}
 	}
 	return callback.PayloadInput{

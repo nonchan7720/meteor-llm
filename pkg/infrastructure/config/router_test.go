@@ -65,8 +65,8 @@ router_settings:
 	if *c.RPM != 60 || c.TPM != nil || c.Order != nil || c.NumRetries != nil {
 		t.Errorf("c: %+v", c)
 	}
-	// deployments without an id get one each, even with the same parameters
-	if deps[0].ID != "g-a" || deps[1].ID == deps[2].ID || deps[1].ID == "g" {
+	// deployments with the same parameters share the id their hash gives
+	if deps[0].ID != "g-a" || deps[1].ID != deps[2].ID || deps[1].ID == "g" {
 		t.Errorf("ids %q %q %q", deps[0].ID, deps[1].ID, deps[2].ID)
 	}
 }

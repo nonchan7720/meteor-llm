@@ -53,7 +53,8 @@ router_settings:
 ## 応答ヘッダとデプロイメント ID
 
 - 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
-- 複数のデプロイメントがあるグループで `model_info.id` のないものには、モデル名とパラメータから ID を作ります（同じパラメータのデプロイメントにも別の ID）。
+- すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
+- `model_info.id` のないデプロイメントの ID は、LiteLLM と同じハッシュ（`model_name` と `litellm_params` のすべてのキーと値を書いた順につないだ SHA-256）です。同じ設定の LiteLLM と同じ ID になり、パラメータを変えると変わります。パラメータまで同じデプロイメントは ID も同じで、クールダウンや回数の状態を共有します。
 
 ## Redis での状態の共有
 
@@ -73,7 +74,7 @@ router_settings:
 
 - ほかのプロセスが外したデプロイメントは、最大 1 秒遅れて外れます。プロセスは外れていないキーを 1 秒に 1 回しか読み直さないためで、LiteLLM と同じです。
 - Redis が使えない間は、プロセスごとの状態で動きます。5 回続けて失敗すると、60 秒間 Redis を使いません。
-- 失敗率の規則に使う 1 分間の成功・失敗数は、LiteLLM と同じくプロセスごとです。LiteLLM がルーター全体で数える `global_router:…` の使用量は書きません（meteor-llm はこの数を使わないため）。
+- 失敗率の規則に使う 1 分間の成功・失敗数は、LiteLLM と同じくプロセスごとで、成功と失敗のそれぞれを最初の 1 回から 60 秒間数えます（時計の分では区切りません）。LiteLLM がルーター全体で数える `global_router:…` の使用量は書きません（meteor-llm はこの数を使わないため）。
 
 ### 振り分け方式の数の共有
 

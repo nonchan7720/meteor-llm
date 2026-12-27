@@ -30,6 +30,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
 // defaultImage is LiteLLM v1.113.0 (released 2026-12-08), pinned by digest.
@@ -117,6 +119,10 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
+	// deploymentIDs are the hashes that identify the deployments of the proxy's config without an id, each
+	// with the placeholder it is compared as: the config names the proxy's own upstream, so the
+	// two proxies' hashes differ. Both must be the hash of the proxy's own config.
+	deploymentIDs map[string]string
 }
 
 var (
@@ -555,6 +561,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 1
     model_info:
       id: router-retry-a
   - model_name: router-retry
@@ -562,6 +569,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 0
     model_info:
       id: router-retry-b
   - model_name: router-solo
@@ -575,6 +583,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 1
     model_info:
       id: router-uncounted-a
       cooldown_time: 0
@@ -583,6 +592,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 0
     model_info:
       id: router-uncounted-b
       cooldown_time: 0
@@ -630,6 +640,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 1
     model_info:
       id: router-cool-a
   - model_name: router-cool
@@ -637,6 +648,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/gpt-upstream
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+      weight: 0
     model_info:
       id: router-cool-b
   - model_name: router-weight
@@ -856,7 +868,29 @@ func writeConfig(dir string, p *proxy) (string, error) {
 	if err := configTemplate.Execute(&buf, data); err != nil {
 		return "", err
 	}
+	if err := p.identify(buf.Bytes()); err != nil {
+		return "", err
+	}
 	return path, os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+// identify reads the deployments' ids off the proxy's config.
+func (p *proxy) identify(cfg []byte) error {
+	c, err := config.Parse(cfg)
+	if err != nil {
+		return err
+	}
+	ds, err := c.Deployments()
+	if err != nil {
+		return err
+	}
+	p.deploymentIDs = map[string]string{}
+	for i, d := range ds {
+		if _, ok := c.ModelList[i].ModelInfo["id"]; !ok {
+			p.deploymentIDs[d.ID] = fmt.Sprintf("<id of deployment %d, %s>", i, d.ModelName)
+		}
+	}
+	return nil
 }
 
 // env is what the proxies run with: logs are sent one by one, to the proxy's receiver, and keys are

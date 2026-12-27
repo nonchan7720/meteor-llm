@@ -1,9 +1,6 @@
 package config
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -311,29 +308,4 @@ func number(v any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
-}
-
-// uniqueIDs gives each deployment without model_info.id an id of its own: the model group's name
-// when it is the group's only deployment (as before), else a hash of its parameters.
-func uniqueIDs(entries []ModelEntry, deps []llm.Deployment, from []int) {
-	size := map[string]int{}
-	for _, d := range deps {
-		size[d.ModelName]++
-	}
-	seen := map[string]int{}
-	for i := range deps {
-		e := entries[from[i]]
-		if explicit, _ := e.ModelInfo["id"].(string); explicit != "" || size[deps[i].ModelName] == 1 {
-			continue
-		}
-		b, _ := json.Marshal(e.LiteLLMParams)
-		sum := sha256.Sum256(append([]byte(deps[i].ModelName+"\x00"), b...))
-		id := hex.EncodeToString(sum[:])
-		if n := seen[id]; n > 0 {
-			deps[i].ID = id + "-" + strconv.Itoa(n)
-		} else {
-			deps[i].ID = id
-		}
-		seen[id]++
-	}
 }
