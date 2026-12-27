@@ -165,12 +165,12 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 }
 
 // pick chooses the deployment of the call by the strategy and counts the call in flight on it; it
-// returns the function that ends the call there. It fails with the 429 of a group with no
+// returns the call's flight there. It fails with the 429 of a group with no
 // deployment left, of a deployment with no slot left, or of the limits of the strategy.
-func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, func(), error) {
+func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, flight, error) {
 	healthy, cooling := r.candidates(ctx, in)
 	if len(healthy) == 0 {
-		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)
+		return llm.Deployment{}, flight{}, r.noDeployments(in.group, cooling)
 	}
 	// the estimate is made before the load's lock is taken: it encodes the whole request
 	var tokens int
@@ -207,17 +207,19 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 		}
 		return r.shuffle(healthy), nil
 	}
-	d, done, err := r.load.start(in.group, healthy, choose, r.parallelLimit)
+	d, fl, err := r.load.start(in.group, healthy, choose, r.parallelLimit)
 	if err != nil || !sharing || strategy != LeastBusy {
-		return d, done, err
+		return d, fl, err
 	}
 	// like LiteLLM, only the calls least-busy picked are shared: counted now, and out of flight in
 	// the background when the call ends
 	shared.AddInFlight(ctx, in.group, d.ID, 1)
-	return d, sync.OnceFunc(func() {
-		done()
+	end := fl.end
+	fl.end = sync.OnceFunc(func() {
+		end()
 		shared.EndInFlight(in.group, d.ID)
-	}), nil
+	})
+	return d, fl, nil
 }
 
 // sharedInFlight is a state that shares least-busy's calls in flight with other instances.

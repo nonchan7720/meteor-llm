@@ -57,7 +57,7 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 // op sends the call to the deployment its response id names. An id that names a model group instead is
 // routed as any call to the group, retries and fallbacks included, as LiteLLM's router takes the id's
 // model_id for the call's model.
-func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
+func (c *call) op(ctx context.Context, in OpInput, w Sink) (err error) {
 	target, err := c.s.responseTarget(in.ResponseID)
 	if err != nil {
 		return err
@@ -70,6 +70,8 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	res := router.Result{Group: target.group}
 	if target.deployment != nil {
 		res.Deployment = *target.deployment
+		// LiteLLM's router serves the call as any other, so its usage counts it
+		defer func() { c.s.router.CountAside(ctx, res.Deployment, false, c.countedTokens(c.response), err) }()
 		err = attempt(ctx, res.Deployment, nil)
 	} else {
 		c.deployment, _ = c.s.deployments.Find(target.group)
@@ -77,7 +79,9 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 			err := attempt(ctx, d, params)
 			if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.StatusCode == http.StatusNotFound {
 				// the response is unknown, which says nothing of the deployment's health
-				// (is_response_lookup_not_found): it must not cool the group down for other callers
+				// (is_response_lookup_not_found): it must not cool the group down for other callers.
+				// LiteLLM's usage counts it as any failure
+				c.s.router.CountAside(ctx, d, false, 0, err)
 				return router.Unsent(err)
 			}
 			return err
@@ -90,7 +94,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	if err != nil {
 		return err
 	}
-	defer res.Done(router.Outcome{Answered: true})
+	defer func() { res.Done(router.Outcome{Answered: true, Counted: c.countedTokens(c.response)}) }()
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
