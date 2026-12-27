@@ -3,6 +3,7 @@ package cost
 import (
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +27,9 @@ type Deployment struct {
 type Listing struct {
 	// Mode is the mode the entry lists, nil for none.
 	Mode *string
-	// MaxInputTokens and MaxOutputTokens are the context window it lists.
-	MaxInputTokens, MaxOutputTokens *int
+	// MaxInputTokens and MaxOutputTokens are the context window it lists: Python ints, which a
+	// provider's server may make wider than 64 bits.
+	MaxInputTokens, MaxOutputTokens *big.Int
 }
 
 // The fields a deployment's model_info writes on the shared row of its model: those of
@@ -51,7 +53,8 @@ var (
 // The listing reads only those fields: a deployment's prices and capabilities are not registered
 // here.
 func (c *Catalog) Register(deployments []Deployment) *Catalog {
-	out := &Catalog{t: c.t, rows: maps.Clone(c.rows), builtin: c.builtin, lower: maps.Clone(c.lower)}
+	out := &Catalog{t: c.t, rows: maps.Clone(c.rows), builtin: c.builtin, lower: maps.Clone(c.lower),
+		client: c.client, settings: c.settings, cache: newLookupCache(c.settings.CacheSize)}
 	for _, d := range deployments {
 		declared := map[string]any{}
 		for k, v := range d.ModelInfo {
@@ -175,7 +178,7 @@ func (c *Catalog) registrationBase(key string, value map[string]any) (string, ma
 	if authenticatingProviders[provider] || strings.Contains(key, "/") && authenticatingProviders[head] {
 		return key, maps.Clone(c.rows[key])
 	}
-	if info, ok := c.lookup(key, true); ok && !c.Generalized(info) {
+	if info, outcome := c.lookup(key, true, 0); outcome == lookupFound && !c.Generalized(info) {
 		var p any
 		if info.Provider != "" {
 			p = info.Provider
@@ -253,7 +256,7 @@ func (c *Catalog) builtinMatch(key, provider string) map[string]any {
 // the first deployment's replaces any.
 func (c *Catalog) Listing(name string, group []Deployment) Listing {
 	var models []string
-	var configuredIn, configuredOut *int
+	var configuredIn, configuredOut *big.Int
 	for _, d := range group {
 		model := d.Model
 		if b := d.BaseModel; b != "" {
@@ -265,10 +268,10 @@ func (c *Catalog) Listing(name string, group []Deployment) Listing {
 		if !slices.Contains(models, model) {
 			models = append(models, model)
 		}
-		configuredIn = widest(configuredIn, CoerceTokenLimit(d.ModelInfo[fieldMaxInput]))
-		configuredOut = widest(configuredOut, CoerceTokenLimit(d.ModelInfo[fieldMaxOutput]))
+		configuredIn = widest(configuredIn, bigLimit(CoerceTokenLimit(d.ModelInfo[fieldMaxInput])))
+		configuredOut = widest(configuredOut, bigLimit(CoerceTokenLimit(d.ModelInfo[fieldMaxOutput])))
 	}
-	listed, listedOK := c.Lookup(name)
+	listed, listedOK := c.cachedLookup(name, listedJSONDepth)
 	sets := make([][]ModelInfo, 0, len(models))
 	for _, model := range models {
 		sets = append(sets, c.listingInfos(model, name, listed, listedOK))
@@ -314,7 +317,7 @@ func (c *Catalog) listingInfos(model, name string, listed ModelInfo, listedOK bo
 	if model == name {
 		return only()
 	}
-	info, ok := c.Lookup(model)
+	info, ok := c.cachedLookup(model, deploymentJSONDepth)
 	switch {
 	case !ok:
 		return only()
@@ -326,20 +329,29 @@ func (c *Catalog) listingInfos(model, name string, listed ModelInfo, listedOK bo
 	return []ModelInfo{info, listed}
 }
 
-func firstLimit(infos []ModelInfo, field func(ModelInfo) any) *int {
+// firstLimit is _first_token_limit: the first of the infos' limits coerce_token_limit reads.
+func firstLimit(infos []ModelInfo, field func(ModelInfo) any) *big.Int {
 	for _, i := range infos {
-		if l := CoerceTokenLimit(field(i)); l != nil {
+		if l := pyTokenLimit(field(i)); l != nil {
 			return l
 		}
 	}
 	return nil
 }
 
-func widest(a, b *int) *int {
-	if a == nil || b != nil && *b > *a {
+func widest(a, b *big.Int) *big.Int {
+	if a == nil || b != nil && b.Cmp(a) > 0 {
 		return b
 	}
 	return a
+}
+
+// bigLimit is a limit the router's core holds as a big.Int.
+func bigLimit(n *int) *big.Int {
+	if n == nil {
+		return nil
+	}
+	return big.NewInt(int64(*n))
 }
 
 // CoerceTokenLimit is coerce_token_limit: a max_input_tokens or max_output_tokens value as an int

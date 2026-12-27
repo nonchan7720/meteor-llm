@@ -132,11 +132,12 @@ func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
 		if m.Mode != nil {
 			entry["mode"] = *m.Mode
 		}
+		// a *big.Int, which is written as the number it is however wide
 		if m.MaxInputTokens != nil {
-			entry["max_input_tokens"] = *m.MaxInputTokens
+			entry["max_input_tokens"] = m.MaxInputTokens
 		}
 		if m.MaxOutputTokens != nil {
-			entry["max_output_tokens"] = *m.MaxOutputTokens
+			entry["max_output_tokens"] = m.MaxOutputTokens
 		}
 		data = append(data, entry)
 	}
