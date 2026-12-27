@@ -16,10 +16,36 @@ type unreadMask struct {
 	mask *mask.Mask
 	// answered is whether the answer was masked: one that was not is left as it is
 	answered bool
+	// declared are the names of the fields that the request's tools are called with
+	declared map[string]bool
 }
 
 func unreadOf(req *hook.Request) unreadMask {
-	return unreadMask{mask.Client(req.Masked), req.AnswerMasked}
+	u := unreadMask{mask.Client(req.Masked), req.AnswerMasked, map[string]bool{}}
+	if u.answered {
+		declaredIn(req.Body["tools"], u.declared)
+		declaredIn(req.Body["functions"], u.declared)
+	}
+	return u
+}
+
+// declaredIn adds the names of the properties of the schemas in v to declared.
+func declaredIn(v any, declared map[string]bool) {
+	switch n := v.(type) {
+	case map[string]any:
+		for name, child := range n {
+			if properties, ok := child.(map[string]any); ok && name == "properties" {
+				for property := range properties {
+					declared[property] = true
+				}
+			}
+			declaredIn(child, declared)
+		}
+	case []any:
+		for _, child := range n {
+			declaredIn(child, declared)
+		}
+	}
 }
 
 // quoteFields are what an answer quotes: the sources of its text, and what the searches it is of found.
@@ -75,7 +101,7 @@ func (u unreadMask) fields(v any) bool {
 			case quoteFields[name] || toolActions[name] || toolResult(t, name):
 				changed = replace(n, name, u.mask.Value(n[name])) || changed
 			case toolArgument(t, name):
-				changed = replace(n, name, u.mask.Arguments(n[name])) || changed
+				changed = replace(n, name, u.mask.Arguments(n[name], u.declared)) || changed
 			case answerObjects[name]:
 				changed = u.fields(n[name]) || changed
 			}
@@ -115,7 +141,7 @@ func (rs *responsesStream) maskUnread(u unreadMask, streamed map[string]any) {
 		u.in(streamed)
 	}
 	if u.answered {
-		rs.maskDeltas(u.mask)
+		rs.maskDeltas(u)
 	}
 }
 
@@ -139,7 +165,7 @@ type deltaPart struct {
 
 // maskDeltas masks the texts of the toolDeltas, which may split a word: the first delta of a text says all of it,
 // and the others nothing.
-func (rs *responsesStream) maskDeltas(m *mask.Mask) {
+func (rs *responsesStream) maskDeltas(u unreadMask) {
 	type field struct {
 		event int
 		of    map[string]any
@@ -153,7 +179,7 @@ func (rs *responsesStream) maskDeltas(m *mask.Mask) {
 				text, _ := f.of[f.name].(string)
 				all.WriteString(text)
 			}
-			next := m.Arguments(all.String())
+			next := u.mask.Arguments(all.String(), u.declared)
 			if next == all.String() {
 				continue
 			}

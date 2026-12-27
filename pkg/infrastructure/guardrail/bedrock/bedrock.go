@@ -208,6 +208,9 @@ func (g *Guardrail) scanDescriptions(ctx context.Context, inputs *guardrail.Inpu
 	return nil
 }
 
+// refusedCall stands for the texts of a call of a tool that is refused, as a mask of it cannot be written back.
+const refusedCall = "[blocked by guardrail]"
+
 // maxToolCalls is how many tools have their descriptions checked at a time.
 const maxToolCalls = 8
 
@@ -256,7 +259,7 @@ func (g *Guardrail) scanToolCalls(ctx context.Context, inputs *guardrail.Inputs,
 		t.value = t.value && inputType == guardrail.InputRequest
 		content[i], texts[i] = textBlock(t.text), t
 	}
-	out, err := g.scan(ctx, inputType, content, req, texts)
+	out, err := g.scan(ctx, inputType, content, req, texts...)
 	if err != nil {
 		return err
 	}
@@ -285,7 +288,7 @@ func (g *Guardrail) applyToTexts(ctx context.Context, inputs guardrail.Inputs, r
 		}
 	}
 	if inputs.Latest == nil {
-		masked, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
+		masked, _, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
 		if len(masked) > 0 {
 			inputs.Texts = masked
 		}
@@ -300,7 +303,7 @@ func (g *Guardrail) applyToTexts(ctx context.Context, inputs guardrail.Inputs, r
 	for i, at := range inputs.Latest {
 		latest[i] = inputs.Texts[at]
 	}
-	masked, err := g.scanTexts(ctx, inputType, latest, req)
+	masked, _, err := g.scanTexts(ctx, inputType, latest, req)
 	switch {
 	case err != nil || len(masked) == 0:
 		return inputs, err
@@ -329,12 +332,14 @@ func (g *Guardrail) scanNew(ctx context.Context, inputs guardrail.Inputs, req *h
 		guardrail.Record(ctx, guardrail.Finding{Response: "allow", Own: !during})
 		return inputs, true, nil
 	}
-	masked, err := g.scanTexts(ctx, guardrail.InputRequest, fresh, req)
+	masked, clean, err := g.scanTexts(ctx, guardrail.InputRequest, fresh, req)
 	switch {
 	case err != nil:
 		return inputs, false, err
 	case len(masked) == 0:
-		g.base.Scanned.Passed(ctx, req, inputs.Event, texts)
+		if clean {
+			g.base.Scanned.Passed(ctx, req, inputs.Event, texts)
+		}
 		return inputs, true, nil
 	case during && len(fresh) == len(texts):
 		inputs.Texts = masked
@@ -345,30 +350,29 @@ func (g *Guardrail) scanNew(ctx context.Context, inputs guardrail.Inputs, req *h
 
 // scanTexts has Bedrock check texts, and returns them as it masked them, none when it did not. LiteLLM takes an
 // empty output for none. Masked texts that are not one for each text fail the call (see apiformat): they would
-// corrupt it at the wrong positions, and the originals say what was masked.
-func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request) ([]string, error) {
+// corrupt it at the wrong positions, and the originals say what was masked. clean is whether Bedrock did not
+// intervene: it may without a mask or a block. The texts of an answer go after what they are graded against.
+func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request) (masked []string, clean bool, err error) {
 	var content []types.GuardrailContentBlock
+	var qualifiers []types.GuardrailContentQualifier
 	if inputType == guardrail.InputResponse {
-		content = g.grounding(req)
+		if content = g.grounding(req); len(content) > 0 {
+			qualifiers = []types.GuardrailContentQualifier{types.GuardrailContentQualifierGuardContent}
+		}
 	}
 	graded := len(content)
 	for _, text := range texts {
-		switch {
-		case graded > 0:
-			content = append(content, textBlock(text, types.GuardrailContentQualifierGuardContent))
-		default:
-			content = append(content, textBlock(text))
-		}
+		content = append(content, textBlock(text, qualifiers...))
 	}
-	out, err := g.scan(ctx, inputType, content, req, nil)
+	out, err := g.scan(ctx, inputType, content, req)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	made := out.texts()
 	if graded > 0 && len(made) == len(content) {
 		made = made[graded:]
 	}
-	return made, nil
+	return slices.DeleteFunc(made, func(text string) bool { return text == "" }), !out.intervened(), nil
 }
 
 func textBlock(text string, qualifiers ...types.GuardrailContentQualifier) types.GuardrailContentBlock {
@@ -377,7 +381,7 @@ func textBlock(text string, qualifiers ...types.GuardrailContentQualifier) types
 
 // scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so. calls are the
 // texts of content when these are of calls of tools: a mask that cannot be written back to them blocks too.
-func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request, calls []callText) (answer, error) {
+func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request, calls ...callText) (answer, error) {
 	start := time.Now()
 	out, err := g.call(ctx, inputType, content)
 	finding := guardrail.Finding{Status: hook.GuardrailSuccess, Start: start}
@@ -408,9 +412,9 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 		logged["output"] = masked
 		finding.Response = map[string]any(logged)
 	}
-	if calls != nil && !out.keeps(calls) {
-		finding.Status = hook.GuardrailIntervened
-		return nil, g.blockError(out, strings.Join(out.allTexts(), "\n"), req)
+	if len(calls) > 0 && !out.keeps(calls) {
+		finding.Status, finding.Response = hook.GuardrailIntervened, out.withoutTexts()
+		return nil, g.blockError(out, refusedCall, req)
 	}
 	return out, nil
 }

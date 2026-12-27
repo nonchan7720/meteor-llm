@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -167,8 +168,128 @@ func TestGuardContinuedResponsesStream(t *testing.T) {
 	if got := g.texts(); len(got) != 1 || !slices.Equal(got[0], []string{"it is MASKME"}) {
 		t.Errorf("scanned %q", got)
 	}
-	if got, want := deltas(t, s, "response.output_text.delta"), []string{"it is {NAME}"}; !slices.Equal(got, want) {
+	if got, want := deltas(t, s, "response.output_text.delta"), []string{"", "it is {NAME}"}; !slices.Equal(got, want) {
 		t.Errorf("deltas %q, want %q", got, want)
+	}
+}
+
+// What a guardrail masked of a stream that a fallback continued stays masked when the next one checks it.
+func TestGuardContinuedStreamTwice(t *testing.T) {
+	t.Parallel()
+	masking := func(word string, masks bool) *fakeGuard {
+		return &fakeGuard{base: guardrail.Base{Name: word, MaskResponseContent: masks}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) {
+			in.Texts = slices.Clone(in.Texts)
+			for i, text := range in.Texts {
+				in.Texts[i] = strings.ReplaceAll(text, word, "X")
+			}
+			return in, nil
+		}}
+	}
+	for _, words := range [][]string{{"SECRET", "OTHER"}, {"nothing", "SECRET", "OTHER"}, {"SECRET", "nothing", "OTHER"}} {
+		for _, first := range []bool{true, false} {
+			s := streamOf(hook.CallTypeResponses,
+				`{"type":"response.created","response":{"id":"r1","output":[]}}`,
+				`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"SECRET "}`,
+				`{"type":"response.created","response":{"id":"r2","output":[]}}`,
+				`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"OTHER"}`,
+				`{"type":"response.completed","response":{"id":"r2","output":[{"type":"message","content":[{"type":"output_text","text":"OTHER"}]}]}}`)
+			s.Earlier = "SECRET "
+			for i, word := range words {
+				g := masking(word, first || i == len(words)-1)
+				if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
+					t.Fatal(err)
+				}
+				if seen := strings.Join(g.texts()[0], "|"); strings.Count(seen, " ") != 1 {
+					t.Errorf("%v: %s scanned %q", words, word, seen)
+				}
+			}
+			if got := sent(s); strings.Contains(got, "SECRET") || strings.Contains(got, "OTHER") || !strings.Contains(got, `"text":"X X"`) {
+				t.Errorf("%v, all mask events %v: sent %s", words, first, got)
+			}
+		}
+	}
+}
+
+// Whatever a guardrail masks of the streams a fallback continued, the client gets all of them, with the masks: the
+// same events, none of them unchecked.
+func TestGuardContinuedStreamKeepsItsParts(t *testing.T) {
+	t.Parallel()
+	const (
+		created  = `{"type":"response.created","response":{"id":"r","output":[]}}`
+		why      = `{"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"item_id":"q","delta":"why MASKME"}`
+		because  = `{"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"item_id":"q","delta":"because"}`
+		refusal  = `{"type":"response.refusal.delta","output_index":1,"content_index":1,"item_id":"m","delta":"no MASKME"}`
+		refused  = `{"type":"response.output_item.done","output_index":1,"item":{"type":"message","id":"m","content":[{"type":"output_text","text":"%[1]s","logprobs":[{"token":"%[1]s"}]},{"type":"refusal","refusal":"no MASKME"}]}}`
+		called   = `{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","id":"f","call_id":"c","name":"f","arguments":"{}"}}`
+		answered = `{"type":"response.output_item.done","output_index":0,"item":%s}`
+		final    = `{"type":"response.completed","response":{"id":"r","output":[%s]}}`
+		message  = `{"type":"message","id":"n","content":[{"type":"output_text","text":"late"}]}`
+		call     = `{"type":"function_call","id":"g","call_id":"d","name":"g","arguments":"{}"}`
+	)
+	say := func(text string) string {
+		return `{"type":"response.output_text.delta","output_index":1,"content_index":0,"item_id":"m","delta":"` + text + `","logprobs":[{"token":"` + text + `"}]}`
+	}
+	for name, tt := range map[string]struct {
+		events  []string
+		earlier string
+	}{
+		"clean text":            {[]string{created, say("early "), say("text ")}, "early text "},
+		"text":                  {[]string{created, say("early MAS"), say("KME ")}, "early MASKME "},
+		"reasoning":             {[]string{created, why}, ""},
+		"reasoning and text":    {[]string{created, why, say("early "), say("text ")}, "early text "},
+		"two streams":           {[]string{created, why, say("early "), created, because, say("MASKME ")}, "early MASKME "},
+		"a second, empty one":   {[]string{created, why, say("early MASKME "), created}, "early MASKME "},
+		"a refusal and a call":  {[]string{created, why, say("early "), refusal, fmt.Sprintf(refused, "early "), called}, "early "},
+		"masked and a call":     {[]string{created, say("early MASKME "), refusal, fmt.Sprintf(refused, "early MASKME "), called}, "early MASKME "},
+		"text not streamed":     {[]string{created, fmt.Sprintf(refused, "a MASKME")}, ""},
+		"text without its item": {[]string{created, `{"type":"response.output_text.delta","delta":"early MASKME "}`, why}, "early MASKME "},
+	} {
+		for ending, last := range map[string][]string{
+			"message":      {created, fmt.Sprintf(answered, message), fmt.Sprintf(final, message)},
+			"call":         {created, fmt.Sprintf(answered, call), fmt.Sprintf(final, call)},
+			"not finished": {created, `{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"late"}`},
+		} {
+			for _, masks := range [][]bool{{true}, {true, true}, {false, true}, {true, false}, {false, true, true}} {
+				name := fmt.Sprintf("%s, then a %s, %v", name, ending, masks)
+				events := slices.Concat(tt.events, last)
+				s := streamOf(hook.CallTypeResponses, events...)
+				s.Earlier = tt.earlier
+				for _, mask := range masks {
+					g := marker(true)
+					if !mask {
+						g = &fakeGuard{base: guardrail.Base{MaskResponseContent: true}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) { return in, nil }}
+					}
+					if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := sent(s); strings.Contains(got, "MASKME") || len(s.Events) != len(events) || strings.Count(got, `"function_call"`) != strings.Count(strings.Join(events, ""), `"function_call"`) {
+					t.Errorf("%s: sent %s", name, got)
+				}
+				want := strings.ReplaceAll(tt.earlier, "MASKME", "{NAME}")
+				if ending != "call" {
+					want += "late"
+				}
+				text := strings.Join(deltas(t, s, "response.output_text.delta"), "")
+				if ending == "message" && !strings.HasSuffix(text, "late") {
+					// it is not streamed: the final event alone has it
+					text += "late"
+				}
+				if final := `"text":"` + want + `"`; text != want && !strings.Contains(sent(s), final) {
+					t.Errorf("%s: text %q, want %q", name, text, want)
+				}
+				for typ, original := range map[string]string{"response.reasoning_summary_text.delta": "", "response.refusal.delta": ""} {
+					for _, ev := range events {
+						if m := jsonMap(t, ev); m["type"] == typ {
+							original += m["delta"].(string)
+						}
+					}
+					if got := strings.Join(deltas(t, s, typ), ""); got != strings.ReplaceAll(original, "MASKME", "{NAME}") {
+						t.Errorf("%s: %s %q, was %q", name, typ, got, original)
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -179,7 +300,7 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 		 "encrypted_content":"[{\"type\":\"thinking\",\"thinking\":\"MASKME one\",\"signature\":\"s\"}]"},
 		{"type":"compaction","encrypted_content":"{\"type\":\"compaction\",\"content\":\"MASKME said\"}"},
 		{"type":"message","content":[{"type":"output_text","text":"answer"},{"type":"refusal","refusal":"MASKME no"}]}],
-		"provider_specific_fields":{"thinking_blocks":[{"type":"thinking","thinking":"MASKME three"}]}}`)
+		"provider_specific_fields":{"thinking_blocks":[{"type":"thinking","thinking":"MASKME three","signature":"s"}]}}`)
 	g := marker(false)
 	req := &hook.Request{CallType: hook.CallTypeResponses}
 	if err := apiformat.GuardResponse(context.Background(), g, req, resp, guardrail.PostCall); err != nil {
@@ -189,7 +310,8 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 	if got := g.texts(); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("scanned %q, want %q", got, want)
 	}
-	if b, _ := json.Marshal(resp); strings.Contains(string(b), "MASKME") || strings.Count(string(b), "{NAME}") != 6 {
+	if b, _ := json.Marshal(resp); strings.Contains(string(b), "MASKME") || strings.Count(string(b), "{NAME}") != 6 ||
+		strings.Contains(string(b), `"s"`) || strings.Contains(string(b), `\"s\"`) {
 		t.Errorf("masked response %s", b)
 	}
 }
@@ -197,7 +319,7 @@ func TestGuardResponsesReasoningPlaces(t *testing.T) {
 func TestGuardChatStream(t *testing.T) {
 	t.Parallel()
 	g, s := marker(false), streamOf(hook.CallTypeCompletion,
-		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}`,
+		`{"id":"c","created":1,"model":"m","service_tier":"flex","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"a MAS"}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"KME"}}]}`,
 		`{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"refusal":"no BLOCKME"}}]}`,
@@ -216,7 +338,7 @@ func TestGuardChatStream(t *testing.T) {
 	chunk := jsonMap(t, s.Events[0].Data)
 	choice := chunk["choices"].([]any)[0].(map[string]any)
 	delta := choice["delta"].(map[string]any)
-	if chunk["object"] != "chat.completion.chunk" || choice["finish_reason"] != "tool_calls" || delta["content"] != "a {NAME}" ||
+	if chunk["object"] != "chat.completion.chunk" || chunk["service_tier"] != "flex" || choice["finish_reason"] != "tool_calls" || delta["content"] != "a {NAME}" ||
 		delta["refusal"] != nil || delta["tool_calls"].([]any)[0].(map[string]any)["index"] != 0.0 || chunk["usage"] == nil {
 		t.Errorf("chunk %s", s.Events[0].Data)
 	}
@@ -283,6 +405,17 @@ func TestGuardMessagesStream(t *testing.T) {
 	}
 	t.Run("mask_response_content", func(t *testing.T) { masked(t, true) })
 	t.Run("default", func(t *testing.T) { masked(t, false) })
+	t.Run("cache usage as decoded with its digits", func(t *testing.T) {
+		t.Parallel()
+		s := streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)
+		s.Response["usage"].(map[string]any)["cache_read_input_tokens"] = json.Number("4")
+		if err := guardStream(t, hook.CallTypeAnthropicMessages, marker(true), s); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent(s); !strings.Contains(got, `"cache_read_input_tokens":4`) {
+			t.Errorf("sent %s", got)
+		}
+	})
 	t.Run("block with mask_response_content", func(t *testing.T) {
 		t.Parallel()
 		g, s := marker(true), streamOf(hook.CallTypeAnthropicMessages, messagesMasked...)

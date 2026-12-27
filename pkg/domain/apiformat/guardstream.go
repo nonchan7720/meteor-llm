@@ -13,6 +13,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -23,8 +24,11 @@ type Stream struct {
 	// Response is the response the events carry.
 	Response map[string]any
 	// Earlier is the text the client gets ahead of the answer of a Responses stream: the text of the
-	// streams a fallback continued.
+	// streams a fallback continued. A guardrail that masks it puts it into the answer, masked, and
+	// leaves this empty.
 	Earlier string
+	// Refused is whether the events only say that a guardrail refused the answer.
+	Refused bool
 }
 
 // Guard runs g over the texts of s and changes s to what the client may get. How a stream is checked
@@ -75,7 +79,8 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 	return nil
 }
 
-// chatAsChunk is a chat completion as a stream of one chunk (convert_model_response_to_streaming).
+// chatAsChunk is a chat completion as a stream of one chunk (convert_model_response_to_streaming). As
+// LiteLLM's, it has no logprobs, which would name the tokens a guardrail masked.
 func chatAsChunk(resp map[string]any) []sse.Event {
 	choices := []any{}
 	for _, c := range asList(resp["choices"]) {
@@ -95,11 +100,7 @@ func chatAsChunk(resp map[string]any) []sse.Event {
 			}
 			delta["tool_calls"] = numbered
 		}
-		out := map[string]any{"index": choice["index"], "delta": delta, "finish_reason": choice["finish_reason"]}
-		if choice["logprobs"] != nil {
-			out["logprobs"] = choice["logprobs"]
-		}
-		choices = append(choices, out)
+		choices = append(choices, map[string]any{"index": choice["index"], "delta": delta, "finish_reason": choice["finish_reason"]})
 	}
 	chunk := map[string]any{
 		"id": resp["id"], "object": "chat.completion.chunk", "created": resp["created"], "model": resp["model"], "choices": choices,
@@ -152,7 +153,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	masks := g.Base().MaskResponseContent
 	if masks && !s.wholeMessage() {
 		req.AddAppliedGuardrail(g.Base().Name)
-		s.Events = []sse.Event{unassembled(g)}
+		s.refuse(unassembled(g))
 		return nil
 	}
 	var texts []string
@@ -174,7 +175,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	err := guardAnswer(ctx, g, req, guardrail.PostCall, slots, s.Response, !masks && len(asList(s.Response["content"])) > 0)
 	if block, ok := errors.AsType[*hook.HTTPError](err); ok && masks {
 		message, _ := block.MessageAndFields()
-		s.Events = []sse.Event{guardrailErrorEvent(message)}
+		s.refuse(message)
 		return nil
 	}
 	if err != nil || !changed {
@@ -189,7 +190,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		return nil
 	}
 	if !masks && s.lastOf("message_stop") < 0 {
-		s.Events = []sse.Event{unassembled(g)}
+		s.refuse(unassembled(g))
 		return nil
 	}
 	unreadOf(req).in(s.Response)
@@ -197,9 +198,13 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	return nil
 }
 
-// unassembled refuses a Messages stream that failed before its answer was whole.
-func unassembled(g guardrail.Guardrail) sse.Event {
-	return guardrailErrorEvent(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")
+// unassembled is how a Messages stream that failed before its answer was whole is refused.
+func unassembled(g guardrail.Guardrail) string {
+	return g.Base().Name + ": streamed response could not be assembled for scanning, blocking it"
+}
+
+func (s *Stream) refuse(message string) {
+	s.Events, s.Refused = []sse.Event{guardrailErrorEvent(message)}, true
 }
 
 // guardrailErrorEvent is how LiteLLM refuses a Messages stream whose headers are out
@@ -319,8 +324,6 @@ type responsesStream struct {
 	// last is where the stream that answered starts: the events before it are of the streams a
 	// fallback continued. final is the index of the event with the whole response, -1 without one.
 	last, final int
-	// dropped is whether the events before last are not sent
-	dropped bool
 }
 
 func parseResponsesStream(events []sse.Event) *responsesStream {
@@ -356,7 +359,10 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		answer = responsesResponseSlots(streamed, to)
 	}
 	if s.Earlier != "" {
-		answer = rs.withEarlier(answer, s.Earlier)
+		answer = s.withEarlier(answer, func(rest string) {
+			s.Earlier = rest
+			rs.writeEarlier(rest)
+		})
 	}
 	// what streamed without coming back in the final response
 	var outside []Slot
@@ -365,13 +371,11 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			outside = append(outside, slot)
 		}
 	}
-	for _, slot := range reasoningSlots(rs.streamed(0, rs.last), nil) {
-		outside = append(outside, Slot{Text: slot.Text, Set: func(string) { rs.dropped = true }})
-	}
+	outside = append(outside, rs.earlierSlots(s.Earlier)...)
 
 	calls := []map[string]any{envelope, nil, nil}
 	if g.Base().Tools.Calls {
-		calls[2] = callsOutside(rs.streamed(0, len(rs.events)), envelope)
+		calls[2] = callsOutside(append(rs.earlierOutputs(), asList(streamed["output"])...), envelope)
 	}
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
 		if err := guardStreamed(ctx, g, req, slots, calls[i], i == 0 && callsTools(req.CallType, envelope)); err != nil {
@@ -382,12 +386,94 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	switch {
 	case rs.final < 0 && streamed != nil:
 		s.Response = streamed
+		s.Response["output"] = slices.DeleteFunc(asList(streamed["output"]), func(item any) bool { return item == nil })
 	case rs.final >= 0 && rs.changed[rs.final]:
 		s.Response = plain(envelope)
 	}
 	s.Events = rs.encoded()
 	return nil
 }
+
+// earlierStreams are where the streams that a fallback continued start, and where the one that answered does.
+func (rs *responsesStream) earlierStreams() []int {
+	starts := []int{0}
+	for i := 1; i <= rs.last; i++ {
+		if i == rs.last || rs.parsed[i]["type"] == "response.created" {
+			starts = append(starts, i)
+		}
+	}
+	return starts
+}
+
+// earlierOutputs are the items of the streams that a fallback continued.
+func (rs *responsesStream) earlierOutputs() []any {
+	var out []any
+	starts := rs.earlierStreams()
+	for i, end := range starts[1:] {
+		out = append(out, asList(rs.streamed(starts[i], end)["output"])...)
+	}
+	return out
+}
+
+// earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers.
+func (rs *responsesStream) earlierSlots(checked string) []Slot {
+	var out []Slot
+	starts := rs.earlierStreams()
+	for i, end := range starts[1:] {
+		start := starts[i]
+		to := func(at place, v string) { rs.write(start, end, at, v) }
+		resp := rs.streamed(start, end)
+		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to)) {
+			if !answers(slot) || isRefusal(resp, slot.at) || !strings.Contains(checked, slot.Text) {
+				out = append(out, slot)
+			}
+		}
+	}
+	return out
+}
+
+// isRefusal is whether the part at of the answer resp is a refusal.
+func isRefusal(resp map[string]any, at place) bool {
+	item, _ := asMap(asList(resp["output"])[at.output])
+	part, _ := asMap(asList(item["content"])[at.part])
+	return partTextField(part) == "refusal"
+}
+
+// writeEarlier writes v as the answer of the streams that a fallback continued: the first event with a part of
+// it says all, and the others nothing.
+func (rs *responsesStream) writeEarlier(v string) {
+	said := map[any]bool{}
+	for i, ev := range rs.parsed[:rs.last] {
+		typ := ev["type"]
+		say := func(m map[string]any, field string) {
+			m[field] = v
+			if said[typ] {
+				m[field] = ""
+			}
+			said[typ], rs.changed[i] = true, true
+			hideTokens(m)
+		}
+		var parts []any
+		switch item, _ := asMap(ev["item"]); {
+		case typ == "response.output_text.delta":
+			say(ev, "delta")
+		case typ == "response.output_text.done":
+			say(ev, "text")
+		case ev["part"] != nil:
+			parts = []any{ev["part"]}
+		case item["type"] == "message":
+			parts = asList(item["content"])
+		}
+		for _, p := range parts {
+			if part, _ := asMap(p); part["type"] == "output_text" && part["text"] != "" {
+				say(part, "text")
+			}
+		}
+	}
+}
+
+// answers is whether s is a text of the answer.
+func answers(s Slot) bool { return s.at.kind == placeAnswer }
 
 // holds is whether other, a text that streamed, is of the text s of the final response.
 func (s Slot) holds(other Slot) bool {
@@ -401,7 +487,8 @@ func (p place) reasoning() bool {
 	return p.kind == placeSummary || p.kind == placeContent || p.kind == placeContentOnly
 }
 
-// streamed is the response the events from up to to carry, without the final event's.
+// streamed is the response the events from up to to carry, without the final event's. Its items are where the
+// events say, with nil for one that they skip.
 func (rs *responsesStream) streamed(from, to int) map[string]any {
 	asm := NewStreamAssembler(hook.CallTypeResponses)
 	for i := from; i < to; i++ {
@@ -410,25 +497,30 @@ func (rs *responsesStream) streamed(from, to int) map[string]any {
 		}
 	}
 	asm.final = false
-	return asm.Response()
+	resp := asm.Response()
+	if len(asm.output) > 0 {
+		resp["output"] = asm.output
+	}
+	return resp
 }
 
 // withEarlier puts the text of the streams a fallback continued ahead of the first text of slots, so
 // a text that runs over the seam is checked as one. When it is masked the client gets it in the
-// stream that answered, and nothing of the earlier ones.
-func (rs *responsesStream) withEarlier(slots []Slot, earlier string) []Slot {
+// stream that answered, and nothing of the earlier ones; masked is then called
+// with the text that none of slots took.
+func (s *Stream) withEarlier(slots []Slot, masked func(rest string)) []Slot {
 	for i, slot := range slots {
-		if slot.at.kind != placeAnswer {
+		if !answers(slot) {
 			continue
 		}
-		slots[i].Text = earlier + slot.Text
+		slots[i].Text = s.Earlier + slot.Text
 		slots[i].Set = func(v string) {
 			slot.Set(v)
-			rs.dropped = true
+			masked("")
 		}
 		return slots
 	}
-	return append([]Slot{{Text: earlier, Set: func(string) { rs.dropped = true }}}, slots...)
+	return append([]Slot{{Text: s.Earlier, Set: masked}}, slots...)
 }
 
 // finalChanges are slots of the final event, which changes when one is set.
@@ -452,8 +544,13 @@ func (rs *responsesStream) deliver(at place, v string) {
 		rs.deliverProvider(at.part, v)
 		return
 	}
+	rs.write(rs.last, len(rs.events), at, v)
+}
+
+// write writes v into the events from up to to of the text at.
+func (rs *responsesStream) write(from, to int, at place, v string) {
 	next := v
-	for i := rs.last; i < len(rs.events); i++ {
+	for i := from; i < to; i++ {
 		if ev := rs.parsed[i]; i != rs.final && ev != nil && index(ev["output_index"]) == at.output {
 			rs.changed[i] = at.write(ev, v, &next) || rs.changed[i]
 		}
@@ -471,7 +568,7 @@ func (rs *responsesStream) deliverProvider(block int, v string) {
 		fields, _ := asMap(resp["provider_specific_fields"])
 		if blocks := asList(fields["thinking_blocks"]); block < len(blocks) {
 			if b, ok := asMap(blocks[block]); ok {
-				b["thinking"] = v
+				thinking.SetText(b, v)
 				rs.changed[i] = true
 			}
 		}
@@ -520,8 +617,10 @@ func (p place) write(ev map[string]any, v string, next *string) bool {
 		return writePart(ev["part"], v)
 	case "delta":
 		ev["delta"], *next = *next, ""
+		hideTokens(ev)
 	default:
 		ev[field] = v
+		hideTokens(ev)
 	}
 	return true
 }
@@ -537,7 +636,15 @@ func writePart(p any, v string) bool {
 		return false
 	}
 	part[field] = v
+	hideTokens(part)
 	return true
+}
+
+// hideTokens empties the logprobs beside a masked text, which name the tokens of the original.
+func hideTokens(m map[string]any) {
+	if len(asList(m["logprobs"])) > 0 {
+		m["logprobs"] = []any{}
+	}
 }
 
 func (p place) writeItem(item map[string]any, v string) bool {
@@ -572,9 +679,6 @@ func (rs *responsesStream) encoded() []sse.Event {
 		if changed {
 			out[i] = event(rs.events[i].Name, rs.parsed[i])
 		}
-	}
-	if rs.dropped {
-		return out[rs.last:]
 	}
 	return out
 }

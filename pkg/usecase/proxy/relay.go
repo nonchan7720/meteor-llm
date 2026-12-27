@@ -45,6 +45,8 @@ type clientStream struct {
 	// postCall are the guardrails that check the whole response; guarded holds its events for them
 	postCall []guardrail.Guardrail
 	guarded  []sse.Event
+	// refusedAnswer is whether a guardrail refused the answer in the events the client gets
+	refusedAnswer bool
 	// opened is the stream of the attempt that served the call
 	opened *hop
 	// res is how the router served the call (the last fallback that continued it)
@@ -181,6 +183,13 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		h.asked = c.translated
 	case c.bridge != nil && c.bridge.chat != nil:
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
+	}
+	if s, ok := h.tr.stream.(interface{ chat() *chatOut }); ok && c.s.tokens != nil {
+		chunks := s.chat().chunks
+		chunks.Count = c.countTokens
+		chunks.Estimate = func() (prompt, completion int) {
+			return c.s.tokens.ChatPrompt(h.chat), c.countTokens(apiformat.ChatText(h.assembler.Response()))
+		}
 	}
 	cs.last = h
 	return h
@@ -818,7 +827,9 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
-		c.storeStream(ctx, answer, h.frames, h.tr.chatCompletion())
+		if !cs.refusedAnswer {
+			c.storeStream(ctx, answer, h.frames, h.tr.chatCompletion())
+		}
 		c.log(ctx, nil)
 		return nil
 	}

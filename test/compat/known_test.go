@@ -59,6 +59,47 @@ var known = []knownDiff{
 	},
 	{
 		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "a word that a guardrail masks in the name of a tool of a request's call, for which the request is refused, is " +
+			"masked in the log; LiteLLM logs the original",
+		paths:  []string{"$.log[0].messages[1].tool_calls[0].function.name"},
+		tests:  []string{"TestGuardrailTools/chat/name"},
+		meteor: `"[REDACTED]"`,
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the same for a word in the name of an argument",
+		paths:  []string{"$.log[0].messages[1].tool_calls[0].function.arguments", "$.log[0].messages[1].arguments"},
+		tests:  []string{"TestGuardrailTools/chat/key", "TestGuardrailTools/responses/key"},
+		meteor: `"{\"[REDACTED]\":\"v\"}"`,
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the same for a word in the name of an argument",
+		paths:  []string{"$.log[0].messages[1].content[0].input.MASKME", "$.log[0].messages[1].content[0].input.[REDACTED]"},
+		tests:  []string{"TestGuardrailTools/messages/key"},
+	},
+	{
+		// the owner's decision: the text of a refused call is in no log and in no answer
+		reason: "the texts of a tool call that is refused, as a guardrail's mask cannot be written back to it, are " +
+			"[blocked by guardrail] in the error and in the log; LiteLLM tells them as Bedrock gave them back",
+		paths: []string{
+			"$.log[0].guardrail_information[0].guardrail_response.output[*].text",
+			"$.log[0].guardrail_information[0].guardrail_response.outputs[*].text",
+			"$.body.error.provider_specific_fields.bedrock_guardrail_response",
+			"$.body[0].data.error.provider_specific_fields.bedrock_guardrail_response",
+		},
+		tests: []string{
+			"TestGuardrailTools/chat/answer-values", "TestGuardrailTools/chat/answer-text", "TestGuardrailTools/chat/answer-twice", "TestGuardrailTools/chat/answer-key",
+			"TestGuardrailTools/chat/stream-values", "TestGuardrailTools/chat/stream-text", "TestGuardrailTools/chat/stream-twice", "TestGuardrailTools/chat/stream-key",
+			"TestGuardrailTools/responses/answer-values", "TestGuardrailTools/responses/answer-text", "TestGuardrailTools/responses/answer-twice", "TestGuardrailTools/responses/answer-key",
+			"TestGuardrailTools/responses/stream-values", "TestGuardrailTools/responses/stream-text", "TestGuardrailTools/responses/stream-twice", "TestGuardrailTools/responses/stream-key",
+			"TestGuardrailTools/messages/answer-values", "TestGuardrailTools/messages/answer-key", "TestGuardrailTools/messages/stream-values", "TestGuardrailTools/messages/stream-key",
+			"TestGuardrailTools/chat/key", "TestGuardrailTools/chat/name", "TestGuardrailTools/responses/key", "TestGuardrailTools/messages/key",
+		},
+		meteor: `"[blocked by guardrail]"`,
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
 		reason: "the text of a document that a guardrail would mask, for which the request is refused, is masked in the log; " +
 			"LiteLLM logs the original",
 		paths: []string{"$.log[0].messages[0].content[0].source.data"},

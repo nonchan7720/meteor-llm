@@ -1,6 +1,7 @@
 package responsesbridge
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -73,6 +74,46 @@ func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
 		msg["thinking_blocks"] = blocks
 	}
 	return msg, true
+}
+
+// dropUnsignedThinking takes the reasoning out of req, for a Claude model, when it asks the model to go on with a tool call
+// whose thinking a guardrail masked: the masked block is not sent back, as it is not what Anthropic
+// signed, and with a thinking budget Anthropic refuses such a turn without its block. The model then
+// answers without thinking, and is sent none of the thinking before either. Adaptive thinking needs no
+// block.
+func dropUnsignedThinking(req map[string]any, model string) {
+	items, _ := jsonvalue.Array(req["input"])
+	if !goesOnFromMasked(items) || isAdaptiveThinkingModel(model) {
+		return
+	}
+	delete(req, "reasoning")
+	delete(req, "thinking")
+	for _, it := range items {
+		if item, ok := jsonvalue.Object(it); ok && item["type"] == "reasoning" {
+			delete(item, "encrypted_content")
+		}
+	}
+}
+
+// goesOnFromMasked is whether items end in a turn whose last thinking, before a tool call, is masked, or one of
+// its blocks.
+func goesOnFromMasked(items []any) bool {
+	calls := false
+	for _, it := range slices.Backward(items) {
+		item, _ := jsonvalue.Object(it)
+		switch item["type"] {
+		case "reasoning":
+			encrypted, _ := jsonvalue.Text(item["encrypted_content"])
+			return calls && thinking.Masked(encrypted)
+		case "function_call", "custom_tool_call":
+			calls = true
+		case nil, "message":
+			if item["role"] != "assistant" {
+				return false
+			}
+		}
+	}
+	return false
 }
 
 // mergeReasoningOnlyMessages moves each reasoning-only assistant message onto the assistant
