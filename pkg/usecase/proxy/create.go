@@ -84,8 +84,9 @@ type call struct {
 	// router returns it (while a retry or a further fallback could still take over) and so before
 	// servedGroup is set
 	fallbackStarted bool
-	// translated is the request last sent to a provider of the other API.
-	translated map[string]any
+	// translated is the request last sent to a provider of the other API, answers the client's as that one
+	// was made of it, which its answer is translated for (see answersBody)
+	translated, answers map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
@@ -670,8 +671,9 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	// names none
 	stream, named := body["stream"]
 	unset := named && stream == nil
-	maps.DeleteFunc(body, func(_ string, v any) bool { return v == nil })
+	maps.DeleteFunc(body, isNull)
 	if c.bridge != nil {
+		c.answers = c.answersBody(params)
 		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
@@ -704,6 +706,18 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	return json.Marshal(body)
 }
+
+// answersBody is the client's request as the answer to it is translated for: without what is null, and
+// with the params a fallback sets, as the provider got it. A null is no parameter of the call to LiteLLM,
+// and could not be translated for a provider that has no equivalent.
+func (c *call) answersBody(params map[string]any) map[string]any {
+	body := maps.Clone(c.req.Body)
+	maps.Copy(body, params)
+	maps.DeleteFunc(body, isNull)
+	return body
+}
+
+func isNull(_ string, v any) bool { return v == nil }
 
 type upstreamResult struct {
 	resp *llm.UpstreamResponse
@@ -981,7 +995,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
+		if body, err = c.bridge.response(body, c.answers, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true

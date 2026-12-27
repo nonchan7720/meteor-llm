@@ -173,7 +173,7 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(resp)
 		}
-		if resp, err = c.bridge.response(resp, c.req.Body, c.req.Model, c.deployment.UpstreamModel); err != nil {
+		if resp, err = c.bridge.response(resp, c.answers, c.req.Model, c.deployment.UpstreamModel); err != nil {
 			return nil, cost.Priced{}, false, err
 		}
 	}

@@ -1,0 +1,114 @@
+package proxy_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+)
+
+const (
+	converseHello = `{"output":{"message":{"role":"assistant","content":[{"text":"hello"}]}},"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`
+	converseJSON  = `{"output":{"message":{"role":"assistant","content":[{"toolUse":{"toolUseId":"t1","name":"json_tool_call","input":{"a":"b"}}}]}},"stopReason":"tool_use","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`
+	// converseJSONStream is a stream of the tool call LiteLLM asks a schema's answer as.
+	converseJSONStream = "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
+		"event: contentBlockStart\ndata: {\"contentBlockIndex\":0,\"start\":{\"toolUse\":{\"toolUseId\":\"t1\",\"name\":\"json_tool_call\"}}}\n\n" +
+		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"toolUse\":{\"input\":\"{\\\"a\\\":\\\"b\\\"}\"}}}\n\n" +
+		"event: contentBlockStop\ndata: {\"contentBlockIndex\":0}\n\n" +
+		"event: messageStop\ndata: {\"stopReason\":\"tool_use\"}\n\n" +
+		"event: metadata\ndata: {\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"totalTokens\":2}}\n\n"
+	jsonSchemaFormat = `"response_format":{"type":"json_schema","json_schema":{"name":"n","schema":{"type":"object","properties":{"a":{"type":"string"}}}}}`
+	chatHi           = `"messages":[{"role":"user","content":"hi"}]`
+)
+
+// The answer of a call with a null parameter is translated as that of a call without it: LiteLLM leaves
+// it out of the call, so Converse, which has no equivalent of "tool_choice": null, answers it.
+func TestAnswerOfACallWithNullParameters(t *testing.T) {
+	t.Parallel()
+	const nulls = `"tool_choice":null,"tools":null,"temperature":null,"top_p":null,"stop":null,`
+	for _, tt := range []struct{ name, model, fields, ctype, reply string }{
+		{"text", "bedrock-nova", "", "application/json", converseHello},
+		{"json-schema", "bedrock-claude", jsonSchemaFormat + ",", "application/json", converseJSON},
+		{"stream/json-schema", "bedrock-claude", jsonSchemaFormat + `,"stream":true,`, "text/event-stream", converseJSONStream},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			answer := func(fields string) string {
+				e := newEnv(t)
+				e.gw.reply = reply(200, tt.ctype, tt.reply)
+				w, err := e.create(t, hook.CallTypeCompletion, `{"model":"`+tt.model+`",`+fields+tt.fields+chatHi+`}`)
+				if err != nil {
+					t.Fatalf("with %q: %v", fields, err)
+				}
+				return chatText(t, w.Body.String())
+			}
+			with, without := answer(nulls), answer("")
+			if with != without || with == "" {
+				t.Errorf("answered %q with nulls, %q without", with, without)
+			}
+		})
+	}
+}
+
+// The answer of a fallback is translated for the parameters the fallback set: with its response_format,
+// the client gets JSON rather than the tool call it is asked as.
+func TestAnswerOfAFallbackWithItsOwnParameters(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ fields, ctype, reply string }{
+		"whole":  {"", "application/json", converseJSON},
+		"stream": {`"stream":true,`, "text/event-stream", converseJSONStream},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			settings := router.DefaultSettings()
+			settings.NumRetries = 0
+			e := newEnvWith(t, llm.NewDeployments([]llm.Deployment{
+				{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-x"},
+				{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
+			}), settings)
+			down, up := reply(500, "application/json", `{"error":{"message":"down"}}`), reply(200, tt.ctype, tt.reply)
+			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+				if req.Deployment.ID == "gpt-dep" {
+					return down(ctx, req)
+				}
+				return up(ctx, req)
+			}
+			w, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt",`+tt.fields+chatHi+`,"fallbacks":[{"gpt":[{"model":"claude",`+jsonSchemaFormat+`}]}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := chatText(t, w.Body.String()); got != `{"a": "b"}` && got != `{"a":"b"}` {
+				t.Errorf("answered %q: %s", got, w.Body.String())
+			}
+		})
+	}
+}
+
+// chatText is the text of a Chat Completions answer, whole or streamed.
+func chatText(t *testing.T, body string) string {
+	t.Helper()
+	var text strings.Builder
+	for line := range strings.Lines(body) {
+		line = strings.TrimSpace(strings.TrimPrefix(line, "data: "))
+		if line == "" || line == "[DONE]" {
+			continue
+		}
+		type part struct {
+			Content string `json:"content"`
+		}
+		var c struct {
+			Choices []struct{ Message, Delta part }
+		}
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		for _, ch := range c.Choices {
+			text.WriteString(ch.Message.Content + ch.Delta.Content)
+		}
+	}
+	return text.String()
+}

@@ -181,7 +181,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	case c.bridge != nil && c.bridge.path == upstreamPath(hook.CallTypeResponses):
 		h.asked = c.translated
 	case c.bridge != nil && c.bridge.chat != nil:
-		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
+		h.chat = c.bridge.chat(c.answers, c.deployment.UpstreamModel)
 	}
 	cs.last = h
 	return h

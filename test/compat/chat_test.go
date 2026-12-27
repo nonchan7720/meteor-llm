@@ -142,6 +142,35 @@ func TestChatCompletions(t *testing.T) {
 			logs:    1,
 		},
 		{
+			// LiteLLM leaves out what is null, from the call and from what its answer is translated for
+			name: "bedrock-nova/null-parameters",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock","messages":[{"role":"user","content":"Say hello"}],` +
+				`"tool_choice":null,"tools":null,"temperature":null,"top_p":null,"stop":null,"response_format":null}`},
+			replies: []reply{jsonReply(converseText)},
+			logs:    1,
+		},
+		{
+			name: "bedrock-nova/stream-null-parameters",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock","messages":[{"role":"user","content":"Say hello"}],"stream":true,` +
+				`"tool_choice":null,"tools":null,"temperature":null}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStream}},
+			logs:    1,
+		},
+		{
+			name: "bedrock-claude/json-schema-null-tool-choice",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"Say hello"}],"tool_choice":null,` +
+				chatJSONSchema + `}`},
+			replies: []reply{jsonReply(converseJSONAnswer)},
+			logs:    1,
+		},
+		{
+			name: "bedrock-claude/stream-json-schema-null-tool-choice",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"Say hello"}],"tool_choice":null,"stream":true,` +
+				chatJSONSchema + `}`},
+			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamJSONAnswer}},
+			logs:    1,
+		},
+		{
 			name:    "bedrock-claude/text",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"Say hello"}],"max_tokens":256,"temperature":0.2}`},
 			replies: []reply{jsonReply(converseText)},
