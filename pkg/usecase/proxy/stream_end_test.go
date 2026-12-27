@@ -99,17 +99,17 @@ func TestResponsesStreamUsage(t *testing.T) {
 // with the events of the stream it fell back from, and its failure is of that response.
 func TestLifecycleOfTheFallenBackFrom(t *testing.T) {
 	t.Parallel()
-	dropped := failingAfter("", &llm.ReadError{Kind: llm.ReadIncomplete})
-	refusal := func(typ string) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
-		return reply(200, "text/event-stream", sseBody(`{"type":"error","error":{"type":"`+typ+`","message":"no"}}`))
-	}
 	for name, tt := range map[string]struct {
+		group    string
 		fallback func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
 		code     string
 	}{
-		"dropped":  {dropped, "server_error"},
-		"failed":   {refusal("overloaded_error"), "server_error"},
-		"rejected": {refusal("invalid_request_error"), "invalid_request_error"},
+		"dropped": {"claude", failingAfter("", &llm.ReadError{Kind: llm.ReadIncomplete}), "server_error"},
+		"failed": {"claude", reply(200, "text/event-stream",
+			sseBody(`{"type":"error","error":{"type":"overloaded_error","message":"no"}}`)), "server_error"},
+		// a failure no other deployment would serve
+		"rejected": {"bedrock-nova", reply(200, "text/event-stream",
+			"event: exception\ndata: {\"exceptionType\":\"validationException\",\"message\":\"no\",\"body\":\"{}\"}\n\n"), "invalid_request_error"},
 	} {
 		e := newEnv(t)
 		created := sseBody(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","created_at":123,"status":"in_progress","model":"gpt-4o","output":[]}}`)
@@ -121,7 +121,7 @@ func TestLifecycleOfTheFallenBackFrom(t *testing.T) {
 			}
 			return tt.fallback(ctx, req)
 		}
-		w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["claude"]}`)
+		w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["`+tt.group+`"]}`)
 		if err != nil {
 			t.Fatal(err)
 		}
