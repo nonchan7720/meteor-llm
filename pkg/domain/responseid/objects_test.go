@@ -3,6 +3,7 @@ package responseid_test
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -217,8 +218,8 @@ func TestMade(t *testing.T) {
 	}
 	o := &responseid.Output{Unstored: true}
 	o.AddMade(responseid.Made{Containers: []string{"c1", "c2"}, Files: []string{"f1", "f2"}}, map[string]bool{"c2": true, "f1": true})
-	if ids, files := o.Take(); !slices.Equal(ids, []string{"c1"}) || !slices.Equal(files, []string{"f2"}) {
-		t.Errorf("took %q, %q", ids, files)
+	if ids, containers, files := o.Take(); ids != nil || !slices.Equal(containers, []string{"c1"}) || !slices.Equal(files, []string{"f2"}) {
+		t.Errorf("took %q, %q, %q", ids, containers, files)
 	}
 }
 
@@ -238,5 +239,30 @@ func TestMadeByRead(t *testing.T) {
 		if s := strings.Join(got.Containers, " "); s != want || !slices.Equal(got.Files, []string{"f1"}) || len(made.Containers) != 2 || made.Containers[1] != "c2" {
 			t.Errorf("%s made %q and %q, want %q", response, s, got.Files, want)
 		}
+	}
+}
+
+func TestClaims(t *testing.T) {
+	t.Parallel()
+	store := &memItems{}
+	s := security(responseid.Settings{Items: store, SigningKeys: []string{"old"}})
+	if err := s.RecordItems(t.Context(), []string{"c1"}, nil, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkNamed(t.Context(), []string{"c2", "c1", "c2"}); err != nil || len(store.items) != 3 {
+		t.Fatalf("%v, %+v", err, store.items)
+	}
+	rotated := security(responseid.Settings{Items: store, SigningKeys: []string{"new", "old"}})
+	for who, want := range map[*hook.UserAPIKeyAuth]string{&alice: "c2", &bob: "c1 c2", &admin: "c1 c2"} {
+		for _, s := range []*responseid.Security{s, rotated} {
+			got, err := s.Claims(t.Context(), []string{"c1", "c2", "c3"}, *who)
+			if strings.Join(got, " ") != want || err != nil {
+				t.Errorf("%s claims %q, %v, want %q", who.APIKeyHash, got, err, want)
+			}
+		}
+	}
+	store.err = errors.New("down")
+	if _, err := s.Claims(t.Context(), []string{"c3"}, alice); err == nil {
+		t.Error("no error of a store that is down")
 	}
 }
