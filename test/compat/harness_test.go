@@ -820,6 +820,231 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       id: router-shared-fails
       allowed_fails: 1
       cooldown_time: 30
+  # deployments that are left out for a setting YAML reads as no string, alone and next to one that is served
+  - model_name: router-left-out
+    litellm_params:
+      model: azure/gpt-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2024-10-21
+  - model_name: router-left-out-one
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: 918273645
+  - model_name: router-left-out-one
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-left-out-one
+  - model_name: router-left-out-fallback
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: 4.10
+  # one the models list names and no call reaches
+  - model_name: router-left-out-two
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: 4.10
+  # one the models list names and no call reaches
+  - model_name: router-left-out-three
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: 4.10
+  # one the models list names and no call reaches
+  - model_name: true
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # deployments whose calls fail
+  - model_name: router-header-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: {x-team: 918273}
+  - model_name: router-header-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: {x-team: 2024-10-21}
+  - model_name: router-header-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: {x-team: yes}
+  - model_name: router-header-claude-date
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: {x-team: 2024-10-21}
+  - model_name: router-header-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {x-team: 5}
+  - model_name: router-header-name
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: {5: a}
+  - model_name: router-header-list
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: [x-team]
+  - model_name: router-base-model-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      base_model: 5
+  - model_name: router-base-model-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      base_model: 5
+  - model_name: router-header-name-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: {5: a}
+  - model_name: router-header-name-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: {5: a}
+  - model_name: router-base-model-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      base_model: 5
+  - model_name: router-base-model-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      base_model: 5
+  - model_name: router-header-name-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {5: a}
+  - model_name: router-header-invoke
+    litellm_params:
+      model: bedrock/invoke/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {x-team: 5}
+  - model_name: router-header-list-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: [x-team]
+  - model_name: router-header-list-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: [x-team]
+  - model_name: router-headers-empty-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: []
+  - model_name: router-headers-zero-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: 0
+  - model_name: router-headers-empty-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: []
+  - model_name: router-headers-zero-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: 0
+  - model_name: router-headers-empty-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: []
+  - model_name: router-headers-zero-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: 0
+  - model_name: router-headers-empty-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: []
+  - model_name: router-headers-zero-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: 0
+  # its key is the one the environment_variables set
+  - model_name: router-environment
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+environment_variables:
+  OPENAI_API_KEY: sk-upstream-environment
+  A_COMPAT_NUMBER: 010
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}
@@ -832,7 +1057,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"router-left-out-fallback": ["router-backup"]}, {"router-left-out-three": ["router-left-out", "router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}

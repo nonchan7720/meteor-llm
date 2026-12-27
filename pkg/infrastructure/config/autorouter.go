@@ -21,6 +21,9 @@ func (m ModelEntry) complexityRouter() (*llm.ComplexityRouter, error) {
 		return nil, err
 	}
 	out := &llm.ComplexityRouter{Config: raw, DefaultModel: strings.TrimSpace(m.LiteLLMParams.ComplexityRouterDefaultModel)}
+	if len(raw) == 0 && out.DefaultModel == "" {
+		return nil, errors.New("complexity_router_default_model or complexity_router_config is required")
+	}
 	c, err := complexityrouter.ParseConfig(raw, out.DefaultModel)
 	if err != nil {
 		return nil, err

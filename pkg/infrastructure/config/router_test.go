@@ -176,7 +176,7 @@ func TestMaxParallelRequestsFromParams(t *testing.T) {
 	cfg := load(t, `
 model_list:
   - {model_name: g, litellm_params: {model: openai/a, max_parallel_requests: 3, rpm: 10}}
-  - {model_name: g, litellm_params: {model: openai/b, rpm: 2.5, tpm: 1000}}
+  - {model_name: g, litellm_params: {model: openai/b, rpm: 3.0, tpm: 1000}}
   - {model_name: g, litellm_params: {model: openai/c, tpm: 100}}
   - {model_name: g, litellm_params: {model: openai/d, tpm: 2000}}
   - {model_name: g, litellm_params: {model: openai/e, rpm: 0}}

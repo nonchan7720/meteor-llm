@@ -3,7 +3,10 @@ r"""Writes testdata/configs.json: how LiteLLM's proxy reads config files.
 includes are directories of files, with the config LiteLLM makes of main.yaml and what it includes
 (ProxyConfig._get_config_from_file). deployments are model_list entries whose values YAML 1.1 reads as another
 type than they look, with the name and id the router (ProxyConfig.load_config) serves the deployment under; null
-is one it does not serve: load_config fails, or leaves the deployment out. settings are configs with values and
+is one it does not serve: load_config fails (starts is false), or leaves the deployment out. names are model_names
+with the name the models are listed by and the model groups the router knows. environments are configs with
+environment_variables, with what they set (null is a variable they do not); null is one load_config fails for.
+settings are configs with values and
 keys of the types only YAML has: read is whether load_config takes them.
 
 Run it inside the pinned LiteLLM image, from the repository root:
@@ -78,6 +81,17 @@ SETTINGS = [
     MODEL % (", 1: a", ""), MODEL % (", ~: a", ""), MODEL % (", !!binary aGk= : a", ""),
 ]
 
+NAMES = ["true", "no", "~", "5", "0123", "1.50", "1.0e-7", "1.5e-7", "1.0e-5", "1.5e-5", "0.0001", "1.0e+15", "1.0e+16", "1.5e+300", "-0.0", "-1.0e-7",
+         ".inf", "-.inf", ".nan", "2024-10-21", "2024-10-21T10:11:12Z", "2024-10-21 10:11:12.5", "2024-10-21T10:11:12+09:00", "!!binary aGk=",
+         "!!binary aCciXAoA/w==", "!!binary aCc=", "[a]", "[]", "[1, 1.0e-7, .inf, yes, ~, 'é\"\\n', [b]]", "{b: 1, a: [x], c: {d: 2.0}}", "{}", "!!set {ab}",
+         "text", "' x '"]
+VARIABLES = [*("{A_VARIABLE: %s}" % v for v in (
+    "text", "' x '", "''", "5", "0123", "1.0", "1.0e+20", "1.0e-7", ".inf", "yes", "no", "~", "[]", "[a, 5]", "{b: yes, a: ~}", "!!binary aGk=", "!!set {a}",
+    "2024-10-21", "!!omap [a: b]", "[2024-10-21]", "123456789012345678901234567890", "{5: a}", "os.environ/TEST_TEXT", "os.environ/TEST_TRUE", "os.environ/TEST_FALSE",
+    "os.environ/TEST_REFERENCE", "os.environ/TEST_UNSET_REFERENCE", '"a\\0b"')),
+    "~", "[]", "{}", "''", "5", "text", "[a]", "{5: a}", "{A_VARIABLE: a, PATH: b, HOME: c, NO_PROXY: d, no_proxy: e, LITELLM_ENABLE_MCP_STDIO: f, litellm_enable_mcp_stdio: g}",
+    "{'': a}", "{'A=B': a}", '{"A\\0B": a}', "{A_VARIABLE: a, ANOTHER: 2024-10-21}"]
+
 
 def write(directory, files):
     for name, text in files.items():
@@ -108,9 +122,32 @@ async def served(name, params, info):
         try:
             router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=write(directory, {"main.yaml": text}))
         except Exception:
-            return {"config": text, "served": None}
+            return {"config": text, "starts": False, "served": None}
     out = [{"name": d["model_name"], **({"id": d["model_info"]["id"]} if info.startswith("id") else {})} for d in router.model_list]
-    return {"config": text, "served": out[0] if out else None}
+    return {"config": text, "starts": True, "served": out[0] if out else None}
+
+
+async def named(name):
+    with tempfile.TemporaryDirectory() as directory:
+        text = f"model_list:\n- model_name: {name}\n  litellm_params: {{model: openai/x, api_key: k}}\n"
+        router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=write(directory, {"main.yaml": text}))
+    return {"name": name, "listed": [d["model_name"] for d in router.model_list], "known": sorted(router.model_names)}
+
+
+async def environment(section):
+    names = ("A_VARIABLE", "ANOTHER", "PATH", "HOME", "NO_PROXY", "no_proxy", "LITELLM_ENABLE_MCP_STDIO", "litellm_enable_mcp_stdio")
+    before = dict(os.environ)
+    os.environ.update({"TEST_TEXT": "x", "TEST_TRUE": " TRUE ", "TEST_FALSE": "false", "TEST_REFERENCE": "os.environ/TEST_TEXT", "TEST_UNSET_REFERENCE": "os.environ/TEST_UNSET"})
+    text = f"environment_variables: {section}\n"
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            await ProxyConfig().load_config(router=None, config_file_path=write(directory, {"main.yaml": text}))
+            out = {n: None if os.environ.get(n) == before.get(n) else os.environ[n] for n in names}
+        except Exception:
+            out = None
+    os.environ.clear()
+    os.environ.update(before)
+    return {"config": text, "sets": out}
 
 
 async def read(text):
@@ -127,6 +164,8 @@ async def main():
         "includes": [{"name": name, "files": files, "config": await merged(files)} for name, files in INCLUDES.items()],
         "settings": [await read(text) for text in SETTINGS],
         "deployments": [await served(*d) for d in DEPLOYMENTS],
+        "names": [await named(n) for n in NAMES],
+        "environments": [await environment(v) for v in VARIABLES],
     }
     with open("/pkg/testdata/configs.json", "w", encoding="utf-8") as f:
         f.write("{" + ",\n".join(f'"{k}": [\n' + ",\n".join(json.dumps(c) for c in v) + "\n]" for k, v in out.items()) + "}\n")
