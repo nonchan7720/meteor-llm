@@ -1,6 +1,7 @@
 package otel_test
 
 import (
+	"cmp"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -111,13 +112,15 @@ func TestCredentialsInTheLog(t *testing.T) {
 	}))
 	host := strings.TrimPrefix(closed.URL, "http://")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "300")
-	for name, c := range map[string]struct{ exporter, endpoint string }{
-		"HTTP, an answer":     {"otlp_http", strings.Replace(answers.URL, "://", "://url-user:url-pass@", 1) + "/?token=url-token"},
-		"HTTP, no connection": {"otlp_http", "http://url-user:url-pass@" + host + "/?token=url-token"},
-		"gRPC":                {"otlp_grpc", "http://url-user:url-pass@" + host + "/?token=url-token"},
-		"gRPC, no scheme":     {"otlp_grpc", "url-user:url-pass@" + host},
-		"gRPC, a resolver":    {"otlp_grpc", "passthrough:///url-user:url-pass@" + host + "?token=url-token"},
-		"gRPC, no target":     {"otlp_grpc", "unix://url-user:url-pass@" + host + "/x?token=url-token"},
+	for name, c := range map[string]struct{ exporter, endpoint, headers string }{
+		"HTTP, an answer":     {"otlp_http", strings.Replace(answers.URL, "://", "://url-user:url-pass@", 1) + "/?token=url-token", ""},
+		"HTTP, no connection": {"otlp_http", "http://url-user:url-pass@" + host + "/?token=url-token", ""},
+		"gRPC":                {"otlp_grpc", "http://url-user:url-pass@" + host + "/?token=url-token", ""},
+		"gRPC, no scheme":     {"otlp_grpc", "url-user:url-pass@" + host, ""},
+		"gRPC, a resolver":    {"otlp_grpc", "passthrough:///url-user:url-pass@" + host + "?token=url-token", ""},
+		"gRPC, no target":     {"otlp_grpc", "unix://url-user:url-pass@" + host + "/x?token=url-token", ""},
+		"HTTP, no header":     {"otlp_http", "http://" + host, "Authorization: Bearer header-key=="},
+		"gRPC, no header":     {"otlp_grpc", "http://" + host, "Authorization: Bearer header-key=="},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mu.Lock()
@@ -128,7 +131,8 @@ func TestCredentialsInTheLog(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
 			t.Setenv("OTEL_EXPORTER", c.exporter)
 			t.Setenv("OTEL_ENDPOINT", c.endpoint)
-			t.Setenv("OTEL_HEADERS", "x-api-key=header-key")
+			// the space is not sent; a name that is none is quoted by the error of the request
+			t.Setenv("OTEL_HEADERS", cmp.Or(c.headers, "x-api-key=header-key , x-b=c"))
 			var got string
 			l, err := otel.New(nil, slog.Default())
 			if err != nil {

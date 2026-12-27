@@ -238,6 +238,7 @@ func TestOpenNeverShowsThePassword(t *testing.T) {
 	for _, url := range []string{
 		"root:s3cret@tcp(127.0.0.1:3306)/db", "mysql://root:s3cret@tcp(127.0.0.1:3306)/db", "user:s3cret@host/db",
 		"postgresql://u:s3cret@127.0.0.1:1/db?sslmode=bogus", "postgresql://u:s3cret@db/x?sslidentity=id.p12&sslpassword=s3cret",
+		"postgresql://127.0.0.1:12/s3cret@127.0.0.1:1/db", "mysql://127.0.0.1:12/s3cret@127.0.0.1:1/db", // u:12/s3cret@...
 	} {
 		_, err := keystore.Open(t.Context(), url)
 		if err == nil || strings.Contains(err.Error(), "s3cret") {

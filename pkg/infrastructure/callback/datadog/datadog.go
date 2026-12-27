@@ -27,9 +27,9 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 // Name is the callback name.

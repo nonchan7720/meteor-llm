@@ -2,10 +2,12 @@ package redact_test
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 func TestURL(t *testing.T) {
@@ -111,6 +113,87 @@ func TestResolverTargets(t *testing.T) {
 		if got := e.Text("dial tcp: address url-user:url-pass@h:4317, user url-user, password url-pass"); strings.Contains(target, "url-pass") &&
 			(strings.Contains(got, "url-user") || strings.Contains(got, "url-pass")) {
 			t.Errorf("%s: %s", target, got)
+		}
+	}
+}
+
+// What a header is made of is found too: it is sent without the space around it, and an answer may name
+// a part of it.
+func TestParts(t *testing.T) {
+	t.Parallel()
+	for value, secret := range map[string]string{
+		" header-key ":                     "header-key",
+		" Bearer  abcdef ":                 "abcdef",
+		"Basic dXNlcjE6aHVudGVyMg==":       "hunter2",
+		"theme=dark; session=abcdef; a=b":  "abcdef",
+		`Token token="abcdef", id="12345"`: "abcdef",
+	} {
+		if got := redact.New("https://h", value).Text("no " + secret + "."); got != "no REDACTED." {
+			t.Errorf("%q: %s", value, got)
+		}
+	}
+	headers := redact.Headers(map[string]string{
+		"X-Key": "abcdef", "content-type": "application/json", "Authorization: Bearer xyz123": "=",
+	})
+	e := redact.New("https://h", headers...)
+	if got := e.Text(`application/json abcdef: invalid header field name "Authorization: Bearer xyz123"`); got != `application/json REDACTED: invalid header field name "REDACTED"` {
+		t.Error(got)
+	}
+}
+
+// A value that is a URL is masked whole, also where the URL alone would keep its path.
+func TestURLAsValue(t *testing.T) {
+	t.Parallel()
+	const hook = "https://hooks.example/T000/B000/hook-token"
+	if got := redact.New("https://h", hook).Text(`no such hook: "` + hook + `", ` + hook); got != `no such hook: "REDACTED", REDACTED` {
+		t.Error(got)
+	}
+}
+
+// A redirect may name its target without the host, or an answer escape it.
+func TestReferences(t *testing.T) {
+	t.Parallel()
+	e := redact.New("https://h")
+	for in, want := range map[string]string{
+		`Get "/login?sig=abc": stopped after 10 redirects`: `Get "/login?sig=REDACTED": stopped after 10 redirects`,
+		`Get "/login?a b": stopped after 10 redirects`:     `Get "/login?REDACTED": stopped after 10 redirects`,
+		`Post "login?abc": stopped after 10 redirects`:     `Post "login?REDACTED": stopped after 10 redirects`,
+		`Get "/login;jwt=abc#def": EOF`:                    `Get "/login;jwt=REDACTED#REDACTED": EOF`,
+		`Get "//u:pass@h/login?sig=abc": EOF`:              `Get "//REDACTED@h/login?sig=REDACTED": EOF`,
+		`Get "x": failed to parse Location header "/%zz?sig=abc": parse "/%zz?sig=abc": invalid URL escape "%zz"`:       `Get "x": failed to parse Location header "/%zz?sig=REDACTED": (not a valid URL)`,
+		`failed to parse Location header "https://u:pa/ss@h": parse "https://u:pa/ss@h": invalid port ":pa" after host`: `failed to parse Location header "(not a valid URL)": (not a valid URL)`,
+		`Get "https:/u:pass@h": http: no Host in request URL`:                                                           `Get "(not a valid URL)": http: no Host in request URL`,
+		`Get "https://h/@b": EOF, see https://u:pa/ss@h`:                                                                `Get "https://h/@b": EOF, see (not a valid URL)`,
+		`<a href='/login?sig=abc&amp;x=def'>`:                                                                           `<a href='/login?sig=REDACTED&amp;x=REDACTED'>`,
+		`{"next":"\/login?sig=abc","ok":"yes"}`:                                                                         `{"next":"\/login?sig=REDACTED","ok":"yes"}`,
+		`{"next":"https:\/\/u:pass@h\/login?sig=abc","ok":"yes"}`:                                                       `{"next":"https:\/\/REDACTED@h\/login?sig=REDACTED","ok":"yes"}`,
+		`see //u:pass@h/x or /cb#access_token=abc`:                                                                      `see //REDACTED@h/x or /cb#REDACTED`,
+		`really? "a: b" is "no"; mail to "a@b.example" # 1`:                                                             `really? "a: b" is "no"; mail to "a@b.example" # 1`,
+	} {
+		if got := e.Text(in); got != want {
+			t.Errorf("%s\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+// An answer that ends too early may end within a credential, however it is written.
+func TestCutAnswer(t *testing.T) {
+	t.Parallel()
+	e := redact.New("https://h", "ab/cd=efgh")
+	for body, want := range map[string]string{
+		"key ab/cd=e": "key ", "key a": "key ", `key ab\/c`: "key ", `key ab\`: "key ", "key ab%2": "key ", "key ab%2Fcd%3": "key ",
+		`key ab\u00`: "key ", "key ab&#x2": "key ", "key ab/cd=efgh": "key REDACTED", "key xy": "key xy",
+		"see https://u:pas": "see ", `{"to":"https:\/\/u:pas`: `{"to":"`, "see /login?sig=ab": "see /login?sig=REDACTED",
+	} {
+		broken := io.MultiReader(strings.NewReader(body), iotest.ErrReader(io.ErrUnexpectedEOF))
+		if got := e.Answer(broken); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
+		}
+	}
+	// the endpoint may cut what it quotes itself; a letter or two are no credential
+	for body, want := range map[string]string{"key ab/cd": "key REDACTED", "a lab": "a lab"} {
+		if got := e.Answer(strings.NewReader(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
 }

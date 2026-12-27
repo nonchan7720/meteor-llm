@@ -31,7 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 // Names are the callback names (s3 is the same logger as s3_v2 here).

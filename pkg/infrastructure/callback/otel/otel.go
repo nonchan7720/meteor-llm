@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -42,7 +41,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 // Name is the callback name.
@@ -161,10 +160,7 @@ func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
 // shownEndpoint is the collector in the log. Without an endpoint of LiteLLM's variables the exporter
 // takes the one of the traces.
 func shownEndpoint(endpoint string, headers map[string]string) redact.Endpoint {
-	sent := slices.Collect(maps.Values(headers))
-	for _, v := range Headers(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")) {
-		sent = append(sent, v)
-	}
+	sent := slices.Concat(redact.Headers(headers), redact.Headers(Headers(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS"))))
 	return redact.New(cmp.Or(endpoint, os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")), sent...)
 }
 

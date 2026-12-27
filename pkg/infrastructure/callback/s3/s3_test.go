@@ -217,3 +217,28 @@ func TestCredentialsInTheLog(t *testing.T) {
 		})
 	}
 }
+
+// Nor one the SDK takes from the environment, which an answer quotes.
+func TestSDKCredentialsInTheLog(t *testing.T) {
+	const token = "FwoG/session+token/of/the/request=="
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "<Error><Code>Denied</Code><Message>no session "+r.Header.Get("X-Amz-Security-Token")+"</Message></Error>")
+	}))
+	defer srv.Close()
+	t.Setenv("AWS_CONFIG_FILE", "/dev/null")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKID")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
+	t.Setenv("AWS_SESSION_TOKEN", token)
+	var log bytes.Buffer
+	l, err := s3.New(callback.Settings{"s3_bucket_name": "b", "s3_region_name": "us-east-1", "s3_endpoint_url": srv.URL}, slog.New(slog.NewJSONHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a")})
+	l.Flush(t.Context())
+	if got := log.String(); !strings.Contains(got, "upload failed") || !strings.Contains(got, "Denied: no session REDACTED") || strings.Contains(got, "FwoG") {
+		t.Errorf("log %s", got)
+	}
+}

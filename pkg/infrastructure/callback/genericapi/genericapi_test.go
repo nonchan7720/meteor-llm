@@ -330,7 +330,17 @@ func TestCredentialsInTheLog(t *testing.T) {
 	closed := httptest.NewServer(nil)
 	closed.Close()
 	answers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/redirect" {
+		switch r.URL.Path {
+		case "/loop":
+			w.Header().Set("Location", "/loop?sig=other-signature")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+			return
+		case "/cut":
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, "no key "+r.Header.Get("X-Custom")[:8])
+			return
+		case "/redirect":
 			http.Redirect(w, r, closed.URL+"/there?sig=other-signature", http.StatusTemporaryRedirect)
 			return
 		}
@@ -342,6 +352,8 @@ func TestCredentialsInTheLog(t *testing.T) {
 		"an answer":     {answers.URL + "/logs", genericapi.FormatJSONArray, "status 500: {"},
 		"one by one":    {answers.URL + "/logs", genericapi.FormatSingle, "status 500: {"},
 		"a redirect":    {answers.URL + "/redirect", genericapi.FormatJSONArray, closed.URL + "/there?sig=REDACTED"},
+		"a loop":        {answers.URL + "/loop", genericapi.FormatJSONArray, `\"/loop?sig=REDACTED\": stopped after 10 redirects`},
+		"a cut answer":  {answers.URL + "/cut", genericapi.FormatJSONArray, `status 500: no key "`},
 		"no connection": {closed.URL + "/logs", genericapi.FormatNDJSON, "REDACTED@" + strings.TrimPrefix(closed.URL, "http://") + "/logs?token=REDACTED"},
 		"no URL":        {"http://a:b:c/logs", genericapi.FormatJSONArray, "not a valid URL"},
 	} {
@@ -359,7 +371,7 @@ func TestCredentialsInTheLog(t *testing.T) {
 			_ = l.LogSuccessEvent(t.Context(), event("1", callback.StatusSuccess))
 			_ = l.Close(t.Context())
 			got := log.String()
-			for _, secret := range []string{"url-user", "url-pass", "url-token", "url-bare", "header-token", "header-value", "other-signature"} {
+			for _, secret := range []string{"url-user", "url-pass", "url-token", "url-bare", "header-token", "header-value", "header-v", "other-signature"} {
 				if strings.Contains(got, secret) {
 					t.Errorf("%s in %s", secret, got)
 				}

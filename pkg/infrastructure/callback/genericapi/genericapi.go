@@ -23,9 +23,9 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
-	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redact"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 // Name is the callback name, and the callback_type of a named generic_api callback.
@@ -101,15 +101,9 @@ func New(s callback.Settings, logger *slog.Logger) (*GenericAPILogger, error) {
 		logger = slog.Default()
 	}
 	headers := resolveHeaders(cfg.GenericLoggerHeaders, cfg.Headers)
-	var sent []string
-	for k, v := range headers {
-		if !strings.EqualFold(k, "Content-Type") {
-			sent = append(sent, v)
-		}
-	}
 	l := &GenericAPILogger{
 		endpoint:   endpoint,
-		shown:      redact.New(endpoint, sent...),
+		shown:      redact.New(endpoint, redact.Headers(headers)...),
 		headers:    headers,
 		eventTypes: cfg.EventTypes,
 		format:     format,

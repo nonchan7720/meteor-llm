@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisconn"
 )
 
 // RedisOptions are a Redis stream's.
@@ -52,12 +51,8 @@ func NewRedis(o RedisOptions) (*Redis, error) {
 	var ro *redis.Options
 	if o.URL != "" {
 		var err error
-		if ro, err = redis.ParseURL(o.URL); err != nil {
-			if _, ok := errors.AsType[*url.Error](err); ok {
-				// its text quotes the URL, password and all
-				err = errors.New("not a valid URL")
-			}
-			return nil, fmt.Errorf("redis url: %w", err)
+		if ro, err = redisconn.ParseURL(o.URL); err != nil {
+			return nil, err
 		}
 	} else {
 		ro = &redis.Options{Addr: o.Addr, Username: o.Username, Password: o.Password, DB: o.DB}
@@ -86,7 +81,9 @@ func NewRedis(o RedisOptions) (*Redis, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Redis{client: redis.NewClient(ro), o: o}, nil
+	client := redis.NewClient(ro)
+	redisconn.HidePassword(client)
+	return &Redis{client: client, o: o}, nil
 }
 
 // consumerName names this process among a group's consumers.

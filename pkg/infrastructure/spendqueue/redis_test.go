@@ -3,7 +3,6 @@ package spendqueue_test
 import (
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -55,17 +54,6 @@ func TestRedis(t *testing.T) {
 				}
 				_ = raw.Del(t.Context(), stream).Err()
 			})
-		}
-	}
-}
-
-// The error of a URL that cannot be read, which the start prints, does not quote its password.
-func TestRedisURLErrorHidesPassword(t *testing.T) {
-	t.Parallel()
-	for _, u := range []string{"redis://u:hunter2@h:port/0", "redis://:hunter2%zz@h:1/0", "http://u:hunter2@h:1"} {
-		_, err := spendqueue.NewRedis(spendqueue.RedisOptions{URL: u})
-		if err == nil || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("%v", err)
 		}
 	}
 }
