@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
 	cachestore "github.com/nonchan7720/meteor-llm/pkg/infrastructure/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/tokenizer"
@@ -80,7 +81,12 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, nil, closeAlso(errors.Join(err, a.close(ctx)), shared)
 	}
+	stopExpiry := func() {}
+	if a.keys != nil {
+		stopExpiry = expireItems(a.keys, logger)
+	}
 	cleanup := func(ctx context.Context) error {
+		stopExpiry()
 		err := errors.Join(a.close(ctx), closeCache())
 		if shared != nil {
 			err = errors.Join(err, shared.Close())
@@ -92,6 +98,9 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	responseIDs, warning := cfg.ResponseIDs()
 	if warning != "" {
 		logger.Warn(warning)
+	}
+	if a.keys != nil {
+		responseIDs.Items = a.keys
 	}
 	servers, serverTimeout := cfg.ModelInfoServers()
 	modelInfo := proxy.WithModelInfoServers(upstream.NewModelInfoClient(transport, serverTimeout), servers)
@@ -108,6 +117,32 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	}
 	handler.NewKeys(a.auth, keys).Register(a.mux)
 	return a.mux, cleanup, nil
+}
+
+// itemExpiry is how often the items of responses that can no longer be referenced are deleted. Every replica
+// deletes them, whichever recorded them.
+const itemExpiry = time.Hour
+
+// expireItems deletes them, from now on until stop is called.
+func expireItems(store *keystore.Store, logger *slog.Logger) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(itemExpiry)
+		defer tick.Stop()
+		for {
+			if _, err := store.DeleteItems(ctx, time.Now().Add(-responseid.ItemRetention)); err != nil && ctx.Err() == nil {
+				logger.Error("deleting the expired items of responses", "err", err)
+			}
+			select {
+			case <-tick.C:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 // inferredRedisPing is how long a Redis only the REDIS_* variables name has to answer at start.

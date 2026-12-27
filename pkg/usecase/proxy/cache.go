@@ -50,7 +50,8 @@ type cacheCall struct {
 // once the call is routed and its pre-call hooks ran; served reports whether it did.
 func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	rc := c.s.cache
-	if rc == nil {
+	if rc == nil || c.itemsRefusal != nil {
+		// an answer the items made is their owners'
 		return false, nil
 	}
 	controls := responsecache.ReadControls(c.req.Body, c.in.Header)
@@ -91,6 +92,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
+		c.giveItems(ctx, body)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
@@ -108,6 +110,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		}
 	}
 	c.cache.hit, c.cache.store = true, false
+	c.giveItems(ctx, body)
 	return true, c.serveCached(ctx, w, body, raw)
 }
 

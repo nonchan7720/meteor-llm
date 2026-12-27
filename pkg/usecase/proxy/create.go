@@ -134,7 +134,11 @@ type call struct {
 	question   *complexityrouter.Question
 	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
 	// answers with the routed model's own name, not the router's
-	routedGroup  string
+	routedGroup string
+	// items are the items the client gets, until they are recorded; itemsRefusal is why the call may not
+	// send the items of its input, to a deployment that stores any
+	items        responseid.OutputItems
+	itemsRefusal error
 	rawModelName bool
 }
 
@@ -183,7 +187,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 		// LiteLLM's hooks run before it looks the model up and what the call misses
-		return cmp.Or(c.authorizeResponses(), err)
+		return cmp.Or(c.authorizeResponses(ctx), err)
 	}
 	if c.sys == nil {
 		// a System One call names its deployment once it is prepared for it
@@ -210,7 +214,9 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			return err
 		}
 	}
-	call, err := c.routerCall()
+	// a stream that was cut never ended (see giveEvent)
+	defer c.recordItems(ctx)
+	call, err := c.routerCall(ctx)
 	if err != nil {
 		return err
 	}
@@ -303,6 +309,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if err := c.useWith(d, params); err != nil {
 		return nil, router.Unsent(err)
 	}
+	if c.itemsRefusal != nil && d.StoresResponses() {
+		return nil, router.Final(c.itemsRefusal)
+	}
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
@@ -317,7 +326,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 			return c.decideLocally(ctx, d)
 		})
 	}
-	body, err := c.upstreamBody(params)
+	body, err := c.upstreamBody(ctx, params)
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
@@ -386,7 +395,7 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 }
 
 // routerCall is what the request asks of the router.
-func (c *call) routerCall() (router.Call, error) {
+func (c *call) routerCall(ctx context.Context) (router.Call, error) {
 	body := c.req.Body
 	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
 	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != ""}
@@ -428,7 +437,7 @@ func (c *call) routerCall() (router.Call, error) {
 		if err != nil {
 			return call, badRequest(name + ": " + err.Error())
 		}
-		if err := l.EachParams(c.authorizeHop); err != nil {
+		if err := l.EachParams(func(params map[string]any) error { return c.authorizeHop(ctx, params) }); err != nil {
 			return call, err
 		}
 		*dst = &l
@@ -625,7 +634,7 @@ func (c *call) runPreCall(ctx context.Context) error {
 		}
 	}
 	// LiteLLM's own hooks run after those of the config
-	return c.authorizeResponses()
+	return c.authorizeResponses(ctx)
 }
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
@@ -649,7 +658,7 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
-func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
+func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte, error) {
 	if c.sys != nil {
 		return c.sys.call.UpstreamBody(), nil
 	}
@@ -679,6 +688,12 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
+		}
+		if c.bridge.path == upstreamPath(hook.CallTypeResponses) {
+			// what the client's body names its items by is only known now
+			if err := c.authorizeItems(ctx, translated); err != nil {
+				return nil, router.Final(err)
+			}
 		}
 		body = translated
 		c.translated = translated
@@ -997,6 +1012,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	c.done(c.answered(body))
 	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
+	c.giveItems(ctx, body)
 
 	if c.cache.store {
 		answer := raw

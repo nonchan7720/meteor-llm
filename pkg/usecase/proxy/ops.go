@@ -109,6 +109,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	var logged string
 	if dec.Decode(&body) == nil && body != nil {
 		c.response = body
+		c.giveItems(ctx, body)
 		if id, _ := body["id"].(string); id != "" && in.CallType != hook.CallTypeListInputItems {
 			body["id"], logged = c.advertise(c.responseID(id))
 			if in.CallType == hook.CallTypeDeleteResponses && body["id"] == logged {
@@ -147,6 +148,7 @@ func pathSegment(id string) bool {
 func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) {
 	c.req.Stream = true
 	c.writeHeader(ctx, w, resp.Header, nil, resp.StatusCode)
+	defer c.recordItems(ctx)
 	ids, assembler := &streamIDs{c: c}, apiformat.NewStreamAssembler(hook.CallTypeResponses)
 	seen := &nativeStream{ct: hook.CallTypeResponses}
 	// ended is whether the response's last event came: what comes after it, or does not, is no failure
@@ -176,6 +178,7 @@ func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 			c.completionStart = time.Now()
 		}
 		raw, data := ids.rewrite(ev)
+		c.giveEvent(ctx, data)
 		assembler.Add(data)
 		seen.see(string(data))
 		if f := inBandFailure(hook.CallTypeResponses, string(c.deployment.Provider), data); f != nil {
@@ -274,7 +277,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	if c.bridge != nil {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
 	}
-	body, err := c.upstreamBody(nil)
+	body, err := c.upstreamBody(ctx, nil)
 	if err != nil {
 		return err
 	}
