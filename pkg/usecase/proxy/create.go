@@ -763,11 +763,16 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		switch {
 		case chat == nil:
 		case c.in.CallType == hook.CallTypeCompletion:
-			logged := maps.Clone(c.req.Body)
+			logged := maps.Clone(c.attempted().Body)
 			for k := range logged {
-				if v, ok := c.continued[k]; ok && k != "messages" {
+				if v, ok := c.continued[k]; ok {
 					logged[k] = v // a continuation lowers the output limits
 				}
+			}
+			// the log reads the messages where a during_call guardrail masks them, and a system passed on too
+			delete(logged, "messages")
+			if c.deployment.Provider != llm.ProviderBedrock {
+				delete(logged, "system")
 			}
 			effortlevels.Log(logged, chat)
 			c.logsParams(logged)
