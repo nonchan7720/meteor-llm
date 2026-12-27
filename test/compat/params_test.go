@@ -63,6 +63,12 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses/null", "gpt-native", `"temperature":null,"top_p":0.5`, jsonReply(openAIText)),
 		// fields of other APIs, and those the Responses API has that LiteLLM does not name
 		responses("responses/other-fields", "gpt-native", `"conversation":"conv_1","max_tokens":100,"stop":["x"],"n":1`, jsonReply(openAIText)),
+		// an extra_body that is no object fails the call, once its parameters are mapped
+		responses("responses/extra-body-no-object", "gpt-native", `"num_retries":0,"temperature":0.3,"extra_body":"x"`, jsonReply(openAIText)),
+		responses("responses/extra-body-no-object-azure", "gpt-azure", `"num_retries":0,"max_output_tokens":4,"extra_body":[1]`, jsonReply(openAIText)),
+		responses("responses/extra-body-no-object-stream", "gpt-native", `"num_retries":0,"stream":true,"extra_body":1`, streamReply(openAIStream)),
+		responses("responses/extra-body-empty", "gpt-native", `"extra_body":[]`, jsonReply(openAIText)),
+		messages("messages-to-openai/extra-body-no-object", "gpt-native", `"num_retries":0,"extra_body":"x"`, jsonReply(openAIText)),
 		responses("responses/extra-body", "gpt-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(openAIText)),
 		// a chat reasoning_effort is the reasoning of a request without one (on Azure: gpt-native's model is
 		// not known to reason, so an effort is refused there, see TestResponsesParams)

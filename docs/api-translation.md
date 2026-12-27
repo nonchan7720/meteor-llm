@@ -87,7 +87,7 @@ Responses API に送る呼び出し（Messages API から変換したものも�
 
 Responses API の `extra_body` の項目は、LiteLLM と同じく、上流へのリクエストに最後に重ねます。ただし次の項目は重ねません。
 
-- OpenAI・Azure OpenAI: `model` と `stream`（書いても無視します）。キーが使えるモデルかどうかは、リクエストの `model` だけで確かめているためです。LiteLLM はそのまま送ります。
+- OpenAI・Azure OpenAI: `model` と `stream`（書いても無視します）。キーが使えるモデルかどうかは、リクエストの `model` だけで確かめているためです。LiteLLM はそのまま送ります。オブジェクトでない `extra_body` は、LiteLLM と同じく、上流へ送らずに失敗（`APIConnectionError`、ログでは 500）にします。クライアントに返すステータスも LiteLLM と同じで、ストリームでない Responses API の呼び出しは 400、ほかは 500 です。Responses API に変換して送る Messages API の呼び出しも同じです。空の値（`""`・`[]`・`0`・`false`）は、書いていないものとして扱います。
 - Anthropic: `model`・`messages`・`system`・`tools`・`stream`。LiteLLM と同じく 400 にします。リクエストの上限を超える `max_tokens` と、オブジェクトでない `extra_body` も 400 です。`drop_params` を有効にすると、これらの項目を外し、`max_tokens` はリクエストの上限まで下げて送ります（オブジェクトでない `extra_body` は 400 のままです）。
 
 ## レスポンス ID

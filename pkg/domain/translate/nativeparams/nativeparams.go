@@ -8,8 +8,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"slices"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -70,6 +72,21 @@ func ExtraBody(body map[string]any) map[string]any {
 	delete(extra, "model")
 	delete(extra, "stream")
 	return extra
+}
+
+// CheckExtraBody refuses an extra_body, given as v, that is no object: response_api_handler fails on it
+// before it sends the call, once the parameters are mapped. An empty value counts as none. LiteLLM's proxy
+// answers a Responses client 400 for a call that is not streamed (stream), and else the failure's own 500.
+func CheckExtraBody(v any, stream bool) error {
+	if _, ok := jsonvalue.Object(v); ok || !jsonvalue.Truthy(v) {
+		return nil
+	}
+	e := &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "APIConnectionError", Refused: hook.RefusedUnsent,
+		Detail: "extra_body must be an object, not " + jsonvalue.JSONType(v) + "."}
+	if !stream {
+		e.ClientStatus = http.StatusBadRequest
+	}
+	return e
 }
 
 // Reasoning is the reasoning litellm.responses() sends for the client's body: the client's own, else

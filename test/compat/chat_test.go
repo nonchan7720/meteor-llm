@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +39,16 @@ var openAIChatStream = "" +
 	`data: {"id":"chatcmpl-oa-3","object":"chat.completion.chunk","created":1765000000,"model":"gpt-4o-mini-2024-07-18","service_tier":"default","system_fingerprint":"fp_oa","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":0,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0}}}` + "\n\n" +
 	"data: [DONE]\n\n"
 
+// choicelessChunks is stream with a chunk without choices after its first content and one before its usage.
+func choicelessChunks(stream string) string {
+	chunk := `data: {"id":"chatcmpl-other","object":"chat.completion.chunk","created":1765000000,"model":"gpt-other","service_tier":"flex","system_fingerprint":"fp_other","choices":[],"foo":1}` + "\n\n"
+	first, rest, _ := strings.Cut(stream, `"delta":{"content":" from upstream."}`)
+	at := strings.LastIndex(first, "data: ")
+	stream = first[:at] + chunk + first[at:] + `"delta":{"content":" from upstream."}` + rest
+	at = strings.LastIndex(stream, "data: {")
+	return stream[:at] + chunk + stream[at:]
+}
+
 // TestChatCompletions sends the Chat Completions API (POST /v1/chat/completions) to deployments of
 // each provider meteor-llm serves it on, as litellm.completion sends it: OpenAI's and Azure OpenAI's
 // Chat Completions, and Bedrock's Converse. What reaches the upstream, the answer and its log are compared
@@ -62,6 +73,18 @@ func TestChatCompletions(t *testing.T) {
 			name:    "openai/stream",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Say hello"}],"stream":true,"stream_options":{"include_usage":true}}`},
 			replies: []reply{streamReply(openAIChatStream)},
+			logs:    1,
+		},
+		{
+			name:    "openai/stream-chunks-without-choices",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Say hello"}],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{streamReply(choicelessChunks(openAIChatStream))},
+			logs:    1,
+		},
+		{
+			name:    "openai/stream-chunks-without-choices-or-usage",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(choicelessChunks(openAIChatStream))},
 			logs:    1,
 		},
 		{
@@ -105,6 +128,12 @@ func TestChatCompletions(t *testing.T) {
 			name:    "azure/stream",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"Say hello"}],"stream":true,"stream_options":{"include_usage":true}}`},
 			replies: []reply{streamReply(azureChatStream)},
+			logs:    1,
+		},
+		{
+			name:    "azure/stream-chunks-without-choices",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"Say hello"}],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{streamReply(choicelessChunks(azureChatStream))},
 			logs:    1,
 		},
 		{

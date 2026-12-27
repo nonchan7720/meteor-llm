@@ -33,8 +33,8 @@ type Wrapper struct {
 	held map[string]any
 	// reported is the usage the chunks reported
 	reported Usage
-	// last are the id and created of the last chunk, which the usage chunk is given, and its
-	// system_fingerprint and service_tier, which it is given when they are set
+	// id, created and fingerprint are the last chunk's, and tier the service_tier of the last chunk the
+	// client got with one: the usage chunk is given them when they are set
 	id, created       any
 	fingerprint, tier any
 	// first is the model the provider named in the first chunk LiteLLM keeps, nil before it; other is the
@@ -55,21 +55,21 @@ func AskedUsage(body map[string]any) bool {
 	return opts["include_usage"] == true
 }
 
-// openAIChunkKeys are the fields of an OpenAI chunk; the others of a provider's chunk without
+// openAIChunkKeys are the fields LiteLLM's chunk declares, service_tier not among them; the others of a provider's chunk without
 // choices are held for the first chunk with some.
 var openAIChunkKeys = map[string]bool{
 	"id": true, "object": true, "created": true, "model": true, "choices": true, "usage": true,
-	"system_fingerprint": true, "provider_specific_fields": true, "service_tier": true,
+	"system_fingerprint": true, "provider_specific_fields": true,
 }
 
 // Chunk is chunk as the client gets it, false for none: the usage of a chunk is kept for the usage
-// chunk that ends the stream, and a chunk with nothing else is dropped; a chunk without choices
-// before the first with some goes to a client that asked for the usage (a provider's prompt
-// filtering results) and is held for the next otherwise. Each choice names its finish_reason (null
+// chunk that ends the stream, and a chunk with nothing else is dropped. A chunk without choices goes to a
+// client that asked for the usage (see withoutChoices); for another client, those before the first
+// choice are held for it (a provider's prompt filtering results) and the later ones dropped. Each choice names its finish_reason (null
 // until it finishes); its role is given once; a finishing choice's empty content is left out.
 func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
-	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
+	w.fingerprint = chunk["system_fingerprint"]
 	usage, hadUsage := jsonvalue.Object(chunk["usage"])
 	if m := chunk["model"]; m != nil {
 		w.named = m
@@ -82,6 +82,7 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 		}
 		w.keep(named)
 	}
+	w.tier = cmpOr(out["service_tier"], w.tier)
 	return out, ok
 }
 
@@ -124,10 +125,12 @@ func (w *Wrapper) chunk(chunk, usage map[string]any, hadUsage bool) (map[string]
 	if len(choices) == 0 {
 		chunk["choices"] = []any{}
 		switch {
-		case hadUsage, w.choiceGiven:
+		case hadUsage:
 			return nil, false
 		case w.usage:
-			return chunk, true
+			return w.withoutChoices(chunk), true
+		case w.choiceGiven:
+			return nil, false
 		}
 		for k, v := range chunk {
 			if !openAIChunkKeys[k] && v != nil {
@@ -173,6 +176,18 @@ func (w *Wrapper) chunk(chunk, usage map[string]any, hadUsage bool) (map[string]
 		}
 	}
 	return chunk, true
+}
+
+// withoutChoices is a chunk without choices as a client that asked for the usage gets it: whole before the
+// first choice, and with the fields LiteLLM's chunk declares after it. Its provider_specific_fields are
+// fields of its own too.
+func (w *Wrapper) withoutChoices(chunk map[string]any) map[string]any {
+	if w.choiceGiven {
+		maps.DeleteFunc(chunk, func(k string, _ any) bool { return !openAIChunkKeys[k] })
+	}
+	fields, _ := jsonvalue.Object(chunk["provider_specific_fields"])
+	maps.Copy(chunk, fields)
+	return chunk
 }
 
 // carriesPayload is whether a choice of choices has a delta or a finish (_carries_payload).

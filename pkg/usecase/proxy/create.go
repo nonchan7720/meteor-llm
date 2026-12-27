@@ -726,7 +726,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			body[k] = router.WithoutStamps(m)
 		}
 	}
-	extra := nativeparams.ExtraBody(body)
+	extra, given := nativeparams.ExtraBody(body), body["extra_body"]
 	native := c.bridge == nil && c.in.CallType == hook.CallTypeResponses
 	if c.bridge == nil {
 		// a provider of the call's own API gets the fields that API names alone
@@ -792,12 +792,18 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			return nil, err
 		}
 		body = mapped
-		if !native && c.deployment.Provider == llm.ProviderAzure && strings.HasPrefix(c.deployment.UpstreamModel, "responses/") {
+		viaChat := !native && c.deployment.Provider == llm.ProviderAzure && strings.HasPrefix(c.deployment.UpstreamModel, "responses/")
+		if viaChat {
 			// LiteLLM reaches it through a chat call, which asks for no encrypted reasoning; a deployment with
 			// messages_api: responses is sent what LiteLLM sends OpenAI
 			delete(body, "include")
 		}
 		c.logsParams(body)
+		if !viaChat {
+			if err := nativeparams.CheckExtraBody(given, c.req.Stream || !native); err != nil {
+				return nil, err
+			}
+		}
 		if c.deployment.Provider == llm.ProviderAzure {
 			body = azureresponses.Request(body, c.dropsParams())
 		}
