@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -351,14 +353,7 @@ func TestBlockedTextIsNotLoggedByTheClassifier(t *testing.T) {
 	for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			up := &scripted{replies: []scriptedReply{{200, jevComplex}, {200, strings.ReplaceAll(chatAnswer, `"ok"`, `"MARKER-7f3a"`)}}}
-			srv := httptest.NewServer(up)
-			t.Cleanup(srv.Close)
-			ds := append([]llm.Deployment{
-				smartRouter(t, map[string]any{"deployment_name": "jev"}),
-				{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
-			}, tierGroups()...)
-			e := systemOneEnvGuarded(t, srv, router.DefaultSettings(), []guardrail.Guardrail{refuser(mode, false)}, nil, ds...)
+			e := classifiedEnv(t, []guardrail.Guardrail{refuser(mode, false)}, nil)
 			if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design MARKER-7f3a"}]}`); err == nil {
 				t.Fatal("not refused")
 			}
@@ -450,4 +445,167 @@ func TestLoggingOnlyMaskOfAFailedAttempt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// crasher is a logging_only guardrail that panics with the text it checks: in its own check, or, when late, once that
+// is over, in what the proxy makes of it.
+type crasher struct {
+	base  guardrail.Base
+	late  bool
+	armed atomic.Bool
+}
+
+func (c *crasher) Base() *guardrail.Base {
+	if c.armed.Swap(false) {
+		panic(marker)
+	}
+	return &c.base
+}
+
+func (c *crasher) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	if !c.late {
+		panic(strings.Join(in.Texts, " "))
+	}
+	c.armed.Store(true)
+	return in, nil
+}
+
+// crashing are the logging_only guardrails of a call: one that refuses the marker and one that panics, in either order.
+func crashing(late, first bool) []guardrail.Guardrail {
+	gs := []guardrail.Guardrail{refuser(guardrail.LoggingOnly, false),
+		&crasher{base: guardrail.Base{Name: "crasher", Mode: guardrail.Mode{guardrail.LoggingOnly}}, late: late}}
+	if first {
+		slices.Reverse(gs)
+	}
+	return gs
+}
+
+// eachCrash runs test for every way the guardrails of a call can go, of which refused says whether the one that
+// refuses got to do so.
+func eachCrash(t *testing.T, name string, test func(t *testing.T, gs []guardrail.Guardrail, late, refused bool)) {
+	t.Helper()
+	for _, late := range []bool{false, true} {
+		for _, first := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/late=%v/first=%v", name, late, first), func(t *testing.T) {
+				t.Parallel()
+				test(t, crashing(late, first), late, !late || !first)
+			})
+		}
+	}
+}
+
+// checkCrashed fails unless events are the logs of calls that say nothing of what was written in them, and, when a
+// guardrail refused them, of which one did.
+func checkCrashed(t *testing.T, refused bool, events ...*callback.LogEvent) {
+	t.Helper()
+	if logged := everything(t, events...); strings.Contains(strings.ToUpper(logged), strings.ToUpper(marker)) {
+		t.Errorf("logged %s", logged)
+	}
+	for _, ev := range events {
+		if got, _ := json.Marshal(ev.Payload.Messages); string(got) != `[{"content":"`+callback.Blocked+`","role":"user"}]` {
+			t.Errorf("messages %s", got)
+		}
+		if b := ev.Request.Block; b == nil || (b.GuardrailName == "g") != refused {
+			t.Errorf("the block is %+v", b)
+		}
+	}
+}
+
+// What a logging_only guardrail refused is in no log when another one panics, before it or after it: that is a failure
+// of the other alone. When the check of the log itself fails, the log is that of a refused call.
+func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, stream := range []bool{false, true} {
+			for _, retried := range []bool{false, true} {
+				eachCrash(t, fmt.Sprintf("%s/stream=%v/retried=%v", ct, stream, retried), func(t *testing.T, gs []guardrail.Guardrail, late, refused bool) {
+					t.Helper()
+					e := newEnv(t, gs...)
+					body, answer := markedCall(ct, stream)
+					var calls int
+					e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+						if calls++; retried && calls == 1 {
+							return reply(http.StatusInternalServerError, "application/json", `{"error":{"message":"cannot read `+marker+`"}}`)(ctx, req)
+						}
+						return answer(ctx, req)
+					}
+					w, err := e.create(t, ct, body)
+					if err != nil || !strings.Contains(w.Body.String(), marker) {
+						t.Fatalf("the client got %v: %s", err, w.Body)
+					}
+					e.flush(t)
+					if len(e.rec.failures) != map[bool]int{true: 1}[retried] || !retried && len(e.rec.successes) != 1 {
+						t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+					}
+					checkCrashed(t, refused, append(e.rec.successes, e.rec.failures...)...)
+					for _, ev := range e.rec.successes {
+						runs := map[string]hook.GuardrailStatus{}
+						for _, info := range ev.Payload.GuardrailInfo {
+							runs[info.GuardrailName] = info.GuardrailStatus
+						}
+						if want := map[string]hook.GuardrailStatus{"g": hook.GuardrailIntervened, "crasher": hook.GuardrailFailedToRespond}; !late && !maps.Equal(runs, want) {
+							t.Errorf("runs %v", runs)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestLoggingOnlyPanicOfACacheHit(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, stream := range []bool{false, true} {
+			eachCrash(t, fmt.Sprintf("%s/stream=%v", ct, stream), func(t *testing.T, gs []guardrail.Guardrail, _, refused bool) {
+				t.Helper()
+				e := newCacheEnv(t, 0, gs...)
+				body, answer := markedCall(ct, stream)
+				e.gw.reply = answer
+				e.callAs(t, ct, "/route", "key", body, nil)
+				e.store.wait(t, 1)
+				e.callAs(t, ct, "/route", "key", body, nil)
+				if n := e.upstreamCalls(); n != 1 {
+					t.Fatalf("%d upstream calls", n)
+				}
+				e.flush(t)
+				if len(e.rec.successes) != 2 {
+					t.Fatalf("%d successes", len(e.rec.successes))
+				}
+				checkCrashed(t, refused, e.rec.successes...)
+			})
+		}
+	}
+}
+
+// The logs of a call and of the call that classified it are checked each on its own, and what is found of one is in
+// neither.
+func TestLoggingOnlyPanicOfTheClassifier(t *testing.T) {
+	t.Parallel()
+	eachCrash(t, "smart", func(t *testing.T, gs []guardrail.Guardrail, _, refused bool) {
+		t.Helper()
+		e := classifiedEnv(t, gs, nil)
+		if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design MARKER-7f3a"}]}`); err != nil {
+			t.Fatal(err)
+		}
+		e.flush(t)
+		if len(e.rec.successes) != 2 {
+			t.Fatalf("%d successes", len(e.rec.successes))
+		}
+		checkCrashed(t, refused, e.rec.successes...)
+	})
+}
+
+// classifiedEnv is the proxy of an auto router "smart", whose classifier is a model of its own, and whose answer has
+// the marker.
+func classifiedEnv(t *testing.T, gs []guardrail.Guardrail, opts []proxy.Option) *env {
+	t.Helper()
+	up := &scripted{replies: []scriptedReply{{200, jevComplex}, {200, strings.ReplaceAll(chatAnswer, `"ok"`, `"MARKER-7f3a"`)}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	ds := append([]llm.Deployment{
+		smartRouter(t, map[string]any{"deployment_name": "jev"}),
+		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
+	}, tierGroups()...)
+	return systemOneEnvGuarded(t, srv, router.DefaultSettings(), gs, opts, ds...)
 }

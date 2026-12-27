@@ -1,6 +1,7 @@
 package applyguardrail_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -396,5 +397,71 @@ func TestLoggingOnlyRefusal(t *testing.T) {
 				t.Errorf("the log lacks the refusal: %s", all)
 			}
 		})
+	}
+}
+
+// crasher is a logging_only guardrail that panics with the text it checks: in its own check, or, when late, once that
+// is over.
+type crasher struct {
+	base        guardrail.Base
+	late, armed bool
+}
+
+func (c *crasher) Base() *guardrail.Base {
+	if c.armed {
+		c.armed = false
+		panic("so bad")
+	}
+	return &c.base
+}
+
+func (c *crasher) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	if !c.late {
+		panic(in.Texts[0])
+	}
+	c.armed = true
+	return in, nil
+}
+
+// What a logging_only guardrail refused is not in the log when another one panics, before it or after it; and when
+// the check of the log itself fails, the log is that of a refused call.
+func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
+	t.Parallel()
+	const said = "so bad a thing to say"
+	for _, late := range []bool{false, true} {
+		for _, first := range []bool{false, true} {
+			t.Run(fmt.Sprintf("late=%v/first=%v", late, first), func(t *testing.T) {
+				t.Parallel()
+				var logged *callback.LogEvent
+				var program bytes.Buffer
+				callbacks := callback.NewManager(slog.New(slog.NewTextHandler(&program, nil)))
+				callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+				gs := []guardrail.Guardrail{&logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}}},
+					&crasher{base: guardrail.Base{Name: "crasher", Mode: guardrail.Mode{guardrail.LoggingOnly}}, late: late}}
+				if first {
+					slices.Reverse(gs)
+				}
+				s := applyguardrail.New(append(gs, &masker{guardrail.Base{Name: "m"}}), callbacks, nil)
+				body, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said}, Headers: http.Header{"X-Litellm-Tags": {said}}})
+				if answer, _ := body.(map[string]any); err != nil || answer["response_text"] != said {
+					t.Fatalf("the client got %v, %v", body, err)
+				}
+				_ = callbacks.Close(t.Context())
+				all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(all)+program.String(), "so bad") {
+					t.Errorf("logged %s\n%s", all, program.String())
+				}
+				refused := !late || !first
+				if got := strings.Contains(string(all), string(hook.GuardrailIntervened)); got != refused {
+					t.Errorf("the refusal in the log: %v, %s", got, all)
+				}
+				if got := strings.Contains(string(all), string(hook.GuardrailFailedToRespond)); got == late {
+					t.Errorf("the failure in the log: %v, %s", got, all)
+				}
+			})
+		}
 	}
 }
