@@ -20,6 +20,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -60,6 +61,8 @@ type clientStream struct {
 	attempts int
 	// detached is set once the client went away: the rest of the stream is read, not sent
 	detached bool
+	// continued are the tokens of the streams cut short that a fallback continued
+	continued int
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -145,8 +148,9 @@ type hop struct {
 	partial *midstream.Usage
 	// attempt is the number of the attempt that opened the stream
 	attempt int
-	// gone is set once the client went away
-	gone error
+	// gone is set once the client went away; watched once the stream's slot waits for that
+	gone    error
+	watched bool
 	// started is the usage the provider's stream began with (a Messages stream's message_start), and
 	// delivered the output tokens its last message_delta reported
 	started   map[string]any
@@ -161,6 +165,12 @@ type hop struct {
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
 	// cache keeps
 	frames []string
+	// chunked is whether the provider sent a chat chunk (or an event that makes one) and metered
+	// whether one had a usage; finished is whether its stream reached its end: a Responses stream's
+	// terminal event, a chat stream's finish reason
+	chunked, metered, finished bool
+	// continues is clientStream.continued when h opened
+	continues int
 }
 
 // open starts the stream of resp, the attempt at.
@@ -170,6 +180,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
+		continues: cs.continued,
 	}
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
@@ -213,7 +224,11 @@ func (h *hop) pass(ev sse.Event) error {
 	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
 	defer func() { h.events++ }()
-	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
+	f := h.inBandFailure(data)
+	if f == nil && h.ct() == hook.CallTypeCompletion {
+		h.result.Opened()
+	}
+	if f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
 	}
@@ -222,7 +237,7 @@ func (h *hop) pass(ev sse.Event) error {
 		h.frames = append(h.frames, string(raw))
 	}
 	if h.failure == nil {
-		h.failure = h.inBandFailure(data)
+		h.failure = f
 	}
 	h.progress.See(h.ct(), data)
 	if h.holding && !h.progress.Output() {
@@ -284,10 +299,11 @@ func (h *hop) raisedAfterFirst() bool {
 	return h.ct() == hook.CallTypeAnthropicMessages && h.deployment.Provider == llm.ProviderBedrock && h.events > 0
 }
 
-// continuable is whether the stream, cut after it sent text, may go on with a fallback.
+// continuable is whether the stream, cut after it sent text, may go on with a fallback: LiteLLM does
+// not see a chat stream fail whose connection broke once it gave its finish reason.
 func (h *hop) continuable(status int) bool {
 	return h.ct() == hook.CallTypeResponses && h.progress.Output() && h.progress.Text() != "" &&
-		!h.progress.ToolCall() && midstream.Continuable(status)
+		!h.progress.ToolCall() && !h.passedOn() && midstream.Continuable(status)
 }
 
 func statusOf(err error) int {
@@ -329,6 +345,9 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 			if err := h.tr.close(); err != nil && !errors.Is(err, errCut) {
 				h.readErr = err
 			}
+			if h.readErr == nil && h.cut == nil {
+				h.result.Opened() // a stream of no chunk
+			}
 			return
 		}
 		if err != nil {
@@ -338,6 +357,8 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
 		}
+		h.watch(ctx)
+		h.follow(ev.Name, []byte(ev.Data))
 		if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))
 		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
@@ -353,7 +374,67 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 			return
 		}
 	}
-	_ = ctx
+}
+
+// follow notes how far the provider's stream got by one of its events: whether it reached its end, and
+// that a chat stream opened, which it does with a chunk the client may not get (Azure's prompt
+// filtering results).
+func (h *hop) follow(name string, data []byte) {
+	var ev struct {
+		Type    string `json:"type"`
+		Choices *[]struct {
+			FinishReason *string `json:"finish_reason"`
+		} `json:"choices"`
+		Usage   any `json:"usage"`
+		Message struct {
+			Usage any `json:"usage"`
+		} `json:"message"`
+		Delta struct {
+			StopReason *string `json:"stop_reason"`
+		} `json:"delta"`
+	}
+	if json.Unmarshal(data, &ev) != nil {
+		return
+	}
+	switch {
+	case h.asked != nil:
+		h.finished = h.finished || ev.Type == "response.completed" || ev.Type == "response.incomplete"
+	case ev.Choices != nil:
+		h.chunked, h.metered = true, h.metered || ev.Usage != nil
+		for _, c := range *ev.Choices {
+			h.finished = h.finished || c.FinishReason != nil
+		}
+		if h.ct() == hook.CallTypeCompletion && len(*ev.Choices) == 0 && ev.Usage == nil {
+			h.result.Opened()
+		}
+	case h.bridged() && ev.Type != "":
+		// Claude's events: its chat stream finishes with the stop reason
+		h.chunked = h.chunked || ev.Type == "content_block_delta"
+		h.metered = h.metered || ev.Usage != nil || ev.Message.Usage != nil
+		h.finished = h.finished || ev.Delta.StopReason != nil
+	case h.chat != nil:
+		// Converse's events, of which messageStart makes no chunk
+		h.chunked, h.metered = h.chunked || name != "messageStart", h.metered || ev.Usage != nil
+		h.finished = h.finished || name == "messageStop"
+	}
+}
+
+// unfinished is whether the provider closed its stream before the end LiteLLM waits for, which it
+// counts as a failure: a Responses stream's terminal event, a chat stream's finish reason unless it
+// sent no chunk.
+func (h *hop) unfinished() bool {
+	return (h.asked != nil || h.chunked) && !h.finished
+}
+
+// watch gives back the slot of a chat stream's deployment once the client goes away: LiteLLM closes
+// the stream then, while meteor-llm reads it to the end for what it costs. Like LiteLLM's, a stream
+// whose client left before its first chunk holds the slot until that comes.
+func (h *hop) watch(ctx context.Context) {
+	if h.watched || h.ct() != hook.CallTypeCompletion {
+		return
+	}
+	h.watched = true
+	context.AfterFunc(ctx, h.result.FreeSlot)
 }
 
 // startUsage is the usage of a Messages stream's message_start event, nil for another event.
@@ -638,7 +719,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		_ = cs.send(h, cs.ending.failure(status, message, code))
 	}
 	err = h.tr.classify(err)
-	cs.res.Done(router.Outcome{Err: err})
+	cs.res.Done(router.Outcome{Err: err, PassedOn: h.passedOn(), Counted: h.total()})
 	if blocked := cs.guard(ctx); blocked != nil {
 		return c.blockOr(ctx, cs.w, blocked)
 	}
@@ -789,6 +870,9 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 		partial = &midstream.Usage{Output: n, Total: n}
 	}
 	c.continued = body
+	if partial != nil {
+		cs.continued += int(partial.Total)
+	}
 	cs.stitch.Adopt(c.continuation.Text(), partial)
 	cs.opened = nil
 	res, err := cs.res.FallBack(ctx, cut, c.attemptStream)
@@ -823,6 +907,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
 			// answered with the failure, which is logged as the stream's
 			cs.attempted(cs.fallbacks)
+			cs.res.Done(router.Outcome{Err: err})
 			c.logStream(ctx, h, err)
 			c.ended = true
 			return err
@@ -841,14 +926,50 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	cs.writeGuarded()
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
-		c.done(c.answered(c.response))
+		o := c.answered(c.response)
+		o.Counted, o.Unfinished = h.total(), h.unfinished()
+		c.done(o)
 		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
 		c.log(ctx, nil)
 		return nil
 	}
-	cs.res.Done(router.Outcome{Err: failed})
+	cs.res.Done(router.Outcome{Err: failed, PassedOn: h.passedOn(), Counted: h.total()})
 	c.logStream(ctx, h, failed)
 	return nil
+}
+
+// passedOn is whether LiteLLM's router does not see the failure of h: a chat stream whose connection
+// broke once it gave its finish reason; for a Messages stream, an error event of a provider's own, which
+// it relays as any other, or any failure of a stream translated from the Responses API, which the
+// translation logs before the router does.
+func (h *hop) passedOn() bool {
+	if _, dropped := h.dropped(); dropped && h.finished {
+		return true
+	}
+	if h.ct() != hook.CallTypeAnthropicMessages {
+		return false
+	}
+	return h.asked != nil || !h.bridged() && h.readErr == nil && h.exception() == nil
+}
+
+// total are the tokens LiteLLM's router counts for the stream (see countedTokens): with those of the
+// streams a fallback continued, and estimated for a chat stream that reported none.
+func (h *hop) total() int {
+	c := h.cs.c
+	if h.readErr != nil && h.started != nil && h.bridged() {
+		// a stream of Claude's whose response was not completed
+		u := h.counted()
+		return u.Prompt + u.Completion + h.continues
+	}
+	if h.chunked && !h.metered && c.s.tokens != nil {
+		prompt := h.chat
+		if prompt == nil {
+			// a Responses request LiteLLM sends Claude through its bridge to Chat Completions
+			prompt, _, _ = responsesbridge.ToChatRequest(c.req.Body, string(h.deployment.Provider), h.deployment.UpstreamModel)
+		}
+		return c.s.tokens.ChatPrompt(prompt) + c.countTokens(h.progress.Generated()) + h.continues
+	}
+	return c.countedTokens(c.response) + h.continues
 }
 
 // writeGuarded sends the events held for the post_call guardrails.

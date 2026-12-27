@@ -3568,5 +3568,1166 @@
    }
   ],
   "tokens": 773
+ },
+ {
+  "name": "tool definition",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "get_weather",
+        "description": "Get the weather",
+        "input_schema": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string",
+           "description": "The city"
+          },
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 48
+ },
+ {
+  "name": "tool definition removed",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_removal",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "get_weather",
+        "description": "Get the weather",
+        "input_schema": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string",
+           "description": "The city"
+          },
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 48
+ },
+ {
+  "name": "tool definition without parameters",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "now",
+        "input_schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 22
+ },
+ {
+  "name": "tool definition without a schema",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "now",
+        "description": "The time"
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 26
+ },
+ {
+  "name": "tool definition without a name",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "description": "The time",
+        "input_schema": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string",
+           "description": "The city"
+          },
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 15
+ },
+ {
+  "name": "tool definition empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {}
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 15
+ },
+ {
+  "name": "tool definition not a mapping",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": "now"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "tool definition missing",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition"
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 0
+ },
+ {
+  "name": "tool definition of a server tool",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "type": "web_search_20250305",
+        "name": "web_search",
+        "max_uses": 3
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 23
+ },
+ {
+  "name": "tool definition as a function",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "description": "Get the weather",
+         "parameters": {
+          "type": "object",
+          "properties": {
+           "city": {
+            "type": "string",
+            "description": "The city"
+           },
+           "unit": {
+            "type": "string",
+            "enum": [
+             "c",
+             "f"
+            ]
+           }
+          },
+          "required": [
+           "city"
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 48
+ },
+ {
+  "name": "tool definition with parameters",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string",
+           "description": "The city"
+          },
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          }
+         },
+         "required": [
+          "city"
+         ]
+        },
+        "strict": true
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 48
+ },
+ {
+  "name": "tool definition with an empty schema and parameters",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "get_weather",
+        "input_schema": {},
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string",
+           "description": "The city"
+          },
+          "unit": {
+           "type": "string",
+           "enum": [
+            "c",
+            "f"
+           ]
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 43
+ },
+ {
+  "name": "tool definition with function declarations",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "function_declarations": [
+         {
+          "name": "a",
+          "parameters": {
+           "type": "object",
+           "properties": {
+            "city": {
+             "type": "string",
+             "description": "The city"
+            },
+            "unit": {
+             "type": "string",
+             "enum": [
+              "c",
+              "f"
+             ]
+            }
+           },
+           "required": [
+            "city"
+           ]
+          }
+         },
+         "x",
+         {
+          "name": "b",
+          "description": "B",
+          "parametersJsonSchema": {
+           "type": "object",
+           "properties": {
+            "city": {
+             "type": "string",
+             "description": "The city"
+            },
+            "unit": {
+             "type": "string",
+             "enum": [
+              "c",
+              "f"
+             ]
+            }
+           },
+           "required": [
+            "city"
+           ]
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 72
+ },
+ {
+  "name": "tool definition with functionDeclarations",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "function_declarations": [],
+        "functionDeclarations": [
+         {
+          "name": "a",
+          "parameters": {
+           "type": "object",
+           "properties": {
+            "city": {
+             "type": "string",
+             "description": "The city"
+            },
+            "unit": {
+             "type": "string",
+             "enum": [
+              "c",
+              "f"
+             ]
+            }
+           },
+           "required": [
+            "city"
+           ]
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 42
+ },
+ {
+  "name": "tool definition with properties of its own",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "f",
+        "input_schema": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "a"
+         ]
+        },
+        "properties": {
+         "b": {
+          "type": "number"
+         },
+         "longer_name": {
+          "type": "boolean"
+         }
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 35
+ },
+ {
+  "name": "tool definition with own properties and no schema",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "f",
+        "properties": {
+         "b": {
+          "type": "number"
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 22
+ },
+ {
+  "name": "tool definition of every type",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "every",
+        "input_schema": {
+         "type": "object",
+         "required": [
+          "n",
+          "list",
+          5
+         ],
+         "properties": {
+          "s": {
+           "type": "string"
+          },
+          "n": {
+           "type": "number",
+           "description": "A number"
+          },
+          "i": {
+           "type": "integer",
+           "enum": [
+            1,
+            2.5,
+            null,
+            true
+           ]
+          },
+          "b": {
+           "type": "boolean"
+          },
+          "z": {
+           "type": "null"
+          },
+          "list": {
+           "type": "array",
+           "items": {
+            "type": "string",
+            "enum": [
+             "x",
+             "y"
+            ]
+           }
+          },
+          "lists": {
+           "type": "array",
+           "items": {
+            "type": "array",
+            "items": {
+             "type": "integer"
+            }
+           }
+          },
+          "bare": {
+           "type": "array"
+          },
+          "union": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "ref": {
+           "$ref": "#/x"
+          },
+          "odd": true,
+          "enumless": {
+           "enum": [
+            "a"
+           ]
+          },
+          "badenum": {
+           "type": "string",
+           "enum": "ab"
+          },
+          "nested": {
+           "type": "object",
+           "description": "Nested",
+           "required": [
+            "q"
+           ],
+           "properties": {
+            "q": {
+             "type": "string",
+             "description": "Two\nlines"
+            },
+            "deep": {
+             "type": "object",
+             "properties": {
+              "r": {
+               "type": "integer",
+               "description": "Deep"
+              }
+             }
+            },
+            "none": {
+             "type": "object"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 142
+ },
+ {
+  "name": "tool definition with values that are not text",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": 7,
+        "description": {
+         "b": 1,
+         "a": [
+          true,
+          null,
+          "x"
+         ]
+        },
+        "input_schema": {
+         "properties": {
+          "p": {
+           "type": "string",
+           "description": 3.0,
+           "enum": [
+            {
+             "z": 1,
+             "y": "it's"
+            }
+           ]
+          },
+          "q": {
+           "description": 0
+          }
+         },
+         "required": "p"
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 71
+ },
+ {
+  "name": "tool definition with unmapped values",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "f",
+        "description": "",
+        "input_schema": "x"
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 22
+ },
+ {
+  "name": "tool definition cut by its keys' order",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "long",
+        "description": "Search the records of the company",
+        "input_schema": {
+         "type": "object",
+         "required": [
+          "zeta7",
+          "alpha3"
+         ],
+         "properties": {
+          "zeta0": {
+           "type": "string",
+           "description": "The zeta of record 0, in Japanese 日本語のテキスト"
+          },
+          "alpha0": {
+           "type": "integer",
+           "description": "The alpha of record 0"
+          },
+          "mid_value0": {
+           "type": "boolean",
+           "description": "The mid_value of record 0, antidisestablishmentarianism"
+          },
+          "zeta1": {
+           "type": "string",
+           "description": "The zeta of record 7919, in Japanese 日本語のテキスト"
+          },
+          "alpha1": {
+           "type": "integer",
+           "description": "The alpha of record 7919"
+          },
+          "mid_value1": {
+           "type": "boolean",
+           "description": "The mid_value of record 7919, antidisestablishmentarianism"
+          },
+          "zeta2": {
+           "type": "string",
+           "description": "The zeta of record 15838, in Japanese 日本語のテキスト"
+          },
+          "alpha2": {
+           "type": "integer",
+           "description": "The alpha of record 15838"
+          },
+          "mid_value2": {
+           "type": "boolean",
+           "description": "The mid_value of record 15838, antidisestablishmentarianism"
+          },
+          "zeta3": {
+           "type": "string",
+           "description": "The zeta of record 23757, in Japanese 日本語のテキスト"
+          },
+          "alpha3": {
+           "type": "integer",
+           "description": "The alpha of record 23757"
+          },
+          "mid_value3": {
+           "type": "boolean",
+           "description": "The mid_value of record 23757, antidisestablishmentarianism"
+          },
+          "zeta4": {
+           "type": "string",
+           "description": "The zeta of record 31676, in Japanese 日本語のテキスト"
+          },
+          "alpha4": {
+           "type": "integer",
+           "description": "The alpha of record 31676"
+          },
+          "mid_value4": {
+           "type": "boolean",
+           "description": "The mid_value of record 31676, antidisestablishmentarianism"
+          },
+          "zeta5": {
+           "type": "string",
+           "description": "The zeta of record 39595, in Japanese 日本語のテキスト"
+          },
+          "alpha5": {
+           "type": "integer",
+           "description": "The alpha of record 39595"
+          },
+          "mid_value5": {
+           "type": "boolean",
+           "description": "The mid_value of record 39595, antidisestablishmentarianism"
+          },
+          "zeta6": {
+           "type": "string",
+           "description": "The zeta of record 47514, in Japanese 日本語のテキスト"
+          },
+          "alpha6": {
+           "type": "integer",
+           "description": "The alpha of record 47514"
+          },
+          "mid_value6": {
+           "type": "boolean",
+           "description": "The mid_value of record 47514, antidisestablishmentarianism"
+          },
+          "zeta7": {
+           "type": "string",
+           "description": "The zeta of record 55433, in Japanese 日本語のテキスト"
+          },
+          "alpha7": {
+           "type": "integer",
+           "description": "The alpha of record 55433"
+          },
+          "mid_value7": {
+           "type": "boolean",
+           "description": "The mid_value of record 55433, antidisestablishmentarianism"
+          },
+          "zeta8": {
+           "type": "string",
+           "description": "The zeta of record 63352, in Japanese 日本語のテキスト"
+          },
+          "alpha8": {
+           "type": "integer",
+           "description": "The alpha of record 63352"
+          },
+          "mid_value8": {
+           "type": "boolean",
+           "description": "The mid_value of record 63352, antidisestablishmentarianism"
+          },
+          "zeta9": {
+           "type": "string",
+           "description": "The zeta of record 71271, in Japanese 日本語のテキスト"
+          },
+          "alpha9": {
+           "type": "integer",
+           "description": "The alpha of record 71271"
+          },
+          "mid_value9": {
+           "type": "boolean",
+           "description": "The mid_value of record 71271, antidisestablishmentarianism"
+          },
+          "zeta10": {
+           "type": "string",
+           "description": "The zeta of record 79190, in Japanese 日本語のテキスト"
+          },
+          "alpha10": {
+           "type": "integer",
+           "description": "The alpha of record 79190"
+          },
+          "mid_value10": {
+           "type": "boolean",
+           "description": "The mid_value of record 79190, antidisestablishmentarianism"
+          },
+          "zeta11": {
+           "type": "string",
+           "description": "The zeta of record 87109, in Japanese 日本語のテキスト"
+          },
+          "alpha11": {
+           "type": "integer",
+           "description": "The alpha of record 87109"
+          },
+          "mid_value11": {
+           "type": "boolean",
+           "description": "The mid_value of record 87109, antidisestablishmentarianism"
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 799
+ },
+ {
+  "name": "tool definition in japanese",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_addition",
+      "tool": {
+       "type": "tool_definition",
+       "definition": {
+        "name": "天気",
+        "description": "都市の天気を調べます。",
+        "input_schema": {
+         "type": "object",
+         "properties": {
+          "都市": {
+           "type": "string",
+           "description": "都市の名前"
+          },
+          "単位": {
+           "type": "string",
+           "enum": [
+            "摂氏",
+            "華氏"
+           ]
+          }
+         },
+         "required": [
+          "都市"
+         ]
+        }
+       }
+      }
+     },
+     {
+      "type": "text",
+      "text": "hi"
+     }
+    ]
+   }
+  ],
+  "tokens": 71
+ },
+ {
+  "name": "tool definition in a tool result",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "content": [
+       {
+        "type": "tool_addition",
+        "tool": {
+         "type": "tool_definition",
+         "definition": {
+          "name": "now",
+          "input_schema": {
+           "type": "object",
+           "properties": {
+            "city": {
+             "type": "string",
+             "description": "The city"
+            },
+            "unit": {
+             "type": "string",
+             "enum": [
+              "c",
+              "f"
+             ]
+            }
+           },
+           "required": [
+            "city"
+           ]
+          }
+         }
+        }
+       },
+       {
+        "type": "text",
+        "text": "hi"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "tokens": 42
+ },
+ {
+  "name": "tool use with its keys unsorted",
+  "messages": [
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "t1",
+      "name": "get",
+      "input": {
+       "zip": "100-0001",
+       "city": "Tokyo",
+       "b": [
+        {
+         "y": 1,
+         "x": 2
+        }
+       ],
+       "a": null,
+       "key60": "",
+       "key59": "value value value value ",
+       "key58": "value value value ",
+       "key57": "value value ",
+       "key56": "value ",
+       "key55": "",
+       "key54": "value value value value ",
+       "key53": "value value value ",
+       "key52": "value value ",
+       "key51": "value ",
+       "key50": "",
+       "key49": "value value value value ",
+       "key48": "value value value ",
+       "key47": "value value ",
+       "key46": "value ",
+       "key45": "",
+       "key44": "value value value value ",
+       "key43": "value value value ",
+       "key42": "value value ",
+       "key41": "value ",
+       "key40": "",
+       "key39": "value value value value ",
+       "key38": "value value value ",
+       "key37": "value value ",
+       "key36": "value ",
+       "key35": "",
+       "key34": "value value value value ",
+       "key33": "value value value ",
+       "key32": "value value ",
+       "key31": "value ",
+       "key30": "",
+       "key29": "value value value value ",
+       "key28": "value value value ",
+       "key27": "value value ",
+       "key26": "value ",
+       "key25": "",
+       "key24": "value value value value ",
+       "key23": "value value value ",
+       "key22": "value value ",
+       "key21": "value ",
+       "key20": "",
+       "key19": "value value value value ",
+       "key18": "value value value ",
+       "key17": "value value ",
+       "key16": "value ",
+       "key15": "",
+       "key14": "value value value value ",
+       "key13": "value value value ",
+       "key12": "value value ",
+       "key11": "value ",
+       "key10": "",
+       "key9": "value value value value ",
+       "key8": "value value value ",
+       "key7": "value value ",
+       "key6": "value ",
+       "key5": "",
+       "key4": "value value value value ",
+       "key3": "value value value ",
+       "key2": "value value ",
+       "key1": "value "
+      }
+     }
+    ]
+   }
+  ],
+  "tokens": 513
  }
 ]

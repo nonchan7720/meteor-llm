@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -36,14 +37,22 @@ type Counter struct {
 // plain text, as LiteLLM encodes them).
 func NewCounter(encode func(text string) int) *Counter { return &Counter{encode: encode} }
 
+// reading is the count of one request, keys the order of its objects' keys (Python prints a dict in
+// its insertion order, which a decoded map no longer has).
+type reading struct {
+	*Counter
+	keys func(map[string]any) []string
+}
+
 // errUncountable is a block LiteLLM's counter raises on: its router then estimates 0.
 var errUncountable = errors.New("uncountable content")
 
 // Input is the request's input tokens as LiteLLM's router estimates them for a tpm limit: the text
 // of a Responses call's string input (nothing else of it), the messages of a Messages or Chat
 // Completions call (not a Messages call's system prompt, nor the tools). A request LiteLLM cannot
-// count is 0.
-func (c *Counter) Input(ct hook.CallType, body map[string]any) int {
+// count is 0. sent is the JSON the body was decoded from: it tells the order of the keys (nil for
+// sorted ones).
+func (c *Counter) Input(ct hook.CallType, body map[string]any, sent []byte) int {
 	switch ct {
 	case hook.CallTypeResponses:
 		if s, ok := body["input"].(string); ok {
@@ -54,7 +63,7 @@ func (c *Counter) Input(ct hook.CallType, body map[string]any) int {
 		if !ok {
 			return 0
 		}
-		n, err := c.countMessages(messages)
+		n, err := (&reading{c, keyOrder(body, sent)}).countMessages(messages)
 		if err != nil {
 			return 0
 		}
@@ -91,7 +100,7 @@ func (c *Counter) countExactly(runes []rune) int {
 
 // countMessages is LiteLLM's _count_messages: each message's overhead and its string fields
 // (a name costs one more), and the blocks of a content list.
-func (c *Counter) countMessages(messages []any) (int, error) {
+func (c *reading) countMessages(messages []any) (int, error) {
 	n := 0
 	for _, raw := range messages {
 		m, ok := raw.(map[string]any)
@@ -171,7 +180,7 @@ func serverTool(typ string) bool {
 // countContent is LiteLLM's _count_content_list: the text of text-like blocks, images by size,
 // documents and files, the fields of tool blocks and tool changes; any other block cannot be
 // counted. A mapping is iterated as Python iterates it: by its keys.
-func (c *Counter) countContent(content any) (int, error) {
+func (c *reading) countContent(content any) (int, error) {
 	var blocks []any
 	switch v := content.(type) {
 	case []any:
@@ -199,7 +208,7 @@ func (c *Counter) countContent(content any) (int, error) {
 		switch field, text := textFields[typ]; {
 		case text:
 			if truthy(b[field]) {
-				m = c.Count(pytext.Str(b[field]))
+				m = c.Count(pytext.StrWith(b[field], c.keys))
 			}
 		case typ == "image_url":
 			m, err = imageURL(b["image_url"])
@@ -211,7 +220,7 @@ func (c *Counter) countContent(content any) (int, error) {
 			m = c.countFile(b["file"])
 		case typ == "tool_reference":
 			if truthy(b["tool_name"]) {
-				m = c.Count(pytext.Str(b["tool_name"]))
+				m = c.Count(pytext.StrWith(b["tool_name"], c.keys))
 			}
 		case typ == "tool_addition" || typ == "tool_removal":
 			m, err = c.toolChange(b["tool"])
@@ -232,7 +241,7 @@ const maxBlockDepth = 100
 
 // countBlock is LiteLLM's _count_anthropic_content: the fields of a tool block, or a document
 // that is one's content. depth is how deeply the block is nested in server tool content.
-func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
+func (c *reading) countBlock(b map[string]any, depth int) (int, error) {
 	if depth >= maxBlockDepth {
 		return 0, errUncountable
 	}
@@ -269,7 +278,7 @@ func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 				n += m
 				continue
 			}
-			n += c.Count(pytext.Str(v))
+			n += c.Count(pytext.StrWith(v, c.keys))
 		}
 	}
 	return n, nil
@@ -278,7 +287,7 @@ func (c *Counter) countBlock(b map[string]any, depth int) (int, error) {
 // countDocument is a document block: its title and context, then its source: a text, content
 // blocks, or anything else priced as an image would be. A PDF is therefore the base cost of an
 // image, which LiteLLM falls back to only when it cannot read the PDF's pages.
-func (c *Counter) countDocument(b map[string]any) (int, error) {
+func (c *reading) countDocument(b map[string]any) (int, error) {
 	src, ok := b["source"].(map[string]any)
 	if !ok {
 		return 0, errUncountable
@@ -346,15 +355,19 @@ func (c *Counter) countValue(v any) (int, error) {
 	return 0, errUncountable
 }
 
-// toolChange is a tool_addition's or tool_removal's tool: the names it refers to. A tool
-// definition, which LiteLLM renders as OpenAI's function namespace, cannot be counted here.
-func (c *Counter) toolChange(v any) (int, error) {
+// toolChange is a tool_addition's or tool_removal's tool: the names it refers to, or its definition
+// rendered as OpenAI's function namespace.
+func (c *reading) toolChange(v any) (int, error) {
 	tool, _ := v.(map[string]any)
 	name, _ := tool["name"].(string)
 	server, _ := tool["server_name"].(string)
 	_, hasName := tool["name"].(string)
 	_, hasServer := tool["server_name"].(string)
 	switch tool["type"] {
+	case "tool_definition":
+		if d, ok := tool["definition"].(map[string]any); ok {
+			return c.Count(c.functionNamespace(d)), nil
+		}
 	case "tool_reference":
 		if hasName {
 			return c.Count(name), nil
@@ -419,7 +432,7 @@ func (c *Counter) ResponsesPrompt(body map[string]any) int {
 // ChatPrompt is the prompt of chat messages as LiteLLM's chat stream estimates the usage of a stream
 // that failed: the messages, each with its overhead, and the reply's. Messages it cannot count are 0.
 func (c *Counter) ChatPrompt(messages []any) int {
-	n, err := c.countMessages(messages)
+	n, err := (&reading{c, jsonvalue.SortedKeys}).countMessages(messages)
 	if err != nil {
 		return 0
 	}

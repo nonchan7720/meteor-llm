@@ -161,4 +161,37 @@ C["base64 with a pad too many"] = msg(img(one_pad + "="), hi)
 C["base64 with a pad too few"] = msg(img(two_pads[:-1]), hi)
 C["base64 with one pad"] = msg(img(one_pad), hi)
 C["base64 with two pads"] = msg(img(two_pads), hi)
+def added(definition, kind="tool_addition"): return msg({"type":kind,"tool":{"type":"tool_definition","definition":definition}}, hi)
+city = {"type":"object","properties":{"city":{"type":"string","description":"The city"},"unit":{"type":"string","enum":["c","f"]}},"required":["city"]}
+C["tool definition"] = added({"name":"get_weather","description":"Get the weather","input_schema":city})
+C["tool definition removed"] = added({"name":"get_weather","description":"Get the weather","input_schema":city}, "tool_removal")
+C["tool definition without parameters"] = added({"name":"now","input_schema":{"type":"object"}})
+C["tool definition without a schema"] = added({"name":"now","description":"The time"})
+C["tool definition without a name"] = added({"description":"The time","input_schema":city})
+C["tool definition empty"] = added({})
+C["tool definition not a mapping"] = added("now")
+C["tool definition missing"] = msg({"type":"tool_addition","tool":{"type":"tool_definition"}}, hi)
+C["tool definition of a server tool"] = added({"type":"web_search_20250305","name":"web_search","max_uses":3})
+C["tool definition as a function"] = added({"type":"function","function":{"name":"get_weather","description":"Get the weather","parameters":city}})
+C["tool definition with parameters"] = added({"type":"function","name":"get_weather","description":"Get the weather","parameters":city,"strict":True})
+C["tool definition with an empty schema and parameters"] = added({"name":"get_weather","input_schema":{},"parameters":city})
+C["tool definition with function declarations"] = added({"function_declarations":[{"name":"a","parameters":city},"x",{"name":"b","description":"B","parametersJsonSchema":city}]})
+C["tool definition with functionDeclarations"] = added({"function_declarations":[],"functionDeclarations":[{"name":"a","parameters":city}]})
+C["tool definition with properties of its own"] = added({"name":"f","input_schema":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},"properties":{"b":{"type":"number"},"longer_name":{"type":"boolean"}},"cache_control":{"type":"ephemeral"}})
+C["tool definition with own properties and no schema"] = added({"name":"f","properties":{"b":{"type":"number"}}})
+C["tool definition of every type"] = added({"name":"every","input_schema":{"type":"object","required":["n","list",5],"properties":{
+  "s":{"type":"string"},"n":{"type":"number","description":"A number"},"i":{"type":"integer","enum":[1,2.5,None,True]},"b":{"type":"boolean"},"z":{"type":"null"},
+  "list":{"type":"array","items":{"type":"string","enum":["x","y"]}},"lists":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},"bare":{"type":"array"},
+  "union":{"type":["string","null"]},"ref":{"$ref":"#/x"},"odd":True,"enumless":{"enum":["a"]},"badenum":{"type":"string","enum":"ab"},
+  "nested":{"type":"object","description":"Nested","required":["q"],"properties":{"q":{"type":"string","description":"Two\nlines"},"deep":{"type":"object","properties":{"r":{"type":"integer","description":"Deep"}}},"none":{"type":"object"}}}}}})
+C["tool definition with values that are not text"] = added({"name":7,"description":{"b":1,"a":[True,None,"x"]},"input_schema":{"properties":{"p":{"type":"string","description":3.0,"enum":[{"z":1,"y":"it's"}]},"q":{"description":0}},"required":"p"}})
+C["tool definition with unmapped values"] = added({"name":"f","description":"","input_schema":"x"})
+# longer than the 1024 characters counted at a time: where the text is cut depends on the keys' order
+C["tool definition cut by its keys' order"] = added({"name":"long","description":"Search the records of the company","input_schema":{"type":"object","required":["zeta7","alpha3"],"properties":{
+  k + str(n): {"type":t,"description":"The " + k + " of record " + str(n*7919) + d} for n in range(12) for k, t, d in
+  (("zeta","string",", in Japanese 日本語のテキスト"),("alpha","integer",""),("mid_value","boolean",", antidisestablishmentarianism"))}}})
+C["tool definition in japanese"] = added({"name":"天気","description":"都市の天気を調べます。","input_schema":{"type":"object","properties":{"都市":{"type":"string","description":"都市の名前"},"単位":{"type":"string","enum":["摂氏","華氏"]}},"required":["都市"]}})
+C["tool definition in a tool result"] = [{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":added({"name":"now","input_schema":city})[0]["content"]}]}]
+C["tool use with its keys unsorted"] = [{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"get","input":{
+  "zip":"100-0001","city":"Tokyo","b":[{"y":1,"x":2}],"a":None,**{f"key{n}": "value " * (n % 5) for n in range(60, 0, -1)}}}]}]
 json.dump(C, open(sys.argv[1], "w"), ensure_ascii=False, indent=1)

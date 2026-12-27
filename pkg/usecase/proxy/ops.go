@@ -51,7 +51,7 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 	return nil
 }
 
-func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
+func (c *call) op(ctx context.Context, in OpInput, w Sink) (err error) {
 	original := llm.OriginalResponseID(in.ResponseID)
 	dep, err := c.s.responseDeployment(in.ResponseID)
 	if err != nil {
@@ -59,6 +59,8 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	}
 	c.deployment = dep
 	c.req.Model = dep.ModelName
+	// LiteLLM's router serves the operation as it does a call, so its usage counts it
+	defer func() { c.s.router.CountAside(ctx, dep, false, c.countedTokens(c.response), err) }()
 	w.Header().Set("x-litellm-model-id", dep.ID)
 	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
 		Deployment: dep,

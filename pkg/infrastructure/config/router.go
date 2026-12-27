@@ -227,6 +227,9 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 	if n, ok := num("tpm", p.TPM, info["tpm"]); ok {
 		r.TPM = &n
 	}
+	for _, name := range []string{"itpm", "otpm"} {
+		r.TokenLimits = r.TokenLimits || p.Unsupported[name] != nil || info[name] != nil
+	}
 	if o, ok := num("order", p.Order, info["order"]); ok {
 		if o != math.Trunc(o) {
 			errs = append(errs, fmt.Errorf("order %v: not a whole number", o))
