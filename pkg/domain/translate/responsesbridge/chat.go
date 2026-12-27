@@ -21,7 +21,7 @@ import (
 // cannot translate is refused, naming the provider and model as LiteLLM does.
 func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
 	req := jsonvalue.CloneObject(body)
-	kwargs, err := bridgeKwargs(req, provider, model)
+	kwargs, err := bridgedKwargs(req, provider, model, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -51,10 +51,10 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 	return messages, kwargs, nil
 }
 
-// bridgeKwargs is _bridge_kwargs with no Responses API config for the provider and drop_params off:
-// the fields of req litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the
-// untranslatable Responses fields among them that are not null.
-func bridgeKwargs(req map[string]any, provider, model string) (map[string]any, error) {
+// bridgedKwargs is _bridge_kwargs with no Responses API config for the provider: the fields of req
+// litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the untranslatable
+// Responses fields among them that are not null; with drop, those are left out instead.
+func bridgedKwargs(req map[string]any, provider, model string, drop bool) (map[string]any, error) {
 	kwargs := map[string]any{}
 	var untranslatable []string
 	for k, v := range req {
@@ -68,7 +68,7 @@ func bridgeKwargs(req map[string]any, provider, model string) (map[string]any, e
 			kwargs[k] = v
 		}
 	}
-	if len(untranslatable) == 0 {
+	if len(untranslatable) == 0 || drop {
 		return kwargs, nil
 	}
 	slices.Sort(untranslatable)

@@ -29,6 +29,10 @@ var order = []string{
 var openAI = append(slices.Clone(order), "model", "custom_llm_provider", "drop_params",
 	"allowed_openai_params", "additional_drop_params", "messages")
 
+// IsOpenAIParam is whether k is one of the parameters get_optional_params maps (a key of
+// DEFAULT_CHAT_COMPLETION_PARAM_VALUES), as opposed to the provider-specific ones it passes on.
+func IsOpenAIParam(k string) bool { return slices.Contains(openAI, k) }
+
 // unvalidated are PROVIDER_UNVALIDATED_PARAMS: never refused.
 var unvalidated = []string{"user", "stream_options", "stream", "max_retries"}
 

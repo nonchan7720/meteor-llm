@@ -118,8 +118,17 @@ func TestRouterNoDeployments(t *testing.T) {
 	if !ok || nd.StatusCode != http.StatusTooManyRequests || nd.Type != "all_deployments_in_cooldown" || w.Header().Get("retry-after") != "20" {
 		t.Fatalf("%#v %v, want 429 all_deployments_in_cooldown with retry-after 20", err, w.Header())
 	}
+	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"system":"s","messages":[{"role":"user","content":"x"}]}`)
+	if _, ok := errors.AsType[*router.NoDeploymentsError](err); !ok || w.Header().Get("retry-after") != "" {
+		t.Errorf("%#v %v, want no retry-after on the Messages API", err, w.Header())
+	}
 	if len(e.gw.reqs) != 2 {
 		t.Errorf("upstream calls %d, want none more", len(e.gw.reqs))
+	}
+	e.flush(t)
+	p := e.rec.failures[len(e.rec.failures)-1].Payload
+	if msgs, _ := p.Messages.([]any); len(p.ModelParameters) != 0 || len(msgs) != 1 {
+		t.Errorf("model_parameters %v and messages %v of a call no deployment got, want none and the client's", p.ModelParameters, p.Messages)
 	}
 }
 
@@ -479,5 +488,48 @@ func TestRouterRetryCounts(t *testing.T) {
 	e.gw.reply = replies(reply(200, "application/json", `{"id":"resp_1"}`))
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x","num_retries":"x"}`); err != nil {
 		t.Errorf("answered: %v", err)
+	}
+}
+
+// An extra_body sends the call to no model but the routed one, nor asks for another answer than the request:
+// OpenAI and Azure get the others of its fields, over the request's, and on Anthropic LiteLLM refuses what it
+// builds from the request itself, or leaves it out with drop_params.
+func TestRouterExtraBody(t *testing.T) {
+	t.Parallel()
+	ds := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+		{ModelName: "azure", ID: "azure-dep", Provider: llm.ProviderAzure, UpstreamModel: "dep"},
+		{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5"},
+	})
+	const (
+		guarded = `"extra_body":{"model":"m2","stream":true,"system":"s","tools":[],"messages":[],"top_k":3}`
+		claude  = `"messages":[{"content":[{"text":"hi","type":"text"}],"role":"user"}],"model":"claude-sonnet-4-5"`
+	)
+	for _, tt := range []struct{ model, fields, want string }{
+		{"gpt", `"extra_body":{"model":"m2","stream":true,"input":"other","top_k":3}`, `{"input":"other","model":"gpt-4o","top_k":3}`},
+		{"azure", `"extra_body":{"model":"m2","stream":true,"input":"other","top_k":3}`, `{"input":"other","model":"dep","top_k":3}`},
+		{"claude", guarded, ""},
+		{"claude", `"extra_body":{"model":null}`, ""},
+		{"claude", guarded + `,"drop_params":true`, `{"max_tokens":64000,` + claude + `,"top_k":3}`},
+		{"claude", `"max_output_tokens":10,"extra_body":{"max_tokens":11}`, ""},
+		{"claude", `"max_output_tokens":10,"extra_body":{"max_tokens":99999999999999999999}`, ""},
+		{"claude", `"max_output_tokens":10,"extra_body":{"max_tokens":11},"drop_params":true`, `{"max_tokens":10,` + claude + `}`},
+		{"claude", `"max_output_tokens":10,"extra_body":{"max_tokens":9}`, `{"max_tokens":9,` + claude + `}`},
+		{"claude", `"extra_body":"x"`, ""},
+		{"claude", `"extra_body":[],"drop_params":true`, ""},
+	} {
+		e := newEnvOf(t, ds)
+		_, err := e.create(t, hook.CallTypeResponses, `{"model":"`+tt.model+`","input":"hi",`+tt.fields+`}`)
+		if tt.want == "" {
+			if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != 400 || len(e.gw.reqs) != 0 {
+				t.Errorf("%s %s: %v, %d sent", tt.model, tt.fields, err, len(e.gw.reqs))
+			}
+			continue
+		}
+		if err != nil || len(e.gw.reqs) == 0 {
+			t.Errorf("%s %s: %v", tt.model, tt.fields, err)
+		} else if got := string(e.gw.reqs[0].Body); got != tt.want {
+			t.Errorf("%s %s: sent %s, want %s", tt.model, tt.fields, got, tt.want)
+		}
 	}
 }
