@@ -94,6 +94,19 @@ func TestContentIsRead(t *testing.T) {
 	}
 }
 
+// The content of a reasoning item is read, as LiteLLM reads it, and its summary is not.
+func TestReasoningItemInARequest(t *testing.T) {
+	t.Parallel()
+	var body map[string]any
+	if err := json.Unmarshal([]byte(`{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"no"}],
+		"content":[{"type":"reasoning_text","text":"yes"}]}]}`), &body); err != nil {
+		t.Fatal(err)
+	}
+	if slots, _ := apiformat.RequestSlots(hook.CallTypeResponses, body); !slices.Equal(apiformat.Texts(slots), []string{"yes"}) {
+		t.Errorf("read %q", apiformat.Texts(slots))
+	}
+}
+
 // The summary of what a model thought, the calls of tools and what is no text are not read as content.
 func TestContentThatIsNotRead(t *testing.T) {
 	t.Parallel()
@@ -132,7 +145,8 @@ func TestAttachmentsInContent(t *testing.T) {
 		"messages/one-block-in-a-tool": {hook.CallTypeAnthropicMessages,
 			`{"messages":[{"role":"user","content":[{"type":"tool_result","content":` + image + `}]}]}`, "image"},
 		"messages/web-fetch": {hook.CallTypeAnthropicMessages, `{"messages":[{"role":"assistant","content":[{"type":"web_fetch_tool_result","content":
-			{"type":"web_fetch_result","content":{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}}}]}]}`, "document"},
+			{"type":"web_fetch_result","content":{"type":"document","title":"A","source":{"type":"base64","media_type":"application/pdf","data":"eA=="}}}}]}]}`,
+			"document in web_fetch_tool_result (messages[0].content[0]): A"},
 		"messages/web-fetch-text": {hook.CallTypeAnthropicMessages, `{"messages":[{"role":"assistant","content":[{"type":"web_fetch_tool_result","content":
 			{"type":"web_fetch_result","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"a page"}}}}]}]}`, "document: a page"},
 		"chat/one-part":      {hook.CallTypeCompletion, `{"messages":[{"role":"user","content":{"type":"file","file":{"file_id":"f"}}}]}`, "file"},

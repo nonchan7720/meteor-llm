@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -114,14 +115,7 @@ func elementSlot(list []any, i int, text string) Slot {
 	return Slot{Text: text, Set: func(v string) { list[i] = v }}
 }
 
-// noText are the fields of a tool's output that are no text of it: ids, kinds, states and encrypted copies.
-var noText = map[string]bool{
-	"type": true, "id": true, "tool_use_id": true, "call_id": true, "file_id": true, "container_id": true, "status": true,
-	"encrypted_content": true, "encrypted_index": true, "encrypted_stdout": true, "error_code": true, "file_type": true,
-	"cache_control": true, "signature": true,
-}
-
-// stringSlots are the strings in v, at any depth, but for those of noText and of the attachments in it.
+// stringSlots are the strings in v, at any depth, but for those of mask.NoText and of the attachments in it.
 func stringSlots(v any) []Slot {
 	var slots []Slot
 	switch n := v.(type) {
@@ -130,7 +124,7 @@ func stringSlots(v any) []Slot {
 			return nil
 		}
 		for _, k := range slices.Sorted(maps.Keys(n)) {
-			if !noText[k] {
+			if !mask.NoText[k] {
 				slots = append(slots, fieldSlots(n, k)...)
 			}
 		}

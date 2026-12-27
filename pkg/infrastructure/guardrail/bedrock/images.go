@@ -72,9 +72,13 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 	var unscannable []string
 	var documents, images []types.GuardrailContentBlock
 	for _, a := range inputs.Attachments {
-		switch {
-		case a.Text != "":
+		if a.Text != "" {
 			documents = append(documents, textBlock(a.Text))
+		}
+		switch {
+		case a.Unscannable:
+			unscannable = append(unscannable, a.Label)
+		case a.Text != "":
 		case a.Image != "":
 			block, why := imageBlock(a.Label, a.Image)
 			if why != "" {
@@ -100,8 +104,13 @@ func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs
 		}
 	}
 	for chunk := range slices.Chunk(images, maxImagesPerCall) {
-		if _, err := g.scan(ctx, guardrail.InputRequest, chunk, req); err != nil {
+		out, err := g.scan(ctx, guardrail.InputRequest, chunk, req)
+		if err != nil {
 			return err
+		}
+		if missed := len(chunk) - out.guardedImages(); missed > 0 && !g.params.SkipUnscannableAttachments {
+			// only a content filter with the Image modality evaluates images; LiteLLM lets the others through
+			return g.unscannable(ctx, slices.Repeat([]string{"image (not evaluated by the guardrail)"}, missed), req)
 		}
 	}
 	return nil

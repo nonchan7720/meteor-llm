@@ -102,8 +102,10 @@ type Attachment struct {
 	Label string `json:"label"`
 	// Image is an image given inline, as a data URL.
 	Image string `json:"image,omitempty"`
-	// Text is the text of a document.
+	// Text is the text of a document, or the title and context of one that cannot be checked.
 	Text string `json:"text,omitempty"`
+	// Unscannable is whether it is more than its text, which cannot be checked.
+	Unscannable bool `json:"unscannable,omitempty"`
 }
 
 // Guardrail is a guardrail (LiteLLM's CustomGuardrail with apply_guardrail).
