@@ -253,7 +253,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	resp := c.plain
 	defer func() { _ = resp.Body.Close() }()
 	c.endpoint = resp.URL
-	return c.complete(ctx, w, resp, answerOf(res.Deployment, res.Group, resp))
+	return c.complete(ctx, w, resp, res)
 }
 
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
@@ -286,8 +286,9 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	c.endpoint = ""
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
-		if _, ok := errors.AsType[*streamStartFailure](err); ok && c.in.CallType != hook.CallTypeCompletion {
+		if f, ok := errors.AsType[*streamStartFailure](err); ok && c.in.CallType != hook.CallTypeCompletion {
 			at.Result.Opened()
+			f.answer.left = at.Result.Remaining(ctx, c.groupOf(at.Result.Group))
 		}
 		return err
 	}
@@ -307,11 +308,13 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	if c.in.CallType != hook.CallTypeCompletion {
 		// only a chat stream holds its deployment's slot until it ends (see hop.watch)
 		at.Result.FreeSlot()
+	}
+	h := c.stream.open(ctx, resp, at)
+	if c.in.CallType != hook.CallTypeCompletion {
 		// LiteLLM's attempt returns a chat stream once it read its first chunk (see hop.pass), any
 		// other at once
-		at.Result.Opened()
+		h.opened()
 	}
-	h := c.stream.open(resp, at)
 	if err := h.beforeOutput(ctx); err != nil {
 		return err
 	}
@@ -1213,7 +1216,8 @@ func errorMessage(body []byte) string {
 }
 
 // complete handles a response that is not streamed.
-func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse, a answer) error {
+func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse, res router.Result) error {
+	a := answerOf(res.Deployment, res.Group, resp)
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
@@ -1224,6 +1228,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse,
 	if err := dec.Decode(&body); err != nil || body == nil {
 		// not a JSON object: nothing to check or rewrite, and no answer the router learns from
 		c.done(router.Outcome{})
+		a.left = res.Remaining(ctx, c.groupOf(res.Group))
 		c.answerHeaders(w.Header(), a, false)
 		w.Header()["Content-Type"] = resp.Header.Values("Content-Type")
 		c.writeHeader(ctx, w, nil, http.StatusOK)
@@ -1258,6 +1263,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse,
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
 	// LiteLLM's slot and least-busy count are, before the guardrails and hooks run
 	c.done(c.answered(body))
+	a.left = res.Remaining(ctx, c.groupOf(res.Group))
 	c.response, c.whole = body, true
 	changed = c.encodeResponseID(body) || changed
 

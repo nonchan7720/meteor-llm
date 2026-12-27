@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
 )
@@ -31,6 +33,8 @@ type answer struct {
 	// provider are the provider's own headers; nil for an answer that is not the provider's (one from
 	// the cache)
 	provider http.Header
+	// left is what the group has left of its limits
+	left router.Remaining
 }
 
 func answerOf(d llm.Deployment, group string, resp *llm.UpstreamResponse) answer {
@@ -134,10 +138,25 @@ func (c *call) answerHeaders(h http.Header, a answer, stream bool) {
 			h.Set("llm_provider-request-id", id)
 		}
 	}
+	limitLeft(h, "tokens", a.left.Tokens)
+	limitLeft(h, "requests", a.left.Requests)
 	elapsed := milliseconds(time.Since(c.req.StartTime))
 	setHeader(h, "x-litellm-response-duration-ms", pytext.FloatRepr(elapsed))
 	if !c.stored() {
 		setHeader(h, "x-litellm-overhead-duration-ms", pytext.FloatRepr(max(elapsed-milliseconds(c.providerTime), 0)))
+	}
+}
+
+// limitLeft tells the client what the group has left of a limit, each part of it unless the provider's
+// own headers told it (apply_remaining_usage_headers).
+func limitLeft(h http.Header, unit string, l *router.Limit) {
+	if l == nil {
+		return
+	}
+	for what, n := range map[string]float64{"limit": l.Limit, "remaining": l.Left} {
+		if name := "x-ratelimit-" + what + "-" + unit; h.Get(name) == "" {
+			h.Set(name, strconv.FormatFloat(n, 'f', -1, 64))
+		}
 	}
 }
 

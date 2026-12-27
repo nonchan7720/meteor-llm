@@ -245,7 +245,7 @@ type usageCase struct {
 
 // TestRouterWideUsage compares what the proxies write in Redis of the usage LiteLLM's router shares
 // (global_router:<id>:<model>:rpm|tpm:<minute>), whatever strategy picks: each key's increments and
-// expiries in order, and when they come. How the calls are answered is compared only as far as it
+// expiries in order, and when they come; and what the answers say is left of the groups' limits by it. How the calls are answered is compared only as far as it
 // says that both proxies were in the same case: the other tests compare the answers.
 func TestRouterWideUsage(t *testing.T) {
 	inLane(t, &redisLane)
@@ -257,6 +257,7 @@ func TestRouterWideUsage(t *testing.T) {
 				Statuses []int
 				IDs      []string
 				Upstream []string
+				Limits   []map[string]string
 				Writes   []map[string][]string
 			}
 			var got [2]any
@@ -279,6 +280,7 @@ func TestRouterWideUsage(t *testing.T) {
 				r := run{Upstream: models, Writes: watched(c.phased)}
 				for _, o := range outcomes {
 					r.Statuses, r.IDs = append(r.Statuses, o.Status), append(r.IDs, o.ModelID)
+					r.Limits = append(r.Limits, o.Limits)
 				}
 				b, _ := json.Marshal(r)
 				got[i], _ = decode(b)
@@ -499,6 +501,11 @@ func usageCases() []usageCase {
 		one("cut/continued", responses("router-count", stream+fallback), late, streamReply(openAIStreamBackup)),
 		one("cut/retried", responses("router-count", stream+retry), early, streamReply(openAIStream)),
 		one("cut/messages-retried", messages("router-count-claude", stream+retry), overloaded, streamReply(anthropicStream)),
+		one("cut/messages-to-openai-retried", messages("router-count", stream+retry), early, streamReply(openAIStream)),
+		one("cut/responses-to-claude-retried", responses("router-count-claude", stream+retry), overloaded, streamReply(anthropicStream)),
+		one("cut/retried-after-a-refusal", responses("router-count", stream+`,"num_retries":2`), early, e500, streamReply(openAIStream)),
+		one("cut/messages-after-a-stream-cut", messages("router-count-claude", stream+fallback), overloaded, streamReply(openAIStream)),
+		one("cut/retried-in-a-fallback", responses("router-count-claude", stream+fallback+retry), e500, e500, early, streamReply(openAIStream)),
 		one("cut/after-a-failure", responses("router-count", stream+retry), e500, late),
 		one("cut/after-one-not-sent", chat("router-count-nova", `,"logit_bias":{"1":1}`+stream+fallback), cut(openAIChatStream, 2, "compat:drop")),
 		one("cut/after-a-stream-cut", responses("router-count", stream+fallback), early, late),

@@ -97,10 +97,12 @@ func sharedUsageKey(d llm.Deployment, kind usageKind, now time.Time) string {
 
 // routerUsage is a state that shares the router-wide usage: the requests and tokens of every
 // deployment by minute, which LiteLLM counts whatever strategy picks (its router core's
-// global_router:... counters). meteor-llm reads them nowhere: LiteLLM proxies on the same Redis do.
+// global_router:... counters). What a group has left of its limits is reckoned by them (see Remaining).
 type routerUsage interface {
-	AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time)
-	AddFailed(ctx context.Context, d llm.Deployment, now time.Time)
+	// AddServed and AddFailed return the totals they made; nil when they cannot be added.
+	AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time) (tpm, rpm *float64)
+	AddFailed(ctx context.Context, d llm.Deployment, now time.Time) (rpm *float64)
+	ReadUsage(ctx context.Context, keys []string, now time.Time) map[string]float64
 }
 
 // inOrder runs its writes to the shared state in the background, one after another in the order they
@@ -140,37 +142,62 @@ func (q *inOrder) run() {
 // countServed counts a call the deployment served on the router-wide usage: only a deployment with a
 // limit of requests or tokens has its calls counted (_deployment_tracks_usage).
 func (r *Router) countServed(ctx context.Context, q *inOrder, d llm.Deployment, tokens, calls int) {
-	shared, ok := r.state.(routerUsage)
-	if !ok || d.Routing.RPM == nil && d.Routing.TPM == nil && !d.Routing.TokenLimits {
+	if limitOf(d, requests) == nil && limitOf(d, tokensUsed) == nil && !d.Routing.TokenLimits || tokens == 0 && calls == 0 {
 		return
 	}
 	now := r.now()
-	q.add(r.usage.background, func() { shared.AddServed(context.WithoutCancel(ctx), d, tokens, calls, now) })
+	tpm, rpm := usageKey{d.ID, tokensUsed, unixMinute(now)}, usageKey{d.ID, requests, unixMinute(now)}
+	r.counts.add(tpm, float64(tokens))
+	r.counts.add(rpm, float64(calls))
+	r.share(q, func(shared routerUsage) {
+		var allTokens, allCalls *float64
+		if shared != nil {
+			allTokens, allCalls = shared.AddServed(context.WithoutCancel(ctx), d, tokens, calls, now)
+		}
+		r.counts.settle(tpm, float64(tokens), allTokens)
+		r.counts.settle(rpm, float64(calls), allCalls)
+	})
 }
 
 // countFailed counts a call the deployment failed on the router-wide usage: a request, whether the
 // deployment has limits or not (async_deployment_callback_on_failure).
 func (r *Router) countFailed(ctx context.Context, q *inOrder, d llm.Deployment) {
+	now := r.now()
+	rpm := usageKey{d.ID, requests, unixMinute(now)}
+	r.counts.add(rpm, 1)
+	r.share(q, func(shared routerUsage) {
+		var all *float64
+		if shared != nil {
+			all = shared.AddFailed(context.WithoutCancel(ctx), d, now)
+		}
+		r.counts.settle(rpm, 1, all)
+	})
+}
+
+// share runs write in the background, in the order of the call's writes; at once, with nil, when the
+// state is this instance's alone.
+func (r *Router) share(q *inOrder, write func(shared routerUsage)) {
 	if shared, ok := r.state.(routerUsage); ok {
-		now := r.now()
-		q.add(r.usage.background, func() { shared.AddFailed(context.WithoutCancel(ctx), d, now) })
+		q.add(r.usage.background, func() { write(shared) })
+		return
 	}
+	write(nil)
 }
 
 // CountAside counts on the router-wide usage a call LiteLLM's router serves and this one does not
 // pick for: a hit of the response cache, or an operation on a stored response. tokens are its
-// answer's (see Outcome.Counted), err its failure.
-func (r *Router) CountAside(ctx context.Context, d llm.Deployment, stream bool, tokens int, err error) {
-	var q inOrder
+// answer's (see Outcome.Counted), a stream's counted once it ends (see Aside.End), and err its failure.
+func (r *Router) CountAside(ctx context.Context, d llm.Deployment, stream bool, tokens int, err error) Aside {
+	a := Aside{r: r, d: d, counts: &inOrder{}, tokens: tokens, stream: stream && err == nil}
 	switch {
 	case err != nil:
-		r.countFailed(ctx, &q, d)
+		r.countFailed(ctx, a.counts, d)
 	case stream:
-		r.countServed(ctx, &q, d, 0, 1)
-		r.countServed(ctx, &q, d, tokens, 0)
+		r.countServed(ctx, a.counts, d, 0, 1)
 	default:
-		r.countServed(ctx, &q, d, tokens, 1)
+		r.countServed(ctx, a.counts, d, tokens, 1)
 	}
+	return a
 }
 
 // attemptUsage counts one attempt on the router-wide usage at the moments LiteLLM does: a response at

@@ -243,19 +243,26 @@ func routerUsageKey(d llm.Deployment, kind usageKind, now time.Time) string {
 
 // AddServed adds to the deployment's router-wide usage, giving both counts their time to live again;
 // it writes nothing for no usage (router_usage's increment_deployment).
-func (s *SharedState) AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time) {
+func (s *SharedState) AddServed(ctx context.Context, d llm.Deployment, tokens, calls int, now time.Time) (tpm, rpm *float64) {
 	if tokens == 0 && calls == 0 {
-		return
+		return nil, nil
 	}
-	_, _ = s.store.IncrMany(ctx, map[string]float64{
-		routerUsageKey(d, tokensUsed, now): float64(tokens), routerUsageKey(d, requests, now): float64(calls),
-	}, routerUsageTTL)
+	tpmKey, rpmKey := routerUsageKey(d, tokensUsed, now), routerUsageKey(d, requests, now)
+	totals, err := s.store.IncrMany(ctx, map[string]float64{tpmKey: float64(tokens), rpmKey: float64(calls)}, routerUsageTTL)
+	if err != nil {
+		return nil, nil
+	}
+	return new(totals[tpmKey]), new(totals[rpmKey])
 }
 
 // AddFailed adds a failed call to the deployment's router-wide usage; a count that has a time to live
 // keeps it (router_usage's increment).
-func (s *SharedState) AddFailed(ctx context.Context, d llm.Deployment, now time.Time) {
-	_, _ = s.store.IncrBy(ctx, routerUsageKey(d, requests, now), 1, routerUsageTTL)
+func (s *SharedState) AddFailed(ctx context.Context, d llm.Deployment, now time.Time) (rpm *float64) {
+	total, err := s.store.IncrBy(ctx, routerUsageKey(d, requests, now), 1, routerUsageTTL)
+	if err != nil {
+		return nil
+	}
+	return &total
 }
 
 func latencyKey(group string) string { return group + "_map" }

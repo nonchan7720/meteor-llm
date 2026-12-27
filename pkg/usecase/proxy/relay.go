@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
@@ -129,6 +130,10 @@ type hop struct {
 	progress   midstream.Progress
 	// result is how the router answers if the attempt serves the call
 	result router.Result
+	// opened tells the router LiteLLM's attempt would return the stream now, which is when it reads
+	// what the group has left of its limits (left)
+	opened func()
+	left   router.Remaining
 	// holding holds back the events until output (held), as a retry or a fallback could take over
 	holding bool
 	held    []sse.Event
@@ -178,7 +183,7 @@ type hop struct {
 }
 
 // open starts the stream of resp, the attempt at.
-func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
+func (cs *clientStream) open(ctx context.Context, resp *llm.UpstreamResponse, at router.Attempting) *hop {
 	c := cs.c
 	h := &hop{
 		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
@@ -186,6 +191,18 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
 		continues: cs.continued,
 	}
+	before := cs.last
+	h.opened = sync.OnceFunc(func() {
+		h.result.Opened()
+		switch {
+		case !before.retriedBy(h):
+			h.left = h.result.Remaining(ctx, c.groupOf(h.result.Group))
+		case c.in.CallType == hook.CallTypeAnthropicMessages:
+			// LiteLLM reads no limits for a stream it retries another with within the client's: its
+			// Messages stream keeps what the first one told, its Responses stream tells none
+			h.left = before.left
+		}
+	})
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
@@ -230,7 +247,7 @@ func (h *hop) pass(ev sse.Event) error {
 	defer func() { h.events++ }()
 	f := h.inBandFailure(data)
 	if f == nil && h.ct() == hook.CallTypeCompletion {
-		h.result.Opened()
+		h.opened()
 	}
 	if f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
@@ -350,7 +367,7 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 				h.readErr = err
 			}
 			if h.readErr == nil && h.cut == nil {
-				h.result.Opened() // a stream of no chunk
+				h.opened() // a stream of no chunk
 			}
 			return
 		}
@@ -409,7 +426,7 @@ func (h *hop) follow(name string, data []byte) {
 			h.finished = h.finished || c.FinishReason != nil
 		}
 		if h.ct() == hook.CallTypeCompletion && len(*ev.Choices) == 0 && ev.Usage == nil {
-			h.result.Opened()
+			h.opened()
 		}
 	case h.bridged() && ev.Type != "":
 		// Claude's events: its chat stream finishes with the stop reason
@@ -683,13 +700,20 @@ func (cs *clientStream) describe(h *hop) {
 	cs.c.answerHeaders(cs.w.Header(), cs.last.answer(), true)
 }
 
+// retriedBy is whether next retries the stream of h on its group.
+func (h *hop) retriedBy(next *hop) bool {
+	return h != nil && h.result.Group == next.result.Group && h.result.Fallbacks == next.result.Fallbacks
+}
+
 // answer is what the answer with h says of itself.
 func (h *hop) answer() answer {
 	group := h.result.Group
 	if group == "" {
 		group = h.deployment.ModelName
 	}
-	return answerOf(h.deployment, group, h.resp)
+	a := answerOf(h.deployment, group, h.resp)
+	a.left = h.left
+	return a
 }
 
 // streamHeader sends the header of a stream.

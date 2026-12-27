@@ -57,6 +57,7 @@ router_settings:
   - `x-litellm-model-api-base` は設定に書いた `api_base`（`?` より前）で、OpenAI で省いたときは `https://api.openai.com` です。環境変数で渡したものは返しません。LiteLLM と同じく、社内のホスト名もクライアントに見えます。URL に書いた認証情報（`https://user:pass@…`）は、LiteLLM はそのまま返しますが、meteor-llm は除いて返します（意図的な違い）。
   - ルーター: `x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。失敗した呼び出しには `x-litellm-timeout`（秒）が付きます。
   - 時間: `x-litellm-response-duration-ms`、`x-litellm-overhead-duration-ms`（プロバイダを待った時間を除いたもの）。
+  - 制限の残り: `rpm` か `tpm` のあるグループが成功で答えるとき、`x-ratelimit-{limit,remaining}-requests`・`x-ratelimit-{limit,remaining}-tokens`。上限はグループの全デプロイメント（`order` の後の段も）の値の合計、残りはそこから今の 1 分の使用量（「[ルーター全体の使用量](#ルーター全体の使用量)」）を引いた数で、超えると負になります。グループは実際に答えたもの（フォールバックしたならその先。オートルーターは、オートルーター自身の制限）です。プロバイダが同じ名前のヘッダを返したときは、そのヘッダだけプロバイダの値を残します。`model_info` の `rpm`・`tpm` は、LiteLLM と同じく、同じ `litellm_params.model` のほかのデプロイメントのうち自分の値がないものにも使います（最後に書いたものが有効。振り分けには使いません）。`itpm`・`otpm` のヘッダには対応していません。
   - プロバイダのヘッダは、認証情報のものを除いてすべて `llm_provider-<名前>` で返し、そのままの名前で返すのは `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` の一部と `request-id` だけです。`Retry-After` などはそのままの名前では返しません。
   - プロバイダの Cookie と認証のヘッダは、成功でもエラーでも返しません。`Set-Cookie`、`Set-Cookie2`、`Cookie`、`Authorization`、`Proxy-Authorization`、`WWW-Authenticate`、`Proxy-Authenticate` と、ログのリクエストヘッダと同じ規則で名前から秘密とわかるもの（`X-Auth-Token` や `X-Api-Key` など）です。名前に `count`・`limit`・`usage`・`remaining` があり、値がただの数のもの（`X-Amzn-Bedrock-Input-Token-Count` など）は返します。LiteLLM はこれらも `llm_provider-` を付けて返すので、`api_base` の認証情報と同じく、LiteLLM より厳しくした意図的な違いです。プロバイダの応答ヘッダはログにも残しません。
   - Messages API の応答（ストリームでないもの）や、Responses API に変換したストリームなど、LiteLLM が `x-litellm-model-api-base` やプロバイダのヘッダを返さない経路では、meteor-llm も返しません。
@@ -94,7 +95,7 @@ router_settings:
 
 ### ルーター全体の使用量
 
-LiteLLM のルーターが全体で数える 1 分ごとのリクエスト数とトークン数（`global_router:{id}:{model}:rpm:{HH-MM}`、`…:tpm:…`、UTC、有効期限 60 秒）も、同じキー・値・時点で書きます。振り分け方式によらず書き、meteor-llm 自身は読みません（同じ Redis を使う LiteLLM のプロセスのための数です）。
+LiteLLM のルーターが全体で数える 1 分ごとのリクエスト数とトークン数（`global_router:{id}:{model}:rpm:{HH-MM}`、`…:tpm:…`、UTC、有効期限 60 秒）も、同じキー・値・時点で書きます。振り分け方式によらず数え、応答ヘッダ `x-ratelimit-remaining-*` に使います。Redis がないときはプロセスごとに数えます。Redis があるときは、自分の呼び出しを足して返ってきた全体の数を使い、まだ数えていないデプロイメントの数は Redis から読みます（1 つのキーを 10 秒に 1 回まで）。制限のあるグループの応答は、この書き込みを待ってから返します。
 
 - 成功を数えるのは、`rpm`・`tpm`（0 も含む）・`itpm`・`otpm` のどれかを設定したデプロイメントだけです。ストリームでない応答は、届いた時点でリクエスト 1 と応答の `total_tokens` を足します（Messages API の応答には `total_tokens` がないため、トークン数は 0 です）。
 - ストリームは、始まった時点（Chat Completions は最初のチャンク、ほかの API は上流が応答した時点）でリクエスト 1 を、終わった時点でトークン数を足します。クライアントが途中で切断したストリームのトークン数は足しません。

@@ -23,9 +23,11 @@ type Router struct {
 	// latencies and usage are what latency- and usage-based routing learn of the calls served.
 	latencies *latencies
 	usage     *usage
-	random    func() float64
-	now       func() time.Time
-	sleep     func(context.Context, time.Duration) error
+	// counts are the router-wide usage, which the limits of a group are held against to tell clients.
+	counts *minuteCounts
+	random func() float64
+	now    func() time.Time
+	sleep  func(context.Context, time.Duration) error
 }
 
 // Option sets up a Router.
@@ -54,6 +56,7 @@ func New(deployments []llm.Deployment, settings Settings, opts ...Option) (*Rout
 		load:      newLoad(),
 		latencies: newLatencies(),
 		usage:     newUsage(),
+		counts:    newMinuteCounts(),
 		random:    rand.Float64,
 		now:       time.Now,
 		sleep:     sleepContext,

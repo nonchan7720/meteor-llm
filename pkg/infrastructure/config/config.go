@@ -757,6 +757,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	limits := sharedLimits{}
+	var models []string // of out
 	for i, m := range c.ModelList {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
@@ -825,6 +827,11 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 		}
 		out[len(out)-1].Routing = routing
+		limits.set(m)
+		models = append(models, m.LiteLLMParams.Model)
+	}
+	for i, model := range models {
+		out[i].Routing.SharedRPM, out[i].Routing.SharedTPM = limits.of(model)
 	}
 	errs = append(errs, checkLocalJev(out))
 	return out, errors.Join(errs...)
