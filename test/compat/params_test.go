@@ -195,8 +195,26 @@ func TestLiteLLMParams(t *testing.T) {
 		chat("chat/openai-null", "gpt-mini-chat", `"temperature":null,"top_p":0.5,"unknown_field":null`, jsonReply(openAIChatText)),
 		chat("chat/openai-metadata", "gpt-mini-chat", clientMetadata, jsonReply(openAIChatText)),
 		chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
+
+		// the built-in tools of a call are logged as the client asked for them (standard_built_in_tools_params)
+		responses("built-in-tools/responses", "gpt-native", `"tools":[`+searchTools+`]`, jsonReply(openAIText)),
+		responses("built-in-tools/responses-stream", "gpt-native", `"stream":true,"tools":[`+searchTools+`]`, streamReply(openAIStream)),
+		responses("built-in-tools/responses-azure", "gpt-azure", `"tools":[{"type":"web_search_preview"}]`, jsonReply(openAIText)),
+		responses("built-in-tools/responses-failed", "gpt-native", `"tools":[`+searchTools+`]`,
+			reply{Status: http.StatusBadRequest, ContentType: "application/json", Body: `{"error":{"message":"bad","type":"invalid_request_error"}}`}),
+		responses("built-in-tools/responses-options", "gpt-native", `"web_search_options":{"search_context_size":"low"},"tools":[`+searchTools+`]`, jsonReply(openAIText)),
+		responses("built-in-tools/responses-to-anthropic", "claude-native", `"tools":[{"type":"web_search","search_context_size":"low"}]`, jsonReply(anthropicText)),
+		responses("built-in-tools/responses-converse", "nova-bedrock", `"tools":[{"type":"web_search"}]`, jsonReply(converseText)),
+		messages("built-in-tools/messages", "claude-native", `"tools":[{"type":"web_search_20250305","name":"web_search"}]`, jsonReply(anthropicText)),
+		messages("built-in-tools/messages-to-openai", "gpt-native", `"tools":[{"type":"web_search_20250305","name":"web_search","search_context_size":"low"}]`, jsonReply(openAIText)),
+		chat("built-in-tools/chat-converse", "nova-bedrock", `"web_search_options":{"search_context_size":"low"}`, jsonReply(converseText)),
+		chat("built-in-tools/chat-function", "gpt-mini-chat", `"tools":[{"type":"function","function":{"name":"web_search","parameters":{}}}]`, jsonReply(openAIChatText)),
 	})
 }
+
+// searchTools are the built-in tools of the Responses API that search.
+const searchTools = `{"type":"web_search","user_location":{"type":"approximate","country":"JP"}},` +
+	`{"type":"file_search","vector_store_ids":["vs_1"]}`
 
 // TestResponsesParams: the parameters of a Responses call are those LiteLLM's
 // map_openai_params_for_deployment (llms/openai/responses/transformation.py) sends the deployment's
