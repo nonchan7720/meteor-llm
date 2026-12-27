@@ -13,6 +13,8 @@ import (
 type HTTPError struct {
 	StatusCode int
 	Detail     any
+	// Details are the details of the error Anthropic would answer, for a client of the Messages API.
+	Details any
 	// Param names the request field the error is about, if any: the OpenAI envelope's param.
 	Param string
 	// Class is the LiteLLM exception class the error stands for (UnsupportedParamsError,
@@ -136,12 +138,17 @@ type ServiceError struct {
 	// Code is the provider's own error code, kept for the logs when its body is not passed on.
 	Code string
 	// Param and Fields, when the body is not passed on, are the param and the provider_specific_fields
-	// of the client's OpenAI error (as LiteLLM's proxy answers an Azure OpenAI error).
+	// of the client's error (as LiteLLM's proxy answers a provider's OpenAI error).
 	Param  string
 	Fields map[string]any
-	// Type, when set, is the type of the client's OpenAI error: the type of LiteLLM's exception
+	// Details are the details of Anthropic's error, for a client of the Messages API.
+	Details any
+	// Type, when set, is the type of the client's error: the type of LiteLLM's exception
 	// (throttling_error, ...) instead of the status's.
 	Type string
+	// Overloaded is a provider's 529 a client of an OpenAI API gets as OpenAI's own: 503,
+	// server_is_overloaded. StatusCode stays the provider's, for the router and the logs.
+	Overloaded bool
 }
 
 func (e *ServiceError) Error() string {

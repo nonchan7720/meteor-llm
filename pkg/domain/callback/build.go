@@ -40,6 +40,9 @@ type PayloadInput struct {
 	// NoModel says the call names no model the proxy knows: LiteLLM's log of it names no model group
 	// and has no model parameters, as no deployment was asked.
 	NoModel bool
+	// NoDeployment says no deployment of the call's group could take it: LiteLLM's log of it has no model
+	// parameters.
+	NoDeployment bool
 	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
 	// message and none of the requester's details, which it had not read yet.
 	Unreadable bool
@@ -206,7 +209,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
-	case refused >= hook.RefusedBeforeParams:
+	case refused >= hook.RefusedBeforeParams, in.NoDeployment:
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
@@ -532,6 +535,7 @@ var classTable = map[string]string{
 	"InternalServerError":         "500_PROVIDER_INTERNAL_ERROR",
 	"BadGatewayError":             "500_PROVIDER_INTERNAL_ERROR",
 	"BadRequestError":             "400_INVALID_REQUEST",
+	"PaymentRequiredError":        "400_INVALID_REQUEST",
 	"UnprocessableEntityError":    "400_INVALID_REQUEST",
 }
 

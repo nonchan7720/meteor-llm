@@ -133,12 +133,22 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 			c.failures = append(c.failures, attemptFailure{err, d.ReadTimeout(false)})
 		}
 	}()
+	header := forwardHeaders(d.API(in.CallType), in.Header)
+	// LiteLLM's requests: only cancelling has a body, and only reading from Azure names no content type
+	var body []byte
+	if in.Method == http.MethodPost {
+		body = []byte("{}")
+	}
+	if d.Provider != llm.ProviderAzure || in.Method != http.MethodGet {
+		header.Set("Content-Type", "application/json")
+	}
 	resp, err = c.gatewaySend(ctx, llm.UpstreamRequest{
 		Deployment: d,
 		Method:     in.Method,
 		Path:       "/responses/" + llm.OriginalResponseID(in.ResponseID) + in.Suffix,
 		Query:      in.Query,
-		Header:     forwardHeaders(d.API(in.CallType), in.Header),
+		Header:     header,
+		Body:       body,
 	})
 	if err != nil {
 		return nil, err
@@ -146,7 +156,10 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 	if resp.StatusCode >= http.StatusBadRequest {
 		failed := resp // the deferred close runs once resp, the result, is nil
 		defer func() { _ = failed.Body.Close() }()
-		return nil, providerError(d.Provider, failed)
+		svc := providerError(d.Provider, failed)
+		svc.Class, svc.StatusCode = llm.MapProviderError(d.Provider, svc.StatusCode, string(svc.Body))
+		openAIError(svc, hook.CallTypeResponses)
+		return nil, svc
 	}
 	if err := c.readAnswer(ctx, resp); err != nil {
 		return nil, err
@@ -161,13 +174,14 @@ type responseTarget struct {
 	group string
 }
 
-// responseTarget is what the id of a response names: the deployment that made it, else a model group;
-// an id that is the provider's, the only OpenAI deployment.
+// responseTarget is what the id of a response names: a model group, as LiteLLM's router takes the
+// name even of the deployment that made it if a group has it, else that deployment; an id that is the
+// provider's, the only OpenAI deployment.
 func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
-		dep, byID := s.deployments.FindByID(d.ModelID)
-		if !byID {
-			if dep, ok = s.deployments.Find(d.ModelID); !ok {
+		dep, group := s.deployments.Find(d.ModelID)
+		if !group {
+			if dep, ok = s.deployments.FindByID(d.ModelID); !ok {
 				return responseTarget{}, badRequest(fmt.Sprintf("the deployment of response %s (model_id=%s) is not configured", responseID, d.ModelID))
 			}
 		}
@@ -176,7 +190,7 @@ func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 			return responseTarget{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
 				Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}
 		}
-		if byID {
+		if !group {
 			return responseTarget{deployment: &dep, group: dep.ID}, nil
 		}
 		return responseTarget{group: dep.ModelName}, nil

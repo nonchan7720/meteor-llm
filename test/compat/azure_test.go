@@ -128,6 +128,16 @@ func TestAzure(t *testing.T) {
 			replies: []reply{jsonReply(openAIText)},
 		},
 		{
+			name:    "responses/cancel",
+			req:     clientRequest{Path: "/v1/responses/" + llm.EncodeResponseID("azure", "gpt-azure", "resp_up_1") + "/cancel"},
+			replies: []reply{jsonReply(openAIText)},
+		},
+		{
+			name:    "responses/delete",
+			req:     clientRequest{Method: http.MethodDelete, Path: "/v1/responses/" + llm.EncodeResponseID("azure", "gpt-azure", "resp_up_1")},
+			replies: []reply{jsonReply(`{"id":"resp_up_1","object":"response","deleted":true}`)},
+		},
+		{
 			// the Messages API reaches Azure through its Chat Completions, as LiteLLM sends it
 			name:    "messages/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},
@@ -171,4 +181,6 @@ func TestAzure(t *testing.T) {
 			replies: []reply{jsonReply(azureChatToolCall)},
 		},
 	})
+	pr.runCases(t, errorCases("messages/error", clientRequest{Path: "/v1/messages",
+		Body: `{"model":"router-errors-azure","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}))
 }

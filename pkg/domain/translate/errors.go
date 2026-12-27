@@ -52,11 +52,13 @@ func InvalidReasoningEffort(effort any) error {
 func RefuseThread(provider string, continues, drop bool) error {
 	if continues {
 		return &hook.HTTPError{StatusCode: http.StatusNotFound, Class: "NotFoundError", Refused: hook.RefusedBeforeParams,
-			Detail: provider + " does not support message threads, so this thread cannot be continued. Send the full conversation instead."}
+			Details: map[string]any{"error_code": "thread_not_found"},
+			Detail:  provider + " does not support message threads, so this thread cannot be continued. Send the full conversation instead."}
 	}
 	if drop {
 		return nil
 	}
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Refused: hook.RefusedBeforeProvider,
-		Detail: provider + " does not support message threads. Send the request without thread. " + DropParamsHint}
+		Details: map[string]any{"error_code": "thread_unsupported_request"},
+		Detail:  provider + " does not support message threads. Send the request without thread. " + DropParamsHint}
 }

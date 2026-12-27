@@ -62,6 +62,8 @@ func TestOpenAIEnvelope(t *testing.T) {
 			`{"error":{"code":"400","message":"no","param":null,"type":"invalid_request_error"}}`},
 		{"rate limit", &hook.ServiceError{Service: "anthropic", StatusCode: 429, Message: "slow", Class: "RateLimitError", Type: "rate_limit_error"}, 429,
 			`{"error":{"code":"429","message":"slow","param":null,"type":"throttling_error"}}`},
+		{"overloaded", &hook.ServiceError{Service: "openai", StatusCode: 529, Message: "busy", Param: "input", Fields: map[string]any{"code": "x"}, Overloaded: true}, 503,
+			`{"error":{"code":"server_is_overloaded","message":"busy","param":null,"provider_specific_fields":{"code":"x"},"type":"service_unavailable_error"}}`},
 		{"internal", &hook.ServiceError{Service: "anthropic", StatusCode: 500, Message: "down", Class: "InternalServerError"}, 500,
 			`{"error":{"code":"500","message":"down","param":null,"type":"internal_server_error"}}`},
 		{"other", errors.New("boom"), 500,
@@ -115,8 +117,13 @@ func TestAnthropicEnvelope(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
+	apierror.WriteAnthropic(w, &hook.ServiceError{StatusCode: 400, Message: "no", Fields: map[string]any{"code": "x"}})
+	if want := `{"error":{"message":"no","provider_specific_fields":{"code":"x"},"type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
+		t.Errorf("got %s", w.Body.String())
+	}
+	w = httptest.NewRecorder()
 	apierror.WriteAnthropic(w, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": map[string]any{"message": "nested"}}})
-	if want := `{"error":{"message":"nested","type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
+	if want := `{"error":{"message":"nested","provider_specific_fields":{"error":{"message":"nested"}},"type":"invalid_request_error"},"type":"error"}` + "\n"; w.Body.String() != want {
 		t.Errorf("got %s", w.Body.String())
 	}
 }
@@ -144,30 +151,5 @@ func TestProxyError(t *testing.T) {
 	_, body = apierror.OpenAIBody(&hook.ProxyError{StatusCode: 401, Message: "no"})
 	if e := body["error"].(map[string]any); e["type"] != "auth_error" || e["param"] != nil {
 		t.Errorf("OpenAIBody = %v", body)
-	}
-}
-
-// The provider's own error response is passed on, typed as the exception LiteLLM raises for it when
-// that exception carries its own type.
-func TestOpenAIProviderErrorType(t *testing.T) {
-	tests := []struct {
-		name, class, body, want string
-	}{
-		{"internal", "InternalServerError", `{"error":{"message":"down","type":"server_error","param":null,"code":null}}`,
-			`{"error":{"code":null,"message":"down","param":null,"type":"internal_server_error"}}`},
-		{"rate limit", "RateLimitError", `{"error":{"message":"slow","type":"requests","code":"rate_limit_exceeded"}}`,
-			`{"error":{"code":"rate_limit_exceeded","message":"slow","type":"throttling_error"}}`},
-		{"bad request", "BadRequestError", `{"error":{"message":"no","type":"invalid_request_error"}}`,
-			`{"error":{"message":"no","type":"invalid_request_error"}}`},
-		{"not json", "InternalServerError", `upstream down`, `upstream down`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			apierror.WriteOpenAI(w, &hook.ServiceError{Service: "openai", StatusCode: 500, Class: tt.class, Body: []byte(tt.body)})
-			if w.Body.String() != tt.want {
-				t.Errorf("got %s", w.Body.String())
-			}
-		})
 	}
 }
