@@ -127,8 +127,19 @@ type call struct {
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
 	// unpriced: a fallback took over a Chat Completions stream after its first chunk. LiteLLM logs what it
-	// answers without a cost
-	unpriced bool
+	// answers without a cost; takeovers counts them, and tookOver is the first deployment that did, which
+	// LiteLLM logs as the model of a call another took over from again
+	unpriced  bool
+	takeovers int
+	tookOver  llm.Deployment
+	// fallbackGroup is the group of the first fallback that served a Chat Completions stream, or took over
+	// one: every chunk from then on names it
+	fallbackGroup string
+	// attemptGroup is the group of the attempt that streams, if it is a fallback
+	attemptGroup string
+	// streamedCost is the breakdown of the last Chat Completions stream that failed, which LiteLLM gives the
+	// attempts refused after it, and the headers of the answer
+	streamedCost *cost.Breakdown
 	// sys is what a System One call carries; nil for any other call
 	sys *systemOne
 	// internal: the call is part of another, a LocalJev call's chat call, which logs and bills it
@@ -350,7 +361,8 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		defer func() { _ = resp.Body.Close() }()
 		c.endpoint = resp.URL
 		if resp.StreamFailed && c.in.CallType == hook.CallTypeCompletion {
-			return nil, &openFailure{err: c.providerError(resp)}
+			err := c.providerError(resp)
+			return nil, &openFailure{err: err, logged: err}
 		}
 		if resp.StreamFailed {
 			at, _ := router.AttemptingOf(ctx)
@@ -1237,6 +1249,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		c.answerHeaders(w.Header(), *c.failedStream, true)
 	case c.reachedHandler(err):
 		setHeaders(w.Header(), cost.FailedHeaders())
+		if c.streamedCost != nil {
+			// a stream failed before its first chunk: its breakdown is the logging object's
+			setHeaders(w.Header(), c.streamedCost.Headers())
+		}
 		if c.stored() && len(c.failures) > 0 {
 			setHeaders(w.Header(), cost.StreamHeaders())
 		}
@@ -1366,22 +1382,27 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 		c.logFailure(ctx, in, p, failedStream, ce.hop.readsResponses())
 		return
 	}
+	of, opened := errors.AsType[*openFailure](err)
+	if opened {
+		err = of.logged
+	}
 	in := c.payloadInput(err)
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
-	of, opened := errors.AsType[*openFailure](err)
 	if opened {
 		in.Counted = of.counted
 	}
 	p := c.payload(in)
 	p.ModelGroup = c.groupOf(c.deployment.ModelName)
-	if in.Counted != nil {
-		c.pricePartial(p, in.Counted)
-	}
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
-	if c.streamFailed {
+	switch {
+	case opened:
+		c.pricePartial(p, in.Counted)
+	case c.streamedCost != nil:
+		p.CostBreakdown = c.streamedCost
+	case c.streamFailed:
 		p.CostBreakdown = cost.UnpricedBreakdown()
 	}
 	c.logFailure(ctx, in, p, failedAttempt, !opened)
@@ -1418,7 +1439,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	// logged by the router, not by the stream; the call may go on, so the row keeps the request
 	// as it is now
 	req := c.snapshot()
-	req.Stream = false
+	req.Stream = h.chatCall()
 	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
@@ -1436,6 +1457,7 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 // (_record_partial_usage_for_failure).
 func (c *call) pricePartial(p *callback.StandardLoggingPayload, u *callback.CountedUsage) {
 	p.CostBreakdown = c.countedBreakdown(u)
+	c.streamFailed, c.streamedCost = true, p.CostBreakdown
 	if priced, ok := c.priceCounted(u); ok && !c.unpriced {
 		p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
 	}

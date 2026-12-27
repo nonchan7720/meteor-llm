@@ -109,7 +109,11 @@ type Header struct {
 // cost split the way the headers split it, the input without the cache reads and writes (which have
 // their own). A line the call has no figure for is left out; every figure is a Python float.
 func (p Priced) Headers() []Header {
-	b := p.Breakdown()
+	return append([]Header{{"x-litellm-response-cost", pytext.FloatRepr(p.Cost)}}, p.Breakdown().Headers()...)
+}
+
+// Headers are the headers of the breakdown, without that of the cost.
+func (b *Breakdown) Headers() []Header {
 	cacheRead, cacheCreation := 0.0, 0.0
 	if b.CacheReadCost != nil {
 		cacheRead = *b.CacheReadCost
@@ -117,7 +121,7 @@ func (p Priced) Headers() []Header {
 	if b.CacheCreationCost != nil {
 		cacheCreation = *b.CacheCreationCost
 	}
-	out := []Header{{"x-litellm-response-cost", pytext.FloatRepr(p.Cost)}}
+	var out []Header
 	add := func(name string, f *float64) {
 		if f != nil && !math.IsInf(*f, 0) && !math.IsNaN(*f) {
 			out = append(out, Header{name, pytext.FloatRepr(*f)})

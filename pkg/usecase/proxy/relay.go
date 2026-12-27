@@ -127,7 +127,8 @@ func (e *cutError) Unwrap() error { return e.err }
 // reads before it answers: a failure of the attempt as any other, but that it is logged on a copy of the
 // call's logging object (see logFailure).
 type openFailure struct {
-	err error
+	// err is the failure as the router and the client get it, logged as LiteLLM logs it
+	err, logged error
 	// counted is the usage of what was read of the stream, nil for none
 	counted *callback.CountedUsage
 }
@@ -228,6 +229,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	h.lineByLine = !h.apart && h.path == upstreamPath(hook.CallTypeAnthropicMessages)
 	h.apart = h.apart || c.bridge != nil
 	h.opensRun = true
+	c.serving(at.Result)
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
@@ -258,6 +260,29 @@ func (cs *clientStream) try(at router.Attempting) {
 
 func (h *hop) ct() hook.CallType { return h.cs.c.in.CallType }
 
+// serving names the group of the attempt at in the chunks of its Chat Completions stream (see chunkModel).
+func (c *call) serving(at router.Result) {
+	c.attemptGroup = ""
+	if at.Fallbacks > 0 {
+		c.attemptGroup = at.Group
+	}
+}
+
+// fellBack keeps the group of res, which served a Chat Completions stream or took one over, if it is the
+// first fallback that did.
+func (c *call) fellBack(res router.Result) {
+	if res.Fallbacks > 0 && c.fallbackGroup == "" {
+		c.fallbackGroup = res.Group
+	}
+}
+
+// chunkModel is the model the chunks of a Chat Completions stream name: the one the client asked for
+// until a fallback serves the stream, then the group of the first that did, though another took over from
+// it (async_data_generator keeps the first it reads).
+func (c *call) chunkModel() string {
+	return cmp.Or(c.fallbackGroup, c.attemptGroup, c.req.Model)
+}
+
 // chatCall is whether the client called the Chat Completions API.
 func (h *hop) chatCall() bool { return h.ct() == hook.CallTypeCompletion }
 
@@ -277,6 +302,12 @@ func (h *hop) pass(ev sse.Event) error {
 		}
 	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
+	if h.cs.c.unpriced {
+		if combined := combineUsage(data); !bytes.Equal(combined, data) && len(raw) > 0 {
+			// the log has the usage as it came
+			ev.Data, ev.Raw = string(combined), sse.Encode(ev.Name, combined)
+		}
+	}
 	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
@@ -383,8 +414,22 @@ func (h *hop) stops(f error, data []byte) bool {
 // a fallback: until it generated something, unless the request is to blame (a context window aside, which
 // a fallback may have).
 func (h *hop) replaceable(f error) bool {
-	return h.chatCall() && !h.progress.Output() &&
-		(h.passing(statusOf(f)) || router.FailureOf(h.tr.classify(f)).Class == "ContextWindowExceededError")
+	if !h.chatCall() || h.progress.Output() {
+		return false
+	}
+	class := router.FailureOf(h.tr.classify(f)).Class
+	if raised := h.raised(); raised != nil {
+		class = raised.Class
+	}
+	return h.passing(statusOf(f)) || class == "ContextWindowExceededError"
+}
+
+// raised is the exception the client gets for the failure of the stream, nil when it is the one logged.
+func (h *hop) raised() *hook.ServiceError {
+	if s, ok := h.tr.stream.(interface{ Raised() *hook.ServiceError }); ok {
+		return s.Raised()
+	}
+	return nil
 }
 
 // raisedAfterFirst is whether a failure of the stream is an exception raised once it sent its first
@@ -721,7 +766,11 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	}
 	_ = h.resp.Body.Close()
 	if h.chatCall() {
-		return &openFailure{err: h.logged(err), counted: h.counted()}
+		logged := h.logged(err)
+		if raised := h.raised(); raised != nil {
+			return &openFailure{err: raised, logged: logged, counted: h.counted()}
+		}
+		return &openFailure{err: logged, logged: logged, counted: h.counted()}
 	}
 	h.cs.cut = true
 	return router.AnsweredStream(router.BeforeOutput(&cutError{hop: h, err: err}))
@@ -996,6 +1045,7 @@ func (cs *clientStream) run(ctx context.Context, res router.Result) error {
 	cs.res = res
 	defer func() { cs.res.Done(router.Outcome{}) }()
 	h.result = res
+	cs.c.fellBack(res)
 	for {
 		h.holding = h.holding && !h.chatCall()
 		h.flush()
@@ -1062,7 +1112,12 @@ func (cs *clientStream) replace(ctx context.Context, h *hop, cut error) (*hop, e
 	cs.failedOver(ctx, h, cut)
 	next, err := cs.fallBack(ctx, cut)
 	if err == nil {
-		cs.c.unpriced = true
+		c := cs.c
+		if c.unpriced = true; c.takeovers == 0 {
+			c.tookOver = next.deployment
+		}
+		c.takeovers++
+		c.fellBack(next.result)
 	}
 	return next, err
 }

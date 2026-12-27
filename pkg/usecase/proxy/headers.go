@@ -192,6 +192,9 @@ type attemptFailure struct {
 // deployment tried last, the timeout it was called with and, except on the Messages API, the headers
 // of the provider's error response. A System One failure names no model id, a Messages one no model name;
 // a Chat Completions one does not name the version.
+//
+// The failure of a stream before its first chunk is no longer the attempt's to LiteLLM, which gives no
+// timeout with it.
 func (c *call) failureHeaders(h http.Header, err error) {
 	messages := c.in.CallType == hook.CallTypeAnthropicMessages
 	if c.in.CallType != hook.CallTypeCompletion {
@@ -209,7 +212,7 @@ func (c *call) failureHeaders(h http.Header, err error) {
 		setHeader(h, "x-litellm-model-name", c.last.Model())
 	}
 	for _, f := range c.failures {
-		if errors.Is(f.err, err) {
+		if _, opened := errors.AsType[*openFailure](f.err); !opened && errors.Is(f.err, err) {
 			setHeader(h, "x-litellm-timeout", pytext.FloatRepr(f.timeout.Seconds()))
 			break
 		}

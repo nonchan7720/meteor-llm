@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -68,6 +70,7 @@ func azureChatCompletionBridge(d llm.Deployment) *bridge {
 		response:    azurechat.Response,
 		mapError:    azurechat.MapError,
 		streamChunk: azurechat.StreamChunk,
+		streamError: azurechat.MapStreamError,
 	}.bridge()
 }
 
@@ -105,6 +108,9 @@ type chatCompletions struct {
 	mapError func(status int, body string) (int, string, string)
 	// streamChunk is a chunk of the provider's stream as LiteLLM's model parses it
 	streamChunk func(map[string]any) map[string]any
+	// streamError is what LiteLLM's proxy answers the client with for an error in the stream of that code
+	// and message; nil for a provider whose it does not map
+	streamError func(code, message string) (status int, class, mapped string)
 }
 
 func (a chatCompletions) bridge() *bridge {
@@ -141,7 +147,7 @@ func (a chatCompletions) bridge() *bridge {
 			return messages
 		},
 		stream: func(req map[string]any, model, _ string) translate.Stream {
-			return &chatRelay{out: newChatOut(req, model), streamChunk: a.streamChunk}
+			return &chatRelay{out: newChatOut(req, model), streamChunk: a.streamChunk, streamError: a.streamError}
 		},
 	}
 }
@@ -267,10 +273,25 @@ func (o *chatOut) emit(emit translate.Emit, name string, chunk map[string]any) {
 }
 
 func (o *chatOut) fail(emit translate.Emit, status int, message string) {
+	o.raise(emit, &hook.ServiceError{StatusCode: status, Message: message})
+}
+
+// raise ends the stream with the error e.
+func (o *chatOut) raise(emit translate.Emit, e *hook.ServiceError) {
 	if o.ended {
 		return
 	}
-	data, _ := translate.Marshal(chatError(status, message))
+	event := chatError(e.StatusCode, e.Message)
+	if detail, ok := event["error"].(map[string]any); ok {
+		detail["type"] = cmp.Or(e.Type, openAIErrorType(e.StatusCode))
+		if e.Param != "" {
+			detail["param"] = e.Param
+		}
+		if len(e.Fields) > 0 {
+			detail["provider_specific_fields"] = e.Fields
+		}
+	}
+	data, _ := translate.Marshal(event)
 	emit("", data)
 	o.ended = true
 	emit("", chatDone)
@@ -301,7 +322,7 @@ func (o *chatOut) done(read *chatReading, emit translate.Emit) {
 
 // decodeChunk is a chunk of a Chat Completions stream as the openai SDK reads it, false for an event
 // with none ([DONE], an empty event). It raises data that is no JSON, and an event with an error, whose
-// APIError has no status; LiteLLM maps neither to a failure of the provider's.
+// APIError has no status and has the error as its Body; LiteLLM maps neither to a failure of the provider's.
 func decodeChunk(data []byte) (map[string]any, bool, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || bytes.Equal(data, chatDone) {
@@ -318,12 +339,50 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 	}
 	if raised := chunk["error"]; jsonvalue.Truthy(raised) {
 		body, _ := jsonvalue.Object(raised)
+		param, _ := body["param"].(string)
 		return nil, false, &hook.ServiceError{
 			Service: "openai SDK", StatusCode: http.StatusInternalServerError, Class: "APIError", Unmapped: true,
 			Code: errorCodeText(body["code"]), Message: cmp.Or(jsonvalue.TextOr(body["message"], ""), "An error occurred during streaming"),
+			Param: relayableText(param), Fields: errorExtras(body),
 		}
 	}
 	return chunk, true, nil
+}
+
+// relayableText is a text of an error the client gets (_relayable_text): Python's None is none.
+func relayableText(s string) string {
+	if s = strings.TrimSpace(s); s == "None" {
+		return ""
+	}
+	return s
+}
+
+// errorExtras are the provider_specific_fields the client gets of a provider's error object
+// (_error_body_provider_specific_fields): those it declares, else its fields OpenAI's have none of and its
+// code, unless that is a status; the code alone of an error without a message. nil for none.
+func errorExtras(body map[string]any) map[string]any {
+	if declared, ok := jsonvalue.Object(body["provider_specific_fields"]); ok {
+		return declared
+	}
+	_, described := body["message"].(string)
+	extras := map[string]any{}
+	for k, v := range body {
+		switch k {
+		case "object", "message", "type", "param", "provider_specific_fields":
+		case "code":
+			if (reportedError{code: errorCodeText(v)}).named() {
+				extras[k] = v
+			}
+		default:
+			if described {
+				extras[k] = v
+			}
+		}
+	}
+	if len(extras) == 0 {
+		return nil
+	}
+	return extras
 }
 
 // chatRelay relays a provider's Chat Completions stream (server-sent events of chunks, ended by
@@ -331,8 +390,12 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 type chatRelay struct {
 	out         chatOut
 	streamChunk func(map[string]any) map[string]any
+	streamError func(code, message string) (int, string, string)
 	// model is the model the chunks name
 	model string
+	// raised is the exception LiteLLM's proxy answers the client with for the failure of the stream, which
+	// it logs as the openai SDK raised it
+	raised *hook.ServiceError
 	roles
 	failures
 	chatReading
@@ -344,7 +407,9 @@ func (s *chatRelay) AnsweredModel() string { return s.model }
 func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 	chunk, ok, err := decodeChunk(data)
 	if err != nil {
-		s.failWith(emit, err)
+		_, _ = s.record(err)
+		s.raised = s.raise(err, data)
+		s.out.raise(emit, s.raised)
 		return nil
 	}
 	if !ok {
@@ -360,10 +425,38 @@ func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 	return nil
 }
 
-func (s *chatRelay) failWith(emit translate.Emit, err error) {
-	status, message := s.record(err)
-	s.out.fail(emit, status, message)
+// raise is the exception the client gets for err, which decodeChunk raised for the event data.
+func (s *chatRelay) raise(err error, data []byte) *hook.ServiceError {
+	se, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || se.Class != "APIError" || s.streamError == nil {
+		return se
+	}
+	raised := *se
+	raised.StatusCode, raised.Class, raised.Message = s.streamError(se.Code, se.Message)
+	if raised.StatusCode == http.StatusInternalServerError {
+		return &raised
+	}
+	var body struct {
+		Error struct {
+			Type any `json:"type"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(data, &body)
+	if typ, _ := body.Error.Type.(string); errorTypeShape.MatchString(typ) {
+		raised.Type = typ
+	}
+	if raised.Class == "ContentPolicyViolationError" {
+		raised.Body = data
+		azureError(&raised)
+	}
+	return &raised
 }
+
+// errorTypeShape is the type of an error LiteLLM's proxy passes on (_OPENAI_ERROR_TYPE_SHAPE).
+var errorTypeShape = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// Raised is the exception the client gets for the failure of the stream, nil for the failure itself.
+func (s *chatRelay) Raised() *hook.ServiceError { return s.raised }
 
 // Fail ends the client's stream with the error of status and message.
 func (s *chatRelay) Fail(emit translate.Emit, status int, message string) error {

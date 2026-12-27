@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -220,6 +221,9 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 	if c.unpriced {
 		c.costed = true
 		p.CostBreakdown = cost.UnpricedBreakdown()
+		if d := c.tookOver; c.takeovers > 1 {
+			p.HiddenParams.LiteLLMModelName = callback.OptionalString(string(d.Provider) + "/" + d.UpstreamModel)
+		}
 		c.charge()
 		return
 	}
@@ -341,6 +345,9 @@ func countedResponse(ct hook.CallType, u *callback.CountedUsage) map[string]any 
 			"prompt_tokens": u.Prompt, "completion_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
 			"prompt_tokens_details": map[string]any{"cached_tokens": u.CacheRead, "cache_write_tokens": u.CacheWrite},
 		}
+		if u.Reasoning > 0 {
+			usage["completion_tokens_details"] = map[string]any{"reasoning_tokens": u.Reasoning}
+		}
 	default:
 		usage = map[string]any{
 			"input_tokens": u.Prompt, "output_tokens": u.Completion, "total_tokens": u.Prompt + u.Completion,
@@ -350,13 +357,37 @@ func countedResponse(ct hook.CallType, u *callback.CountedUsage) map[string]any 
 	return map[string]any{"usage": usage}
 }
 
+// combineUsage is data, an event of a Chat Completions stream that took over from another, as the client
+// gets it: with the usage of its usage chunk rebuilt (see chatstream.Combined).
+func combineUsage(data []byte) []byte {
+	if !bytes.Contains(data, []byte(`"usage"`)) {
+		return data
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var chunk map[string]any
+	if dec.Decode(&chunk) != nil {
+		return data
+	}
+	usage, ok := chunk["usage"].(map[string]any)
+	if choices, _ := chunk["choices"].([]any); !ok || len(choices) > 0 {
+		return data
+	}
+	chunk["usage"] = chatstream.Combined(usage)
+	out, err := translate.Marshal(chunk)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
 // stampCost writes what the call cost into the usage of a Responses stream's last event
 // (response.completed, response.incomplete or response.failed), as LiteLLM's
 // stamp_responses_usage_cost does, or of a Chat Completions stream's usage chunk: the client reads the bill (usage.cost) the log records. An event
 // whose response is not priced, or priced at 0, is left as it is; the cost is written as orjson
 // writes a float.
 func (c *call) stampCost(data []byte) []byte {
-	if !bytes.Contains(data, []byte(`"usage"`)) {
+	if c.unpriced || !bytes.Contains(data, []byte(`"usage"`)) {
 		return data
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))

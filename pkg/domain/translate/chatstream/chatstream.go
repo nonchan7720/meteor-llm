@@ -16,8 +16,8 @@ import (
 
 // Wrapper shapes the chunks of one stream. Its zero value is not usable: see New.
 type Wrapper struct {
-	// model is the model the client asked for, which every chunk names
-	// (_restamp_streaming_chunk_model)
+	// model is the model every chunk names: the one the client asked for, or the group a fallback served
+	// it from (_restamp_streaming_chunk_model)
 	model string
 	// usage is whether the client asked for the stream's usage (stream_options.include_usage)
 	usage bool
@@ -30,9 +30,11 @@ type Wrapper struct {
 	held map[string]any
 	// reported is the usage the chunks reported, as stream_chunk_builder joins it
 	reported map[string]any
-	// last are the id and created of the last chunk, which the usage chunk is given, and its
-	// system_fingerprint and service_tier, which it is given when they are set
-	id, created       any
+	// id is the id of the last chunk, which the usage chunk is given, as it is its system_fingerprint and
+	// service_tier when they are set; created is when LiteLLM made the first chunk, which every chunk is
+	// given in place of the provider's
+	id                any
+	created           int64
 	fingerprint, tier any
 	// finish is the finish_reason that came, finished whether the chunk that gives it went out, and
 	// calledTool whether a tool call came before it
@@ -41,7 +43,7 @@ type Wrapper struct {
 	calledTool bool
 }
 
-// New is a Wrapper of a stream of the model the client asked for; usage is whether it asked for the
+// New is a Wrapper of a stream whose chunks name model; usage is whether it asked for the
 // stream's usage.
 func New(model string, usage bool) *Wrapper {
 	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}}
@@ -80,7 +82,8 @@ const (
 // nothing else: a finish_reason on a chunk that carries something waits for the next that does not (or
 // Finish), and a further one is dropped. A choice's role is given once.
 func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, Delivery) {
-	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
+	w.id = cmpOr(chunk["id"], w.id)
+	chunk["created"] = w.createdAt()
 	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
 	if _, ok := chunk["model"]; ok && w.model != "" {
 		chunk["model"] = w.model
@@ -207,10 +210,7 @@ func (w *Wrapper) last(chunk map[string]any) map[string]any {
 	if w.id == nil {
 		w.id = "chatcmpl-" + ids.UUID()
 	}
-	if w.created == nil {
-		w.created = json.Number(itoa(time.Now().Unix()))
-	}
-	chunk["id"], chunk["created"], chunk["model"], chunk["object"] = w.id, w.created, w.model, "chat.completion.chunk"
+	chunk["id"], chunk["created"], chunk["model"], chunk["object"] = w.id, w.createdAt(), w.model, "chat.completion.chunk"
 	if w.fingerprint != nil {
 		chunk["system_fingerprint"] = w.fingerprint
 	}
@@ -218,6 +218,48 @@ func (w *Wrapper) last(chunk map[string]any) map[string]any {
 		chunk["service_tier"] = w.tier
 	}
 	return chunk
+}
+
+func (w *Wrapper) createdAt() json.Number {
+	if w.created == 0 {
+		w.created = time.Now().Unix()
+	}
+	return json.Number(itoa(w.created))
+}
+
+// Combined is the usage u of the usage chunk of a stream that took over from another, as LiteLLM's router
+// rebuilds it (combine_usage_objects): the counts, and of the details, if u has them, every count LiteLLM
+// knows, 0 where u has none.
+func Combined(u map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"prompt_tokens", "completion_tokens", "total_tokens"} {
+		out[k] = u[k]
+	}
+	for k, known := range map[string][]string{
+		"completion_tokens_details": {
+			"accepted_prediction_tokens", "audio_tokens", "image_tokens", "reasoning_tokens", "rejected_prediction_tokens",
+			"text_tokens", "video_tokens",
+		},
+		"prompt_tokens_details": {
+			"audio_tokens", "cached_tokens", "image_tokens", "initial_prompt_tokens", "text_tokens", "video_tokens",
+		},
+	} {
+		of, ok := jsonvalue.Object(u[k])
+		if !ok || len(of) == 0 {
+			continue
+		}
+		details := map[string]any{}
+		for _, n := range known {
+			details[n] = json.Number("0")
+		}
+		for n, v := range of {
+			if _, count := v.(json.Number); count {
+				details[n] = v
+			}
+		}
+		out[k] = details
+	}
+	return out
 }
 
 // Count joins LiteLLM's own count of the stream's usage (nil: none) into what the provider reported: the
