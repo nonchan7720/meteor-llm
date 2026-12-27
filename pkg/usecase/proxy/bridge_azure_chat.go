@@ -33,15 +33,15 @@ func azureChatBridge(d llm.Deployment) *bridge {
 		APIVersion: cmp.Or(d.Azure.APIVersion, d.Azure.EnvAPIVersion),
 		BaseModel:  strings.TrimPrefix(d.BaseModel, string(llm.ProviderAzure)+"/"),
 	}
-	call := func(body map[string]any, ro translate.RequestOptions) (azurechat.Call, []any, error) {
-		messages, chat, err := messageschat.RequestToChat(body, string(llm.ProviderAzure)+"/"+deployment, ro)
+	call := func(body map[string]any, ro translate.RequestOptions) (c azurechat.Call, messages []any, chat map[string]any, err error) {
+		messages, chat, err = messageschat.RequestToChat(body, string(llm.ProviderAzure)+"/"+deployment, ro)
 		if err != nil {
-			return azurechat.Call{}, nil, err
+			return azurechat.Call{}, nil, nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 		}
 		o := opts
 		o.DropParams = ro.DropParams
-		c, err := azurechat.Request(deployment, messages, chat, o)
-		return c, messages, err
+		c, err = azurechat.Request(deployment, messages, chat, o)
+		return c, messages, chat, err
 	}
 	return &bridge{
 		path:          llm.AzureChatPath,
@@ -51,12 +51,12 @@ func azureChatBridge(d llm.Deployment) *bridge {
 		// the user's own), and logs the api_base its client was given
 		answeredModel: func(resp map[string]any) string { m, _ := resp["model"].(string); return m },
 		logsAPIBase:   true,
-		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, error) {
-			c, _, err := call(body, ro)
-			return c.Body, err
+		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, map[string]any, error) {
+			c, _, chat, err := call(body, ro)
+			return c.Body, chat, err
 		},
 		response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
-			c, _, err := call(req, answeredRequest)
+			c, _, _, err := call(req, answeredRequest)
 			if err != nil {
 				return nil, err
 			}
@@ -67,7 +67,7 @@ func azureChatBridge(d llm.Deployment) *bridge {
 			return messageschat.ResponseFromChat(chat, req, model)
 		},
 		chat: func(body map[string]any, _ string) []any {
-			_, messages, _ := call(body, answeredRequest)
+			_, messages, _, _ := call(body, answeredRequest)
 			return messages
 		},
 		stream: func(req map[string]any, model, _ string) translate.Stream {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -31,16 +32,22 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 	if jsonvalue.Truthy(req["context_management"]) {
 		return nil, nil, excluded("context_management", "context_management")
 	}
-	if err := checkMessageRoles(req["input"]); err != nil {
-		return nil, nil, err
+	items, _ := jsonvalue.Array(req["input"])
+	for _, v := range items {
+		item, _ := jsonvalue.Object(v)
+		if _, isStr := item["role"].(string); !isStr && jsonvalue.Truthy(item["role"]) {
+			// the provider's transformation refuses the message; one without a role is the user's
+			return nil, nil, hook.RefusedAt(hook.RefusedUnsent,
+				translate.BadRequest("cannot translate a message with the role "+describe(item["role"])))
+		}
 	}
-	plan, err := planTools(req["tools"])
+	plan, err := planChatTools(req["tools"], "mcp")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unconverted(err)
 	}
 	pivot, err := inputToMessages(req, plan)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, unconverted(err)
 	}
 	messages = make([]any, len(pivot))
 	for i, m := range pivot {

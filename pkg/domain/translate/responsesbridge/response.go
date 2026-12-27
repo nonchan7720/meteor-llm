@@ -1,7 +1,9 @@
 package responsesbridge
 
 import (
+	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
@@ -412,4 +414,199 @@ func unwrapCustomToolArguments(arguments string) string {
 		}
 	}
 	return arguments
+}
+
+// WithDeclaredTools gives the tools of a response that is not streamed as LiteLLM's ResponsesAPIResponse does:
+// read as the tools the OpenAI SDK declares, so with null for each field they leave out, or all as they are when
+// one of them is no tool the SDK knows. A stream's events have no nulls.
+func WithDeclaredTools(response map[string]any) map[string]any {
+	if tools, ok := either(listOf(declaredTool), listOf(declaredCall))(response["tools"]); ok {
+		response["tools"] = tools
+	}
+	return response
+}
+
+// shape reads a value as a type the SDK declares, with null for the fields it leaves out; ok is false for a
+// value of another type.
+type shape func(v any) (declared any, ok bool)
+
+type fields map[string]shape
+
+var (
+	textShape   shape = func(v any) (any, bool) { _, ok := v.(string); return v, ok }
+	boolShape   shape = func(v any) (any, bool) { _, ok := v.(bool); return v, ok }
+	numberShape shape = func(v any) (any, bool) { return asFloat(v), jsonvalue.IsNumber(v) }
+	intShape    shape = func(v any) (any, bool) { return v, jsonvalue.IsInt(v) }
+	mapShape    shape = func(v any) (any, bool) { _, ok := jsonvalue.Object(v); return v, ok }
+	anyShape    shape = func(v any) (any, bool) { return v, true }
+	textsShape        = listOf(textShape)
+)
+
+func oneOf(names ...string) shape {
+	return func(v any) (any, bool) { s, ok := v.(string); return v, ok && slices.Contains(names, s) }
+}
+
+func listOf(item shape) shape {
+	return func(v any) (any, bool) {
+		list, ok := jsonvalue.Array(v)
+		if !ok {
+			return nil, false
+		}
+		out := make([]any, len(list))
+		for i, e := range list {
+			if out[i], ok = item(e); !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	}
+}
+
+// either is the first of the shapes v has.
+func either(shapes ...shape) shape {
+	return func(v any) (any, bool) {
+		for _, s := range shapes {
+			if declared, ok := s(v); ok {
+				return declared, true
+			}
+		}
+		return nil, false
+	}
+}
+
+// object is an SDK model: the fields it needs and those that may be null or left out. Fields it does not
+// declare stay as they are.
+func object(needed, nullable fields) shape {
+	return func(v any) (any, bool) {
+		m, ok := jsonvalue.Object(v)
+		if !ok {
+			return nil, false
+		}
+		out := maps.Clone(m)
+		for k, s := range needed {
+			if out[k], ok = s(m[k]); !ok {
+				return nil, false
+			}
+		}
+		for k, s := range nullable {
+			if out[k] = nil; m[k] == nil {
+				continue
+			}
+			if out[k], ok = s(m[k]); !ok {
+				return nil, false
+			}
+		}
+		return out, true
+	}
+}
+
+var (
+	contextSize = oneOf("low", "medium", "high")
+	memoryLimit = oneOf("1g", "4g", "16g", "64g")
+	place       = fields{"city": textShape, "country": textShape, "region": textShape, "timezone": textShape}
+
+	networkPolicy = either(
+		object(fields{"type": oneOf("disabled")}, nil),
+		object(fields{"type": oneOf("allowlist"), "allowed_domains": textsShape},
+			fields{"domain_secrets": listOf(object(fields{"domain": textShape, "name": textShape, "value": textShape}, nil))}),
+	)
+	container = fields{"file_ids": textsShape, "memory_limit": memoryLimit, "network_policy": networkPolicy}
+	skill     = either(
+		object(fields{"type": oneOf("skill_reference"), "skill_id": textShape}, fields{"version": textShape}),
+		object(fields{"type": oneOf("inline"), "description": textShape, "name": textShape, "source": object(
+			fields{"type": oneOf("base64"), "data": textShape, "media_type": oneOf("application/zip")}, nil)}, nil),
+	)
+
+	customTool = object(fields{"type": oneOf("custom"), "name": textShape}, fields{
+		"defer_loading": boolShape, "description": textShape, "format": either(
+			object(fields{"type": oneOf("text")}, nil),
+			object(fields{"type": oneOf("grammar"), "definition": textShape, "syntax": oneOf("lark", "regex")}, nil),
+		),
+	})
+	functionTool = func(parameters shape) shape {
+		return object(fields{"type": oneOf("function"), "name": textShape},
+			fields{"parameters": parameters, "strict": boolShape, "defer_loading": boolShape, "description": textShape})
+	}
+	mcpFilter        = object(nil, fields{"read_only": boolShape, "tool_names": textsShape})
+	comparisonFilter = object(fields{"key": textShape, "type": oneOf("eq", "ne", "gt", "gte", "lt", "lte", "in", "nin"),
+		"value": either(textShape, numberShape, boolShape, listOf(either(textShape, numberShape)))}, nil)
+
+	// declaredTool is openai.types.responses.Tool, of the SDK LiteLLM's image has
+	declaredTool = either(
+		functionTool(mapShape),
+		customTool,
+		object(fields{"type": oneOf("namespace"), "name": textShape, "description": textShape,
+			"tools": listOf(either(functionTool(anyShape), customTool))}, nil),
+		object(fields{"type": oneOf("web_search", "web_search_2025_08_26")}, fields{
+			"filters": object(nil, fields{"allowed_domains": textsShape}), "search_context_size": contextSize,
+			"user_location": object(nil, withField(place, "type", oneOf("approximate"))),
+		}),
+		object(fields{"type": oneOf("web_search_preview", "web_search_preview_2025_03_11")}, fields{
+			"search_content_types": listOf(oneOf("text", "image")), "search_context_size": contextSize,
+			"user_location": object(fields{"type": oneOf("approximate")}, place),
+		}),
+		object(fields{"type": oneOf("file_search"), "vector_store_ids": textsShape}, fields{
+			"filters": either(comparisonFilter,
+				object(fields{"type": oneOf("and", "or"), "filters": listOf(either(comparisonFilter, anyShape))}, nil)),
+			"max_num_results": intShape,
+			"ranking_options": object(nil, fields{
+				"hybrid_search": object(fields{"embedding_weight": numberShape, "text_weight": numberShape}, nil),
+				"ranker":        oneOf("auto", "default-2024-11-15"), "score_threshold": numberShape,
+			}),
+		}),
+		object(fields{"type": oneOf("mcp"), "server_label": textShape}, fields{
+			"allowed_tools": either(textsShape, mcpFilter), "authorization": textShape,
+			"connector_id": oneOf("connector_dropbox", "connector_gmail", "connector_googlecalendar", "connector_googledrive",
+				"connector_microsoftteams", "connector_outlookcalendar", "connector_outlookemail", "connector_sharepoint"),
+			"defer_loading": boolShape, "headers": textMapShape,
+			"require_approval":   either(object(nil, fields{"always": mcpFilter, "never": mcpFilter}), oneOf("always", "never")),
+			"server_description": textShape, "server_url": textShape,
+		}),
+		object(fields{"type": oneOf("code_interpreter"), "container": either(textShape, object(fields{"type": oneOf("auto")}, container))}, nil),
+		object(fields{"type": oneOf("image_generation")}, fields{
+			"action": oneOf("generate", "edit", "auto"), "background": oneOf("transparent", "opaque", "auto"),
+			"input_fidelity": oneOf("high", "low"), "input_image_mask": object(nil, fields{"file_id": textShape, "image_url": textShape}),
+			"model": textShape, "moderation": oneOf("auto", "low"), "output_compression": intShape,
+			"output_format": oneOf("png", "webp", "jpeg"), "partial_images": intShape,
+			"quality": oneOf("low", "medium", "high", "auto"), "size": oneOf("1024x1024", "1024x1536", "1536x1024", "auto"),
+		}),
+		object(fields{"type": oneOf("shell")}, fields{"environment": either(
+			object(fields{"type": oneOf("container_auto")}, withField(container, "skills", listOf(skill))),
+			object(fields{"type": oneOf("local")},
+				fields{"skills": listOf(object(fields{"description": textShape, "name": textShape, "path": textShape}, nil))}),
+			object(fields{"type": oneOf("container_reference"), "container_id": textShape}, nil),
+		)}),
+		object(fields{"type": oneOf("tool_search")},
+			fields{"description": textShape, "execution": oneOf("server", "client"), "parameters": anyShape}),
+		object(fields{"type": oneOf("computer_use_preview"), "display_height": intShape, "display_width": intShape,
+			"environment": oneOf("windows", "mac", "linux", "ubuntu", "browser")}, nil),
+		object(fields{"type": oneOf("computer", "local_shell", "apply_patch")}, nil),
+	)
+	// declaredCall is ResponseFunctionToolCall, which LiteLLM lets the tools be as well
+	declaredCall = object(fields{"type": oneOf("function_call"), "arguments": textShape, "call_id": textShape, "name": textShape},
+		fields{"id": textShape, "namespace": textShape, "status": oneOf("in_progress", "completed", "incomplete")})
+)
+
+// asFloat is a number as a field declared a float prints it: 1 as 1.0.
+func asFloat(v any) any {
+	if n, ok := v.(json.Number); ok && jsonvalue.IsInt(n) {
+		return n + ".0"
+	}
+	return v
+}
+
+var textMapShape shape = func(v any) (any, bool) {
+	m, ok := jsonvalue.Object(v)
+	for _, e := range m {
+		if _, isText := e.(string); !isText {
+			return nil, false
+		}
+	}
+	return v, ok
+}
+
+func withField(of fields, name string, s shape) fields {
+	of = maps.Clone(of)
+	of[name] = s
+	return of
 }

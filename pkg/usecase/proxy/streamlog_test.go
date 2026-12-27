@@ -99,7 +99,7 @@ func TestStreamLogContinuedTwice(t *testing.T) {
 		t.Errorf("cut logged as %s on %s", p.ErrorInformation.ErrorClass, p.ModelID)
 	}
 	p := e.rec.successes[0].Payload
-	if limit := fmt.Sprint(p.ModelParameters["max_output_tokens"]); p.ModelGroup != "claude" || limit != fmt.Sprint(last["max_tokens"]) || limit == "100" {
+	if limit := fmt.Sprint(p.ModelParameters["max_tokens"]); p.ModelGroup != "claude" || limit != fmt.Sprint(last["max_tokens"]) || limit == "100" {
 		t.Errorf("success of %s with %v (sent max_tokens %v)", p.ModelGroup, p.ModelParameters, last["max_tokens"])
 	}
 }
