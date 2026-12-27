@@ -67,6 +67,39 @@ func TestToolCallTexts(t *testing.T) {
 	}
 }
 
+// A call of a tool that is refused, as its mask cannot be written back, is told neither to the client nor to a log.
+func TestRefusedToolCallIsNotTold(t *testing.T) {
+	t.Parallel()
+	for _, soft := range []bool{false, true} {
+		url, _ := maskingBedrock(t)
+		req := &hook.Request{}
+		in := guardrail.Inputs{ToolCalls: []guardrail.ToolCall{{Name: "f", Arguments: `{"to":"MASKME","text":"the rest of it"}`}, {Name: "g", Arguments: `{"b":"another call"}`}}}
+		_, err := guardrail.Apply(t.Context(), newGuardrail(t, url, map[string]any{"disable_exception_on_block": soft}), in, req, guardrail.InputResponse, guardrail.PostCall)
+		if err == nil || len(req.GuardrailInformation) != 1 {
+			t.Fatalf("%v, logged %v", err, req.GuardrailInformation)
+		}
+		logged := req.GuardrailInformation[0].GuardrailResponse
+		told := fmt.Sprint(err, logged)
+		if block, ok := errors.AsType[*hook.HTTPError](err); ok {
+			told += fmt.Sprint(block.Detail)
+		}
+		for _, text := range []string{"MASKME", "{NAME}", "the rest", "another call"} {
+			if strings.Contains(told, text) {
+				t.Errorf("%q is told: %s", text, told)
+			}
+		}
+		response, _ := logged.(map[string]any)
+		for _, name := range []string{"output", "outputs"} {
+			if got := fmt.Sprint(response[name]); got != "[map[text:[blocked by guardrail]]]" {
+				t.Errorf("logged %s %s", name, got)
+			}
+		}
+		if !guardrail.IsBlock(err) || strings.Count(told, "[blocked by guardrail]") < 3 {
+			t.Errorf("told %s", told)
+		}
+	}
+}
+
 // Of a session's calls only the new ones are checked, as with its texts.
 func TestToolCallsOnlyNew(t *testing.T) {
 	t.Parallel()

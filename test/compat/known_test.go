@@ -59,6 +59,14 @@ var known = []knownDiff{
 	},
 	{
 		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "a word that a guardrail masks in the name of a tool or of an argument of a request's call, for which the " +
+			"request is refused, is masked in the log; LiteLLM logs the original",
+		paths: []string{"$.log[0].messages[1].tool_calls[0].function.name", "$.log[0].messages[1].tool_calls[0].function.arguments",
+			"$.log[0].messages[1].arguments", "$.log[0].messages[1].content[0].input.*"},
+		tests: []string{"TestGuardrailTools/chat/key", "TestGuardrailTools/chat/name", "TestGuardrailTools/responses/key", "TestGuardrailTools/messages/key"},
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
 		reason: "the text of a document that a guardrail would mask, for which the request is refused, is masked in the log; " +
 			"LiteLLM logs the original",
 		paths: []string{"$.log[0].messages[0].content[0].source.data"},

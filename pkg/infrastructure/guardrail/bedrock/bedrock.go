@@ -211,6 +211,9 @@ func (g *Guardrail) scanDescriptions(ctx context.Context, inputs *guardrail.Inpu
 	return nil
 }
 
+// refusedCall stands for the texts of a call of a tool that is refused, as a mask of it cannot be written back.
+const refusedCall = "[blocked by guardrail]"
+
 // maxToolCalls is how many tools have their descriptions checked at a time.
 const maxToolCalls = 8
 
@@ -402,8 +405,13 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 		finding.Response = map[string]any(logged)
 	}
 	if calls != nil && !out.keeps(calls) {
-		finding.Status = hook.GuardrailIntervened
-		return nil, g.blockError(out, strings.Join(out.allTexts(), "\n"), req)
+		// what Bedrock gave back is the call but for what it masked: neither the client nor a log gets it
+		refused := maps.Clone(out)
+		for _, name := range []string{"output", "outputs"} {
+			refused[name] = []any{map[string]any{"text": refusedCall}}
+		}
+		finding.Status, finding.Response = hook.GuardrailIntervened, map[string]any(refused)
+		return nil, g.blockError(out, refusedCall, req)
 	}
 	return out, nil
 }

@@ -11,8 +11,7 @@ import (
 // their own, and what becomes of a call that it masks or blocks.
 //
 // An object that is not sent as text has one key, as Go keeps no order of them, and a request one tool: those of
-// several tools are checked at the same time. A word masked in the name of a request's tool or argument is for the
-// unit tests: the log of the refused request has it masked, which LiteLLM's has not (see known_test.go).
+// several tools are checked at the same time.
 func TestGuardrailTools(t *testing.T) {
 	t.Parallel()
 	calls, descriptions := "scan_tool_calls_as_text: true", "scan_tool_descriptions_as_text: true"
@@ -64,10 +63,8 @@ func TestGuardrailTools(t *testing.T) {
 		cases = append(cases, compatCase{name: name, req: req, logs: 1, replies: []reply{r}})
 	}
 	for name, args := range arguments {
-		if name != "key" { // see above
-			add("chat/"+name, chat("pre-tools", obj{"tool_calls": []any{called("f", args)}}), fine["chat"])
-			add("responses/"+name, responses("pre-tools", item(args)), fine["responses"])
-		}
+		add("chat/"+name, chat("pre-tools", obj{"tool_calls": []any{called("f", args)}}), fine["chat"])
+		add("responses/"+name, responses("pre-tools", item(args)), fine["responses"])
 		add("chat/answer-"+name, guardedChat("post-tools", hi), chatAnswer(obj{"tool_calls": []any{called("f", args)}}))
 		add("chat/stream-"+name, streamed(guardedChat("post-tools", hi)), chatEvents(obj{"tool_calls": []any{called("f", args)}}))
 		add("responses/answer-"+name, guardedResponses("post-tools", "hi"), jsonReply(js(responsesAnswer(item(args)))))
@@ -76,12 +73,11 @@ func TestGuardrailTools(t *testing.T) {
 	for name, input := range map[string]obj{
 		"values": {"a": []any{"x MASKME", 1, 2.5, true, nil, obj{"k": "v"}}}, "none": {}, "key": {"MASKME": "v"}, "blocked": {"a": "BLOCKME"},
 	} {
-		if name != "key" { // see above
-			add("messages/"+name, messages("pre-tools", use("tool_use", input)), fine["messages"])
-		}
+		add("messages/"+name, messages("pre-tools", use("tool_use", input)), fine["messages"])
 		add("messages/answer-"+name, guardedMessages("post-tools", "hi"), jsonReply(js(messagesAnswer(use("tool_use", input)))))
 		add("messages/stream-"+name, streamed(guardedMessages("post-tools", "hi")), messagesEvents(use("tool_use", input)))
 	}
+	add("chat/name", chat("pre-tools", obj{"tool_calls": []any{called("MASKME", "{}")}}), fine["chat"])
 	add("messages/mcp", messages("pre-tools", with(use("mcp_tool_use", obj{"a": "MASKME"}), "server_name", "s")), fine["messages"])
 	add("chat/function", chat("pre-tools", obj{"function_call": obj{"name": "old", "arguments": `{"a":"MASKME"}`}}), fine["chat"])
 	add("chat/custom", chat("pre-tools", obj{"tool_calls": []any{obj{"id": "c1", "type": "custom", "custom": obj{"name": "cu", "input": "free MASKME"}}}}), fine["chat"])
