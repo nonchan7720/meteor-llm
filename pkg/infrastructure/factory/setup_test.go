@@ -3,11 +3,16 @@ package factory_test
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/factory"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/responsecache"
 )
 
 type recorder struct {
@@ -49,6 +54,45 @@ guardrails:
 	cfg.Guardrails[0].LiteLLMParams.Guardrail = "nope"
 	if _, err := factory.Guardrails(cfg, factory.GuardrailTypes(), nil); err == nil {
 		t.Error("unknown guardrail type accepted")
+	}
+}
+
+// The texts that a guardrail let through are checked again once it is set otherwise, but not for new credentials.
+func TestScannedTextsAreOfTheSettings(t *testing.T) {
+	t.Parallel()
+	store := responsecache.NewMemory(time.Hour)
+	build := func(version, options, secret string) *guardrail.Base {
+		t.Helper()
+		cfg, err := config.Parse([]byte(`
+guardrails:
+  - guardrail_name: b
+    litellm_params: {guardrail: bedrock, mode: pre_call, guardrailIdentifier: id, guardrailVersion: "` + version + `", aws_region_name: us-east-1,
+      aws_access_key_id: a, aws_secret_access_key: ` + secret + `, only_scan_new_messages: true` + options + `}
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gs, err := factory.Guardrails(cfg, factory.GuardrailTypes(), store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gs[0].Base()
+	}
+	req := &hook.Request{Headers: http.Header{"X-Litellm-Session-Id": {"s"}}}
+	build("1", "", "s").Scanned.Passed(t.Context(), req, guardrail.PreCall, []string{"one"})
+	for name, c := range map[string]struct {
+		base *guardrail.Base
+		left int
+	}{
+		"as it was":       {build("1", "", "s"), 0},
+		"new credentials": {build("1", "", "s2"), 0},
+		"another version": {build("2", "", "s"), 1},
+		"another scope":   {build("1", ", skip_system_message_in_guardrail: true", "s"), 1},
+		"another output":  {build("1", ", outputScope: FULL", "s"), 1},
+	} {
+		if left, known := c.base.Scanned.New(t.Context(), req, guardrail.PreCall, []string{"one"}); !known || len(left) != c.left {
+			t.Errorf("%s: %v left, %v", name, left, known)
+		}
 	}
 }
 
