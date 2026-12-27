@@ -50,7 +50,7 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	out := *ev
 	req := *ev.Request
 	block := *req.Block
-	w := newWriting(&req)
+	w := newWriting(ev)
 	refusal := ev.Err != nil && block.Err != nil && errors.Is(ev.Err, block.Err)
 	block.Texts, block.Err = nil, nil
 	req.Block = &block
@@ -594,14 +594,27 @@ func routing(decision map[string]any) map[string]any {
 
 // writing are the texts of a refused call, to find them again where a log says something else.
 type writing struct {
-	// texts are the longest first, so that none is taken out in parts
-	texts []string
-	// said is all of them in lower case
-	said string
+	// long are those that are looked for inside other words too, the longest first, short those that are not
+	long  []string
+	short map[string]bool
+	// folded are the texts, but for their case, that a name of the log may be
+	folded map[string]bool
+	// codes are the words with a digit in the texts, in lower case, a line each
+	codes string
 	// written finds the texts of an ordinary length however they are written: in another case, with other spaces,
 	// escaped
 	written *mask.Mask
+	// masked finds what a guardrail masked of the call, of which a text may be a part
+	masked *mask.Mask
+	// size is how many characters written has, and left what the search may still cost (see spend)
+	size int
+	left *int
 }
+
+// maxSearch is what the search for the texts of a call in its log may cost, in about the bytes that are compared: a
+// client chooses how many texts there are, and may choose how much there is to search. It is much more than the log of
+// a long conversation takes.
+const maxSearch = 1 << 28
 
 // maxWritten is how long a text is that is looked for as it may be written, and maxSearched, in bytes, what it is
 // looked for in: the search takes the product of both.
@@ -628,30 +641,141 @@ func textsOf(req *hook.Request) []string {
 	return slices.Concat(req.Block.Texts, apiformat.Texts(slots))
 }
 
-func newWriting(req *hook.Request) writing {
-	var w writing
-	for _, text := range textsOf(req) {
-		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w.texts, text) {
-			w.texts = append(w.texts, text)
+// answerTexts are the texts of ev's answer, which a guardrail may quote though another refused the call. A
+// guardrail's reply in its place is none.
+func answerTexts(ev *LogEvent) []string {
+	if ev.Reply {
+		return nil
+	}
+	var out []string
+	answers := []any{ev.Response}
+	if ev.Payload != nil {
+		answers = append(answers, ev.Payload.Response)
+	}
+	for _, answer := range answers {
+		if resp, ok := answer.(map[string]any); ok {
+			for _, name := range answered {
+				out = appendTexts(out, resp[name], true)
+			}
+			continue
+		}
+		out = appendTexts(out, answer, true)
+	}
+	return out
+}
+
+// answered are the fields of an answer that hold what the model wrote.
+var answered = []string{"choices", "content", "output", "output_text", "response"}
+
+// appendTexts appends the texts in v to out: every string, but, where the API names the fields, for the labels among
+// them and the log probabilities, which spell the text token by token.
+func appendTexts(out []string, v any, named bool) []string {
+	switch n := v.(type) {
+	case nil, bool, float64, int, int64, json.Number:
+	case string:
+		out = append(out, n)
+	case []any:
+		for _, child := range n {
+			out = appendTexts(out, child, named)
+		}
+	case map[string]any:
+		for name, child := range n {
+			switch s, ok := child.(string); {
+			case named && (name == "logprobs" || ok && labels[name]):
+			case named && name == "arguments" && ok:
+				// a tool's arguments, as JSON
+				var arguments any
+				if out = append(out, s); json.Unmarshal([]byte(s), &arguments) == nil {
+					out = appendTexts(out, arguments, false)
+				}
+			default:
+				out = appendTexts(out, child, named && name != "input")
+			}
+		}
+	default:
+		// another type: as JSON shows it
+		var plain any
+		if b, err := json.Marshal(v); err == nil && json.Unmarshal(b, &plain) == nil {
+			out = appendTexts(out, plain, named)
 		}
 	}
-	slices.SortStableFunc(w.texts, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	w.said = strings.ToLower(strings.Join(w.texts, "\n"))
-	w.written = mask.New(slices.DeleteFunc(slices.Clone(w.texts), func(text string) bool {
-		return !long(text) || utf8.RuneCountInString(text) > maxWritten
-	}))
+	return out
+}
+
+func newWriting(ev *LogEvent) writing {
+	w := writing{short: map[string]bool{}, folded: map[string]bool{}, left: new(maxSearch)}
+	seen, codes := map[string]bool{}, map[string]bool{}
+	var written []string
+	for _, text := range slices.Concat(textsOf(ev.Request), answerTexts(ev)) {
+		if text = strings.TrimSpace(text); text == "" || seen[text] {
+			continue
+		}
+		seen[text] = true
+		if len(text) <= maxSearched {
+			w.folded[folded(text)] = true
+		}
+		for word := range strings.FieldsFuncSeq(text, func(r rune) bool { return kindOf(r) == otherRune }) {
+			if isCode(word) {
+				codes[strings.ToLower(word)] = true
+			}
+		}
+		if !long(text) {
+			w.short[text] = true
+			continue
+		}
+		w.long = append(w.long, text)
+		if size := utf8.RuneCountInString(text); size <= maxWritten {
+			written, w.size = append(written, text), w.size+size
+		}
+	}
+	slices.SortStableFunc(w.long, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	w.codes = strings.Join(slices.Collect(maps.Keys(codes)), "\n")
+	w.written, w.masked = mask.New(written), mask.New(ev.Request.Masked)
 	return w
+}
+
+// folded is s but for the case of its letters: that of two texts is one when strings.EqualFold says they are equal.
+func folded(s string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		if r >= utf8.RuneSelf {
+			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+				least = min(least, f)
+			}
+		}
+		if 'A' <= least && least <= 'Z' {
+			least += 'a' - 'A'
+		}
+		return least
+	}, s)
+}
+
+// spend is whether the search may go on for what costs n more. What is not searched must not be logged.
+func (w writing) spend(n int) bool {
+	*w.left = max(*w.left-n, 0)
+	return *w.left > 0
+}
+
+// inside are the long texts that may be in s.
+func (w writing) inside(s string) []string {
+	first, _ := slices.BinarySearchFunc(w.long, len(s), func(text string, size int) int { return cmp.Compare(size, len(text)) })
+	return w.long[first:]
+}
+
+// searchable is whether s can be searched for all the texts: it is no longer than what is, and the search has not
+// cost too much.
+func (w writing) searchable(s string) bool {
+	return w.spend(len(w.inside(s))*(len(s)+16) + min(len(s), maxSearched)*(w.size/16+16))
 }
 
 // withheld is s, or Blocked when it is one of the texts or holds one. A name that a text mentions is no copy
 // of it.
 func (w writing) withheld(s string) string {
-	if len(s) > maxSearched || w.written.ID(s) != s {
+	if len(s) > maxSearched || !w.searchable(s) || w.written.ID(s) != s || w.folded[folded(strings.TrimSpace(s))] {
 		return Blocked
 	}
-	trimmed := strings.TrimSpace(s)
-	for _, text := range w.texts {
-		if strings.EqualFold(trimmed, text) || long(text) && strings.Contains(s, text) {
+	for _, text := range w.inside(s) {
+		if strings.Contains(s, text) {
 			return Blocked
 		}
 	}
@@ -664,31 +788,74 @@ const taken = "\x00"
 // without is s with Blocked in place of what it quotes of the texts: a whole text, or a word with a digit in
 // it, as a number, a password or an account is, out of a longer one.
 func (w writing) without(s string) string {
+	if !w.searchable(s) {
+		return Blocked
+	}
 	s = strings.ReplaceAll(s, taken, "")
-	for _, text := range w.texts {
-		if long(text) {
-			s = strings.ReplaceAll(s, text, taken)
-		} else {
-			s = replaceWord(s, text)
-		}
+	for _, text := range w.inside(s) {
+		s = strings.ReplaceAll(s, text, taken)
 	}
 	if len(s) <= maxSearched {
 		s = w.written.ID(s)
 	}
-	return strings.ReplaceAll(w.withoutCodes(s), taken, Blocked)
+	// what is short is the last: it may be a part of the others
+	return strings.ReplaceAll(w.withoutCodes(w.withoutShort(w.masked.Text(s))), taken, Blocked)
+}
+
+// withoutShort is s with taken in place of the short texts where they are words of their own.
+func (w writing) withoutShort(s string) string {
+	if len(w.short) == 0 {
+		return s
+	}
+	var out strings.Builder
+	// from is where the last of them starts that is not written yet, to where it ends, and done what is written
+	from, to, done := 0, 0, 0
+	for start := range s {
+		end := start
+		for range minRepeated - 1 {
+			if end == len(s) {
+				break
+			}
+			_, size := utf8.DecodeRuneInString(s[end:])
+			end += size
+			if end <= to || !w.short[s[start:end]] || !isWord(s, start, end) {
+				continue
+			}
+			if start >= to {
+				if to > done {
+					out.WriteString(s[done:from] + taken)
+					done = to
+				}
+				from = start
+			}
+			to = end
+		}
+	}
+	if to > done {
+		out.WriteString(s[done:from] + taken)
+		done = to
+	}
+	return out.String() + s[done:]
 }
 
 func long(s string) bool { return utf8.RuneCountInString(s) >= minRepeated }
 
+// isWord is whether s[start:end] is not part of a longer word. A character of a language without spaces, or a sign, is
+// none: it says nothing, and is everywhere.
+func isWord(s string, start, end int) bool {
+	first, _ := utf8.DecodeRuneInString(s[start:end])
+	last, size := utf8.DecodeLastRuneInString(s[start:end])
+	if size == end-start && kindOf(first) == otherRune {
+		return false
+	}
+	before, _ := utf8.DecodeLastRuneInString(s[:start])
+	after, _ := utf8.DecodeRuneInString(s[end:])
+	return (start == 0 || !joined(before, first)) && (end == len(s) || !joined(last, after))
+}
+
 // replaceWord is s with taken in place of word where it is not part of a longer one.
 func replaceWord(s, word string) string {
 	var out strings.Builder
-	first, _ := utf8.DecodeRuneInString(word)
-	last, size := utf8.DecodeLastRuneInString(word)
-	if size == len(word) && kindOf(first) == otherRune {
-		// a character of a language without spaces, or a sign: it says nothing, and is everywhere
-		return s
-	}
 	done := 0
 	for at := 0; ; {
 		i := strings.Index(s[at:], word)
@@ -696,10 +863,9 @@ func replaceWord(s, word string) string {
 			break
 		}
 		start, end := at+i, at+i+len(word)
-		before, _ := utf8.DecodeLastRuneInString(s[:start])
-		after, _ := utf8.DecodeRuneInString(s[end:])
-		if start > 0 && joined(before, first) || end < len(s) && joined(last, after) {
-			at = start + utf8.RuneLen(first)
+		if !isWord(s, start, end) {
+			_, size := utf8.DecodeRuneInString(word)
+			at = start + size
 			continue
 		}
 		out.WriteString(s[done:start])
@@ -735,6 +901,11 @@ func joined(a, b rune) bool { return kindOf(a) != otherRune && kindOf(a) == kind
 // minCode is how long a word with a digit is before it is looked for in the texts, in characters.
 const minCode = 3
 
+// isCode is whether word is one with a digit that is looked for in the texts.
+func isCode(word string) bool {
+	return strings.ContainsFunc(word, unicode.IsDigit) && utf8.RuneCountInString(word) >= minCode
+}
+
 // withoutCodes is s with taken in place of the words with a digit that are in the texts.
 func (w writing) withoutCodes(s string) string {
 	var out strings.Builder
@@ -744,8 +915,7 @@ func (w writing) withoutCodes(s string) string {
 			end = len(s)
 		}
 		word := s[:end]
-		if strings.ContainsFunc(word, unicode.IsDigit) && utf8.RuneCountInString(word) >= minCode &&
-			strings.Contains(w.said, strings.ToLower(word)) {
+		if isCode(word) && (!w.spend(len(w.codes)/4+len(word)) || strings.Contains(w.codes, strings.ToLower(word))) {
 			word = taken
 		}
 		out.WriteString(word)

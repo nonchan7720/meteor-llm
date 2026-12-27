@@ -192,6 +192,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		return nil
 	}
 	if !masks && s.lastOf("message_stop") < 0 {
+		guardrail.Refuse(req, g, guardrail.PostCall, guardrail.InputResponse, guardrail.Inputs{Texts: Texts(slots)}, nil)
 		s.refuse(unassembled(g))
 		return nil
 	}

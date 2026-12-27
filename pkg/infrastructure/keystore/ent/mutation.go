@@ -52,6 +52,7 @@ type BlockedTextMutation struct {
 	direction      *string
 	call_type      *string
 	model          *string
+	expires_at     *time.Time
 	sealed_text    *string
 	clearedFields  map[string]struct{}
 	done           bool
@@ -559,6 +560,55 @@ func (m *BlockedTextMutation) ResetModel() {
 	m.model = nil
 }
 
+// SetExpiresAt sets the "expires_at" field.
+func (m *BlockedTextMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *BlockedTextMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the BlockedText entity.
+// If the BlockedText object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BlockedTextMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *BlockedTextMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[blockedtext.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *BlockedTextMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[blockedtext.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *BlockedTextMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, blockedtext.FieldExpiresAt)
+}
+
 // SetSealedText sets the "sealed_text" field.
 func (m *BlockedTextMutation) SetSealedText(s string) {
 	m.sealed_text = &s
@@ -629,7 +679,7 @@ func (m *BlockedTextMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BlockedTextMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.call_id != nil {
 		fields = append(fields, blockedtext.FieldCallID)
 	}
@@ -662,6 +712,9 @@ func (m *BlockedTextMutation) Fields() []string {
 	}
 	if m.model != nil {
 		fields = append(fields, blockedtext.FieldModel)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, blockedtext.FieldExpiresAt)
 	}
 	if m.sealed_text != nil {
 		fields = append(fields, blockedtext.FieldSealedText)
@@ -696,6 +749,8 @@ func (m *BlockedTextMutation) Field(name string) (ent.Value, bool) {
 		return m.CallType()
 	case blockedtext.FieldModel:
 		return m.Model()
+	case blockedtext.FieldExpiresAt:
+		return m.ExpiresAt()
 	case blockedtext.FieldSealedText:
 		return m.SealedText()
 	}
@@ -729,6 +784,8 @@ func (m *BlockedTextMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldCallType(ctx)
 	case blockedtext.FieldModel:
 		return m.OldModel(ctx)
+	case blockedtext.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
 	case blockedtext.FieldSealedText:
 		return m.OldSealedText(ctx)
 	}
@@ -817,6 +874,13 @@ func (m *BlockedTextMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetModel(v)
 		return nil
+	case blockedtext.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
 	case blockedtext.FieldSealedText:
 		v, ok := value.(string)
 		if !ok {
@@ -853,7 +917,11 @@ func (m *BlockedTextMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *BlockedTextMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(blockedtext.FieldExpiresAt) {
+		fields = append(fields, blockedtext.FieldExpiresAt)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -866,6 +934,11 @@ func (m *BlockedTextMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *BlockedTextMutation) ClearField(name string) error {
+	switch name {
+	case blockedtext.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	}
 	return fmt.Errorf("unknown BlockedText nullable field %s", name)
 }
 
@@ -905,6 +978,9 @@ func (m *BlockedTextMutation) ResetField(name string) error {
 		return nil
 	case blockedtext.FieldModel:
 		m.ResetModel()
+		return nil
+	case blockedtext.FieldExpiresAt:
+		m.ResetExpiresAt()
 		return nil
 	case blockedtext.FieldSealedText:
 		m.ResetSealedText()

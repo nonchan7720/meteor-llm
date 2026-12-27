@@ -99,11 +99,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		if warning != "" {
 			logger.Warn(warning)
 		}
-		slow, err := slowkey.New(secret, blockedtext.Purpose)
-		if err != nil {
-			return nil, errors.Join(err, a.close(ctx))
-		}
-		sealer, err := blockedtext.NewSealer(slow)
+		sealer, err := blockedtext.NewSealer(func(salt []byte) (blockedtext.Keys, error) { return slowkey.New(secret, string(salt)) })
 		if err != nil {
 			return nil, errors.Join(err, a.close(ctx))
 		}

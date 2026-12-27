@@ -23,6 +23,7 @@ var (
 		{Name: "direction", Type: field.TypeString, Size: 16},
 		{Name: "call_type", Type: field.TypeString, Size: 255},
 		{Name: "model", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
 		{Name: "sealed_text", Type: field.TypeString, Size: 2147483647, SchemaType: map[string]string{"mysql": "longtext"}},
 	}
 	// BlockedTextsTable holds the schema information for the "blocked_texts" table.
@@ -37,9 +38,9 @@ var (
 				Columns: []*schema.Column{BlockedTextsColumns[1]},
 			},
 			{
-				Name:    "blockedtext_created_at",
+				Name:    "blockedtext_expires_at",
 				Unique:  false,
-				Columns: []*schema.Column{BlockedTextsColumns[2]},
+				Columns: []*schema.Column{BlockedTextsColumns[12]},
 			},
 		},
 	}
