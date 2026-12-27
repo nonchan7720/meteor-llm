@@ -205,12 +205,15 @@ func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
 		return append([]any{user("q"), reasoning("t", masked)}, call(id)...)
 	}
 	said := []any{map[string]any{"role": "assistant", "content": "done"}}
+	two, _ := thinking.Encode([]any{map[string]any{"type": "thinking", "thinking": "one", "signature": "a"}, map[string]any{"type": "thinking", "thinking": "two", "signature": "b"}})
+	partly := map[string]any{"type": "reasoning", "summary": []any{}, "encrypted_content": thinking.WithText(two, 0, "{NAME}")}
 	for name, c := range map[string]struct {
 		model  string
 		input  []any
 		thinks bool
 		blocks int
 	}{
+		"one block masked":     {legacy, append([]any{user("q"), partly}, call("a")...), false, 0},
 		"signed":               {legacy, turn("a", false), true, 1},
 		"masked":               {legacy, turn("a", true), false, 0},
 		"masked, adaptive":     {adaptive, turn("a", true), true, 0},
@@ -227,9 +230,11 @@ func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
 			t.Errorf("%s: thinking %v, messages %s", name, body["thinking"], got)
 		}
 	}
-	_, chat, err := ToChatRequest(map[string]any{"input": turn("a", true), "reasoning": map[string]any{"effort": "low"}}, "bedrock", "anthropic."+legacy+"-20251001-v1:0")
-	if err != nil || chat["reasoning_effort"] != nil {
-		t.Errorf("on Bedrock: reasoning_effort %v, %v", chat["reasoning_effort"], err)
+	for model, thinks := range map[string]bool{"us.anthropic." + legacy + "-20251001-v1:0": false, "openai.gpt-oss-120b-1:0": true} {
+		_, chat, err := ToChatRequest(map[string]any{"input": turn("a", true), "reasoning": map[string]any{"effort": "low"}}, "bedrock", model)
+		if err != nil || (chat["reasoning_effort"] != nil) != thinks {
+			t.Errorf("%s: reasoning_effort %v, %v", model, chat["reasoning_effort"], err)
+		}
 	}
 }
 
