@@ -29,9 +29,6 @@ type Stream struct {
 	Earlier string
 	// Refused is whether the events only say that a guardrail refused the answer.
 	Refused bool
-
-	// joined is whether the answer starts with what Earlier was.
-	joined bool
 }
 
 // Guard runs g over the texts of s and changes s to what the client may get. How a stream is checked
@@ -39,11 +36,12 @@ type Stream struct {
 //
 //   - Chat Completions: the answer is sent as one chunk, masked; what a chunk cannot say of it (a
 //     refusal, which is not checked) is left out.
-//   - Messages: the text blocks are checked as one text. A mask is applied only with
-//     mask_response_content, by sending the answer again as a stream; a block is then an error event
-//     of a stream that is otherwise a success.
-//   - Responses: the texts of the final event are masked; those of the events before it only with
-//     mask_response_content.
+//   - Messages: the text blocks are checked as one text, and a mask is applied by sending the answer again
+//     as a stream. With mask_response_content a block is an error event of a stream that is otherwise a success.
+//   - Responses: the texts of the final event are masked, and those of the events before it.
+//
+// LiteLLM masks a Messages stream, and the events of a Responses stream before its last, only with
+// mask_response_content: without it the client gets what the guardrail masked.
 func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
 	switch req.CallType {
 	case hook.CallTypeCompletion:
@@ -152,7 +150,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	masks := g.Base().MaskResponseContent
 	if masks && !s.wholeMessage() {
 		req.AddAppliedGuardrail(g.Base().Name)
-		s.refuse(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")
+		s.refuse(unassembled(g))
 		return nil
 	}
 	var texts []string
@@ -162,29 +160,43 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 			texts = append(texts, text)
 		}
 	}
-	var masked *string
-	var slots []Slot
-	if !masks {
-		// LiteLLM's own check of a stream it masks reads the text alone
-		slots = anthropicStreamSlots(s.Response)
+	var changed bool
+	slots := anthropicStreamSlots(s.Response)
+	for i, slot := range slots {
+		slots[i].Set = func(v string) { changed = true; slot.Set(v) }
 	}
-	if text := strings.Join(texts, ""); text != "" {
-		slots = append(slots, Slot{Text: text, Set: func(v string) { masked = &v }})
+	var text *string
+	if joined := strings.Join(texts, ""); joined != "" {
+		slots = append(slots, Slot{Text: joined, Set: func(v string) { changed, text = true, &v }})
 	}
 	err := guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, !masks && len(asList(s.Response["content"])) > 0)
-	if !masks {
-		return err
-	}
-	if block, ok := errors.AsType[*hook.HTTPError](err); ok {
+	if block, ok := errors.AsType[*hook.HTTPError](err); ok && masks {
 		message, _ := block.MessageAndFields()
 		s.refuse(message)
 		return nil
 	}
-	if err == nil && masked != nil {
-		s.Response = maskedMessage(s.Response, *masked)
-		s.Events = messageAsStream(s.Response)
+	if err != nil || !changed {
+		return err
 	}
-	return err
+	if text != nil {
+		s.Response = maskedMessage(s.Response, *text)
+	}
+	if i := s.lastOf("error"); i >= 0 {
+		// it failed after what was masked, which no other event may tell
+		s.Events = []sse.Event{s.Events[i]}
+		return nil
+	}
+	if !masks && s.lastOf("message_stop") < 0 {
+		s.refuse(unassembled(g))
+		return nil
+	}
+	s.Events = messageAsStream(s.Response)
+	return nil
+}
+
+// unassembled is how a Messages stream that failed before its answer was whole is refused.
+func unassembled(g guardrail.Guardrail) string {
+	return g.Base().Name + ": streamed response could not be assembled for scanning, blocking it"
 }
 
 func (s *Stream) refuse(message string) {
@@ -198,23 +210,19 @@ func guardrailErrorEvent(message string) sse.Event {
 }
 
 // wholeMessage is whether the events carry a message that did not fail.
-func (s *Stream) wholeMessage() bool {
-	started := false
-	for _, ev := range s.Events {
+func (s *Stream) wholeMessage() bool { return s.lastOf("message_start") >= 0 && s.lastOf("error") < 0 }
+
+// lastOf is the index of the last event of the type typ, -1 without any.
+func (s *Stream) lastOf(typ string) int {
+	for i, ev := range slices.Backward(s.Events) {
 		var data struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal([]byte(ev.Data), &data) != nil {
-			continue
-		}
-		switch data.Type {
-		case "message_start":
-			started = true
-		case "error":
-			return false
+		if json.Unmarshal([]byte(ev.Data), &data) == nil && data.Type == typ {
+			return i
 		}
 	}
-	return started
+	return -1
 }
 
 // maskedMessage is msg with text as its text, in the order LiteLLM rebuilds a message from the chat
@@ -312,8 +320,6 @@ type responsesStream struct {
 	// last is where the stream that answered starts: the events before it are of the streams a
 	// fallback continued. final is the index of the event with the whole response, -1 without one.
 	last, final int
-	// blanked is whether the text of the events before last is told by those after them
-	blanked bool
 }
 
 func parseResponsesStream(events []sse.Event) *responsesStream {
@@ -337,10 +343,7 @@ func parseResponsesStream(events []sse.Event) *responsesStream {
 
 func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
 	rs := parseResponsesStream(s.Events)
-	var to deliver
-	if g.Base().MaskResponseContent {
-		to = rs.deliver
-	}
+	to := deliver(rs.deliver)
 	streamed := rs.streamed(rs.last, len(rs.events))
 	envelope := map[string]any{}
 	if rs.final >= 0 {
@@ -348,23 +351,13 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	}
 
 	answer, reasoning := responsesResponseSlots(envelope, to), reasoningSlots(envelope, to)
-	inFinal := len(answer) > 0
 	if len(answer) == 0 {
 		answer = responsesResponseSlots(streamed, to)
 	}
-	if s.Earlier != "" || s.joined {
-		answer = s.withEarlier(answer, func(v string, written bool) {
-			switch {
-			case written && to != nil:
-				s.Earlier, s.joined = "", true
-				rs.blanked = true
-				rs.writeEarlier("")
-			case written && inFinal:
-				s.Earlier, s.joined = "", true
-			case !written && to != nil:
-				s.Earlier = v
-				rs.writeEarlier(v)
-			}
+	if s.Earlier != "" {
+		answer = s.withEarlier(answer, func(rest string) {
+			s.Earlier = rest
+			rs.writeEarlier(rest)
 		})
 	}
 	// what streamed without coming back in the final response
@@ -374,7 +367,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 			outside = append(outside, slot)
 		}
 	}
-	outside = append(outside, rs.earlierSlots(s.Earlier, to != nil)...)
+	outside = append(outside, rs.earlierSlots(s.Earlier)...)
 
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
 		if err := guardStreamed(ctx, g, req, slots, i == 0 && callsTools(req.CallType, envelope)); err != nil {
@@ -382,7 +375,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 		}
 	}
 	switch {
-	case rs.final < 0 && to != nil && streamed != nil:
+	case rs.final < 0 && streamed != nil:
 		s.Response = streamed
 		s.Response["output"] = slices.DeleteFunc(asList(streamed["output"]), func(item any) bool { return item == nil })
 	case rs.final >= 0 && rs.changed[rs.final]:
@@ -392,9 +385,8 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	return nil
 }
 
-// earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers; they are
-// written into the events of their stream when masks is set.
-func (rs *responsesStream) earlierSlots(checked string, masks bool) []Slot {
+// earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers.
+func (rs *responsesStream) earlierSlots(checked string) []Slot {
 	var out []Slot
 	from := 0
 	for i := 1; i <= rs.last; i++ {
@@ -403,26 +395,10 @@ func (rs *responsesStream) earlierSlots(checked string, masks bool) []Slot {
 		}
 		start, end := from, i
 		from = i
-		var to deliver
-		if masks {
-			to = func(at place, v string) { rs.write(start, end, at, v) }
-		}
+		to := func(at place, v string) { rs.write(start, end, at, v) }
 		resp := rs.streamed(start, end)
 		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to)) {
-			if !answers(slot) {
-				out = append(out, slot)
-				continue
-			}
-			if isRefusal(resp, slot.at) {
-				out = append(out, slot)
-			} else if !strings.Contains(checked, slot.Text) {
-				set := slot.Set
-				slot.Set = func(v string) {
-					if rs.blanked {
-						v = ""
-					}
-					set(v)
-				}
+			if !answers(slot) || isRefusal(resp, slot.at) || !strings.Contains(checked, slot.Text) {
 				out = append(out, slot)
 			}
 		}
@@ -504,9 +480,9 @@ func (rs *responsesStream) streamed(from, to int) map[string]any {
 
 // withEarlier puts the text of the streams a fallback continued ahead of the first text of slots, so
 // a text that runs over the seam is checked as one. When it is masked the client gets it in the
-// stream that answered, and nothing of the earlier ones; masked is then called with the
-// text, and with whether it was written into one of slots.
-func (s *Stream) withEarlier(slots []Slot, masked func(v string, written bool)) []Slot {
+// stream that answered, and nothing of the earlier ones; masked is then called
+// with the text that none of slots took.
+func (s *Stream) withEarlier(slots []Slot, masked func(rest string)) []Slot {
 	for i, slot := range slots {
 		if !answers(slot) {
 			continue
@@ -514,14 +490,11 @@ func (s *Stream) withEarlier(slots []Slot, masked func(v string, written bool)) 
 		slots[i].Text = s.Earlier + slot.Text
 		slots[i].Set = func(v string) {
 			slot.Set(v)
-			masked(v, true)
+			masked("")
 		}
 		return slots
 	}
-	if s.Earlier == "" {
-		return slots
-	}
-	return append([]Slot{{Text: s.Earlier, Set: func(v string) { masked(v, false) }}}, slots...)
+	return append([]Slot{{Text: s.Earlier, Set: masked}}, slots...)
 }
 
 // finalChanges are slots of the final event, which changes when one is set.

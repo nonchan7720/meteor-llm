@@ -43,6 +43,17 @@ func (s *memStore) Set(_ context.Context, key string, value []byte, ttl time.Dur
 	return nil
 }
 
+// values are the entries the store holds.
+func (s *memStore) values() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, v := range s.m {
+		out = append(out, string(v))
+	}
+	return out
+}
+
 // wait waits for the store to hold n entries (a write does not hold the call up).
 func (s *memStore) wait(t *testing.T, n int) {
 	t.Helper()

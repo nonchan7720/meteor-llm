@@ -134,6 +134,19 @@ func TestApplyKeepsCheckedTextOutOfTheLog(t *testing.T) {
 	}
 }
 
+// What Bedrock's automated reasoning says of a text, in its own words, quotes it.
+func TestRedact(t *testing.T) {
+	t.Parallel()
+	const said = "Zoe is 42"
+	b, _ := json.Marshal(guardrail.Redact(map[string]any{"automatedReasoningPolicy": map[string]any{"findings": []any{map[string]any{"valid": map[string]any{
+		"translation": map[string]any{"confidence": 0.9, "premises": []any{map[string]any{"logic": "age(Zoe)=42", "naturalLanguage": said}},
+			"untranslatedPremises": []any{map[string]any{"text": said}}, "untranslatedClaims": []any{map[string]any{"text": said}}},
+		"supportingRules": []any{map[string]any{"identifier": "r1"}}}}}}}))
+	if got := string(b); strings.Contains(got, "Zoe") || !strings.Contains(got, `"r1"`) || !strings.Contains(got, "0.9") {
+		t.Errorf("redacted %s", got)
+	}
+}
+
 type recordingGuardrail struct {
 	base   guardrail.Base
 	native map[string]any

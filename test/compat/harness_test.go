@@ -117,8 +117,9 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
-	// guardrails adds the Bedrock guardrails of TestGuardrails (a request names the ones it wants).
-	guardrails bool
+	// guardrails are the Bedrock guardrails it has (a request names the ones it wants, except those on
+	// logging_only, which check every call).
+	guardrails []guardrail
 }
 
 var (
@@ -211,7 +212,7 @@ func run(m *testing.M) (int, error) {
 	// the keys' pair caches responses, which are each key's own
 	litellmDB.cache, meteorDB.cache = true, true
 	// and has the guardrails, whose cases check cached responses too
-	litellmDB.guardrails, meteorDB.guardrails = true, true
+	litellmDB.guardrails, meteorDB.guardrails = guardrails, guardrails
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
 	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
@@ -867,10 +868,7 @@ general_settings:
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
-	if p.guardrails {
-		data["Guardrails"] = guardrails
-	}
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "Guardrails": p.guardrails}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {

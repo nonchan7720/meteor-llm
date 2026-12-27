@@ -104,21 +104,15 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		}
 		header[k] = v
 	}
-	var upstream, guarded []any
+	var upstream []any
 	for _, r := range p.upstream.requests() {
 		upstream = append(upstream, comparedRequest(r))
-	}
-	for _, r := range p.upstream.guardRequests() {
-		guarded = append(guarded, comparedRequest(r))
 	}
 	out := map[string]any{
 		"status":   resp.Status,
 		"header":   header,
 		"body":     body(resp.Header.Get("Content-Type"), resp.Body),
 		"upstream": upstream,
-	}
-	if len(guarded) > 0 {
-		out["guardrail"] = guarded
 	}
 	if os.Getenv("COMPAT_SURVEY") != "" {
 		// every payload logged until none comes for a while, whatever the case expects
@@ -147,6 +141,14 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 		if got := len(p.logs.wait(c.logs+n, 15*time.Second)); got != c.logs+n {
 			t.Errorf("%s logged %d payloads; the case expects %d", p.name, got, c.logs+n)
 		}
+	}
+	// after the logs: a guardrail on logging_only checks a call that is over
+	var guarded []any
+	for _, r := range p.upstream.guardRequests() {
+		guarded = append(guarded, comparedRequest(r))
+	}
+	if len(guarded) > 0 {
+		out["guardrail"] = guarded
 	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same

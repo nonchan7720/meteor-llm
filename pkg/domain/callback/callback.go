@@ -299,13 +299,17 @@ func waited(wg *sync.WaitGroup) <-chan struct{} {
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
-// callback sees the key or another credential the caller sent.
+// callback sees the key or another credential the caller sent; and it is without what a guardrail masked
+// of the call (see withoutMasked).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
 	if ev.Request != nil {
 		req := *ev.Request
 		req.Headers = redactedHeader(ev.Request.Headers)
 		out.Request = &req
+		if len(req.Masked) > 0 {
+			return withoutMasked(&out)
+		}
 	}
 	return &out
 }

@@ -121,7 +121,7 @@ func (cs *clientStream) writeFailed(err error, code string) {
 		message = se.Error()
 	}
 	created, _ := json.Marshal(time.Now().Unix())
-	ev := (&nativeStream{ct: cs.c.in.CallType, id: "resp_" + ids.UUID(), createdAt: json.RawMessage(created)}).failure(status, message, code)
+	ev := (&nativeStream{ct: cs.c.in.CallType, id: "resp_" + ids.UUID(), createdAt: json.RawMessage(created)}).failure(status, cs.c.masked().Text(message), code)
 	cs.guarded = append(cs.guarded, ev)
 	cs.w.Header().Set("Content-Type", "text/event-stream")
 	cs.writeGuarded()

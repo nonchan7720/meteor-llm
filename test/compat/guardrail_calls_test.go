@@ -155,6 +155,19 @@ func TestGuardrailCalls(t *testing.T) {
 		}
 	}
 
+	// what is masked of a call whose provider quotes it in its error
+	quoted := func(body string) reply {
+		// the guardrail answers first
+		return reply{Status: http.StatusBadRequest, Delay: 300 * time.Millisecond, Body: body}
+	}
+	masked := obj{"role": "user", "content": "a MASKME"}
+	add("responses/during/quoted", guardedResponses("guard-during", "a MASKME"), 1,
+		quoted(`{"error":{"message":"cannot read a MASKME","type":"invalid_request_error","param":null,"code":"400"}}`))
+	add("chat/during/quoted", guardedChat("guard-during", masked), 1,
+		quoted(`{"error":{"message":"cannot read a MASKME","type":"invalid_request_error"}}`))
+	add("messages/during/quoted", guardedMessages("guard-during", "a MASKME"), 1,
+		quoted(`{"type":"error","error":{"type":"invalid_request_error","message":"cannot read a MASKME"}}`))
+
 	// a block answered as the model's reply. LiteLLM logs none of a request blocked so; the proxy does, as a
 	// success (a decision of its own), so the logs are waited for, not compared
 	for name, req := range map[string]clientRequest{
@@ -200,4 +213,43 @@ func TestGuardrailCalls(t *testing.T) {
 	apply("two-images", 0, obj{"guardrail_name": "guard-pre", "images": []any{onePixel, onePixel}})
 
 	pair{litellmDB, meteorDB}.runCases(t, cases)
+}
+
+// TestGuardrailLogs compares a guardrail that checks what is logged (logging_only), on proxies of its own:
+// it checks every call of a proxy.
+func TestGuardrailLogs(t *testing.T) {
+	t.Parallel()
+	guards := []guardrail{{Name: "guard-log", Mode: "logging_only"}}
+	dir := t.TempDir()
+	bin, err := buildMeteor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := pair{newProxy("litellm-logs", ""), newProxy("meteor-llm-logs", "")}
+	for p, start := range map[*proxy]func() (func(), error){
+		logs.litellm: func() (func(), error) { return startLiteLLM(dir, logs.litellm) },
+		logs.meteor:  func() (func(), error) { return startMeteor(dir, bin, logs.meteor) },
+	} {
+		t.Cleanup(p.close)
+		p.guardrails = guards
+		stop, err := start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+	}
+	var cases []compatCase
+	add := func(name string, req clientRequest, r reply) {
+		cases = append(cases, compatCase{name: name, req: req, logs: 1, replies: []reply{r}})
+	}
+	for name, text := range map[string]string{"clean": "hello", "maskme": "a MASKME"} {
+		said := obj{"role": "user", "content": text}
+		add("responses/"+name, guardedResponses("guard-log", text), jsonReply(js(responsesAnswer(messageItem(text)))))
+		add("chat/"+name, guardedChat("guard-log", said), chatAnswer(obj{"content": text}))
+		add("messages/"+name, guardedMessages("guard-log", text), jsonReply(js(messagesAnswer(textBlock(text)))))
+		add("responses/stream-"+name, streamed(guardedResponses("guard-log", text)), responsesEvents(messageItem(text)))
+		add("chat/stream-"+name, streamed(guardedChat("guard-log", said)), chatEvents(obj{"content": text}))
+		add("messages/stream-"+name, streamed(guardedMessages("guard-log", text)), messagesEvents(textBlock(text)))
+	}
+	logs.runCases(t, cases)
 }
