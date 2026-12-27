@@ -22,6 +22,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
@@ -67,6 +68,8 @@ type Proxy struct {
 	background *recentSet
 	// cache is the response cache, nil for none
 	cache *responseCache
+	// responseIDs protects the ids of the stored responses, nil for no protection
+	responseIDs *responseid.Security
 	// catalog is the model cost map as /v1/models reads it, with the deployments registered
 	catalog func() *cost.Catalog
 	// modelInfoClient asks the providers' servers the catalog asks, as modelInfoServers say (nil
