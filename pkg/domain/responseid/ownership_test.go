@@ -195,6 +195,32 @@ func TestOwners(t *testing.T) {
 	}
 }
 
+// What the id of a response says of its maker names it as its own calls' records do.
+func TestMaker(t *testing.T) {
+	t.Parallel()
+	for _, maker := range []hook.UserAPIKeyAuth{alice, user("u1", ""), user("u1", "red"), user("", "red"), user("u;1", "red;west"), user("key:"+aliceHash, "")} {
+		store := &memItems{}
+		s := security(responseid.Settings{Items: store})
+		got, err := s.Authorize(seal(s, maker), admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordItems(t.Context(), []string{"msg_1"}, nil, got.Maker.Auth()); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, authorizeItems(t, s, refs("msg_1"), maker), "")
+		if err := authorizeItems(t, s, refs("msg_1"), user("u2", "blue")); err == nil {
+			t.Errorf("%+v's is another's", maker)
+		}
+	}
+	s := security(responseid.Settings{AllowUnmanaged: true})
+	for _, id := range []string{seal(s, hook.UserAPIKeyAuth{}), routed} {
+		if got, err := s.Authorize(id, admin); err != nil || got.Maker != (responseid.Maker{}) {
+			t.Errorf("%q is %+v's, %v", id, got.Maker, err)
+		}
+	}
+}
+
 // A user or team id is its own whatever is in it, and no other's.
 func TestDelimitersInOwners(t *testing.T) {
 	t.Parallel()
