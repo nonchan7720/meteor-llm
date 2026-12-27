@@ -59,8 +59,9 @@ type clientStream struct {
 	// tried is the last attempt at the call; attempts counts them
 	tried    router.Result
 	attempts int
-	// detached is set once the client went away: the rest of the stream is read, not sent
-	detached bool
+	// gone is the failure writing to the client, once it went away: the rest of the stream is read, not
+	// sent (see left)
+	gone error
 	// chain are the streams opened, in order: each took over the one before it
 	chain []*hop
 	// failing is set while the proxy's own event ending the stream on a failure goes out
@@ -167,8 +168,6 @@ type hop struct {
 	partial *midstream.Usage
 	// attempt is the number of the attempt that opened the stream
 	attempt int
-	// gone is set once the client went away
-	gone error
 	// started is the usage the provider's stream began with (a Messages stream's message_start), and
 	// delivered the output tokens its last message_delta reported
 	started   map[string]any
@@ -287,12 +286,14 @@ func (h *hop) pass(ev sse.Event) error {
 	}
 	if h.holding && !h.progress.Output() {
 		if h.ct() == hook.CallTypeAnthropicMessages && h.live(ev) {
-			return h.cs.send(h, ev)
+			h.cs.send(h, ev)
+			return nil
 		}
 		h.held = append(h.held, ev)
 		return nil
 	}
-	return h.flush(ev)
+	h.flush(ev)
+	return nil
 }
 
 // live is whether a Messages stream's frame goes out while its frames are held. LiteLLM reads the
@@ -311,15 +312,12 @@ func (h *hop) live(ev sse.Event) bool {
 }
 
 // flush sends the events held, then ev if any.
-func (h *hop) flush(ev ...sse.Event) error {
+func (h *hop) flush(ev ...sse.Event) {
 	held := h.held
 	h.held = nil
 	for _, e := range append(held, ev...) {
-		if err := h.cs.send(h, e); err != nil {
-			return err
-		}
+		h.cs.send(h, e)
 	}
-	return nil
 }
 
 func isPing(data []byte) bool { return eventType(data) == "ping" }
@@ -355,7 +353,8 @@ func (h *hop) stops(f error, data []byte) bool {
 	if h.continuable(status) {
 		return true
 	}
-	h.synthesis = !h.bridged()
+	// a bridge's failure event ends the stream as it is, but for one that begins with another's events
+	h.synthesis = !h.bridged() || !h.cs.started && h.cs.lifecycle(h) != h
 	return h.synthesis
 }
 
@@ -434,12 +433,9 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 			if errors.Is(err, io.EOF) && h.stopped(h.tr.drain()) {
 				return
 			}
-			if err = h.endOf(err, errors.Is(err, io.EOF)); err == nil {
-				if err = h.tr.close(); errors.Is(err, errCut) {
-					err = nil
-				}
+			if h.readErr = h.endOf(err, errors.Is(err, io.EOF)); h.readErr == nil {
+				_ = h.stopped(h.tr.close())
 			}
-			h.readErr = err
 			return
 		}
 		if skip {
@@ -463,15 +459,10 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 	_ = ctx
 }
 
-// stopped is whether err, of handling an event, stops the reading: the client went away (the
-// provider's stream goes on: see clientStream.left), or the stream cannot be translated.
+// stopped is whether err, of handling an event, stops the reading: the stream cannot be translated.
 func (h *hop) stopped(err error) bool {
 	if err == nil || errors.Is(err, errCut) {
 		return false
-	}
-	if gone, ok := errors.AsType[*clientGone](err); ok {
-		h.gone = gone
-		return true
 	}
 	h.ended, h.readErr = true, err
 	return true
@@ -679,7 +670,7 @@ func (h *hop) readFailure(ctx context.Context) error {
 // a retry or a fallback could take over, is the attempt's (a *cutError).
 func (h *hop) beforeOutput(ctx context.Context) error {
 	h.read(ctx, true)
-	if h.progress.Output() || !h.holding {
+	if h.progress.Output() || !h.holding || h.cs.gone != nil {
 		return nil
 	}
 	var err error
@@ -701,8 +692,8 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	return router.AnsweredStream(err)
 }
 
-// send sends one event to the client.
-func (cs *clientStream) send(h *hop, ev sse.Event) error {
+// send sends one event to the client, unless it went away.
+func (cs *clientStream) send(h *hop, ev sse.Event) {
 	c := cs.c
 	raw := ev.Raw
 	if data, ok := c.asRouter(h.deployment.ModelName, []byte(ev.Data)); ok {
@@ -717,19 +708,19 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	if c.in.CallType == hook.CallTypeAnthropicMessages && isMessageStart([]byte(ev.Data)) {
 		cs.messageStartSent = true
 	}
-	if cs.detached {
-		return nil
+	if cs.gone != nil {
+		return
 	}
 	if len(cs.postCall) > 0 {
 		cs.guarded = append(cs.guarded, raw)
-		return nil
+		return
 	}
 	cs.start(h)
 	if _, err := cs.w.Write(raw); err != nil {
-		return &clientGone{err}
+		cs.gone = &clientGone{err}
+		return
 	}
 	cs.w.Flush()
-	return nil
 }
 
 // start sends the response's header, once, with what the router says of the attempt h.
@@ -816,11 +807,11 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	begun := false
 	if !cs.started && c.in.CallType == hook.CallTypeResponses {
 		if from := cs.lifecycle(h); from != h {
-			_ = from.flush()
+			from.flush()
 			begun = true
 		}
 	}
-	_ = h.flush()
+	h.flush()
 	h.ending = true
 	// what goes out from here is the proxy's own failure event (or the provider's that it raised)
 	cs.failing = true
@@ -828,12 +819,16 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	switch {
 	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
 		// the bridge's own failure event, or a Messages stream's error frame
-		_ = cs.send(h, *h.cutEvent)
+		if begun {
+			cs.send(h, cs.ending.goOn(*h.cutEvent))
+		} else {
+			cs.send(h, *h.cutEvent)
+		}
 	case h.cutEvent == nil && read:
 		// a failure reading the rest ends the stream with an error event (response.failed on the
 		// Responses API), as LiteLLM's does
 		if begun {
-			_ = cs.send(h, cs.ending.failure(re.Status(), re.Error(), reportedError{}))
+			cs.send(h, cs.ending.failure(re.Status(), re.Error(), reportedError{}))
 		} else {
 			h.tr.fail(re.Status(), re.Error())
 		}
@@ -844,9 +839,9 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		status, message := failureOf(err)
 		var of reportedError
 		if h.cutEvent != nil {
-			of = inBandError([]byte(h.cutEvent.Data))
+			of = inBandError(h.deployment.Provider, []byte(h.cutEvent.Data))
 		}
-		_ = cs.send(h, cs.ending.failure(status, message, of))
+		cs.send(h, cs.ending.failure(status, message, of))
 	}
 	err = h.tr.classify(err)
 	cs.res.Done(router.Outcome{Err: err})
@@ -874,10 +869,11 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 	status, message := failureOf(err)
 	h := cs.last
 	if c.in.CallType == hook.CallTypeResponses {
-		_ = cs.lifecycle(h).flush()
+		cs.lifecycle(h).flush()
 	}
 	cs.failing = true
-	_ = cs.send(h, cs.ending.failure(status, message, reportedError{}))
+	cs.send(h, cs.ending.failure(status, message, reportedError{}))
+	cs.writeGuarded()
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)
 }
@@ -934,16 +930,15 @@ func prependText(resp map[string]any, text string) {
 }
 
 // left ends a call whose client went away. The provider goes on and bills the whole response, so the
-// rest of its stream is read (to no one) for the usage it ends with; the call is logged with the
+// rest of its stream was read (to no one) for the usage it ends with; the call is logged with the
 // client's failure (the deployment did its part) and the cost of the whole response.
 func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	c := cs.c
-	cs.detached, h.held = true, nil
-	h.read(ctx, false)
+	h.held = nil
 	_ = h.resp.Body.Close()
 	c.response = h.assembler.Response()
 	c.deployment, c.endpoint = h.deployment, h.resp.URL
-	c.log(ctx, h.gone)
+	c.log(ctx, cs.gone)
 	return nil
 }
 
@@ -954,13 +949,9 @@ func (cs *clientStream) run(ctx context.Context, res router.Result) error {
 	defer func() { cs.res.Done(router.Outcome{}) }()
 	h.result = res
 	for {
-		if err := h.flush(); err != nil {
-			h.gone = err
-		}
-		if h.gone == nil {
-			h.read(ctx, false)
-		}
-		if h.gone != nil {
+		h.flush()
+		h.read(ctx, false)
+		if cs.gone != nil {
 			return cs.left(ctx, h)
 		}
 		_ = h.resp.Body.Close()
@@ -1050,8 +1041,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		}
 		return cs.end(ctx, h, err)
 	}
-	if err := h.flush(); err != nil {
-		h.gone = err
+	if h.flush(); cs.gone != nil {
 		return cs.left(ctx, h)
 	}
 	c.whole = h.failure == nil

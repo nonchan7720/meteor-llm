@@ -183,3 +183,25 @@ func TestCountedToolCalls(t *testing.T) {
 		}
 	}
 }
+
+// TestEmptyChatStreamIsNotStored: a chat stream without a chunk made no response for LiteLLM to keep in the
+// cache, though the Responses API answers with an empty one.
+func TestEmptyChatStreamIsNotStored(t *testing.T) {
+	t.Parallel()
+	e := newCacheEnv(t, 0)
+	e.gw.reply = reply(200, "text/event-stream", "")
+	for range 2 {
+		w := e.call(t, "k", `{"model":"claude","input":"hi","stream":true}`, nil)
+		if !strings.Contains(w.Body.String(), "event: response.completed") {
+			t.Fatalf("answered\n%s", w.Body.String())
+		}
+	}
+	e.flush(t)
+	if n := e.upstreamCalls(); n != 2 {
+		t.Errorf("%d upstream calls, want 2", n)
+	}
+	// one with an answer is
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	e.call(t, "k", `{"model":"claude","input":"hi","stream":true}`, nil)
+	e.store.wait(t, 1)
+}

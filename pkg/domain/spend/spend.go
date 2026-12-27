@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/secret"
 )
 
 // Default header names.
@@ -53,10 +54,14 @@ func (e *InvalidError) Error() string { return e.Message }
 
 // Scopes are the scopes the request headers name, in the order of the keys (each once). Keys are
 // read case-insensitively, as header names are; values are kept as they are. A key listed without a
-// value is an error: the call would escape the budget its client meant it to count against.
+// value is an error: the call would escape the budget its client meant it to count against. So is a
+// credential, which the logs and the database would keep: the error names its header alone.
 func (hs Headers) Scopes(h http.Header) ([]Scope, error) {
 	var out []Scope
 	for _, line := range h.Values(hs.Keys) {
+		if secret.In(line) {
+			return nil, credential(hs.Keys)
+		}
 		for k := range strings.SplitSeq(line, ",") {
 			k = strings.ToLower(strings.TrimSpace(k))
 			if k == "" || slices.ContainsFunc(out, func(s Scope) bool { return s.Key == k }) {
@@ -75,10 +80,18 @@ func (hs Headers) Scopes(h http.Header) ([]Scope, error) {
 			if utf8.RuneCountInString(v) > MaxLength {
 				return nil, &InvalidError{Message: fmt.Sprintf("%s is longer than %d characters", hs.Prefix+k, MaxLength)}
 			}
+			if secret.In(v) {
+				return nil, credential(hs.Prefix + k)
+			}
 			out = append(out, Scope{Key: k, Value: v})
 		}
 	}
 	return out, nil
+}
+
+// credential refuses a header that holds a credential, which it does not repeat.
+func credential(header string) error {
+	return &InvalidError{Message: header + " holds what looks like a credential: name the scope by a value that is no secret"}
 }
 
 // ValidKey checks a cost key: lower-case letters, digits, '-' and '_' (a header name's part), at

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
@@ -300,7 +301,7 @@ func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
 // storeStream keeps what a stream that ended well answered: the response it assembled, or the
 // frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
 func (c *call) storeStream(ctx context.Context, frames []string, chat map[string]any) {
-	if !c.cache.store || !hasOutput(c.in.CallType, c.response) {
+	if !c.cache.store || !hasOutput(c.in.CallType, c.response) || chat != nil && !hasOutput(hook.CallTypeCompletion, chat) {
 		return
 	}
 	var value []byte
@@ -397,15 +398,16 @@ func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
 }
 
 // hasOutput reports whether a response says anything, which LiteLLM requires of one it stores or
-// serves: a choice with a message, an output item, a content block.
+// serves (is_response_without_output): a message of a choice, an output item, a content block that holds
+// anything.
 func hasOutput(ct hook.CallType, body map[string]any) bool {
 	switch ct {
 	case hook.CallTypeCompletion:
 		choices, _ := body["choices"].([]any)
 		for _, ch := range choices {
 			m, _ := ch.(map[string]any)
-			msg, _ := m["message"].(map[string]any)
-			if s, _ := msg["content"].(string); s != "" || msg["tool_calls"] != nil || msg["function_call"] != nil {
+			msg, ok := m["message"].(map[string]any)
+			if !ok || messageCarriesOutput(msg) {
 				return true
 			}
 		}
@@ -415,9 +417,46 @@ func hasOutput(ct hook.CallType, body map[string]any) bool {
 		return len(output) > 0
 	case hook.CallTypeAnthropicMessages:
 		content, _ := body["content"].([]any)
-		return len(content) > 0
+		return slices.ContainsFunc(content, func(block any) bool {
+			b, _ := block.(map[string]any)
+			for k, v := range b {
+				if k != "type" && !emptyValue(v) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	return false
+}
+
+// messageCarriesOutput is whether a chat message says anything besides its role: provider_specific_fields
+// that only a replay needs are nothing.
+func messageCarriesOutput(msg map[string]any) bool {
+	for k, v := range msg {
+		switch fields, _ := v.(map[string]any); {
+		case k == "role":
+		case k == "provider_specific_fields":
+			for name, field := range fields {
+				if name != "thought_signatures" && name != "continuation_token" && !emptyValue(field) && !emptyObject(field) {
+					return true
+				}
+			}
+		case !emptyValue(v) && !emptyObject(v):
+			return true
+		}
+	}
+	return false
+}
+
+func emptyValue(v any) bool {
+	list, isList := v.([]any)
+	return v == nil || v == "" || isList && len(list) == 0
+}
+
+func emptyObject(v any) bool {
+	obj, ok := v.(map[string]any)
+	return ok && len(obj) == 0
 }
 
 // cacheHitLog marks the log of a call served from the cache as LiteLLM's: a hit, its key (not for a

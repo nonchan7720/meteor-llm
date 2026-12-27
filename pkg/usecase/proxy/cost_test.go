@@ -191,6 +191,49 @@ func TestCostIsAdjustedAndItemized(t *testing.T) {
 	}
 }
 
+// TestCallsOfOneIDAreEachCounted: a client may give two calls the same x-litellm-call-id. Batches of the
+// spend queue are told apart by an id of their own, so each call counts.
+func TestCallsOfOneIDAreEachCounted(t *testing.T) {
+	t.Parallel()
+	e := newCostEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","output":[],`+
+		`"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`)
+	h := costHeader()
+	h.Set("X-Litellm-Call-Id", "same")
+	for i := 1; i <= 3; i++ {
+		if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"custom","input":"hi"}`, h, httptest.NewRecorder()); err != nil {
+			t.Fatal(err)
+		}
+		if i == 2 {
+			// the calls so far are a batch of their own
+			if err := e.tracker.Flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := e.spent(t, projectA); got != 9 {
+		t.Errorf("spent %v, want 3 calls of 3", got)
+	}
+}
+
+// TestUnreadableBodyIsLoggedUnderItsOwnID: the failure log of a body that is no JSON object has an id of the
+// proxy's, not the client's, which names its trace too.
+func TestUnreadableBodyIsLoggedUnderItsOwnID(t *testing.T) {
+	t.Parallel()
+	e := newCostEnv(t)
+	err := e.call(t.Context(), hook.CallTypeResponses, `[1]`, http.Header{"X-Litellm-Call-Id": {"mine"}}, httptest.NewRecorder())
+	if err == nil {
+		t.Fatal("answered")
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 {
+		t.Fatalf("%d failures logged", len(e.rec.failures))
+	}
+	if p := e.rec.failures[0].Payload; len(p.LiteLLMCallID) != 36 || p.TraceID != string(p.LiteLLMCallID) {
+		t.Errorf("call id %q, trace %q", p.LiteLLMCallID, p.TraceID)
+	}
+}
+
 func TestCallWithoutCostHeadersCountsNowhere(t *testing.T) {
 	t.Parallel()
 	e := newCostEnv(t)
