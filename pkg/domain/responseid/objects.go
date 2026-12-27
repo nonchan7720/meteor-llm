@@ -138,6 +138,12 @@ func (n *Named) container(id string, past bool) {
 	}
 }
 
+// StandIn is the id of the proxy's for the container.
+func (s *Security) StandIn(container string) string {
+	sum := keyed(s.sealer.itemKeys[0][:], "container"+container)
+	return "cntr_" + hex.EncodeToString(sum[:])
+}
+
 // WithoutContainers is the input of a Responses request with an id of the proxy's for each of the containers its
 // calls name: a call needs one, and a provider finds nothing by it.
 func (s *Security) WithoutContainers(input any, ids map[string]bool) any {
@@ -151,9 +157,8 @@ func (s *Security) WithoutContainers(input any, ids map[string]bool) any {
 			if !isText || !ids[id] {
 				continue
 			}
-			sum := keyed(s.sealer.itemKeys[0][:], "container"+id)
 			v = maps.Clone(v)
-			v[k] = "cntr_" + hex.EncodeToString(sum[:])
+			v[k] = s.StandIn(id)
 		}
 		return v
 	}
