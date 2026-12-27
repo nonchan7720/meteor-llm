@@ -439,11 +439,7 @@ func (h *hop) logged(err error) error {
 	service := string(h.deployment.Provider)
 	switch re, dropped := h.dropped(); {
 	case dropped:
-		class := "ReadError"
-		if re.Kind == llm.ReadTimeout {
-			class = "ReadTimeout"
-		}
-		return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
+		return readFailure(service, re)
 	case h.exception() != nil:
 		he := h.exception()
 		msg, _ := he.MessageAndFields()
@@ -457,6 +453,15 @@ func (h *hop) logged(err error) error {
 		}
 	}
 	return &hook.ServiceError{Service: service, StatusCode: http.StatusInternalServerError, Class: "InternalServerError", Message: err.Error()}
+}
+
+// readFailure is a failure reading a provider's stream as LiteLLM logs it: httpx's ReadError or ReadTimeout.
+func readFailure(service string, re *llm.ReadError) error {
+	class := "ReadError"
+	if re.Kind == llm.ReadTimeout {
+		class = "ReadTimeout"
+	}
+	return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
 }
 
 // counted is the usage of h's stream so far, as LiteLLM logs a stream that failed: the prompt
