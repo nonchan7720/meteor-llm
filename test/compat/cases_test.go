@@ -269,6 +269,13 @@ func TestNative(t *testing.T) {
 			logs:    1,
 		},
 		{
+			// a failed call is logged with the built-in tools it asked for
+			name:    "responses/upstream-400-built-in-tools",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native","input":"hi","tools":[` + searchTools + `]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
+			logs:    1,
+		},
+		{
 			name:    "messages/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
