@@ -302,8 +302,9 @@ func TestTierEffortTheGroupTakes(t *testing.T) {
 				params := map[string]any{"reasoning_effort": "low"}
 				maps.Copy(params, tt.tier)
 				tier := []any{map[string]any{"model_name": "big", "litellm_params": params}}
-				tt.d.ModelName, tt.d.ID, tt.d.Provider, tt.d.APIBase = "big", "big-dep", llm.ProviderOpenAI, "https://provider.example/v1"
-				e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{tt.d, {ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter,
+				d := tt.d
+				d.ModelName, d.ID, d.Provider, d.APIBase = "big", "big-dep", llm.ProviderOpenAI, "https://provider.example/v1"
+				e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{d, {ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter,
 					UpstreamModel: "complexity_router", ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"context_compaction": false,
 						"tiers": map[string]any{"SIMPLE": tier, "MEDIUM": tier, "COMPLEX": tier, "REASONING": tier}}}}}))
 				var sent map[string]any
