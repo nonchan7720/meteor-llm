@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/counttokens"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
@@ -117,17 +120,45 @@ func (s *Proxy) responseDeployment(responseID string) (llm.Deployment, error) {
 	return llm.Deployment{}, badRequest(fmt.Sprintf("response %s was not created through this proxy, and several deployments could hold it", responseID))
 }
 
-// CountTokens forwards POST /v1/messages/count_tokens to the model's deployment. No guardrail runs
-// and nothing is logged: no model answers.
+// CountTokens counts the tokens of POST /v1/messages/count_tokens with the model's deployment, as
+// LiteLLM's AnthropicTokenCounter does: the request is rebuilt for Anthropic's count_tokens API
+// (counttokens.Build) and the answer is the provider's count, not its reply. No guardrail runs and
+// nothing is logged: no model answers.
 func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, CallID: ids.UUID()}}
 	// the call has an id as any other, but a body that is no JSON object (see fail)
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
-	if err := c.parse(); err != nil {
+	if err := c.countTokensCall(ctx, w); err != nil {
 		if c.unreadable {
 			w.Header().Del("x-litellm-call-id")
 		}
+		return countTokensError(err, in.Header.Get("X-Request-Id"))
+	}
+	return nil
+}
+
+func (c *call) countTokensCall(ctx context.Context, w Sink) error {
+	parseErr := c.parse()
+	if parseErr != nil && c.req.Body == nil {
+		return parseErr
+	}
+	// _count_tokens checks the body before it routes the model
+	if err := counttokens.Validate(c.req.Body); err != nil {
 		return err
+	}
+	if c.unknownModel && c.s.tokens != nil {
+		answer, err := counttokens.Estimate(c.in.Body, c.s.tokens)
+		if errors.Is(err, tokens.ErrOtherCount) {
+			return parseErr
+		}
+		if err != nil {
+			return err
+		}
+		writeCount(w, answer)
+		return nil
+	}
+	if parseErr != nil {
+		return parseErr
 	}
 	if err := c.use(c.deployment); err != nil {
 		return err
@@ -135,26 +166,75 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	if c.bridge != nil {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
 	}
-	body, err := c.upstreamBody(nil)
+	count, err := counttokens.Build(c.req.Body, counttokens.Options{
+		Model: c.deployment.UpstreamModel, APIBase: c.deployment.APIBase, Drop: c.dropsParams(),
+	})
 	if err != nil {
 		return err
 	}
+	body, err := translate.Marshal(count.Body)
+	if err != nil {
+		return err
+	}
+	dep := c.deployment
+	// get_count_tokens_headers builds the call's headers itself: the client's anthropic-version and
+	// anthropic-beta and the deployment's extra_headers are not sent
+	dep.ExtraHeaders = nil
 	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
-		Deployment: c.deployment,
+		Deployment: dep,
 		Method:     http.MethodPost,
-		Path:       upstreamPath(in.CallType),
-		Header:     forwardHeaders(c.deployment.API(in.CallType), in.Header),
+		Path:       upstreamPath(c.in.CallType),
+		Header:     http.Header{"Anthropic-Version": {"2023-06-01"}, "Anthropic-Beta": {count.Betas}},
 		Body:       body,
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(c.deployment.Provider, resp)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	if err != nil {
+		return unreachable(ctx, c.deployment.Provider, err)
 	}
-	maps.Copy(w.Header(), clientHeaders(resp.Header))
-	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		// handle_count_tokens_request raises any other status as the provider's error, its text the
+		// message (_provider_count_outcome names an empty one)
+		message := string(raw)
+		if message == "" {
+			message = fmt.Sprintf("The provider's count API answered %d with no error message", resp.StatusCode)
+		}
+		return &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: resp.StatusCode, Message: message}
+	}
+	answer, err := counttokens.Answer(raw)
+	if err != nil {
+		return err
+	}
+	writeCount(w, answer)
 	return nil
+}
+
+// writeCount answers a count. The answer is the proxy's own: none of the provider's headers is passed on.
+func writeCount(w Sink, answer []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(answer)
+}
+
+// countTokensError is err as LiteLLM's count_tokens answers every failure of the route
+// (_anthropic_error_json_response): an Anthropic error envelope built from its message
+// (counttokens.ErrorBody), with none of the provider's headers. An error that is none of the
+// proxy's is left as it is (a bare 500).
+func countTokensError(err error, requestID string) error {
+	status, message, _, ok := hook.Describe(err)
+	if !ok {
+		return err
+	}
+	body, mErr := counttokens.ErrorBody(status, message, requestID)
+	if mErr != nil {
+		return err
+	}
+	service := "proxy"
+	if se, isService := errors.AsType[*hook.ServiceError](err); isService {
+		service = se.Service
+	}
+	return &hook.ServiceError{Service: service, StatusCode: status, Message: message, Body: body}
 }

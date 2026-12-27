@@ -9,6 +9,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -82,7 +83,7 @@ func InvokeRequest(model string, body map[string]any, header http.Header, opts t
 		}
 	}
 	if cm, ok := params["context_management"]; ok {
-		if mapped := anthropicContextManagement(cm); mapped != nil {
+		if mapped := anthropicmsg.MapOpenAIContextManagement(cm); mapped != nil {
 			params["context_management"] = mapped
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -139,6 +140,21 @@ func prepareNativeMessages(rawMessages, system any, model string) ([]any, any, e
 		return nil, nil, translate.BadRequest(msg)
 	}
 	return cleaned, system, nil
+}
+
+// PrepareNativeMessages is prepareNativeMessages as LiteLLM's count_tokens prepares a request
+// (_counted_request_messages and _counted_request_system, drop_params off): every tool_use id is renamed, whatever
+// the deployment (native_messages_to_send with rewrites_tool_use_ids on).
+func PrepareNativeMessages(messages, system any) ([]any, any, error) {
+	return prepareNativeMessages(messages, system, "")
+}
+
+// BridgedHistory is the conversation a Messages request reaches a Chat Completions or Responses model with: the
+// client's compaction blocks applied (apply_client_compaction_block_history) and Claude Code's billing header
+// taken off the system prompt. raw is the messages as the client sent them.
+func BridgedHistory(messages []any, raw, system any) ([]any, any, error) {
+	messages, system, err := applyClientCompaction(messages, raw, system)
+	return messages, anthropicmsg.SystemWithoutBillingHeader(system), err
 }
 
 // advisorToolType is ANTHROPIC_ADVISOR_TOOL_TYPE.
