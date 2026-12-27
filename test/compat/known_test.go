@@ -75,7 +75,7 @@ var known = []knownDiff{
 			"the proxy's; LiteLLM logs the client's",
 		paths:  []string{"$.log[0].litellm_call_id"},
 		tests:  []string{"TestProxyEdges/call-id/credential"},
-		meteor: `"<string>"`,
+		meteor: `"\u003cstring\u003e"`,
 	},
 	{
 		reason: "a provider's cookies, credentials and requests for one are not passed on to the client; LiteLLM " +
