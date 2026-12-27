@@ -189,8 +189,6 @@ RESPONSES_CASES = {
 }
 # the cases meteor-llm sends another request for than LiteLLM, so that their logs differ as well
 UNTRANSLATED = {
-    ("claude-bedrock", "web-search"),  # LiteLLM leaves the tool out where the model has no web search
-    ("claude-bedrock", "untranslatable"), ("nova", "untranslatable"),  # drop_params drops them
     ("claude", "mcp"), ("claude", "mcp-dropped"), ("claude", "mcp-dropped-alone"),  # becomes Anthropic's mcp_servers
     # LiteLLM's Converse transformation names its provider bedrock_converse in these errors
     ("claude-bedrock", "role-type"), ("nova", "role-type"), ("claude-bedrock", "effort"),
