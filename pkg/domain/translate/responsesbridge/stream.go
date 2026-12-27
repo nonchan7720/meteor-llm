@@ -77,12 +77,14 @@ type responsesStream struct {
 	// stream assembled, once it completed (ChatCompletion)
 	upstreamModel string
 	completion    map[string]any
+	// answered are the options the request is built again with
+	answered translate.RequestOptions
 }
 
 // NewResponsesStream translates the Anthropic Messages event stream answering a Responses request (body is the
 // client's Responses request; requestModel the model name the client asked for; upstreamModel the model the
-// request was sent to) into the Responses API's events.
-func NewResponsesStream(body map[string]any, requestModel, upstreamModel string) translate.Stream {
+// request was sent to; answered the options the request is built again with) into the Responses API's events.
+func NewResponsesStream(body map[string]any, requestModel, upstreamModel string, answered translate.RequestOptions) translate.Stream {
 	req := jsonvalue.CloneObject(body)
 	s := &responsesStream{
 		req:                  req,
@@ -99,6 +101,7 @@ func NewResponsesStream(body map[string]any, requestModel, upstreamModel string)
 		customToolNames:      customToolNamesOf(toolObjects(req["tools"])),
 		returnedToolNames:    returnedToolNames(req),
 		upstreamModel:        upstreamModel,
+		answered:             answered,
 	}
 	s.parser = newChunkParser(s.responseContext(upstreamModel))
 	s.responseID = "chatcmpl-" + newUUID()
@@ -108,7 +111,7 @@ func NewResponsesStream(body map[string]any, requestModel, upstreamModel string)
 // responseContext is what the request built for the upstream model tells the parser (tool-name
 // reverse mapping, JSON mode); empty when the request cannot be built.
 func (s *responsesStream) responseContext(model string) responseContext {
-	if built, err := buildRequest(s.req, model, answeredRequest); err == nil {
+	if built, err := buildRequest(s.req, model, s.answered); err == nil {
 		return built.responseContext
 	}
 	return responseContext{}

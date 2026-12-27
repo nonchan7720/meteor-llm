@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -24,13 +25,13 @@ type returnedTool struct {
 // ToResponsesResponse translates an Anthropic Messages response body into an OpenAI Responses API
 // response body. req is the client's original Responses request body (LiteLLM echoes request
 // parameters such as instructions, tools, temperature into the response); requestModel is the
-// model name the client sent.
-func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel string) (map[string]any, error) {
+// model name the client sent, and answered the options the request is built again with.
+func ToResponsesResponse(resp map[string]any, req map[string]any, requestModel string, answered translate.RequestOptions) (map[string]any, error) {
 	resp = jsonvalue.CloneObject(resp)
 	req = jsonvalue.CloneObject(req)
 	upstreamModel := jsonvalue.TextOr(resp["model"], requestModel)
 	var ctx responseContext
-	if built, err := buildRequest(req, upstreamModel, answeredRequest); err == nil {
+	if built, err := buildRequest(req, upstreamModel, answered); err == nil {
 		ctx = built.responseContext
 	}
 	result, err := fromAnthropicResponse(resp, ctx)

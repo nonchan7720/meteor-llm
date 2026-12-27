@@ -71,14 +71,13 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 		chat["tools"] = withoutAnthropicOnlyToolKeys(tools)
 	}
 	supported := supportedParams(detection)
-	sendsEffort, err := opts.Levels.Settle(chat, opts.DropParams)
+	err := opts.Levels.Settle(chat, translate.ChatModel{Supported: supported}, opts.DropParams)
 	if err != nil {
 		return Call{}, err
 	}
-	reasoning := opts.Levels.Settled(chat)
-	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
-		// reasoning_effort_needs_allowing
-		chatparams.Allow(chat, "reasoning_effort")
+	var reasoning map[string]any
+	if opts.Levels != nil {
+		reasoning = effortlevels.Reasoning(chat)
 	}
 	if msg := chatparams.Unsupported("Azure", deployment, chat, supported); msg != "" {
 		if !opts.DropParams {

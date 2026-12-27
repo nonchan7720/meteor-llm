@@ -42,11 +42,6 @@ func ToAnthropicCall(body map[string]any, model string, opts translate.RequestOp
 	return built.body, built.chat, nil
 }
 
-// answeredRequest are the options a request that was answered is rebuilt with, to read its
-// response: dropping parameters changes only requests that are refused otherwise, so they rebuild
-// every request that was sent as it was sent.
-var answeredRequest = translate.RequestOptions{DropParams: true}
-
 // builtRequest is the Anthropic request body with what the response conversion needs to know.
 type builtRequest struct {
 	body map[string]any
@@ -85,6 +80,7 @@ type mappedRequest struct {
 // mapRequest is what LiteLLM does with a request before its log knows the provider: the conversion into a
 // Chat Completions call and get_optional_params.
 func mapRequest(req map[string]any, model string, opts translate.RequestOptions) (*mappedRequest, error) {
+	req = RoundReasoning(req, opts)
 	kwargs, err := bridgedKwargs(req, "anthropic", model, opts.DropParams)
 	if err != nil {
 		return nil, err
@@ -113,6 +109,11 @@ func mapRequest(req map[string]any, model string, opts translate.RequestOptions)
 	// (add_provider_specific_params_to_optional_params)
 	chat := kwargs
 	maps.Copy(chat, chatParams(req, plan))
+	if opts.Levels != nil {
+		if err := opts.Levels.Settle(chat, chatModel(model), opts.DropParams); err != nil {
+			return nil, err
+		}
+	}
 	asked := maps.Clone(chat) // the mapping takes out what it drops
 	if err := RefuseHostedToolChoice("anthropic", chat, false); err != nil {
 		return nil, err
@@ -121,8 +122,20 @@ func mapRequest(req map[string]any, model string, opts translate.RequestOptions)
 	if err != nil {
 		return nil, err
 	}
+	chatparams.AddAllowed(optional, chat, chatparams.NonDefault(chat))
 	maps.Copy(optional, chatparams.ProviderSpecific(chat))
 	return &mappedRequest{messages: messages, chat: asked, optional: optional}, nil
+}
+
+// RoundReasoning is req with its reasoning rounded to the levels its deployment declares: litellm.responses()
+// does that before the bridge, so that the provider's own effort asks for none there.
+func RoundReasoning(req map[string]any, opts translate.RequestOptions) map[string]any {
+	if opts.Levels == nil || req["reasoning"] == nil {
+		return req
+	}
+	req = maps.Clone(req)
+	req["reasoning"], _ = opts.Levels.Round(req["reasoning"], opts.DropParams)
+	return req
 }
 
 // unconverted is the refusal of a request that has no Chat Completions form: LiteLLM raises it without
@@ -190,6 +203,8 @@ func RefuseHostedToolChoice(provider string, chat map[string]any, dropsMCP bool)
 // (transform_responses_api_request_to_chat_completion_request); nil values are left out.
 func chatParams(req map[string]any, plan *toolPlan) map[string]any {
 	chat := map[string]any{
+		"allowed_openai_params": req["allowed_openai_params"],
+
 		"top_p":             req["top_p"],
 		"user":              req["user"],
 		"temperature":       req["temperature"],
@@ -292,6 +307,9 @@ func anthropicBody(model string, messages []map[string]any, optional map[string]
 			return nil, err
 		}
 		optional["tools"] = []any{dummy}
+	}
+	if jsonvalue.Map(optional["thinking"])["type"] == "disabled" && isAlwaysOnThinkingModel(model) {
+		delete(optional, "thinking") // maybe_drop_disabled_thinking
 	}
 	forward := sanitizeToolNamesInRequest(optional)
 	messages = rewriteToolNames(messages, forward)

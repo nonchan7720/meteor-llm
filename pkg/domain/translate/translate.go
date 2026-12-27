@@ -38,6 +38,26 @@ type RequestOptions struct {
 	Betas []string
 	// Provider is the deployment's, as LiteLLM names it, for the errors that name it.
 	Provider string
+	// Levels, if set, are the reasoning effort levels the deployment declares.
+	Levels EffortLevels
+}
+
+// EffortLevels are the reasoning effort levels a deployment declares (effortlevels.Levels).
+type EffortLevels interface {
+	// Round is requested, an effort or an object with one, rounded to the levels, and whether an effort is
+	// left of it.
+	Round(requested any, drop bool) (value any, sends bool)
+	// Settle rounds what the Chat Completions parameters chat say of reasoning to the levels, for model.
+	Settle(chat map[string]any, model ChatModel, drop bool) error
+}
+
+// ChatModel is what a model takes of Chat Completions parameters.
+type ChatModel struct {
+	// Supported are the parameters it takes.
+	Supported []string
+	// AdaptThinking, if set, puts the enabled thinking of params in the adaptive form of a model that takes no
+	// other, with the effort of its budget as their output_config.
+	AdaptThinking func(params map[string]any, drop bool) error
 }
 
 // Failer is a Stream that ends the client's stream with an error when reading the provider's

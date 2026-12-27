@@ -4,6 +4,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
@@ -58,6 +59,17 @@ type bridge struct {
 // every request that was sent as it was sent.
 var answeredRequest = translate.RequestOptions{DropParams: true}
 
+// levelsOf are the options that hold the reasoning effort levels d declares.
+func levelsOf(d llm.Deployment, opts translate.RequestOptions) translate.RequestOptions {
+	if levels := effortlevels.Of(d); levels != nil {
+		opts.Levels = levels
+	}
+	return opts
+}
+
+// answeredBy is answeredRequest for a deployment whose settings the translation depends on.
+func answeredBy(d llm.Deployment) translate.RequestOptions { return levelsOf(d, answeredRequest) }
+
 // bridges are the translations by the client's call type and the deployment's provider.
 var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	// LiteLLM's LiteLLMMessagesToResponsesAPIHandler
@@ -83,21 +95,7 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 	},
 	// LiteLLM's Responses API bridge to Chat Completions, then its Anthropic chat transformation
 	hook.CallTypeResponses: {
-		llm.ProviderAnthropic: {
-			path:    "/v1/messages",
-			request: responsesbridge.ToAnthropicCall,
-			betas:   responsesbridge.AnthropicBetas,
-			response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
-				out, err := responsesbridge.ToResponsesResponse(resp, req, model)
-				if err != nil {
-					return nil, err
-				}
-				return responsesbridge.WithDeclaredTools(out), nil
-			},
-			stream: func(req map[string]any, model, upstream string) translate.Stream {
-				return responsesbridge.NewResponsesStream(req, model, upstream)
-			},
-		},
+		llm.ProviderAnthropic: {path: "/v1/messages", bind: responsesAnthropicBridge},
 		// LiteLLM's Responses API bridge to Chat Completions, then its Bedrock Converse transformation
 		llm.ProviderBedrockConverse: responsesConverse,
 	},
@@ -107,6 +105,25 @@ var bridges = map[hook.CallType]map[llm.Provider]*bridge{
 		llm.ProviderAzureChat:       chatAzure,
 		llm.ProviderBedrockConverse: chatConverse,
 	},
+}
+
+func responsesAnthropicBridge(d llm.Deployment) *bridge {
+	answered := answeredBy(d)
+	return &bridge{
+		path:    "/v1/messages",
+		request: responsesbridge.ToAnthropicCall,
+		betas:   responsesbridge.AnthropicBetas,
+		response: func(resp, req map[string]any, model, _ string) (map[string]any, error) {
+			out, err := responsesbridge.ToResponsesResponse(resp, req, model, answered)
+			if err != nil {
+				return nil, err
+			}
+			return responsesbridge.WithDeclaredTools(out), nil
+		},
+		stream: func(req map[string]any, model, upstream string) translate.Stream {
+			return responsesbridge.NewResponsesStream(req, model, upstream, answered)
+		},
+	}
 }
 
 // bridgeFor is the translation a call type needs on a provider's deployment: nil when the

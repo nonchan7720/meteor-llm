@@ -14,7 +14,7 @@ func TestResponsesBridgeStreamChatCompletion(t *testing.T) {
 	testFixIDs(t)
 	req := `{"model": "claude-sonnet-5-5", "input": "Weather?", "stream": true, "tools": [{"type": "function",
 		"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}]}`
-	stream := NewResponsesStream(testDecode(t, req), testModel, "claude-upstream").(*responsesStream)
+	stream := NewResponsesStream(testDecode(t, req), testModel, "claude-upstream", answeredRequest).(*responsesStream)
 	if stream.ChatCompletion() != nil {
 		t.Fatal("a stream that has not completed has a chat response")
 	}
@@ -94,7 +94,7 @@ func TestResponsesBridgeStreamChatCompletion(t *testing.T) {
 // all of them, as stream_chunk_builder joins them.
 func TestResponsesBridgeStreamKeepsProviderFields(t *testing.T) {
 	first, second := map[string]any{"type": "page_location", "cited_text": "a"}, map[string]any{"type": "page_location", "cited_text": "b"}
-	stream := NewResponsesStream(testDecode(t, `{"model": "claude-sonnet-5-5", "input": "hi", "stream": true}`), testModel, "claude-upstream").(*responsesStream)
+	stream := NewResponsesStream(testDecode(t, `{"model": "claude-sonnet-5-5", "input": "hi", "stream": true}`), testModel, "claude-upstream", answeredRequest).(*responsesStream)
 	var events []testStreamEvent
 	emit := testCollector(t, &events)
 	for _, e := range testEvents(

@@ -25,6 +25,13 @@ func chatParamsDeployments() *llm.Deployments {
 		{ModelName: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-4o", Azure: azure},
 		{ModelName: "azure-o3", Provider: llm.ProviderAzure, UpstreamModel: "o3", Azure: azure},
 		{ModelName: "azure-5", Provider: llm.ProviderAzure, UpstreamModel: "gpt-5.1", Azure: azure},
+		{ModelName: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5"},
+		{ModelName: "opus", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-opus-4-7"},
+		{ModelName: "claude-bedrock", Provider: llm.ProviderBedrock, UpstreamModel: "converse/anthropic.claude-sonnet-4-5-20250929-v1:0"},
+		{ModelName: "opus-bedrock", Provider: llm.ProviderBedrock, UpstreamModel: "converse/anthropic.claude-opus-4-7"},
+		{ModelName: "nova", Provider: llm.ProviderBedrock, UpstreamModel: "converse/amazon.nova-pro-v1:0"},
+		{ModelName: "nova-2", Provider: llm.ProviderBedrock, UpstreamModel: "converse/amazon.nova-2-lite-v1:0"},
+		{ModelName: "gpt-oss", Provider: llm.ProviderBedrock, UpstreamModel: "converse/openai.gpt-oss-120b-1:0"},
 	} {
 		d.ID, d.APIBase = d.ModelName, "https://provider.example"
 		ds = append(ds, d)

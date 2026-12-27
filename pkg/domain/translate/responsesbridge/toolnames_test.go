@@ -115,7 +115,7 @@ func TestRbToolNamesRoundTrip(t *testing.T) {
 		"stop_reason": "tool_use", "usage": {"input_tokens": 10, "output_tokens": 5}, "content": [
 		{"type": "tool_use", "id": "toolu_1", "name": "actions_download-job-logs-for-workflow-run", "input": {"job_id": 123}},
 		{"type": "tool_use", "id": "toolu_2", "name": "foo_bar", "input": {}}]}`)
-	out, err := ToResponsesResponse(resp, testDecode(t, req), "claude-sonnet-4-5")
+	out, err := ToResponsesResponse(resp, testDecode(t, req), "claude-sonnet-4-5", answeredRequest)
 	if err != nil {
 		t.Fatal(err)
 	}

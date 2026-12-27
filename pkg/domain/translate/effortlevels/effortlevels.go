@@ -12,6 +12,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -134,15 +135,17 @@ func (l *Levels) nearest(level string) string {
 	return strengths[ranked[len(ranked)-1]]
 }
 
-// Settle rounds what the Chat Completions parameters chat say of reasoning, for a provider that takes no
-// thinking (resolve_chat_reasoning): its reasoning_effort, the effort of its output_config, and a thinking,
-// whose budget is the effort of a call that asks for none, and which is left out of one that does. It is
-// whether the deployment is sent a reasoning_effort for having declared its levels.
-func (l *Levels) Settle(chat map[string]any, drop bool) (sends bool, err error) {
+// Settle rounds what the Chat Completions parameters chat say of reasoning, for a call to model
+// (resolve_chat_reasoning): its reasoning_effort, the effort of its output_config, and a thinking. The budget
+// of a thinking is the effort of a call that asks for none, and a thinking is left out beside an effort,
+// unless the model takes both. A reasoning_effort sent to a deployment for having declared its levels is
+// allowed where its model does not take one (reasoning_effort_needs_allowing).
+func (l *Levels) Settle(chat map[string]any, model translate.ChatModel, drop bool) error {
 	if l == nil {
-		return false, nil
+		return nil
 	}
 	effort, sends := l.Round(chat["reasoning_effort"], drop)
+	explicit := keeps(chat["reasoning_effort"], effort)
 	var output any
 	config, ok := jsonvalue.Object(chat["output_config"])
 	if ok {
@@ -150,36 +153,78 @@ func (l *Levels) Settle(chat map[string]any, drop bool) (sends bool, err error) 
 		put(chat, "output_config", output)
 	}
 	if thinking := chat["thinking"]; thinking != nil {
+		adapted, adaptive, err := adapt(thinking, model, drop)
+		if err != nil {
+			return err
+		}
+		reads := adapted != nil || slices.Contains(model.Supported, "thinking")
 		switch {
-		case keeps(chat["reasoning_effort"], effort):
-			delete(chat, "thinking")
-		case keeps(config, output):
-			level, _ := Level(output)
-			effort, sends = l.Round(orNil(level), drop)
-			delete(chat, "thinking")
-		default:
-			budget, err := fromThinking(thinking, drop)
-			if err != nil {
-				return false, err
+		case !explicit && !keeps(config, output):
+			budget := adaptive
+			if !reads {
+				if budget, err = fromThinking(thinking, drop); err != nil {
+					return err
+				}
 			}
 			effort, sends = l.Round(orNil(budget), drop)
-			if budget != "" {
-				delete(chat, "thinking")
+			switch {
+			case budget == "":
+			case effort == "none", adapted == nil:
+				thinking = nil
+			case effort == nil:
+				thinking = adapted
 			}
+		case !reads:
+			thinking = nil
+			if !explicit {
+				level, _ := Level(output)
+				effort, sends = l.Round(orNil(level), drop)
+			}
+		case adapted != nil && asksDefault(chat["reasoning_effort"], config, explicit):
+			thinking = adapted
 		}
+		put(chat, "thinking", thinking)
 	}
 	put(chat, "reasoning_effort", effort)
-	return sends, nil
+	if sends && !slices.Contains(model.Supported, "reasoning_effort") {
+		chatparams.Allow(chat, "reasoning_effort")
+	}
+	return nil
+}
+
+// adapt is thinking in the adaptive form model takes it in, with the effort of its budget; nil for a model
+// that takes it as it is, or not at all (with_adaptive_thinking_as_effort).
+func adapt(thinking any, model translate.ChatModel, drop bool) (adapted any, effort string, err error) {
+	if model.AdaptThinking == nil {
+		return nil, "", nil
+	}
+	params := map[string]any{"thinking": thinking}
+	if err := model.AdaptThinking(params, drop); err != nil {
+		return nil, "", err
+	}
+	config, ok := jsonvalue.Object(params["output_config"])
+	if !ok {
+		return nil, "", nil
+	}
+	effort, _ = config["effort"].(string)
+	return params["thinking"], effort, nil
+}
+
+// asksDefault is whether the effort that counts, the explicit reasoning_effort or else the output_config's,
+// is the provider's own default.
+func asksDefault(effort, config any, explicit bool) bool {
+	if !explicit {
+		effort = config
+	}
+	level, _ := Level(effort)
+	return level == providerDefault
 }
 
 // settles are the parameters Settle reads and sets.
 var settles = []string{"reasoning_effort", "thinking", "output_config"}
 
-// Settled are the parameters of chat Settle has settled, nil for a deployment that declares no levels.
-func (l *Levels) Settled(chat map[string]any) map[string]any {
-	if l == nil {
-		return nil
-	}
+// Reasoning are the parameters of chat that Settle settles.
+func Reasoning(chat map[string]any) map[string]any {
 	settled := map[string]any{}
 	for _, k := range settles {
 		if v, ok := chat[k]; ok {
@@ -189,7 +234,7 @@ func (l *Levels) Settled(chat map[string]any) map[string]any {
 	return settled
 }
 
-// Log puts settled, what Settled gave, in the place of those parameters of params.
+// Log puts settled, the Reasoning of a call, in the place of those parameters of params.
 func Log(params, settled map[string]any) {
 	for _, k := range settles {
 		delete(params, k)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/outputschema"
@@ -29,7 +30,7 @@ const (
 // non-default ones in this order.
 var chatParamOrder = []string{
 	"temperature", "top_p", "stop", "max_tokens", "max_completion_tokens", "user", "response_format", "tools", "tool_choice",
-	"parallel_tool_calls", "reasoning_effort", "verbosity", "web_search_options", "safety_identifier",
+	"parallel_tool_calls", "reasoning_effort", "verbosity", "thinking", "web_search_options", "safety_identifier",
 	"service_tier",
 }
 
@@ -66,6 +67,22 @@ func supportedChatParams(model string) []string {
 		params = append(params, "thinking", "reasoning_effort")
 	}
 	return append(params, "service_tier")
+}
+
+// chatModel is what the Claude model takes of Chat Completions parameters.
+func chatModel(model string) translate.ChatModel {
+	return translate.ChatModel{
+		Supported:     supportedChatParams(model),
+		AdaptThinking: func(params map[string]any, drop bool) error { return translateLegacyThinking(model, params, drop) },
+	}
+}
+
+// translateLegacyThinking is translate_legacy_thinking_for_adaptive_model.
+func translateLegacyThinking(model string, params map[string]any, drop bool) error {
+	if !isAdaptiveThinkingModel(model) || supports(model, "supports_legacy_thinking") {
+		return nil
+	}
+	return anthropicmsg.AdaptThinking(params, supports(model, "supports_xhigh_reasoning_effort"), true, drop)
 }
 
 // CheckSupportedParams refuses the chat parameters of the pivot request the provider's model does
@@ -110,18 +127,25 @@ func requestedEffort(v any) (string, bool) {
 	return "", false
 }
 
+// thinks is whether chat's thinking has one of the types, or is true.
+func thinks(chat map[string]any, types ...string) bool {
+	thinking, ok := jsonvalue.Object(chat["thinking"])
+	kind, _ := thinking["type"].(string)
+	return chat["thinking"] == true || ok && slices.Contains(types, kind)
+}
+
 func isThinkingRequested(chat map[string]any) bool {
-	effort, present := chat["reasoning_effort"]
-	return present && effort != nil && effort != "none"
+	effort := chat["reasoning_effort"]
+	return thinks(chat, "enabled", "adaptive") || effort != nil && effort != "none"
 }
 
 // willThink is AnthropicModelInfo.will_think for the chat parameters.
 func willThink(model string, chat map[string]any) bool {
-	if isAlwaysOnThinkingModel(model) {
+	switch {
+	case isAlwaysOnThinkingModel(model), isThinkingRequested(chat):
 		return true
-	}
-	if effort, ok := chat["reasoning_effort"]; ok && effort != nil {
-		return effort != "none"
+	case jsonvalue.Map(chat["thinking"])["type"] == "disabled", chat["reasoning_effort"] == "none":
+		return false
 	}
 	return thinksByDefault(model)
 }
@@ -236,6 +260,19 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 				}
 				optional["output_config"] = map[string]any{"effort": mapped}
 			}
+		case "thinking":
+			if jsonvalue.Map(value)["type"] == "adaptive" && !isAdaptiveThinkingModel(model) {
+				if legacy := anthropicmsg.LegacyThinking(chat); legacy != nil {
+					optional["thinking"] = legacy
+				} else {
+					delete(optional, "thinking")
+				}
+				continue
+			}
+			optional["thinking"] = value
+			if err := translateLegacyThinking(model, optional, opts.DropParams); err != nil {
+				return nil, err
+			}
 		case "web_search_options":
 			if options, ok := jsonvalue.Object(value); ok {
 				addAnthropicTool(optional, webSearchTool(options))
@@ -250,16 +287,18 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 				continue
 			}
 			if !known {
-				return nil, invalidRequest(model+" does not support service_tier "+describe(tier)+
-					": Anthropic takes auto, standard_only, or OpenAI's default (sent as standard_only). "+
-					translate.DropParamsHint, "service_tier")
+				return nil, translate.UnsupportedParams(model + " does not support service_tier " + describe(tier) +
+					": Anthropic takes auto, standard_only, or OpenAI's default (sent as standard_only). " +
+					translate.DropParamsHint)
 			}
 			optional["service_tier"] = mapped
 		}
 	}
 	// update_optional_params_with_thinking_tokens: legacy thinking needs room above its budget.
 	if thinking, ok := jsonvalue.Object(optional["thinking"]); ok && thinking["type"] == "enabled" {
-		if _, set := chat["max_tokens"]; !set {
+		_, set := chat["max_tokens"]
+		_, completion := chat["max_completion_tokens"]
+		if !set && !completion {
 			if budget, ok := jsonvalue.Integer(thinking["budget_tokens"]); ok {
 				optional["max_tokens"] = budget + defaultMaxTokens
 			}

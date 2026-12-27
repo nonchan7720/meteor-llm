@@ -21,36 +21,43 @@ import (
 )
 
 // responsesConverse serves the Responses API on a Bedrock deployment LiteLLM reaches through
-// Converse: its Responses API bridge to Chat Completions, then its Converse transformation.
-var responsesConverse = &bridge{
-	path:          llm.BedrockConversePath,
-	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
-		call, err := newConverseCall(body, upstream, opts)
-		return call.request(upstream, opts, err)
-	},
-	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		call, err := newConverseCall(req, upstream, answeredRequest)
-		if err != nil {
-			return nil, err
-		}
-		chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
-		if err != nil {
-			return nil, err
-		}
-		return responsesbridge.WithDeclaredTools(responsesbridge.FromChatResponse(chat, req, model)), nil
-	},
-	chat: func(body map[string]any, upstream string) []any {
-		call, _ := newConverseCall(body, upstream, answeredRequest)
-		return call.messages
-	},
-	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		call, _ := newConverseCall(req, upstream, answeredRequest)
-		return &converseResponsesStream{
-			chunks: converse.NewStream(converseModel(upstream), call.optional),
-			out:    responsesbridge.NewChatStream(req, model),
-		}
-	},
+// Converse: its Responses API bridge to Chat Completions, then its Converse transformation. Like the
+// other bridges to Converse it is bound to the deployment, whose own settings read an answered request
+// as it was sent.
+var responsesConverse = &bridge{path: llm.BedrockConversePath, bind: responsesConverseBridge}
+
+func responsesConverseBridge(d llm.Deployment) *bridge {
+	answered := answeredBy(d)
+	return &bridge{
+		path:          llm.BedrockConversePath,
+		upstreamError: converseUpstreamError,
+		request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+			call, err := newConverseCall(body, upstream, opts)
+			return call.request(upstream, opts, err)
+		},
+		response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
+			call, err := newConverseCall(req, upstream, answered)
+			if err != nil {
+				return nil, err
+			}
+			chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
+			if err != nil {
+				return nil, err
+			}
+			return responsesbridge.WithDeclaredTools(responsesbridge.FromChatResponse(chat, req, model)), nil
+		},
+		chat: func(body map[string]any, upstream string) []any {
+			call, _ := newConverseCall(body, upstream, answered)
+			return call.messages
+		},
+		stream: func(req map[string]any, model, upstream string) translate.Stream {
+			call, _ := newConverseCall(req, upstream, answered)
+			return &converseResponsesStream{
+				chunks: converse.NewStream(converseModel(upstream), call.optional),
+				out:    responsesbridge.NewChatStream(req, model),
+			}
+		},
+	}
 }
 
 // converseModel is the model id LiteLLM's Converse transformation is given: the deployment's model
@@ -79,7 +86,7 @@ func (c converseCall) request(upstream string, opts translate.RequestOptions, er
 
 // newConverseCall is the call of a Responses request.
 func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
-	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream))
+	messages, chat, err := responsesbridge.ToChatRequest(responsesbridge.RoundReasoning(body, opts), "bedrock", converseModel(upstream))
 	if err != nil {
 		if hook.RefusalOf(err) == hook.RefusedLate {
 			err = hook.RefusedAt(hook.RefusedBeforeProvider, err)
@@ -90,12 +97,23 @@ func newConverseCall(body map[string]any, upstream string, opts translate.Reques
 }
 
 func mappedConverseCall(messages []any, chat map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
+	if err := settleEffort(converseModel(upstream), chat, opts); err != nil {
+		return converseCall{}, err
+	}
 	asked := maps.Clone(chat) // the mapping takes out what it drops
 	optional, err := converseOptional(converseModel(upstream), chat, opts)
 	if err != nil {
 		return converseCall{}, err
 	}
 	return converseCall{messages: messages, chat: asked, optional: optional}, nil
+}
+
+// settleEffort rounds the reasoning chat asks for to the levels its deployment declares.
+func settleEffort(model string, chat map[string]any, opts translate.RequestOptions) error {
+	if opts.Levels == nil {
+		return nil
+	}
+	return hook.RefusedAt(hook.RefusedBeforeProvider, opts.Levels.Settle(chat, converse.ChatModel(model), opts.DropParams))
 }
 
 // converseOptional is get_optional_params for a Chat Completions call on a Converse model: the
@@ -115,6 +133,7 @@ func converseOptional(model string, chat map[string]any, opts translate.RequestO
 	if err != nil {
 		return nil, hook.RefusedAt(hook.RefusedBeforeProvider, err)
 	}
+	chatparams.AddAllowed(optional, chat, chatparams.NonDefault(chat))
 	maps.Copy(optional, chatparams.ProviderSpecific(chat))
 	return optional, nil
 }

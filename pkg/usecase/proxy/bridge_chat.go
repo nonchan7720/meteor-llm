@@ -157,35 +157,40 @@ func (a chatCompletions) bridge() *bridge {
 
 // chatConverse serves the Chat Completions API on a Bedrock deployment LiteLLM reaches through
 // Converse: its Converse transformation.
-var chatConverse = &bridge{
-	path:          llm.BedrockConversePath,
-	upstreamError: converseUpstreamError,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
-		messages, optional, err := converseChatCall(body, upstream, opts)
-		if err != nil {
-			return nil, nil, err
-		}
-		req, err := converse.Request(converseModel(upstream), messages, optional, opts)
-		return req, nil, hook.RefusedAt(hook.RefusedUnsent, err)
-	},
-	response: func(resp, req map[string]any, _, upstream string) (map[string]any, error) {
-		messages, optional, err := converseChatCall(req, upstream, answeredRequest)
-		if err != nil {
-			return nil, err
-		}
-		return converse.Response(converseModel(upstream), resp, messages, optional)
-	},
-	chat: func(body map[string]any, _ string) []any {
-		messages, _ := chatSplit(body)
-		return messages
-	},
-	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		_, optional, err := converseChatCall(req, upstream, answeredRequest)
-		if err != nil {
-			optional = map[string]any{}
-		}
-		return &converseChatStream{chunks: converse.NewStream(converseModel(upstream), optional), out: newChatOut(req, model, converseModel(upstream))}
-	},
+var chatConverse = &bridge{path: llm.BedrockConversePath, bind: chatConverseBridge}
+
+func chatConverseBridge(d llm.Deployment) *bridge {
+	answered := answeredBy(d)
+	return &bridge{
+		path:          llm.BedrockConversePath,
+		upstreamError: converseUpstreamError,
+		request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+			messages, optional, settled, err := converseChatCall(body, upstream, opts)
+			if err != nil {
+				return nil, nil, err
+			}
+			req, err := converse.Request(converseModel(upstream), messages, optional, opts)
+			return req, settled, hook.RefusedAt(hook.RefusedUnsent, err)
+		},
+		response: func(resp, req map[string]any, _, upstream string) (map[string]any, error) {
+			messages, optional, _, err := converseChatCall(req, upstream, answered)
+			if err != nil {
+				return nil, err
+			}
+			return converse.Response(converseModel(upstream), resp, messages, optional)
+		},
+		chat: func(body map[string]any, _ string) []any {
+			messages, _ := chatSplit(body)
+			return messages
+		},
+		stream: func(req map[string]any, model, upstream string) translate.Stream {
+			_, optional, _, err := converseChatCall(req, upstream, answered)
+			if err != nil {
+				optional = map[string]any{}
+			}
+			return &converseChatStream{chunks: converse.NewStream(converseModel(upstream), optional), out: newChatOut(req, model, converseModel(upstream))}
+		},
+	}
 }
 
 // chatExplicitNulls is out, the ModelResponse of the provider's answer resp, as LiteLLM's proxy
@@ -228,13 +233,19 @@ func chatExplicitNulls(out, resp map[string]any) map[string]any {
 
 // converseChatCall is a Chat Completions body's messages and the Converse optional params of its
 // parameters.
-func converseChatCall(body map[string]any, upstream string, opts translate.RequestOptions) ([]any, map[string]any, error) {
+func converseChatCall(body map[string]any, upstream string, opts translate.RequestOptions) (messages []any, optional, settled map[string]any, err error) {
 	messages, params := chatSplit(body)
-	optional, err := converseOptional(converseModel(upstream), params, opts)
-	if err != nil {
-		return nil, nil, err
+	if err := settleEffort(converseModel(upstream), params, opts); err != nil {
+		return nil, nil, nil, err
 	}
-	return messages, optional, nil
+	if opts.Levels != nil {
+		settled = effortlevels.Reasoning(params)
+	}
+	optional, err = converseOptional(converseModel(upstream), params, opts)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return messages, optional, settled, nil
 }
 
 // chatOut writes the client's Chat Completions stream as LiteLLM's proxy does

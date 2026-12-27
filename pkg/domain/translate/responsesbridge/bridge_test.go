@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
-
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -24,9 +23,12 @@ const (
 		"usage": {"input_tokens": 412, "output_tokens": 0}`
 )
 
+// answeredRequest are the options an answered request is built again with.
+var answeredRequest = translate.RequestOptions{DropParams: true}
+
 func testResponse(t *testing.T, resp, req string) map[string]any {
 	t.Helper()
-	out, err := ToResponsesResponse(testDecode(t, resp), testDecode(t, req), testModel)
+	out, err := ToResponsesResponse(testDecode(t, resp), testDecode(t, req), testModel, answeredRequest)
 	if err != nil {
 		t.Fatalf("ToResponsesResponse: %v", err)
 	}
@@ -265,7 +267,7 @@ func TestRbInputsAreNotMutated(t *testing.T) {
 	if _, err := ToAnthropicRequest(body, "claude-sonnet-4-5", translate.RequestOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ToResponsesResponse(response, body, "m"); err != nil {
+	if _, err := ToResponsesResponse(response, body, "m", answeredRequest); err != nil {
 		t.Fatal(err)
 	}
 	if after := testCanonical(t, body); after != before {
