@@ -37,7 +37,9 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 		return nil, err
 	}
 	if err != nil {
-		return nil, unchecked(ctx, err)
+		slog.ErrorContext(ctx, "looking up the owners of what a request names", "err", err)
+		return nil, &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "HTTPException", Refused: hook.RefusedByHook,
+			Detail: "The proxy could not check who owns what the request names. Try again later."}
 	}
 	for id := range v.Hidden {
 		if c.standIns == nil {
@@ -56,15 +58,8 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 			fields["extra_body"] = extra
 		}
 	}
-	var marked []string
-	for _, n := range named.Containers {
-		if v.Unproven[n.ID] && !c.unproven[n.ID] {
-			marked = append(marked, n.ID)
-		}
-	}
-	if err := s.MarkNamed(ctx, marked); err != nil {
-		return nil, unchecked(ctx, err)
-	}
+	c.unprovenHistory = c.unprovenHistory || v.Unrecorded
+	c.namesUnproven = c.namesUnproven || slices.ContainsFunc(named.Containers, func(n responseid.Container) bool { return v.Unproven[n.ID] })
 	for id := range v.Unproven {
 		if c.unproven == nil {
 			c.unproven = map[string]bool{}
@@ -81,13 +76,6 @@ func isRefusal(err error) bool {
 	return forbidden || notListed
 }
 
-// unchecked refuses a call as the store failed with err.
-func unchecked(ctx context.Context, err error) error {
-	slog.ErrorContext(ctx, "looking up the owners of what a request names", "err", err)
-	return &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "HTTPException", Refused: hook.RefusedByHook,
-		Detail: "The proxy could not check who owns what the request names. Try again later."}
-}
-
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
 // it could not use, or a file made for others. The call is sent to a provider then, for what is its own.
 func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
@@ -101,11 +89,23 @@ func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, itemsTimeout)
 	defer cancel()
-	_, err := c.s.responseIDs.AuthorizeNamed(ctx, named, c.req.Auth)
+	v, err := c.s.responseIDs.AuthorizeNamed(ctx, named, c.req.Auth)
 	if err != nil && !isRefusal(err) {
 		slog.WarnContext(ctx, "looking up the owner of a container of a cached answer", "err", err)
 	}
-	return err == nil
+	if err != nil {
+		return false
+	}
+	for _, id := range made.Containers {
+		if v.Unproven[id] {
+			// no record of whose the answer is
+			if c.unproven == nil {
+				c.unproven = map[string]bool{}
+			}
+			c.unproven[id], c.unprovenHistory = true, true
+		}
+	}
+	return true
 }
 
 // madeBy is what a whole answer says its call made.
@@ -272,32 +272,35 @@ func (c *call) giveEvent(ctx context.Context, data []byte) {
 }
 
 // recordItems records what was seen for the caller, or for whom the response it reads was made: another who may read it,
-// a team-mate or the admin, does not own what it has. What is in a response whose maker is not known is not recorded. The
-// answer goes out whether that fails or not: it cannot be named then.
+// a team-mate or the admin, does not own what it has. An unproven response that is read may be another's altogether, so
+// nothing it has is recorded. The answer goes out whether that fails or not: it cannot be named then.
 func (c *call) recordItems(ctx context.Context) {
-	ids, containers, files := c.items.Take()
-	if len(ids)+len(containers)+len(files) == 0 {
-		return
-	}
-	// the client may leave before the answer ends, and ask for it again
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), itemsTimeout)
-	defer cancel()
+	defer c.items.Take()
 	whose := c.req.Auth
 	if c.reads() {
-		if c.addressed.Maker == (responseid.Maker{}) {
+		if c.addressed.Unproven || c.addressed.Maker == (responseid.Maker{}) {
 			return
 		}
 		whose = c.addressed.Maker.Auth()
 	}
-	claims, err := c.s.responseIDs.Claims(ctx, containers, whose)
-	if err != nil {
-		slog.ErrorContext(ctx, "looking up the containers of an answer: they cannot be named", "containers", len(containers), "err", err)
-		claims = containers
-	}
-	for _, id := range containers {
-		if !slices.Contains(claims, id) {
-			ids = append(ids, id)
+	// the client may leave before the answer ends, and ask for it again
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), itemsTimeout)
+	defer cancel()
+	var others []string
+	if c.unprovenHistory {
+		// the call may have run in a container of the history's
+		made := c.items.Containers()
+		var err error
+		if others, err = c.s.responseIDs.Unrecorded(ctx, made, whose); err != nil {
+			slog.ErrorContext(ctx, "looking up the containers of an answer: they cannot be named", "containers", len(made), "err", err)
+			others = made
 		}
+	}
+	c.items.Without(func(id string) bool { return c.unproven[id] || slices.Contains(others, id) })
+	ids, containers, files := c.items.Take()
+	ids = append(ids, containers...)
+	if len(ids)+len(files) == 0 {
+		return
 	}
 	if err := c.s.responseIDs.RecordItems(ctx, ids, files, whose); err != nil {
 		slog.ErrorContext(ctx, "recording what an answer gave its caller: it cannot be named", "items", len(ids), "files", len(files), "err", err)

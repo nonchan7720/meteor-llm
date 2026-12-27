@@ -216,7 +216,15 @@ func TestMade(t *testing.T) {
 			t.Errorf("%s made %q, want %q", part, got, want)
 		}
 	}
-	o := &responseid.Output{Unstored: true}
+	o := &responseid.Output{}
+	o.Add(map[string]any{"type": "code_interpreter_call", "id": "ci_1", "container_id": "c1"})
+	o.Add(map[string]any{"type": "code_interpreter_call", "id": "ci_2", "container_id": "c2"})
+	o.AddMade(responseid.Made{Containers: []string{"c1", "c2"}}, nil)
+	o.Without(func(id string) bool { return id == "c1" })
+	if ids, containers, _ := o.Take(); !slices.Equal(ids, []string{"ci_2"}) || !slices.Equal(containers, []string{"c2"}) {
+		t.Errorf("without c1: %q, %q", ids, containers)
+	}
+	o = &responseid.Output{Unstored: true}
 	o.AddMade(responseid.Made{Containers: []string{"c1", "c2"}, Files: []string{"f1", "f2"}}, map[string]bool{"c2": true, "f1": true})
 	if ids, containers, files := o.Take(); ids != nil || !slices.Equal(containers, []string{"c1"}) || !slices.Equal(files, []string{"f2"}) {
 		t.Errorf("took %q, %q, %q", ids, containers, files)
@@ -242,27 +250,23 @@ func TestMadeByRead(t *testing.T) {
 	}
 }
 
-func TestClaims(t *testing.T) {
+func TestUnrecorded(t *testing.T) {
 	t.Parallel()
 	store := &memItems{}
 	s := security(responseid.Settings{Items: store, SigningKeys: []string{"old"}})
 	if err := s.RecordItems(t.Context(), []string{"c1"}, nil, alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkNamed(t.Context(), []string{"c2", "c1", "c2"}); err != nil || len(store.items) != 3 {
-		t.Fatalf("%v, %+v", err, store.items)
-	}
 	rotated := security(responseid.Settings{Items: store, SigningKeys: []string{"new", "old"}})
 	for who, want := range map[*hook.UserAPIKeyAuth]string{&alice: "c2", &bob: "c1 c2", &admin: "c1 c2"} {
 		for _, s := range []*responseid.Security{s, rotated} {
-			got, err := s.Claims(t.Context(), []string{"c1", "c2", "c3"}, *who)
-			if strings.Join(got, " ") != want || err != nil {
-				t.Errorf("%s claims %q, %v, want %q", who.APIKeyHash, got, err, want)
+			if got, err := s.Unrecorded(t.Context(), []string{"c1", "c2"}, *who); strings.Join(got, " ") != want || err != nil {
+				t.Errorf("%s: %q, %v, want %q", who.APIKeyHash, got, err, want)
 			}
 		}
 	}
 	store.err = errors.New("down")
-	if _, err := s.Claims(t.Context(), []string{"c3"}, alice); err == nil {
+	if _, err := s.Unrecorded(t.Context(), []string{"c3"}, alice); err == nil {
 		t.Error("no error of a store that is down")
 	}
 }
