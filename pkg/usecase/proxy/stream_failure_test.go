@@ -173,7 +173,8 @@ func TestStreamInBandFailure(t *testing.T) {
 	}{
 		// relayed as it came, which LiteLLM logs as a success
 		{"messages", hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[]}`, anthropicOverloaded, "529"},
-		{"responses failed", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesFailedEv, "500"},
+		// LiteLLM logs the provider's own error, with its code
+		{"responses failed", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesFailedEv, "server_error"},
 		{"responses error", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesError, "429"},
 		{"responses on anthropic", hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"x"}`, anthropicOverloaded, "500"},
 		{"messages on openai", hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[]}`, responsesFailedEv, "500"},

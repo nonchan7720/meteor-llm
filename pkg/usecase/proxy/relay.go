@@ -136,6 +136,8 @@ type hop struct {
 	ended bool
 	// failure is the first failure an event passed to the client reported
 	failure error
+	// failed is the failure event a native Responses stream reported, once it did
+	failed *responsesFailure
 	// cut is the failure the stream was stopped for: retried or sent to a fallback before output,
 	// continued after text, else ended with the proxy's own failure event (synthesized)
 	cut       error
@@ -463,7 +465,14 @@ func (h *hop) exception() *hook.HTTPError {
 // that reports the exception a relayed stream ended with, that exception, of which the event tells
 // only part.
 func (h *hop) inBandFailure(data []byte) error {
-	f := inBandFailure(h.ct(), string(h.deployment.Provider), data)
+	var f error
+	if h.ct() == hook.CallTypeResponses && !h.bridged() {
+		if rf := readResponsesFailure(h.deployment.Provider, data); rf != nil {
+			h.failed, f = rf, rf.err
+		}
+	} else {
+		f = inBandFailure(h.ct(), string(h.deployment.Provider), data)
+	}
 	if f == nil {
 		return nil
 	}
@@ -489,10 +498,10 @@ func (h *hop) dropped() (*llm.ReadError, bool) {
 
 // logged is the failure err of h's stream as LiteLLM logs it: a broken connection is httpx's
 // ReadError (ReadTimeout for a timeout); a native Responses stream's failure is the router's
-// MidStreamFallbackError, with the status of the failure; a translated stream's, the translation's
-// (LiteLLM logs the failure of the call in the other API it reads); a relayed stream the provider
-// ended with an exception, that exception; a Messages stream cut before its content, an
-// InternalServerError.
+// MidStreamFallbackError, with the status of the failure, unless LiteLLM's stream logs the
+// provider's error itself (see responsesFailure); a translated stream's, the translation's (LiteLLM
+// logs the failure of the call in the other API it reads); a relayed stream the provider ended with
+// an exception, that exception; a Messages stream cut before its content, an InternalServerError.
 func (h *hop) logged(err error) error {
 	service := string(h.deployment.Provider)
 	switch re, dropped := h.dropped(); {
@@ -509,6 +518,9 @@ func (h *hop) logged(err error) error {
 	case h.bridged():
 		return h.tr.classify(err)
 	case h.ct() == hook.CallTypeResponses:
+		if h.failed != nil && !h.failed.midStream {
+			return h.failed.logged()
+		}
 		return &hook.ServiceError{
 			Service: service, StatusCode: cmp.Or(statusOf(err), http.StatusInternalServerError),
 			Class: "MidStreamFallbackError", Message: err.Error(),
@@ -707,11 +719,11 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		// the provider's failure of a Responses or Chat Completions stream, or one that could not be
 		// translated
 		status, message := failureOf(err)
-		code := ""
+		var of reportedError
 		if h.cutEvent != nil {
-			code = inBandCode([]byte(h.cutEvent.Data))
+			of = inBandError([]byte(h.cutEvent.Data))
 		}
-		_ = cs.send(h, cs.ending.failure(status, message, code))
+		_ = cs.send(h, cs.ending.failure(status, message, of))
 	}
 	err = h.tr.classify(err)
 	cs.res.Done(router.Outcome{Err: err})
@@ -742,7 +754,7 @@ func (cs *clientStream) failStarted(ctx context.Context, err error) {
 		_ = h.flush()
 	}
 	cs.failing = true
-	_ = cs.send(h, cs.ending.failure(status, message, ""))
+	_ = cs.send(h, cs.ending.failure(status, message, reportedError{}))
 	_ = c.failureHooks(ctx, err)
 	c.log(ctx, err)
 }

@@ -79,7 +79,7 @@ func (t *streamTranslation) close() error {
 // stream failed.
 func (t *streamTranslation) fail(status int, message string) {
 	if t.stream == nil {
-		_ = t.pass(t.native.failure(status, message, ""))
+		_ = t.pass(t.native.failure(status, message, reportedError{}))
 		return
 	}
 	if f, ok := t.stream.(translate.Failer); ok {
