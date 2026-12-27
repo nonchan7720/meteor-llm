@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
@@ -314,6 +315,10 @@ func TestPanicsAreEncrypted(t *testing.T) { //nolint:paralleltest // sets the pr
 	m := callback.NewManager(logger)
 	m.Add(panicking{}, callback.EventBoth)
 	m.LogSuccess(t.Context(), &callback.LogEvent{Response: written})
+	for _, of := range []string{"first of a call: ", "next of the call: "} {
+		// a panic does not keep the next event of the call back
+		m.LogSuccess(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: "a"}, Response: of + written})
+	}
 	if err := m.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +343,7 @@ func TestPanicsAreEncrypted(t *testing.T) { //nolint:paralleltest // sets the pr
 		t.Errorf("written: %s", out.String())
 	}
 	readable := decrypted(t, out.String())
-	for _, want := range []string{"cannot log " + written, "http: panic serving", `"library":"go"`} {
+	for _, want := range []string{"cannot log " + written, "cannot log first of a call: " + written, "cannot log next of the call: " + written, "http: panic serving", `"library":"go"`} {
 		if !strings.Contains(readable, want) {
 			t.Errorf("%q is not in the log: %s", want, readable)
 		}

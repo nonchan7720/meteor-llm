@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -285,4 +287,36 @@ func TestLoggedCallID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The events of a call stay in their order though a guardrail refused it in between, so that they are logged with two
+// ids; those of another call with the same id, which a client can choose, do not wait for them.
+func TestLoggedCallIDKeepsTheOrder(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &slow{release: map[string]chan struct{}{"first": make(chan struct{})}}
+		m := callback.NewManager(slog.New(slog.DiscardHandler))
+		m.Add(s, callback.EventFailure)
+		log := func(err string, start int64, block *hook.Block) {
+			ev := &callback.LogEvent{Request: &hook.Request{CallID: "chosen", StartTime: time.Unix(0, start), Block: block}, Err: errors.New(err)}
+			if block != nil {
+				block.Err = ev.Err
+			}
+			m.LogFailure(t.Context(), ev)
+		}
+		log("first", 1, nil)
+		log("refused", 1, &hook.Block{GuardrailName: "g", Mode: "post_call"})
+		log("other", 2, nil)
+		synctest.Wait()
+		if want := []string{"other"}; !slices.Equal(s.logged, want) {
+			t.Errorf("logged %q beside a slow call, want %q", s.logged, want)
+		}
+		close(s.release["first"])
+		if err := m.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"other", "first", "refused"}; !slices.Equal(s.logged, want) {
+			t.Errorf("logged %q, want %q", s.logged, want)
+		}
+	})
 }
