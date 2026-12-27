@@ -147,7 +147,9 @@ guardrails:`+guard("pre", "pre_call")+guard("post", "post_call")+"\n"), 0o600); 
 		ask(`{"model":"gpt","guardrails":["post"],"stream":true,"messages":[{"role":"user","content":"hi"}]}`),
 		ask(`{"model":"gpt","guardrails":["pre"],"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{\"` + word + `\":\"` + rest + `\"}"}}]},{"role":"tool","tool_call_id":"c1","content":"r"}]}`),
 	}
-	cleanup(t.Context())
+	if err := cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	told := append(said, own.String())
 	for _, body := range said {
 		if !strings.Contains(body, "[blocked by guardrail]") {
