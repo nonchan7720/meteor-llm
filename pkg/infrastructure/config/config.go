@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/pyyaml"
 
 	"go.yaml.in/yaml/v3"
 
@@ -438,6 +440,14 @@ type Number float64
 
 // UnmarshalYAML reads a number, or a string holding one.
 func (n *Number) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode && node.Tag == "!!bool" {
+		// a number in Python
+		*n = 0
+		if node.Value == "true" {
+			*n = 1
+		}
+		return nil
+	}
 	v, err := decodeScalar(node, "a number", func(s string) (float64, bool) {
 		f, err := strconv.ParseFloat(s, 64)
 		return f, err == nil
@@ -463,7 +473,7 @@ func decodeScalar[T any](node *yaml.Node, what string, parse func(string) (T, bo
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
 		v, ok := parse(strings.TrimSpace(node.Value))
 		if !ok {
-			return v, fmt.Errorf("line %d: %q is not %s", node.Line, node.Value, what)
+			return v, fmt.Errorf("line %d: the value is not %s", node.Line, what)
 		}
 		return v, nil
 	}
@@ -524,35 +534,35 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	cfg, err := Parse(b)
+	cfg, err := parse(b, path)
 	if err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	return cfg, nil
 }
 
-// Parse reads a config from YAML.
-func Parse(b []byte) (*Config, error) {
-	var root yaml.Node
-	if err := yaml.Unmarshal(b, &root); err != nil {
+// Parse reads a config from YAML; the configs it includes are looked for in the working directory.
+func Parse(b []byte) (*Config, error) { return parse(b, "config.yaml") }
+
+func parse(b []byte, path string) (*Config, error) {
+	root, err := readDocument(b, path)
+	if err != nil {
 		return nil, err
 	}
-	permitUnsafe := permitsUnsafeMasterKey(&root)
-	if err := resolveEnv(&root); err != nil {
+	permitUnsafe := permitsUnsafeMasterKey(root)
+	if err := resolveEnv(root); err != nil {
 		return nil, err
 	}
 	cfg := &Config{}
-	if root.Kind != 0 {
-		// re-encode the resolved tree so the decoder can check for unknown fields
-		resolved, err := yaml.Marshal(&root)
-		if err != nil {
-			return nil, err
-		}
-		dec := yaml.NewDecoder(bytes.NewReader(resolved))
-		dec.KnownFields(true)
-		if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
-		}
+	// re-encode the resolved tree so the decoder can check for unknown fields
+	resolved, err := yaml.Marshal(root)
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(resolved))
+	dec.KnownFields(true)
+	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, withoutValues(err)
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -575,6 +585,18 @@ func Parse(b []byte) (*Config, error) {
 	cfg.costMap = m
 	cfg.permitUnsafeMasterKey = permitUnsafe
 	return cfg, nil
+}
+
+var quotedValue = regexp.MustCompile("(?s) `.*?` into ")
+
+// withoutValues is the error of a decoder without the start of each value it could not decode, which may be a key.
+func withoutValues(err error) error {
+	if t := (*yaml.TypeError)(nil); errors.As(err, &t) {
+		for i, e := range t.Errors {
+			t.Errors[i] = quotedValue.ReplaceAllString(e, " into ")
+		}
+	}
+	return err
 }
 
 // CostMap is the model cost map calls are priced with: the one bundled (LiteLLM's), with the rows of
@@ -606,7 +628,12 @@ func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
 		data = b
 		if ext := strings.ToLower(filepath.Ext(path)); ext == ".yaml" || ext == ".yml" {
 			var v map[string]any
-			if err := yaml.Unmarshal(b, &v); err != nil {
+			n, err := pyyaml.Load(b)
+			if err == nil && n != nil {
+				goValues(n)
+				err = n.Decode(&v)
+			}
+			if err != nil {
 				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
 			}
 			if data, err = json.Marshal(v); err != nil {
@@ -780,7 +807,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params %v: not true or false", i, m.ModelName, v))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params is not true or false", i, m.ModelName))
 			}
 			drop.Default = on
 		}
@@ -883,14 +910,14 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	if v := c.LiteLLMSettings.DropParams; v != nil {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("litellm_settings.drop_params %v: not true or false", v)
+			return llm.DropParams{}, errors.New("litellm_settings.drop_params is not true or false")
 		}
 		return llm.DropParams{Always: on, NoAgentDefault: !on}, nil
 	}
 	if v := strings.TrimSpace(os.Getenv(EnvDropParams)); v != "" {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("%s=%q: not true or false", EnvDropParams, v)
+			return llm.DropParams{}, fmt.Errorf("%s is not true or false", EnvDropParams)
 		}
 		return llm.DropParams{Always: on}, nil
 	}

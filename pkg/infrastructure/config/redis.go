@@ -199,7 +199,7 @@ func cacheKwargs(r *Redis, kw map[string]any) error {
 		case "socket_timeout":
 			f, ok := redisNumber(v)
 			if !ok {
-				err = fmt.Errorf("%s %v is not a number", name, v)
+				err = fmt.Errorf("%s is not a number", name)
 			}
 			o.Timeout = time.Duration(f * float64(time.Second))
 		case "startup_nodes", "sentinel_nodes", "service_name", "sentinel_password":

@@ -213,7 +213,7 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 			}
 			f, ok := number(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("%s %v: not a number", name, v))
+				errs = append(errs, fmt.Errorf("%s is not a number", name))
 			}
 			return f, ok
 		}

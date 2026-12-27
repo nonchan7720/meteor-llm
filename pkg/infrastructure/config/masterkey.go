@@ -68,25 +68,10 @@ func permitsUnsafeMasterKey(root *yaml.Node) bool {
 		return false
 	}
 	n := cfg.GeneralSettings[permitUnsafeSetting]
-	if n.Kind == yaml.AliasNode {
-		n = *n.Alias
-	}
 	if name, ok := strings.CutPrefix(n.Value, envPrefix); ok {
 		return envTrue(name)
 	}
-	return yamlTrue(&n)
-}
-
-// yamlTrue reports whether PyYAML reads the scalar as true: YAML 1.1's words are booleans too, when
-// they are written plain or tagged as one.
-func yamlTrue(n *yaml.Node) bool {
-	if n.Kind != yaml.ScalarNode {
-		return false
-	}
-	if n.Style&yaml.TaggedStyle != 0 {
-		return n.ShortTag() == "!!bool" && slices.Contains([]string{"true", "yes", "on"}, strings.ToLower(n.Value))
-	}
-	return n.Style == 0 && slices.Contains([]string{"true", "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON"}, n.Value)
+	return n.Tag == "!!bool" && n.Value == "true"
 }
 
 // envTrue reports whether the environment variable is "true", the one word LiteLLM's str_to_bool

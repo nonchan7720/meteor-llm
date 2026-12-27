@@ -202,7 +202,7 @@ func cacheRedis(params map[string]any, env func(string) (string, bool)) (*rediss
 	if v, ok := params["socket_timeout"]; ok && v != nil {
 		f, ok := redisNumber(v)
 		if !ok {
-			errs = append(errs, fmt.Errorf("litellm_settings.cache_params.socket_timeout %v is not a number", v))
+			errs = append(errs, errors.New("litellm_settings.cache_params.socket_timeout is not a number"))
 		}
 		o.Timeout = time.Duration(f * float64(time.Second))
 	}
