@@ -158,6 +158,39 @@ func TestAnthropicResponse(t *testing.T) {
 	}
 }
 
+// An object where the API wants a list is read as a list of that object, as the translations to other APIs read it.
+func TestObjectInPlaceOfAList(t *testing.T) {
+	t.Parallel()
+	file := `{"type":"input_file","file_id":"f"}`
+	for _, tc := range []struct {
+		name        string
+		callType    hook.CallType
+		body, want  string
+		attachments int
+	}{
+		{"input", hook.CallTypeResponses, `{"input":{"role":"user","content":"%"}}`, "SECRET", 0},
+		{"content", hook.CallTypeResponses, `{"input":[{"role":"user","content":{"type":"input_text","text":"%"}}]}`, "SECRET", 0},
+		{"tool output", hook.CallTypeResponses, `{"input":{"type":"function_call_output","call_id":"c","output":{"type":"input_text","text":"%"}}}`, "SECRET", 0},
+		{"file", hook.CallTypeResponses, `{"input":{"role":"user","content":` + file + `}}`, "", 1},
+		{"system", hook.CallTypeAnthropicMessages, `{"system":{"type":"text","text":"%"}}`, "SECRET", 0},
+		{"messages", hook.CallTypeAnthropicMessages, `{"messages":{"role":"user","content":{"type":"text","text":"%"}}}`, "SECRET", 0},
+		{"chat messages", hook.CallTypeCompletion, `{"messages":{"role":"user","content":{"type":"text","text":"%"}}}`, "SECRET", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body := decode(t, strings.ReplaceAll(tc.body, "%", "secret"))
+			slots, _ := apiformat.RequestSlots(tc.callType, body)
+			upper(slots)
+			if got, want := canonical(t, body), canonical(t, decode(t, strings.ReplaceAll(tc.body, "%", tc.want))); got != want {
+				t.Errorf("masked %s, want %s", got, want)
+			}
+			if got := apiformat.RequestAttachments(tc.callType, body); len(got) != tc.attachments {
+				t.Errorf("attachments %q", got)
+			}
+		})
+	}
+}
+
 func TestUnknownCallType(t *testing.T) {
 	t.Parallel()
 	slots, images := apiformat.RequestSlots(hook.CallTypeGetResponses, map[string]any{"input": "x"})
