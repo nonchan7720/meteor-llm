@@ -183,3 +183,38 @@ func TestTeamPrefixIsReported(t *testing.T) {
 		t.Errorf("no warning: %q", out.String())
 	}
 }
+
+// TestLongNames: a name S3 has no room for, as an id of the client's can make it, is cut and followed by its
+// digest, and the prefixes too when that is not enough, as LiteLLM's get_s3_object_key names it.
+func TestLongNames(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ path, id, want string }{
+		{"logs", strings.Repeat("x", 256),
+			"logs/team/2026-11-13/time-09-05-07-000042_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_e0013937c5a416612383e196442bbe9f2cca96d81d0065830fd3e6832de3b0f4.json"},
+		{"logs", strings.Repeat("/", 200) + strings.Repeat("é", 28),
+			"logs/team/2026-11-13/time-09-05-07-000042_____________________________________________58dcad76f3b4e0d0b6567aeb3e0a470cdad5822892a4b7a3f74650bed7b1f6f5.json"},
+		{strings.Repeat("p", 400), strings.Repeat("é", 130),
+			strings.Repeat("p", 400) + "/team/2026-11-13/time-09-05-07-000042_ééééééééééééééééééééé_6a3e4a7873fcba75e88d2b7a614936816fb851112f3dfd0e094c68904ab46026.json"},
+		{strings.Repeat("é", 480), "abc",
+			strings.Repeat("é", 480) + "/team/2026-11-13/time-09-05-07-000042_abc.json"},
+		{strings.Repeat("q", 980), strings.Repeat("x", 10),
+			strings.Repeat("q", 926) + "/27c45eed81d8a39b/2026-11-13/cb79a144b646d3bef4203d561a32f27cd392bb28e01251263ba337cfb75dd6e0.json"},
+		{strings.Repeat("r", 1100), strings.Repeat("x", 300),
+			strings.Repeat("r", 926) + "/b62541aef6dbe871/2026-11-13/fac6e5d13a11cc8d6d04672cbc72945379f4ece60767fdc0248016a37538fb2d.json"},
+	} {
+		if got := s3.ObjectKey(tt.path, []string{"team"}, start, tt.id, false); got != tt.want {
+			t.Errorf("key\n got %s\nwant %s", got, tt.want)
+		}
+	}
+	f := &fakeS3{}
+	l, err := s3.NewWithS3(callback.Settings{"s3_bucket_name": "logs"}, f, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload(strings.Repeat("é", 600))})
+	_ = l.Close(t.Context())
+	want := `inline; filename="time-2026-11-13T09-05-07-000042_éééééééééééééééé_68d1b2477aa742d9f24b4e5c472d37bbafb9c1b7c327b4b55a8125a4d1bc4e08.json"`
+	if got := aws.ToString(f.objects[0].input.ContentDisposition); got != want {
+		t.Errorf("content disposition\n got %s\nwant %s", got, want)
+	}
+}
