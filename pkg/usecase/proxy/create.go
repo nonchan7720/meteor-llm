@@ -691,11 +691,6 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		if err != nil {
 			return nil, err
 		}
-		// what the client's body names its items by is only known now, and a file it named as a URL
-		responses := c.bridge.path == upstreamPath(hook.CallTypeResponses)
-		if items, err := c.authorizeNamed(ctx, translated, responses); cmp.Or(err, items) != nil {
-			return nil, router.Final(cmp.Or(err, items))
-		}
 		body = translated
 		c.translated = translated
 		if c.bridge.betas != nil {
@@ -705,13 +700,23 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			body["stream"] = true
 		}
 	}
+	rewritten := c.bridge != nil
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out
 		azure, err := azureresponses.Request(body, model, c.dropsParams())
 		if err != nil {
 			return nil, err
 		}
-		body = azure
+		body, rewritten = azure, true
+	}
+	// what was made of the client's body can name what the body did not say it does: an item by the id of its own, a
+	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers and no files, and the
+	// arguments of a call are any names there.
+	if rewritten && c.upstreamPath() != llm.BedrockConversePath {
+		responses := c.upstreamPath() == upstreamPath(hook.CallTypeResponses)
+		if items, err := c.authorizeNamed(ctx, body, responses); cmp.Or(err, items) != nil {
+			return nil, router.Final(cmp.Or(err, items))
+		}
 	}
 	return json.Marshal(body)
 }
