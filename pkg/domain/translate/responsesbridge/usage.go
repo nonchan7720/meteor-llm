@@ -18,8 +18,9 @@ type chatUsage struct {
 	completionTokens int64
 	cacheRead        int64
 	cacheCreation    int64
-	// undetailed is whether the provider's usage does not detail the prompt's tokens.
-	undetailed bool
+	// undetailed is whether the usage does not detail the prompt's tokens, unsplit whether it does not
+	// the completion's.
+	undetailed, unsplit bool
 	// reasoningTokens is nil when the split between thinking and text is unknown.
 	reasoningTokens *int64
 	textTokens      *int64
@@ -157,10 +158,12 @@ func responsesUsage(u *chatUsage) map[string]any {
 		output["text_tokens"] = *u.textTokens
 	}
 	usage := map[string]any{
-		"input_tokens":          u.promptTokens,
-		"output_tokens":         u.completionTokens,
-		"total_tokens":          u.promptTokens + u.completionTokens,
-		"output_tokens_details": output,
+		"input_tokens":  u.promptTokens,
+		"output_tokens": u.completionTokens,
+		"total_tokens":  u.promptTokens + u.completionTokens,
+	}
+	if !u.unsplit {
+		usage["output_tokens_details"] = output
 	}
 	if !u.undetailed {
 		usage["input_tokens_details"] = map[string]any{

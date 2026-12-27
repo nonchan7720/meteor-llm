@@ -149,21 +149,37 @@ func TestChatStreamEnd(t *testing.T) {
 }
 
 // TestCountedToolCalls: what a chat stream generated is counted with its tool calls as JSON, and its
-// reasoning apart.
+// reasoning apart; the count of tool calls without a reasoning is not split.
 func TestCountedToolCalls(t *testing.T) {
 	t.Parallel()
-	e := countedEnv(t)
-	e.gw.reply = reply(200, "text/event-stream", converseEvents.start+
-		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"reasoningContent\":{\"text\":\"mmh\"}}}\n\n"+
-		"event: contentBlockStart\ndata: {\"contentBlockIndex\":1,\"start\":{\"toolUse\":{\"toolUseId\":\"t1\",\"name\":\"f\"}}}\n\n"+
-		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":1,\"delta\":{\"toolUse\":{\"input\":\"{}\"}}}\n\n"+
-		"event: messageStop\ndata: {\"stopReason\":\"tool_use\"}\n\n")
-	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"bedrock-nova","input":"hi","stream":true}`); err != nil {
-		t.Fatal(err)
-	}
-	e.flush(t)
-	want := len("mmh") + len(`{"function":{"arguments":"{}","name":"f"},"id":"t1","type":"function"}`)
-	if got := e.rec.successes[0].Payload.CompletionTokens; got != want {
-		t.Errorf("%d completion tokens, want %d", got, want)
+	const (
+		thought = "event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"reasoningContent\":{\"text\":\"mmh\"}}}\n\n"
+		called  = "event: contentBlockStart\ndata: {\"contentBlockIndex\":1,\"start\":{\"toolUse\":{\"toolUseId\":\"t1\",\"name\":\"f\"}}}\n\n" +
+			"event: contentBlockDelta\ndata: {\"contentBlockIndex\":1,\"delta\":{\"toolUse\":{\"input\":\"{}\"}}}\n\n" +
+			"event: messageStop\ndata: {\"stopReason\":\"tool_use\"}\n\n"
+		call = `{"function":{"arguments":"{}","name":"f"},"id":"t1","type":"function"}`
+	)
+	for _, tt := range []struct {
+		events    string
+		reasoning int
+	}{{converseEvents.start + thought + called, len("mmh")}, {converseEvents.start + called, 0}} {
+		e := countedEnv(t)
+		e.gw.reply = reply(200, "text/event-stream", tt.events)
+		w, err := e.create(t, hook.CallTypeResponses, `{"model":"bedrock-nova","input":"hi","stream":true}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.flush(t)
+		p := e.rec.successes[0].Payload
+		if want := tt.reasoning + len(call); p.CompletionTokens != want {
+			t.Errorf("%d completion tokens, want %d", p.CompletionTokens, want)
+		}
+		details, split := p.Metadata.UsageObject["completion_tokens_details"].(map[string]any)
+		if split != (tt.reasoning > 0) || split && details["reasoning_tokens"] != tt.reasoning {
+			t.Errorf("reasoning %d: logged the details %v", tt.reasoning, details)
+		}
+		if answered := strings.Contains(w.Body.String(), "output_tokens_details"); answered != split {
+			t.Errorf("reasoning %d: answered\n%s", tt.reasoning, w.Body)
+		}
 	}
 }

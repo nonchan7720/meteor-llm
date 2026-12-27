@@ -30,13 +30,22 @@ type chatReading struct {
 	answered, finished bool
 	// kept is whether a chunk was kept: without one there is no usage to count
 	kept bool
-	// prompt and completion are the tokens the provider reported, nil for none
-	prompt, completion *int64
+	// prompt and completion are the tokens the provider reported, reasoning those of the completion it
+	// reported as reasoning; nil for none
+	prompt, completion, reasoning *int64
 	// choices are what the choices generated, by index
 	choices map[int]*chatGenerated
+	// moreThanText is whether a delta carried anything but text (_delta_carries_more_than_text)
+	moreThanText bool
 	// promptTokens counts the tokens of the call's messages, count those of a text (set by clientStream.open)
 	promptTokens func() int
 	count        func(string) int
+}
+
+// nonTextDeltas are the fields of a delta LiteLLM takes for more than text (_NON_TEXT_DELTA_FIELDS).
+var nonTextDeltas = []string{
+	"tool_calls", "function_call", "reasoning_content", "reasoning_items", "thinking_blocks", "annotations", "audio",
+	"images", "provider_specific_fields", "refusal",
 }
 
 // chatGenerated is what a choice generated: its content and reasoning, and its tool calls by index.
@@ -61,6 +70,9 @@ func (r *chatReading) see(chunk map[string]any, relayed bool) {
 		r.kept = true
 		r.prompt = reportedTokens(r.prompt, usage["prompt_tokens"])
 		r.completion = reportedTokens(r.completion, usage["completion_tokens"])
+		if details, ok := jsonvalue.Object(usage["completion_tokens_details"]); ok {
+			r.reasoning = reportedTokens(r.reasoning, details["reasoning_tokens"])
+		}
 	}
 	choices, _ := jsonvalue.Array(chunk["choices"])
 	for i, c := range choices {
@@ -71,6 +83,9 @@ func (r *chatReading) see(chunk map[string]any, relayed bool) {
 		if delta, ok := jsonvalue.Object(choice["delta"]); ok {
 			index, _ := jsonvalue.Trunc(choice["index"])
 			r.generated(int(index)).add(delta)
+			for _, k := range nonTextDeltas {
+				r.moreThanText = r.moreThanText || delta[k] != nil
+			}
 		}
 	}
 }
@@ -164,10 +179,16 @@ func (r *chatReading) counted() *callback.CountedUsage {
 	} else {
 		u.Prompt = r.promptTokens()
 	}
+	u.Completion, u.Reasoning = r.estimatedCompletion()
 	if r.completion != nil {
 		u.Completion = int(*r.completion)
+	}
+	if r.reasoning != nil {
+		u.Reasoning = int(*r.reasoning)
 	} else {
-		u.Completion, _ = r.estimatedCompletion()
+		u.Reasoning = min(u.Reasoning, u.Completion)
+		// LiteLLM splits the tokens of plain text, and those of an answer that reasoned
+		u.Unsplit = r.moreThanText && u.Reasoning == 0
 	}
 	return u
 }
@@ -176,8 +197,7 @@ func (r *chatReading) counted() *callback.CountedUsage {
 // translation to read before it closes: a finish for a stream without a chunk, the usage where the
 // provider did not state both counts; nil for none.
 func (r *chatReading) closing() map[string]any {
-	u, reasoning := &callback.CountedUsage{}, 0
-	choices := []any{}
+	u, choices := &callback.CountedUsage{}, []any{}
 	switch {
 	case !r.answered:
 		choices = []any{map[string]any{"index": json.Number("0"), "delta": map[string]any{}, "finish_reason": "stop"}}
@@ -187,17 +207,17 @@ func (r *chatReading) closing() map[string]any {
 		if u = r.counted(); u == nil {
 			return nil
 		}
-		if r.completion == nil {
-			_, reasoning = r.estimatedCompletion()
-		}
 	}
-	return map[string]any{"choices": choices, "usage": map[string]any{
+	usage := map[string]any{
 		"prompt_tokens": number(u.Prompt), "completion_tokens": number(u.Completion),
 		"total_tokens": number(u.Prompt + u.Completion),
-		"completion_tokens_details": map[string]any{
-			"reasoning_tokens": number(reasoning), "text_tokens": number(u.Completion - reasoning),
-		},
-	}}
+	}
+	if !u.Unsplit {
+		usage["completion_tokens_details"] = map[string]any{
+			"reasoning_tokens": number(u.Reasoning), "text_tokens": number(u.Completion - u.Reasoning),
+		}
+	}
+	return map[string]any{"choices": choices, "usage": usage}
 }
 
 // estimated is whether LiteLLM counts the usage of the stream, or a part of it, itself.

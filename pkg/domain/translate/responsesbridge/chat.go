@@ -140,6 +140,8 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 		if n, ok := jsonvalue.Integer(details["text_tokens"]); ok {
 			u.textTokens = &n
 		}
+	} else {
+		u.unsplit = true
 	}
 	return u
 }

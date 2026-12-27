@@ -57,6 +57,10 @@ type CountedUsage struct {
 	// Prompt is the prompt's tokens, of which CacheRead were read from the cache and CacheWrite
 	// written to it; Completion the tokens the stream generated.
 	Prompt, CacheRead, CacheWrite, Completion int
+	// Reasoning are the tokens of the completion that are reasoning; Unsplit says LiteLLM does not
+	// split the completion's.
+	Reasoning int
+	Unsplit   bool
 	// Details is where the counts come from, which says the token details LiteLLM logs with them.
 	Details UsageDetails
 }
@@ -106,9 +110,12 @@ func (u *CountedUsage) usageObject() map[string]any {
 	default:
 		return out
 	}
-	out["completion_tokens_details"] = map[string]any{
-		"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
-		"reasoning_tokens": 0, "rejected_prediction_tokens": nil, "text_tokens": u.Completion, "video_tokens": nil,
+	if !u.Unsplit {
+		out["completion_tokens_details"] = map[string]any{
+			"accepted_prediction_tokens": nil, "audio_tokens": nil, "image_tokens": nil,
+			"reasoning_tokens": u.Reasoning, "rejected_prediction_tokens": nil,
+			"text_tokens": u.Completion - u.Reasoning, "video_tokens": nil,
+		}
 	}
 	return out
 }
