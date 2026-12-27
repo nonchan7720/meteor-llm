@@ -1020,9 +1020,15 @@ func TestCountTokens(t *testing.T) {
 	if req.Path != "/v1/messages/count_tokens" || body["model"] != "claude-x" || w.Body.String() != `{"input_tokens":12}` {
 		t.Errorf("%+v %v %s", req, body, w.Body.String())
 	}
-	// LiteLLM's proxy gives the call an id, as any other
+	// LiteLLM's proxy gives the call an id, as any other: the client's, if it sent one
 	if w.Header().Get("x-litellm-call-id") == "" {
 		t.Error("no call id")
+	}
+	w = httptest.NewRecorder()
+	err = e.svc.CountTokens(context.Background(), proxy.CallInput{CallType: hook.CallTypeAnthropicCountTokens,
+		Header: http.Header{"X-Litellm-Call-Id": {"my-call"}}, Body: []byte(`{"model":"claude","messages":[]}`)}, w)
+	if id := w.Header().Get("x-litellm-call-id"); err != nil || id != "my-call" {
+		t.Errorf("call id %q, %v", id, err)
 	}
 }
 
