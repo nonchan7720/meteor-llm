@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 )
 
@@ -103,6 +104,11 @@ var (
 	converseEnds = chatEnds{
 		stream: converseStream, start: 1, text: 2, finish: 5, empty: 2, begun: 1,
 		replied: func(s string) reply { return reply{Status: 200, ContentType: converseStreamType, Body: s} },
+		more: []chatEnd{
+			{"no-payload/one", brokenStream(converseStream, 2, "event: ping\ndata: "), 1},
+			{"no-payload/all", "event: ping\ndata: ", 2},
+			{"no-payload/known", "event: messageStart\ndata: ", 1},
+		},
 	}
 	azureChatEnds = chatEnds{
 		stream: azureChatStream, start: 2, text: 3, finish: 5, replied: streamReply, empty: 1, begun: 2,
@@ -132,7 +138,7 @@ func chatEndCases(prefix string, req clientRequest, e chatEnds) []compatCase {
 	var cases []compatCase
 	for _, end := range ends {
 		c := compatCase{name: prefix + end.name, req: req, logs: end.tried}
-		if req.Path == "/v1/responses" && end.tried == 1 && (end.name == "empty" || end.name == "early/start") {
+		if req.Path == "/v1/responses" && end.tried == 1 && slices.Contains([]string{"empty", "early/start", "no-payload/known"}, end.name) {
 			// a chat stream without a chunk has no response to log
 			c.logs = 0
 		}

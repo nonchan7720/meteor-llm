@@ -58,6 +58,7 @@ func TestConverseStreamFailure(t *testing.T) {
 		class string
 	}{
 		{"exception", "event: exception\ndata: {\"exceptionType\":\"throttlingException\",\"message\":\"slow down\",\"body\":\"{\\\"message\\\":\\\"slow down\\\"}\"}\n\n", "Bedrock: rate limited: throttlingException", "BedrockError"},
+		{"internal exception", "event: exception\ndata: {\"exceptionType\":\"internalServerException\",\"message\":\"oops\",\"body\":\"{\\\"message\\\":\\\"oops\\\"}\"}\n\n", "Bedrock: ", "BedrockError"},
 		{"not json", "event: contentBlockDelta\ndata: nope\n\n", `contentBlockDelta\" is not valid JSON: invalid character 'o' in literal null (expecting 'u')`, "APIConnectionError"},
 		{"NaN", "event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":NaN}}\n\n", "is not valid JSON: invalid character 'N' looking for beginning of value", "APIConnectionError"},
 		{"not an object", "event: contentBlockDelta\ndata: [1]\n\n", `contentBlockDelta\" is a JSON array, not an object`, "APIConnectionError"},
@@ -100,6 +101,10 @@ func TestConverseStreamFailure(t *testing.T) {
 				t.Errorf("%s %s: %d failures logged", tt.name, c.ct, len(e.rec.failures))
 			} else if got := e.rec.failures[0].Payload.ErrorInformation.ErrorClass; got != tt.class {
 				t.Errorf("%s %s: logged as %s, want %s", tt.name, c.ct, got, tt.class)
+			}
+			// Bedrock's own status is logged, not the one an error response of it is mapped to
+			if got := e.rec.failures[0].Payload.ErrorInformation.ErrorCode; tt.name == "internal exception" && got != "500" {
+				t.Errorf("%s %s: logged with the code %s", tt.name, c.ct, got)
 			}
 		}
 	}

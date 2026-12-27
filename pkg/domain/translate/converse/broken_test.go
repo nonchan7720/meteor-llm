@@ -32,6 +32,9 @@ func TestBrokenStreamFailure(t *testing.T) {
 		{"no events", converse.BrokenStream{Reason: converse.BrokenNoEvents, ContentType: &ct, RequestID: &rid}, 502,
 			"Bedrock: the stream answered HTTP 200 but its body held no events " +
 				`(content-type "application/vnd.amazon.eventstream", x-amzn-requestid "req-1", 0 bytes received)`},
+		{"unknown events", converse.BrokenStream{Reason: converse.BrokenUnknown, Events: 2, Types: []string{"<missing>", "ping"}}, 502,
+			"Bedrock: the stream answered HTTP 200 but none of its 2 events is of a known type " +
+				`(<missing>, ping; content-type absent, x-amzn-requestid absent, 0 bytes received)`},
 		{"incomplete chunked", converse.BrokenStream{Reason: converse.BrokenIncomplete, Chunked: true}, 500,
 			"Bedrock: connection error: the stream's body ended before its last chunk"},
 		{"incomplete length", converse.BrokenStream{Reason: converse.BrokenIncomplete}, 500,

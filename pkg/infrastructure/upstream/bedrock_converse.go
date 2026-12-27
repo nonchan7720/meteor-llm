@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -200,15 +201,24 @@ func signConverse(ctx context.Context, r *http.Request, payload []byte, d llm.De
 	return v4.NewSigner().SignHTTP(ctx, creds, r, hex.EncodeToString(sum[:]), "bedrock", cfg.Region, time.Now())
 }
 
+// converseEventTypes are the types of the events LiteLLM knows in a stream (the ones of botocore's shapes:
+// get_bedrock_stream_event_statuses).
+var converseEventTypes = map[string]bool{
+	"messageStart": true, "contentBlockStart": true, "contentBlockDelta": true, "contentBlockStop": true, "messageStop": true,
+	"metadata": true, "chunk": true, "internalServerException": true, "modelStreamErrorException": true,
+	"validationException": true, "throttlingException": true, "serviceUnavailableException": true, "modelTimeoutException": true,
+}
+
 // writeConverseEvents writes ConverseStream's event stream as server-sent events: an event named
 // by its type with its payload, an exception (or an error message) as an "exception" event with its
-// type and message. A body that breaks ends with a "broken" event (converse.BrokenStream) saying how,
+// type and message. An event without a payload is skipped, as by LiteLLM's decoder. A body that breaks ends with a "broken" event (converse.BrokenStream) saying how,
 // the end LiteLLM's stream raises an error for; a client that went away ends it with ctx's error.
 // A connection that broke or timed out is noted on w first, as the failure reading the body.
 func writeConverseEvents(ctx context.Context, w *relayedBody, resp *http.Response, idle *idleTimer) error {
 	body := &tallyReader{r: resp.Body, idle: idle}
 	dec := eventstream.NewDecoder()
 	events, decoded := 0, int64(0)
+	known, unknown := false, map[string]bool{}
 	for {
 		msg, err := dec.Decode(body, nil)
 		if err != nil {
@@ -216,6 +226,9 @@ func writeConverseEvents(ctx context.Context, w *relayedBody, resp *http.Respons
 				return ctx.Err()
 			}
 			b := brokenConverse(err, body, idle, events, decoded)
+			if !known && events > 0 && (b == nil || b.Reason == converse.BrokenUndecoded) {
+				b = &converse.BrokenStream{Reason: converse.BrokenUnknown, Events: events, Received: body.n, Types: slices.Sorted(maps.Keys(unknown))}
+			}
 			if b == nil {
 				return nil
 			}
@@ -230,12 +243,23 @@ func writeConverseEvents(ctx context.Context, w *relayedBody, resp *http.Respons
 		var out []byte
 		switch header(msg, ":message-type") {
 		case "event":
-			out = sse.Encode(header(msg, ":event-type"), msg.Payload)
+			typ := header(msg, ":event-type")
+			if converseEventTypes[typ] {
+				known = true
+			} else {
+				unknown[cmp.Or(typ, "<missing>")] = true
+			}
+			if len(msg.Payload) == 0 {
+				continue
+			}
+			out = sse.Encode(typ, msg.Payload)
 		case "exception":
+			known = true
 			out = converseException(header(msg, ":exception-type"), exceptionMessage(msg.Payload), string(msg.Payload))
 		default:
 			// an error message: botocore answers it with status 400 and no error code (it reads
 			// :exception-type alone), LiteLLM then with its payload as the message
+			known = true
 			out = converseException("", exceptionMessage(msg.Payload), string(msg.Payload))
 		}
 		if _, err := w.Write(out); err != nil {
