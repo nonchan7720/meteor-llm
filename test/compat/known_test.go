@@ -71,6 +71,17 @@ var known = []knownDiff{
 		meteor: `"***REDACTED***"`,
 	},
 	{
+		reason: "a provider's cookies, credentials and requests for one are not passed on to the client; LiteLLM " +
+			"passes them on as llm_provider-<name>, as it does every other header",
+		paths: []string{
+			"$.header.llm_provider-set-cookie", "$.header.llm_provider-set-cookie2", "$.header.llm_provider-cookie",
+			"$.header.llm_provider-authorization", "$.header.llm_provider-proxy-authorization",
+			"$.header.llm_provider-www-authenticate", "$.header.llm_provider-proxy-authenticate",
+			"$.header.llm_provider-x-auth-token", "$.header.llm_provider-x-api-key", "$.header.llm_provider-x-amz-security-token",
+		},
+		tests: []string{"TestProviderHeaders/", "TestStoredResponses/"},
+	},
+	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
 		// the names a complexity router's answers give are compared
@@ -113,15 +124,6 @@ var known = []knownDiff{
 		reason: "LiteLLM sends the token-counting beta header with count_tokens and litellm_count_source in its answer",
 		paths:  []string{"$.upstream[*].header.anthropic-beta", "$.body.litellm_count_source"},
 		tests:  []string{"TestNative/messages/count-tokens"},
-	},
-	{
-		reason: "response headers: the deployment id of a reply that names none, model group/name/api base, " +
-			"timeout, stream cache headers, and which provider headers are passed",
-		paths: []string{
-			"$.header.x-litellm-model-id", "$.header.x-litellm-model-group", "$.header.x-litellm-model-name",
-			"$.header.x-litellm-model-api-base", "$.header.x-litellm-timeout",
-			"$.header.cache-control", "$.header.x-accel-buffering", "$.header.llm_provider-*",
-		},
 	},
 	{
 		reason: "a key's spend is not sent: the proxy counts spend by the cost keys a client names instead",
@@ -311,12 +313,6 @@ var known = []knownDiff{
 			"stream's message_delta without stop_sequence",
 		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
 		tests: []string{"TestAzure/messages/stream"},
-	},
-	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
 	},
 	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",

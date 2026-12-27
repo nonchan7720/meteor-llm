@@ -273,7 +273,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.ErrorInformation = &ErrorInformation{
 			ErrorCode:       cmp.Or(code, strconv.Itoa(status)),
 			ErrorClass:      errClass,
-			LLMProvider:     new(provider),
+			LLMProvider:     new(raisedBy(in.Err, provider)),
 			ErrorMessage:    message,
 			NormalizedError: OptionalString(NormalizedError(status, class, message)),
 		}
@@ -295,6 +295,18 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 	}
 	return p
+}
+
+// HTTPXHandler is what LiteLLM's HTTP client names as the provider of a timeout it raised itself.
+const HTTPXHandler = "litellm-httpx-handler"
+
+// raisedBy is the provider the exception err names: the deployment's, unless LiteLLM's HTTP client
+// raised it.
+func raisedBy(err error, provider string) string {
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.Service == HTTPXHandler {
+		return svc.Service
+	}
+	return provider
 }
 
 // usageObject is the usage in the chat completions shape LiteLLM logs, whichever API the call used:
@@ -603,13 +615,42 @@ func isCredentialHeader(name string) bool {
 	if slices.Contains(credentialHeaders, name) {
 		return true
 	}
-	words := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
+	words := headerWords(name)
 	for i, w := range words {
 		if slices.Contains(credentialWords, w) || w == "key" && i > 0 && words[i-1] == "api" {
 			return true
 		}
 	}
 	return false
+}
+
+// credentialResponseHeaders are the headers a provider sets a credential with, or asks for one with.
+var credentialResponseHeaders = []string{"set-cookie", "set-cookie2", "www-authenticate", "proxy-authenticate"}
+
+// IsCredentialResponseHeader reports whether a provider's response header is about a credential: one
+// that sets or asks for one, or whose name says so by the rule of the logged request headers. Neither
+// the client nor the logs get it. A number of tokens is none (Bedrock's
+// X-Amzn-Bedrock-Input-Token-Count).
+func IsCredentialResponseHeader(name, value string) bool {
+	name = strings.ToLower(name)
+	return slices.Contains(credentialResponseHeaders, name) || isCredentialHeader(name) && !isTally(name, value)
+}
+
+// tallyWords are the words of a header's name that say its value is a number of something.
+var tallyWords = []string{"count", "limit", "usage", "remaining"}
+
+var plainNumber = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+// isTally reports whether a header (lowercased name) says how many there are of what it names.
+func isTally(name, value string) bool {
+	return plainNumber.MatchString(value) && slices.ContainsFunc(headerWords(name), func(w string) bool {
+		return slices.Contains(tallyWords, w)
+	})
+}
+
+// headerWords are the words of a header's name.
+func headerWords(name string) []string {
+	return strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
 }
 
 // redactedHeaders are the request headers as LiteLLM logs them (clean_headers, then

@@ -109,7 +109,7 @@ general_settings:
   - Responses API は、`response.created` から `response.completed` までのイベントを組み立て直し、テキストを 5 文字ずつの delta で返します。
   - Chat Completions の応答を保存した Responses API のエントリは、LiteLLM と同じく、単語ごとの Chat Completions のチャンクにしてから Responses API のブリッジに通して返します。このときは `x-litellm-response-cost` ヘッダは付かず、ログの内訳には割引と上乗せの項目も入ります。
   - Messages API は保存したイベントを返します。`message_start` のモデル名だけクライアントが指定したものに替え、出力が出るまでの ping を先に送ります。
-- ヘッダは `x-litellm-response-cost: 0.0` とストリームの内訳（すべて `0.0`）、`x-litellm-cache-key` です。
+- ヘッダは `x-litellm-response-cost: 0.0` とストリームの内訳（すべて `0.0`）、`x-litellm-cache-key` と、デプロイメントのヘッダ（[応答ヘッダ](router.md#応答ヘッダとデプロイメント-id)）です。
 - イベントの中の `usage.cost` には、LiteLLM と同じくプロバイダが答えていたらかかった額が入ります。
 - post-call のガードレールは、プロバイダのストリームと同じく組み立てた応答を確かめ、ブロックするとその応答を返します。
 

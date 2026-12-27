@@ -40,7 +40,7 @@ router_settings:
 
 ## リトライ
 
-回数は最初の失敗で決まります。`retry_policy`（`model_group_retry_policy` にグループの分があればそちら。`RateLimitErrorRetries` など例外クラスごと、404 は `NotFoundErrorRetries`、どれにも当たらなければ `DefaultRetries`）が失敗に当てはまればその回数、なければリクエスト・デプロイメント・`router_settings` の `num_retries`（既定 2）です。リクエストの `num_retries: 0` はポリシーより優先します。リクエストの `num_retries` は LiteLLM と同じく型を問わず受け付け、失敗してリトライするときに初めて読みます。`true`・`false` は 1 と 0、負の数は 0 回、`0.0` は 0 回です。それ以外の値（文字列・リスト・オブジェクト・`1.5` や `1.0` のような 0 より大きい小数）は、LiteLLM のリトライ処理と同じエラー（`'>' not supported between instances of 'str' and 'int'` など）の 500 で、その段をリトライせずに終えます。この場合もポリシーが当てはまればその回数でリトライし、`fallbacks` には送ります。すぐに応答できた呼び出しはそのまま成功します。リトライするのは 408・409・429・5xx・接続エラー、ほかのデプロイメントがある場合の 401・403 で、コンテキスト長超過や 404 などはリトライしません（ポリシーで回数を決めた場合はこの判定をしません）。リトライ先はグループから選び直し、リトライで解消しないステータスで失敗したデプロイメントだけを外します。待ち時間は LiteLLM と同じく、ほかに使えるデプロイメントがあればすぐ、なければプロバイダの `retry-after`（60 秒以内）か指数バックオフ（0.5 秒から最大 8 秒、`retry_after` 以上）で、最後のリトライが失敗した後にも 1 回待ちます（リトライ 0 回なら待ちません）。
+回数は最初の失敗で決まります。`retry_policy`（`model_group_retry_policy` にグループの分があればそちら。`RateLimitErrorRetries` など例外クラスごと、404 は `NotFoundErrorRetries`、どれにも当たらなければ `DefaultRetries`）が失敗に当てはまればその回数、なければリクエスト・デプロイメント・`router_settings` の `num_retries`（既定 2）です。リクエストの `num_retries: 0` はポリシーより優先します。リクエストの `num_retries` は LiteLLM と同じく型を問わず受け付け、失敗してリトライするときに初めて読みます。`true`・`false` は 1 と 0、負の数は 0 回、`0.0` は 0 回です。それ以外の値（文字列・リスト・オブジェクト・`1.5` や `1.0` のような 0 より大きい小数）は、LiteLLM のリトライ処理と同じエラー（`'>' not supported between instances of 'str' and 'int'` など）の 500 で、その段をリトライせずに終えます。この場合もポリシーが当てはまればその回数でリトライし、`fallbacks` には送ります。すぐに応答できた呼び出しはそのまま成功します。リトライするのは 408・409・429・5xx・接続エラー（ストリームでない応答の本文が途中で切れた、または `timeout` の間止まったときを含みます）、ほかのデプロイメントがある場合の 401・403 で、コンテキスト長超過や 404 などはリトライしません（ポリシーで回数を決めた場合はこの判定をしません）。リトライ先はグループから選び直し、リトライで解消しないステータスで失敗したデプロイメントだけを外します。待ち時間は LiteLLM と同じく、ほかに使えるデプロイメントがあればすぐ、なければプロバイダの `retry-after`（60 秒以内）か指数バックオフ（0.5 秒から最大 8 秒、`retry_after` 以上）で、最後のリトライが失敗した後にも 1 回待ちます（リトライ 0 回なら待ちません）。
 
 ## フォールバック
 
@@ -48,12 +48,20 @@ router_settings:
 
 ## クールダウン
 
-失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
+失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません（OpenAI・Anthropic と Bedrock の InvokeModel の応答の本文が途中で切れたときは、LiteLLM と同じく 5xx として扱います）。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
 
 ## 応答ヘッダとデプロイメント ID
 
-- 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。
-- すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
+- 応答ヘッダは LiteLLM と同じものを、同じ条件で返します。
+  - どこが答えたか: `x-litellm-model-id`（デプロイメント）、`x-litellm-model-group`、`x-litellm-model-name`（`litellm_params.model`）、`x-litellm-model-api-base`、`x-litellm-version`（meteor-llm のバージョン）。
+  - `x-litellm-model-api-base` は設定に書いた `api_base`（`?` より前）で、OpenAI で省いたときは `https://api.openai.com` です。環境変数で渡したものは返しません。LiteLLM と同じく、社内のホスト名もクライアントに見えます。URL に書いた認証情報（`https://user:pass@…`）は、LiteLLM はそのまま返しますが、meteor-llm は除いて返します（意図的な違い）。
+  - ルーター: `x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。失敗した呼び出しには `x-litellm-timeout`（秒）が付きます。
+  - 時間: `x-litellm-response-duration-ms`、`x-litellm-overhead-duration-ms`（プロバイダを待った時間を除いたもの）。
+  - プロバイダのヘッダは、認証情報のものを除いてすべて `llm_provider-<名前>` で返し、そのままの名前で返すのは `x-ratelimit-{limit,remaining,reset}-{requests,tokens}` の一部と `request-id` だけです。`Retry-After` などはそのままの名前では返しません。
+  - プロバイダの Cookie と認証のヘッダは、成功でもエラーでも返しません。`Set-Cookie`、`Set-Cookie2`、`Cookie`、`Authorization`、`Proxy-Authorization`、`WWW-Authenticate`、`Proxy-Authenticate` と、ログのリクエストヘッダと同じ規則で名前から秘密とわかるもの（`X-Auth-Token` や `X-Api-Key` など）です。名前に `count`・`limit`・`usage`・`remaining` があり、値がただの数のもの（`X-Amzn-Bedrock-Input-Token-Count` など）は返します。LiteLLM はこれらも `llm_provider-` を付けて返すので、`api_base` の認証情報と同じく、LiteLLM より厳しくした意図的な違いです。プロバイダの応答ヘッダはログにも残しません。
+  - Messages API の応答（ストリームでないもの）や、Responses API に変換したストリームなど、LiteLLM が `x-litellm-model-api-base` やプロバイダのヘッダを返さない経路では、meteor-llm も返しません。
+  - ストリームには `Cache-Control: no-cache` と `X-Accel-Buffering: no` が付きます。
+  - すべての応答に `X-Frame-Options: DENY`、`Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` が付きます。環境変数 `LITELLM_ENABLE_HSTS=true` で `Strict-Transport-Security` も付きます。
 - `model_info.id` のないデプロイメントの ID は、LiteLLM と同じハッシュ（`model_name` と `litellm_params` のすべてのキーと値を書いた順につないだ SHA-256）です。同じ設定の LiteLLM と同じ ID になり、パラメータを変えると変わります。パラメータまで同じデプロイメントは ID も同じで、クールダウンや回数の状態を共有します。
 
 ## Redis での状態の共有

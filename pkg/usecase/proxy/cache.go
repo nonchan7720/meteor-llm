@@ -244,13 +244,7 @@ func withEventCost(data []byte, cost float64) ([]byte, bool) {
 func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]any, events []sse.Event) error {
 	c.completionStart = time.Now()
 	c.response, c.whole = body, true
-	cs := c.newClientStream(w)
-	if err := cs.guard(ctx); err != nil {
-		return c.blockOr(ctx, w, err)
-	}
 	h := w.Header()
-	setHeaders(h, cost.StreamHeaders())
-	h.Set("content-type", "text/event-stream")
 	// what the hit costs is known before it streams (0 unless a hit is charged); LiteLLM's Responses
 	// bridge, which a chat response is replayed through, tells none
 	if !c.cache.bridged {
@@ -262,7 +256,11 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	h.Set("x-litellm-cache-key", c.cache.key)
 	h.Set("x-litellm-attempted-retries", "0")
 	h.Set("x-litellm-attempted-fallbacks", "0")
-	c.writeHeader(ctx, w, nil, nil, http.StatusOK)
+	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model}, true)
+	if err := c.newClientStream(w).guard(ctx); err != nil {
+		return c.blockOr(ctx, w, err)
+	}
+	c.streamHeader(ctx, w)
 	for _, ev := range c.keepalivesFirst(events) {
 		if _, err := w.Write(ev.Raw); err != nil {
 			break
@@ -347,7 +345,8 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	// the router served the call at once (LiteLLM's lookup is within its first attempt)
 	h.Set("x-litellm-attempted-retries", "0")
 	h.Set("x-litellm-attempted-fallbacks", "0")
-	c.writeHeader(ctx, w, nil, body, http.StatusOK)
+	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model}, false)
+	c.writeHeader(ctx, w, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil

@@ -800,6 +800,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			AWS:           m.LiteLLMParams.aws(),
 			Azure:         az,
 		})
+		out[len(out)-1].ConfiguredAPIBase = m.LiteLLMParams.APIBase
 		if !set && m.LiteLLMParams.Timeout == 0 {
 			out[len(out)-1].ChatTimeout = defaultChatTimeout
 		}

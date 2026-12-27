@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"strconv"
 
@@ -121,10 +120,7 @@ func writeProviderError(w http.ResponseWriter, err error, body func(*hook.Servic
 	if body != nil {
 		raw = body(e)
 	}
-	maps.Copy(w.Header(), e.Header)
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json")
-	}
+	w.Header().Set("Content-Type", cmp.Or(e.Header.Get("Content-Type"), "application/json"))
 	w.WriteHeader(orDefault(e.StatusCode, http.StatusInternalServerError))
 	_, _ = w.Write(raw)
 	return true

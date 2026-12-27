@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,12 +49,25 @@ var (
 	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
 )
 
-// ignoredResponseHeaders differ by server, not by behaviour.
+// ignoredResponseHeaders are the HTTP server's own: how it frames the body and names itself.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
-	"x-litellm-response-duration-ms": true, "x-litellm-overhead-duration-ms": true,
-	"llm_provider-date": true, "llm_provider-content-length": true, "x-litellm-version": true,
 }
+
+// headerForms are the response headers whose values differ on every call or by product: whether each is
+// sent and the form of its value are compared. A value of another form is compared as it is.
+var headerForms = map[string]*regexp.Regexp{
+	// the product's own version
+	"x-litellm-version": regexp.MustCompile(`^\d+\.\d+\.\d+`),
+	// a Python float's str(): always with a fraction or an exponent
+	"x-litellm-response-duration-ms": pythonFloat,
+	"x-litellm-overhead-duration-ms": pythonFloat,
+	// the upstream's, whose clock and framing are the test server's
+	"llm_provider-date":           regexp.MustCompile(`^\w{3}, \d{2} \w{3} \d{4} \d{2}:\d{2}:\d{2} GMT$`),
+	"llm_provider-content-length": regexp.MustCompile(`^\d+$`),
+}
+
+var pythonFloat = regexp.MustCompile(`^\d+(\.\d+(e-\d+)?|e-\d+)$`)
 
 // snapshot is everything compared for one proxy.
 // onBoth runs f on two proxies at once, as each has its own upstream, log receiver and router: neither
@@ -95,6 +109,10 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 			continue
 		}
 		v := strings.Join(vs, ", ")
+		if form := headerForms[k]; form != nil && form.MatchString(v) {
+			header[k] = "<" + form.String() + ">"
+			continue
+		}
 		if k == "content-type" {
 			v, _, _ = strings.Cut(v, ";")
 		}
@@ -473,11 +491,41 @@ var refusedLog = []string{
 	"$.log[*].metadata.requester_custom_headers",
 }
 
+// brokenOff are the answers of every attempt of a call, whose connection closes before the body its
+// Content-Length announced is complete.
+func brokenOff(body string) []reply {
+	r := jsonReply(body)
+	r.Header = map[string]string{"Content-Length": strconv.Itoa(len(body) + 1)}
+	return slices.Repeat([]reply{r}, 3)
+}
+
+// late are the answers of every attempt of a call, which come after the timeout of a second.
+func late(body string) []reply {
+	r := jsonReply(body)
+	r.Delay = 2500 * time.Millisecond
+	return slices.Repeat([]reply{r}, 3)
+}
+
 func TestProxyEdges(t *testing.T) {
 	pr := mainPair(t)
 	pr.runCases(t, []compatCase{
 		{name: "auth/missing-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/responses", NoAuth: true, Body: `{"model":"gpt-native","input":"hi"}`}},
 		{name: "auth/wrong-key", logs: 1, allow: refusedLog, req: clientRequest{Path: "/v1/messages", NoAuth: true, Header: map[string]string{"x-api-key": "sk-wrong-key-0123456789"}, Body: `{"model":"claude-native","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		// an answer whose body breaks off, or stops for longer than the timeout, fails the attempt
+		{name: "broken-off/responses-openai", logs: 1, replies: brokenOff(openAIText),
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-native-timeout","input":"hi"}`}},
+		{name: "broken-off/responses-azure", logs: 1, replies: brokenOff(openAIText),
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-azure","input":"hi"}`}},
+		{name: "broken-off/messages-anthropic", logs: 1, replies: brokenOff(anthropicText),
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/messages-bedrock-claude", logs: 1, replies: brokenOff(anthropicText),
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-bedrock-timeout","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/chat-openai", logs: 1, replies: brokenOff(openAIChatText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "broken-off/chat-bedrock-nova", logs: 1, replies: brokenOff(converseText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock-timeout","messages":[{"role":"user","content":"hi"}]}`}},
+		{name: "late/chat-bedrock-nova", logs: 1, replies: late(converseText),
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"nova-bedrock-timeout","messages":[{"role":"user","content":"hi"}]}`}},
 		// a credential is masked in the logged headers, LiteLLM's list's and a header named for one, which
 		// LiteLLM logs as it came (known_test.go); a count of tokens is logged
 		{name: "headers/credentials", logs: 1, req: clientRequest{Path: "/v1/responses", Header: map[string]string{

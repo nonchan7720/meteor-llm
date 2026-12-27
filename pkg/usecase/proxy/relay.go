@@ -64,7 +64,11 @@ type clientStream struct {
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
 // error.
-type streamStartFailure struct{ err error }
+type streamStartFailure struct {
+	err error
+	// answer is what the stream says of itself
+	answer answer
+}
 
 func (e *streamStartFailure) Error() string { return e.err.Error() }
 func (e *streamStartFailure) Unwrap() error { return e.err }
@@ -585,11 +589,41 @@ func (cs *clientStream) start(h *hop) {
 	if h.result.Fallbacks > 0 {
 		cs.c.fallbackStarted = true
 	}
+	cs.describe(h)
+	cs.c.streamHeader(context.Background(), cs.w)
+}
+
+// describe sets the headers that say where the stream of h came from.
+func (cs *clientStream) describe(h *hop) {
 	if h.result.Deployment.ID != "" {
 		cs.routed(h)
 	}
-	setHeaders(cs.w.Header(), cost.StreamHeaders())
-	cs.c.writeHeader(context.Background(), cs.w, h.resp.Header, nil, http.StatusOK)
+	// LiteLLM names the stream opened last, whichever failure it answers with
+	cs.c.answerHeaders(cs.w.Header(), cs.last.answer(), true)
+}
+
+// answer is what the answer with h says of itself.
+func (h *hop) answer() answer {
+	group := h.result.Group
+	if group == "" {
+		group = h.deployment.ModelName
+	}
+	return answerOf(h.deployment, group, h.resp)
+}
+
+// streamHeader sends the header of a stream.
+func (c *call) streamHeader(ctx context.Context, w Sink) {
+	h := w.Header()
+	setHeaders(h, cost.StreamHeaders())
+	h.Set("Content-Type", "text/event-stream")
+	unbuffered(h)
+	c.writeHeader(ctx, w, nil, http.StatusOK)
+}
+
+// unbuffered asks the caches and proxies in front not to hold a stream's events back.
+func unbuffered(h http.Header) {
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
 }
 
 // routed sets the headers that say how the router served the call through h (see call.routed): the
@@ -672,6 +706,10 @@ func (cs *clientStream) guard(ctx context.Context) error {
 	c := cs.c
 	if len(cs.postCall) == 0 || (c.response == nil && c.continuation == nil) {
 		return nil
+	}
+	if cs.last != nil {
+		// a block replaces the events of a stream LiteLLM already answered with
+		cs.describe(cs.last)
 	}
 	// check a copy: a mask is not applied, and the log keeps what the provider sent
 	checked := map[string]any{"object": "response", "output": []any{}}
@@ -823,6 +861,7 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
 			// answered with the failure, which is logged as the stream's
 			cs.attempted(cs.fallbacks)
+			c.failedStream = new(cs.last.answer())
 			c.logStream(ctx, h, err)
 			c.ended = true
 			return err
@@ -856,11 +895,7 @@ func (cs *clientStream) writeGuarded() {
 	if len(cs.guarded) == 0 {
 		return
 	}
-	if !cs.started {
-		cs.started = true
-		setHeaders(cs.w.Header(), cost.StreamHeaders())
-		cs.c.writeHeader(context.Background(), cs.w, nil, nil, http.StatusOK)
-	}
+	cs.start(cs.last)
 	for _, raw := range cs.guarded {
 		_, _ = cs.w.Write(raw)
 	}
@@ -895,6 +930,7 @@ func (cs *clientStream) failedBeforeOutput(ctx context.Context, ce *cutError) (h
 	c, h := cs.c, ce.hop
 	if c.in.CallType != hook.CallTypeResponses && !cs.started {
 		cs.attempted(cs.fallbacksOf(h))
+		c.failedStream = new(cs.last.answer())
 		return false, nil
 	}
 	return true, cs.end(ctx, h, ce.err)

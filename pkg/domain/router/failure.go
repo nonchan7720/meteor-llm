@@ -109,7 +109,8 @@ func (e unsentError) Unwrap() error { return e.error }
 // Unsent marks err as raised before the call reached the deployment (a request the provider's API
 // cannot express, ...). It is retried and sent to a fallback as its status says, but neither counts
 // as the deployment's failure nor cools it down, as LiteLLM does not for an error it raises before
-// calling the deployment.
+// calling the deployment. So is a failure LiteLLM does not hold against the deployment (the 404 of a
+// stored response it does not know).
 func Unsent(err error) error {
 	if err == nil {
 		return nil
