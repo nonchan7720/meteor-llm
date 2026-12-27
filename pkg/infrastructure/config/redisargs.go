@@ -77,7 +77,7 @@ func newRedisArgs(settings map[string]any, env func(string) (string, bool), labe
 	}
 	if v, ok := env("REDIS_CONNECTION_POOL_TIMEOUT"); ok {
 		if n, ok := pyInt(v); ok {
-			a.poolTimeout = max(time.Duration(n)*time.Second, 1)
+			a.poolTimeout = max(seconds(float64(n)), 1)
 		}
 	}
 	if settings["url"] == nil && (settings["host"] != nil || settings["startup_nodes"] != nil || settings["sentinel_nodes"] != nil) {
@@ -107,6 +107,9 @@ func (a redisArgs) options() (redisstore.Options, []string, error) {
 		text, ok := url.(string)
 		if !ok {
 			p.refuse("url", "is not a string")
+		} else if !slices.ContainsFunc([]string{"redis://", "rediss://", "unix://"}, func(scheme string) bool { return strings.HasPrefix(text, scheme) }) {
+			// an empty one too, as a variable set to nothing gives: the host next to it does not count
+			p.refuse("url", "does not start with redis://, rediss:// or unix://")
 		}
 		p.o.URL = text
 		for k := range a.values {
@@ -192,6 +195,11 @@ func (p *redisArgReader) address() {
 	host, ok := p.values["host"]
 	switch h := host.(type) {
 	case string:
+		if h == "" {
+			// (Go would connect to this host)
+			p.fail("host", "is empty")
+			return
+		}
 		port := defaultRedisPort
 		switch v := p.values["port"].(type) {
 		case nil:
@@ -366,6 +374,10 @@ func (p *redisArgReader) query() {
 	if n, ok := pyInt(strings.ReplaceAll(u.Path, "/", "")); ok {
 		path = "/" + strconv.Itoa(n)
 	}
+	host, port := u.Hostname(), u.Port()
+	if n, _ := strconv.Atoi(port); n == 0 {
+		port = "" // redis-py leaves a port of 0 out
+	}
 	options, _ := url.ParseQuery(u.RawQuery)
 	for _, k := range slices.Sorted(maps.Keys(options)) {
 		i := slices.IndexFunc(options[k], func(v string) bool { return v != "" })
@@ -398,14 +410,16 @@ func (p *redisArgReader) query() {
 		case k == "db":
 			path = "/" + text
 		case k == "timeout":
-			p.o.PoolTimeout = max(time.Duration(v.(float64)*float64(time.Second)), 1)
+			p.o.PoolTimeout = max(seconds(v.(float64)), 1)
 		case k == "host":
-			if u.Hostname() == "" {
-				u.Host = net.JoinHostPort(text, cmp.Or(u.Port(), defaultRedisPort))
-			}
+			host = cmp.Or(host, text)
 		case k == "port":
-			if u.Port() == "" {
-				u.Host = net.JoinHostPort(u.Hostname(), text)
+			if n, ok := pyInt(text); port != "" {
+				continue
+			} else if ok && n >= 0 {
+				port = strconv.Itoa(n)
+			} else {
+				p.fail("url", "has a port that is no number")
 			}
 		case k == "username" || k == "password":
 			name, password := "", ""
@@ -424,6 +438,10 @@ func (p *redisArgReader) query() {
 		default:
 			p.fail("url", "has the option "+strconv.Quote(k)+", which is not an argument of a connection")
 		}
+	}
+	if host != u.Hostname() || port != u.Port() {
+		u.Host = net.JoinHostPort(host, cmp.Or(port, defaultRedisPort))
+		p.o.URL = u.String()
 	}
 	if path != u.Path || u.RawQuery != "" {
 		u.Path, u.RawPath, u.RawQuery = path, "", ""
@@ -512,7 +530,7 @@ func (p *redisArgReader) healthCheck(v any) {
 		p.fail("health_check_interval", "is not a number of seconds")
 		return
 	}
-	p.o.HealthCheck = time.Duration(n * float64(time.Second))
+	p.o.HealthCheck = seconds(n)
 }
 
 // seconds is a timeout: text that is no number leaves redis-py's own (0), and one that is not
@@ -530,7 +548,7 @@ func (p *redisArgReader) seconds(k string, v any) time.Duration {
 		p.fail(k, "is not a positive number of seconds")
 		return 0
 	}
-	return time.Duration(n * float64(time.Second))
+	return seconds(n)
 }
 
 // keepAliveOptions are options of the socket by their number, which a YAML key read as text is not,
@@ -601,10 +619,10 @@ func (p *redisArgReader) tls() {
 	}
 }
 
-// pyInt is Python's int() of a text.
+// pyInt is Python's int() of a text. Python's numbers have no largest one: a longer number is Go's largest.
 func pyInt(s string) (int, bool) {
 	n, err := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(s), "_", ""))
-	return n, err == nil
+	return n, err == nil || errors.Is(err, strconv.ErrRange)
 }
 
 // pyParseFloat is Python's float() of a text.

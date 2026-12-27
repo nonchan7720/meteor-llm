@@ -38,11 +38,11 @@ type RouterSettings struct {
 	DefaultMaxParallelRequests *int `yaml:"default_max_parallel_requests"`
 	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
 	FallbackOnUnsupportedParams *bool `yaml:"fallback_on_unsupported_params"`
-	// The Redis the router shares its state through (see Config.Redis).
-	RedisURL      string         `yaml:"redis_url"`
-	RedisHost     string         `yaml:"redis_host"`
+	// The Redis the router shares its state through (see Config.Redis). An empty text is not a missing one.
+	RedisURL      *string        `yaml:"redis_url"`
+	RedisHost     *string        `yaml:"redis_host"`
 	RedisPort     any            `yaml:"redis_port"`
-	RedisPassword string         `yaml:"redis_password"`
+	RedisPassword *string        `yaml:"redis_password"`
 	RedisDB       any            `yaml:"redis_db"`
 	CacheKwargs   map[string]any `yaml:"cache_kwargs"`
 	Unsupported   map[string]any `yaml:",inline"`
