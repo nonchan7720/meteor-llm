@@ -3,6 +3,7 @@ package callback_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,7 +217,7 @@ func TestLogOfAFailedCheck(t *testing.T) {
 }
 
 // A client can choose the id of its call, and write in it what a guardrail refuses or masks: such an id is in no log,
-// which names the call by one of the proxy's.
+// which names the call by one of the proxy's. As the text may be encoded, only a uuid is left.
 func TestLoggedCallID(t *testing.T) {
 	t.Parallel()
 	const text, own = "the secret plan", "0b6e7a1c-3f52-4d0e-9a51-2f7f0a3c9d11"
@@ -234,7 +235,10 @@ func TestLoggedCallID(t *testing.T) {
 		{name: "blocked, a uuid", text: text, id: own, blocked: true, kept: true},
 		{name: "masked", text: text, id: "of The Secret  Plan", masked: true},
 		{name: "blocked and masked", text: text, id: "of " + text, blocked: true, masked: true},
-		{name: "masked, another id", text: text, id: "call-1", masked: true, kept: true},
+		{name: "masked, encoded", text: text, id: base64.StdEncoding.EncodeToString([]byte(text)), masked: true},
+		{name: "masked, no uuid", text: text, id: "call-1", masked: true},
+		{name: "masked, a uuid as text", text: own, id: own, masked: true},
+		{name: "masked, a uuid", text: text, id: own, masked: true, kept: true},
 		{name: "neither", text: text, id: "of " + text, kept: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -242,6 +246,7 @@ func TestLoggedCallID(t *testing.T) {
 			event := func(at int64, trace string) *callback.LogEvent {
 				ev := refusedEvent(c.text, verdict, verdict)
 				req := ev.Request
+				req.Headers = http.Header{"X-Litellm-Call-Id": {c.id}, "X-Request-Id": {"r"}}
 				req.CallID, req.TraceID, req.StartTime = c.id, trace, time.Unix(0, at)
 				if !c.blocked {
 					req.Block = nil
@@ -261,7 +266,15 @@ func TestLoggedCallID(t *testing.T) {
 			if p := got.Payload; p.ID != id || string(p.LiteLLMCallID) != id || p.TraceID != id {
 				t.Errorf("ids %q, %q, trace %q; want %q", p.ID, p.LiteLLMCallID, p.TraceID, id)
 			}
-			if ev.Request.CallID != c.id || ev.Payload.ID != c.id {
+			// the client's header says no other
+			meta := got.Payload.Metadata
+			headers, _ := meta.RequesterMetadata["headers"].(map[string]any)
+			for where, v := range map[string]any{"request": got.Request.Headers.Get("X-Litellm-Call-Id"), "custom": meta.RequesterCustomHeaders["x-litellm-call-id"], "metadata": headers["x-litellm-call-id"]} {
+				if v != id {
+					t.Errorf("the header is %v in the %s, want %q", v, where, id)
+				}
+			}
+			if ev.Request.CallID != c.id || ev.Payload.ID != c.id || ev.Request.Headers.Get("X-Litellm-Call-Id") != c.id || ev.Payload.Metadata.RequesterCustomHeaders["x-litellm-call-id"] != c.id {
 				t.Error("the call itself changed")
 			}
 			if again := callback.CallID(ev.Request); again != id {
