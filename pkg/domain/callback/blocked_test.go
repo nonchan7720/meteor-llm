@@ -1,6 +1,7 @@
 package callback_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -186,5 +187,28 @@ func TestBlockedQuote(t *testing.T) {
 		if b, _ := json.Marshal(got.Payload.Messages); strings.Contains(string(b), c.text) && c.text != "by" {
 			t.Errorf("messages %s", b)
 		}
+	}
+}
+
+// An event whose check panicked is logged as that of a refused call, and what the panic says is in no log.
+func TestLogOfAFailedCheck(t *testing.T) {
+	t.Parallel()
+	const text = "the secret plan"
+	var program bytes.Buffer
+	got := &sink{}
+	m := callback.NewManager(slog.New(slog.NewTextHandler(&program, nil)))
+	m.Add(got, callback.EventBoth)
+	ev := refusedEvent(text, nil, nil)
+	ev.Request.Block, ev.Request.GuardrailInformation, ev.Payload.GuardrailInfo = nil, nil, nil
+	m.LogSuccessAfter(t.Context(), ev, func(context.Context) { panic(text) })
+	if err := m.Close(t.Context()); err != nil || len(got.events) != 1 {
+		t.Fatalf("%v, %d events", err, len(got.events))
+	}
+	b, err := json.Marshal([]any{got.events[0].Payload, got.events[0].Request, got.events[0].Response})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := string(b) + program.String(); strings.Contains(all, text) || !strings.Contains(all, callback.Blocked) || !strings.Contains(all, "panic with a string") {
+		t.Errorf("logged %s", all)
 	}
 }
