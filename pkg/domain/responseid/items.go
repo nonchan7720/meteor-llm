@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -212,7 +213,8 @@ func (s *Security) owned(ctx context.Context, n Named, auth hook.UserAPIKeyAuth)
 }
 
 // WithoutIDs is the input of a Responses request without the ids: a provider can look nothing up by an item that
-// has none. An approval request keeps one, which its answer names, but of the proxy's.
+// has none. An item of a type that must have one gets one of the proxy's, as does an approval request, which its
+// answer names.
 func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 	items, _ := input.([]any)
 	if len(items) == 0 || len(ids) == 0 {
@@ -220,8 +222,10 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 	}
 	named := func(id any) bool { text, _ := id.(string); return ids[text] }
 	renamed := func(id any) string {
-		sum := keyed(s.sealer.itemKeys[0][:], approvalRequest+id.(string))
-		return "mcpr_" + hex.EncodeToString(sum[:])
+		text := id.(string)
+		// the provider checks the prefix, which tells the type
+		prefix, _, _ := strings.Cut(text, "_")
+		return prefix + "_" + s.standIn(approvalRequest+text)
 	}
 	out := slices.Clone(items)
 	for i, v := range out {
@@ -231,7 +235,8 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 		}
 		item = maps.Clone(item)
 		if id := item["id"]; named(id) {
-			if delete(item, "id"); item["type"] == approvalRequest {
+			delete(item, "id")
+			if kind, _ := item["type"].(string); slices.Contains(identified, kind) {
 				item["id"] = renamed(id)
 			}
 		}
@@ -243,6 +248,18 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 		out[i] = item
 	}
 	return out
+}
+
+// identified are the types of the items OpenAI's API takes with an id only. A message and a reasoning are not among
+// them, whatever its schema says: it takes them without, and a reasoning's encrypted content with no id but its own.
+var identified = []string{approvalRequest, "mcp_call", "mcp_list_tools", "code_interpreter_call", "file_search_call", "web_search_call",
+	"computer_call", "image_generation_call", "local_shell_call", "local_shell_call_output", "program", "program_output"}
+
+// standIn is what follows the prefix of an id of the proxy's in place of another: always the same for the same, and
+// short enough for the 64 characters a provider takes an id of.
+func (s *Security) standIn(of string) string {
+	sum := keyed(s.sealer.itemKeys[0][:], of)
+	return hex.EncodeToString(sum[:16])
 }
 
 // noOne is whose an item is that callers with no identity were given.
