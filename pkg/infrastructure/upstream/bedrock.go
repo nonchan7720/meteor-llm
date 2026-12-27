@@ -156,6 +156,35 @@ func invokeEndpoint(d llm.Deployment) string {
 	return cmpOr(d.APIBase, d.AWS.RuntimeEndpoint, os.Getenv("AWS_BEDROCK_RUNTIME_ENDPOINT"))
 }
 
+// invokeURL is the URL LiteLLM sends an InvokeModel call to, as it logs it: the model id as it is, but an
+// ARN escaped (get_bedrock_model_id); empty when the region has no endpoint, which the SDK refuses.
+func invokeURL(ctx context.Context, d llm.Deployment, region, modelID string, stream bool) string {
+	base := invokeEndpoint(d)
+	if base == "" {
+		var err error
+		if base, err = runtimeEndpoint(ctx, region); err != nil {
+			return ""
+		}
+	}
+	if strings.HasPrefix(modelID, "arn:") {
+		modelID = escapeModelID(modelID)
+	}
+	op := "invoke"
+	if stream {
+		op = "invoke-with-response-stream"
+	}
+	return strings.TrimRight(base, "/") + "/model/" + modelID + "/" + op
+}
+
+// runtimeEndpoint is the region's Bedrock runtime endpoint.
+func runtimeEndpoint(ctx context.Context, region string) (string, error) {
+	ep, err := bedrockruntime.NewDefaultEndpointResolverV2().ResolveEndpoint(ctx, bedrockruntime.EndpointParameters{Region: aws.String(region)})
+	if err != nil {
+		return "", fmt.Errorf("bedrock: endpoint of %s: %w", region, err)
+	}
+	return ep.URI.String(), nil
+}
+
 // bedrockClientKey keys a deployment's client on everything the client is built from, so two
 // deployments that share an id never share credentials, a region or an endpoint.
 func bedrockClientKey(d llm.Deployment, modelRegion string) string {
@@ -181,9 +210,18 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if sent == nil {
 		sent = &llm.Sent{}
 	}
+	resp, err := g.sendBedrockAPI(ctx, req, sent)
+	if resp != nil {
+		resp.URL = sent.URL
+	}
+	return resp, err
+}
+
+// sendBedrockAPI is sendBedrock, which says in sent what it sends.
+func (g *Gateway) sendBedrockAPI(ctx context.Context, req llm.UpstreamRequest, sent *llm.Sent) (*llm.UpstreamResponse, error) {
 	d := req.Deployment
 	if req.Method == http.MethodPost && req.Path == llm.BedrockConversePath {
-		return g.sendConverse(ctx, req)
+		return g.sendConverse(ctx, req, sent)
 	}
 	if req.Method != http.MethodPost || req.Path != "/v1/messages" {
 		return nil, fmt.Errorf("bedrock: %s %s is not sent to Bedrock", req.Method, req.Path)
@@ -197,6 +235,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	if err != nil {
 		return nil, err
 	}
+	sent.URL = invokeURL(ctx, d, conn.cfg.Region, modelID, stream)
 	client := conn.client
 	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
 	// transport (sock_read) does.

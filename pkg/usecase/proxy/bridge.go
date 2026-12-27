@@ -34,6 +34,9 @@ type bridge struct {
 	// reportedTotal, if set, is the total of tokens the upstream's response reports, which LiteLLM
 	// logs and the client's response does not carry.
 	reportedTotal func(resp map[string]any) int
+	// chatUsage, if set, is the usage of the upstream's Chat Completions response, which LiteLLM logs in
+	// place of the one the client's response is given; a stream of the bridge tells it as a chatUsager.
+	chatUsage func(resp map[string]any) map[string]any
 	// answeredModel, if set, is the model the upstream's response names, which the call is priced
 	// by (the translated response names the client's model); a stream of the bridge tells it as an
 	// answeredModeler.

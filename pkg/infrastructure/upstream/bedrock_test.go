@@ -129,6 +129,9 @@ func TestBedrockInvoke(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" || !bytes.Contains(out, []byte(`"msg_1"`)) {
 		t.Fatalf("response %d %v %s", resp.StatusCode, resp.Header, out)
 	}
+	if want := srv.URL + "/model/us.anthropic.claude-3-haiku-20240307-v1:0/invoke"; resp.URL != want {
+		t.Errorf("URL %s, want %s", resp.URL, want)
+	}
 	r := f.reqs[0]
 	if r.URL.EscapedPath() != "/model/us.anthropic.claude-3-haiku-20240307-v1%3A0/invoke" {
 		t.Errorf("path %s", r.URL.EscapedPath())
@@ -162,6 +165,45 @@ func TestBedrockInvoke(t *testing.T) {
 	}
 	if f.bodies[1]["anthropic_version"] != "bedrock-2023-05-31" {
 		t.Errorf("body %v", f.bodies[1])
+	}
+}
+
+// TestBedrockSent: the gateway says what it sends though nothing answers: the URL LiteLLM logs, where an
+// ARN alone is escaped on the invoke route and any model id on the converse route, and the request it logs.
+func TestBedrockSent(t *testing.T) {
+	t.Parallel()
+	arn := "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+	escaped := "arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Ainference-profile%2Fus.anthropic.claude-sonnet-4-5-20250929-v1%3A0"
+	for _, c := range []struct {
+		name, base, model, path, want string
+		stream                        bool
+	}{
+		{"region", "", "us-west-2/anthropic.claude-3-haiku-20240307-v1:0", "/v1/messages",
+			"https://bedrock-runtime.us-east-1.amazonaws.com/model/anthropic.claude-3-haiku-20240307-v1:0/invoke", false},
+		{"stream", "https://bedrock.test/", "invoke/anthropic.claude-3-haiku-20240307-v1:0", "/v1/messages",
+			"https://bedrock.test/model/anthropic.claude-3-haiku-20240307-v1:0/invoke-with-response-stream", true},
+		{"arn", "https://bedrock.test", arn, "/v1/messages", "https://bedrock.test/model/" + escaped + "/invoke", false},
+		{"converse", "https://bedrock.test/", "amazon.nova-lite-v1:0", llm.BedrockConversePath,
+			"https://bedrock.test/model/amazon.nova-lite-v1%3A0/converse", false},
+		{"converse stream", "https://bedrock.test", "amazon.nova-lite-v1:0", llm.BedrockConversePath,
+			"https://bedrock.test/model/amazon.nova-lite-v1%3A0/converse-stream", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("unreachable") })}
+			body, _ := json.Marshal(map[string]any{"max_tokens": 10, "stream": c.stream, "messages": []any{map[string]any{"role": "user", "content": "hi"}}})
+			sent := &llm.Sent{}
+			if _, err := upstream.New(client).Send(context.Background(), llm.UpstreamRequest{
+				Deployment: bedrockDeployment(c.base, c.model), Method: http.MethodPost, Path: c.path, Body: body, Stream: c.stream, Sent: sent,
+			}); err == nil {
+				t.Fatal("no error")
+			}
+			if sent.URL != c.want {
+				t.Errorf("URL %s\nwant %s", sent.URL, c.want)
+			}
+			if logged := sent.Request != nil; logged != (c.path == "/v1/messages") {
+				t.Errorf("logged request %v", sent.Request)
+			}
+		})
 	}
 }
 

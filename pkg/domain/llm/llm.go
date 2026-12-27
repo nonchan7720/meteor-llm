@@ -524,6 +524,8 @@ type UpstreamRequest struct {
 // Sent is what the gateway made of a request that LiteLLM logs in place of the call's own: only
 // what the gateway itself decides is set.
 type Sent struct {
+	// URL is where the request is sent.
+	URL string
 	// Request is the call's request as it is logged once the gateway translated it: its messages
 	// and system prompt, and its parameters.
 	Request map[string]any

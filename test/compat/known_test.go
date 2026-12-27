@@ -189,8 +189,9 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "a thread to continue on a provider that keeps none is refused with LiteLLM's NotFoundError; its " +
-			"proxy logs the HTTPException it raises the 404 again as (with no provider)",
+		reason: "a thread to continue is refused by LiteLLM's proxy before any provider when no answer of the key's " +
+			"has the message it continues (MessageThreadOwnership, an HTTPException with no provider); meteor-llm keeps " +
+			"no owners of threads, and refuses it with the NotFoundError LiteLLM gives an owned one",
 		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
 		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
 	},
@@ -277,23 +278,6 @@ var known = []knownDiff{
 			"stream's message_delta without stop_sequence",
 		paths: []string{"$.upstream[*].body.include", "$.body[*].data.delta.stop_sequence"},
 		tests: []string{"TestAzure/messages/stream"},
-	},
-	{
-		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
-			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
-		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
-			"$.log[*].metadata.usage_object.completion_tokens_details"},
-		tests: []string{"TestAzure/messages/"},
-	},
-	{
-		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
-		paths:  []string{"$.log[*].cache_hit"},
-	},
-	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
 	},
 	{
 		reason: "the error's traceback is Python's; meteor-llm has none to log",

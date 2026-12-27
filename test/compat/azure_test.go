@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -30,6 +31,18 @@ const (
 		`"usage":{"prompt_tokens":40,"completion_tokens":15,"total_tokens":55}}`
 	azureChatError400 = `{"error":{"message":"Unsupported value: 'temperature' does not support 0.2 with this model.","type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}`
 )
+
+// Azure's usage with details, some of them unknown, and with empty ones.
+const (
+	azureUsageDetails = `"usage":{"prompt_tokens":120,"completion_tokens":50,"total_tokens":180,"prompt_tokens_details":{"cached_tokens":40,"cache_write_tokens":30,"other_tokens":1},` +
+		`"completion_tokens_details":{"reasoning_tokens":20,"accepted_prediction_tokens":0,"other_tokens":2}}`
+	azureUsageEmpty = `"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17,"prompt_tokens_details":{},"completion_tokens_details":{}}`
+)
+
+// azureChatUsageOf is Azure's answer (whose usage comes last) with another usage.
+func azureChatUsageOf(answer, usage string) string {
+	return regexp.MustCompile(`"usage":[^\n]*`).ReplaceAllLiteralString(answer, usage+"}")
+}
 
 // azureChatStream is a streamed Chat Completions answer, its usage last (include_usage).
 var azureChatStream = "" +
@@ -116,11 +129,6 @@ func TestAzure(t *testing.T) {
 				`"context_management":[{"type":"compaction","compact_threshold":1000}]}`},
 			replies: []reply{jsonReply(openAIText)},
 			logs:    1,
-			// LiteLLM checks the parameters Azure does not serve only when the call keeps them: with
-			// drop_params it sends context_management, which Azure refuses; meteor-llm leaves it out, as
-			// drop_params asks. The request's drop_params is not sent upstream, and meteor-llm logs it
-			// among the call's parameters, as it does for OpenAI
-			allow: []string{"$.upstream[0].body.context_management", "$.log[0].model_parameters.drop_params"},
 		},
 		{
 			name:    "responses/get",
@@ -142,6 +150,31 @@ func TestAzure(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],` +
 				`"stream":true}`},
 			replies: []reply{streamReply(azureChatStream)},
+			logs:    1,
+		},
+		{
+			// the logged usage has the details Azure gave, as it gave them
+			name:    "messages/chat-usage-details",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(azureChatUsageOf(azureChatText, azureUsageDetails))},
+			logs:    1,
+		},
+		{
+			name:    "messages/chat-usage-empty-details",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(azureChatUsageOf(azureChatText, azureUsageEmpty))},
+			logs:    1,
+		},
+		{
+			name:    "messages/chat-stream-usage-details",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(azureChatUsageOf(azureChatStream, azureUsageDetails))},
+			logs:    1,
+		},
+		{
+			name:    "messages/chat-stream-usage-empty-details",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(azureChatUsageOf(azureChatStream, azureUsageEmpty))},
 			logs:    1,
 		},
 		{

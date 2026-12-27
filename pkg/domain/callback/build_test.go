@@ -560,6 +560,82 @@ func TestNewPayloadSent(t *testing.T) {
 	}
 }
 
+// The credentials of an MCP server never reach the log (LiteLLM's _without_entry_credentials).
+func TestNewPayloadRedactsEntryCredentials(t *testing.T) {
+	t.Parallel()
+	server := map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "secret-1"}
+	tool := map[string]any{"type": "mcp", "server_label": "m", "authorization": "secret-2", "headers": map[string]any{"x-key": "secret-3"}}
+	p := callback.NewPayload(callback.PayloadInput{Request: &hook.Request{Body: map[string]any{"mcp_servers": []any{server}, "tools": []any{tool, "x"}}}})
+	want := map[string]any{
+		"mcp_servers": []any{map[string]any{"type": "url", "name": "m", "url": "https://mcp.example", "authorization_token": "REDACTED"}},
+		"tools":       []any{map[string]any{"type": "mcp", "server_label": "m", "authorization": "REDACTED", "headers": "REDACTED"}, "x"},
+	}
+	if !reflect.DeepEqual(p.ModelParameters, want) {
+		t.Errorf("model_parameters %v, want %v", p.ModelParameters, want)
+	}
+	if server["authorization_token"] != "secret-1" {
+		t.Error("the request was changed")
+	}
+}
+
+// The credentials a deployment's URL carries never reach the log.
+func TestNewPayloadRedactsAPIBase(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke": "https://host/model/anthropic.claude-3-haiku-20240307-v1:0/invoke",
+		"https://user:pw@host/model/m/invoke":                              "https://REDACTED@host/model/m/invoke",
+		"https://host/v1?api-version=preview&api_key=s3cr3t#f":             "https://host/v1?api-version=preview&api_key=REDACTED#f",
+		"https://host/v1?X-Amz-Signature=abc&token=t":                      "https://host/v1?X-Amz-Signature=REDACTED&token=REDACTED",
+		"https://host/a@b": "https://host/a@b",
+	} {
+		if got := callback.NewPayload(callback.PayloadInput{APIBase: in}).APIBase; got != want {
+			t.Errorf("api_base %q, want %q", got, want)
+		}
+	}
+}
+
+// The usage of a Messages answer translated from a Chat Completions one is the provider's.
+func TestNewPayloadChatUsage(t *testing.T) {
+	t.Parallel()
+	nulls := func(set map[string]any, keys ...string) map[string]any {
+		for _, k := range keys {
+			if _, ok := set[k]; !ok {
+				set[k] = nil
+			}
+		}
+		return set
+	}
+	for name, c := range map[string]struct{ usage, want map[string]any }{
+		"no details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 99.0,
+				"prompt_tokens_details": nil, "completion_tokens_details": nil},
+		},
+		"details": {
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details":     map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0},
+				"completion_tokens_details": map[string]any{"reasoning_tokens": 2.0}},
+			map[string]any{"prompt_tokens": 12.0, "completion_tokens": 5.0, "total_tokens": 17.0,
+				"prompt_tokens_details": nulls(map[string]any{"cached_tokens": 4.0, "cache_write_tokens": 3.0, "cache_creation_tokens": 3.0},
+					"audio_tokens", "image_tokens", "initial_prompt_tokens", "text_tokens", "video_tokens"),
+				"completion_tokens_details": nulls(map[string]any{"reasoning_tokens": 2.0},
+					"accepted_prediction_tokens", "audio_tokens", "image_tokens", "rejected_prediction_tokens", "text_tokens", "video_tokens")},
+		},
+	} {
+		p := callback.NewPayload(callback.PayloadInput{
+			Request:   &hook.Request{CallType: hook.CallTypeAnthropicMessages},
+			Response:  map[string]any{"usage": map[string]any{"input_tokens": 5.0, "output_tokens": 5.0}},
+			ChatUsage: c.usage,
+		})
+		if !reflect.DeepEqual(p.Metadata.UsageObject, c.want) {
+			t.Errorf("%s: usage_object %v, want %v", name, p.Metadata.UsageObject, c.want)
+		}
+		if p.PromptTokens != 12 || float64(p.TotalTokens) != c.want["total_tokens"] {
+			t.Errorf("%s: tokens %d, %d", name, p.PromptTokens, p.TotalTokens)
+		}
+	}
+}
+
 // TestNewPayloadMasksTheAuthToken: the client's x- headers are logged with their credentials masked,
 // those LiteLLM logs as they came among them (a header named for a token, a secret, a password,
 // an API key); a count of tokens is not one.
