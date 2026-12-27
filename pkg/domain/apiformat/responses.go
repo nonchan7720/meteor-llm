@@ -206,6 +206,8 @@ func partSlots(parts any, at place, to deliver) []Slot {
 			continue
 		}
 		if s, ok := fieldSlot(part, partTextField(part)); ok && s.Text != "" {
+			set := s.Set
+			s.Set = func(v string) { set(v); hideTokens(part) }
 			slots = append(slots, s.placed(place{at.kind, at.output, i}, to))
 		}
 	}
