@@ -91,15 +91,18 @@ func (s *ScannedTexts) session(req *hook.Request, event EventHook) string {
 	return req.Auth.APIKeyHash + ":" + session
 }
 
-// credential names a parameter that says who asks, not what is checked.
-var credential = regexp.MustCompile("(?i)key|secret|token|password|credential")
+// credentials are the parameters that say who asks, not what is checked. A parameter that is not known counts as a
+// setting: at worst a text is checked again.
+var credentials = []string{
+	"api_key", "aws_access_key_id", "aws_secret_access_key", "aws_session_token", "aws_web_identity_token", "aws_external_id",
+}
 
 // Fingerprint tells the guardrail b with params from one that is set otherwise, but for its credentials. What one let
 // through is not known to pass the other, though they have the same name.
 func (b Base) Fingerprint(params Params) (string, error) {
 	b.Scanned = nil
 	kept := maps.Clone(params)
-	maps.DeleteFunc(kept, func(name string, _ any) bool { return credential.MatchString(name) })
+	maps.DeleteFunc(kept, func(name string, _ any) bool { return slices.Contains(credentials, name) })
 	set, err := json.Marshal([]any{b, kept})
 	if err != nil {
 		return "", err
