@@ -1043,10 +1043,13 @@ func (c *call) responseID(providerID string) string {
 
 // blockOr answers a guardrail's ModifyResponseError with the block reply; other errors are returned.
 func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
-	block, ok := errors.AsType[*hook.ModifyResponseError](err)
+	verdict, ok := errors.AsType[*hook.ModifyResponseError](err)
 	if !ok {
 		return err
 	}
+	// what this call adds goes in a copy: a guardrail may answer other calls with the same error
+	added := *verdict
+	block := &added
 	if block.OriginalResponse == nil {
 		block.OriginalResponse = c.response
 	}
@@ -1059,7 +1062,7 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 		block.Model = c.req.Model
 	}
 	// the failure hooks see the block as LiteLLM's do; the reply is the block's whatever they return
-	_ = c.failureHooks(ctx, err)
+	_ = c.failureHooks(ctx, block)
 	resp := apiformat.BlockResponse(c.in.CallType, block)
 	c.response = resp
 	if c.req.Stream {

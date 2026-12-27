@@ -6,6 +6,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
 // The response direction, second half: the Chat Completions pivot into a Responses API response
@@ -298,7 +299,7 @@ func outputItems(result *chatResult, req map[string]any, status string) []any {
 	if result.reasoningContent != nil {
 		reasoningText = *result.reasoningContent
 	}
-	encrypted, hasEncrypted := encodeThinkingBlocks(result.thinkingBlocks)
+	encrypted, hasEncrypted := thinking.Encode(result.thinkingBlocks)
 	if reasoningText != "" || hasEncrypted {
 		content := []any{}
 		if reasoningText != "" {

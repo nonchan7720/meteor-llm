@@ -85,7 +85,8 @@ func chatAttachments(body map[string]any) []string {
 	return out
 }
 
-// chatResponseSlots: the non-empty string content of each choice's message.
+// chatResponseSlots: each choice's message: its non-empty content (a string, or the texts of its
+// parts) and its refusal.
 func chatResponseSlots(resp map[string]any) []Slot {
 	var slots []Slot
 	for _, c := range asList(resp["choices"]) {
@@ -93,12 +94,34 @@ func chatResponseSlots(resp map[string]any) []Slot {
 		if !ok {
 			continue
 		}
+		add := func(s Slot) {
+			set := s.Set
+			s.Set = func(v string) {
+				set(v)
+				if choice["logprobs"] != nil {
+					// they name the tokens of the original
+					choice["logprobs"] = nil
+				}
+			}
+			slots = append(slots, s)
+		}
 		msg, ok := asMap(choice["message"])
 		if !ok {
 			continue
 		}
 		if s, ok := fieldSlot(msg, "content"); ok && s.Text != "" {
-			slots = append(slots, s)
+			add(s)
+		} else if !ok {
+			for _, p := range asList(msg["content"]) {
+				if part, ok := asMap(p); ok {
+					if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
+						add(s)
+					}
+				}
+			}
+		}
+		if s, ok := fieldSlot(msg, "refusal"); ok && s.Text != "" {
+			add(s)
 		}
 	}
 	return slots
@@ -150,7 +173,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 	if a.response == nil {
 		a.response = map[string]any{"object": "chat.completion", "system_fingerprint": nil}
 	}
-	for _, k := range []string{"id", "created", "model", "system_fingerprint"} {
+	for _, k := range []string{"id", "created", "model", "system_fingerprint", "service_tier"} {
 		if v, ok := ev[k]; ok && v != nil && v != "" {
 			a.response[k] = v
 		}

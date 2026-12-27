@@ -245,6 +245,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	c.completionStart = time.Now()
 	c.response, c.whole = body, true
 	cs := c.newClientStream(w)
+	cs.guarded = events
 	if err := cs.guard(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
 	}
@@ -263,7 +264,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	h.Set("x-litellm-attempted-retries", "0")
 	h.Set("x-litellm-attempted-fallbacks", "0")
 	c.writeHeader(ctx, w, nil, nil, http.StatusOK)
-	for _, ev := range c.keepalivesFirst(events) {
+	for _, ev := range c.keepalivesFirst(cs.guarded) {
 		if _, err := w.Write(ev.Raw); err != nil {
 			break
 		}
@@ -300,9 +301,10 @@ func (c *call) keepalivesFirst(events []sse.Event) []sse.Event {
 }
 
 // storeStream keeps what a stream that ended well answered: the response it assembled, or the
-// frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them).
-func (c *call) storeStream(ctx context.Context, frames []string, chat map[string]any) {
-	if !c.cache.store || !hasOutput(c.in.CallType, c.response) {
+// frames of a Messages API stream, as LiteLLM stores them (in the order the provider sent them), before
+// the guardrails masked it: a hit is checked again.
+func (c *call) storeStream(ctx context.Context, answer map[string]any, frames []string, chat map[string]any) {
+	if !c.cache.store || !hasOutput(c.in.CallType, answer) {
 		return
 	}
 	var value []byte
@@ -315,7 +317,7 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 	case c.in.CallType == hook.CallTypeAnthropicMessages:
 		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
 	default:
-		value, err = json.Marshal(c.response)
+		value, err = json.Marshal(answer)
 	}
 	if err != nil {
 		return

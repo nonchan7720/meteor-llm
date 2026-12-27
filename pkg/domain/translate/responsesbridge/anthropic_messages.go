@@ -10,6 +10,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
 // Chat Completions messages into Anthropic Messages turns (LiteLLM's anthropic_messages_pt and the
@@ -279,7 +280,7 @@ func carriesNonText(msg map[string]any) bool {
 		blockType, _ := jsonvalue.Text(block["type"])
 		switch {
 		case blockType == "thinking" || blockType == "redacted_thinking":
-			if verifiableThinkingBlock(block) {
+			if thinking.Verifiable(block) {
 				return true
 			}
 		case blockType == "server_tool_use" || strings.HasSuffix(blockType, "_tool_result"):
@@ -483,7 +484,7 @@ func replayableThinking(v any) []any {
 	var out []any
 	for _, b := range blocks {
 		block, ok := jsonvalue.Object(b)
-		if !ok || !verifiableThinkingBlock(block) {
+		if !ok || !thinking.Verifiable(block) {
 			continue
 		}
 		block = jsonvalue.CloneObject(block)
