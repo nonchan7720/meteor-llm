@@ -96,25 +96,44 @@ func TestResponsesStreamUsage(t *testing.T) {
 }
 
 // TestLifecycleOfTheFallenBackFrom: a Responses stream whose fallback failed with nothing sent begins
-// with the events of the stream it fell back from.
+// with the events of the stream it fell back from, and its failure is of that response.
 func TestLifecycleOfTheFallenBackFrom(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	created := sseBody(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","created_at":123,"status":"in_progress","model":"gpt-4o","output":[]}}`)
-	n := 0
-	e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
-		n++
-		if n == 1 {
-			return failingAfter(created, &llm.ReadError{Kind: llm.ReadIncomplete})(ctx, req)
+	dropped := failingAfter("", &llm.ReadError{Kind: llm.ReadIncomplete})
+	refusal := func(typ string) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return reply(200, "text/event-stream", sseBody(`{"type":"error","error":{"type":"`+typ+`","message":"no"}}`))
+	}
+	for name, tt := range map[string]struct {
+		fallback func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+		code     string
+	}{
+		"dropped":  {dropped, "server_error"},
+		"failed":   {refusal("overloaded_error"), "server_error"},
+		"rejected": {refusal("invalid_request_error"), "invalid_request_error"},
+	} {
+		e := newEnv(t)
+		created := sseBody(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","created_at":123,"status":"in_progress","model":"gpt-4o","output":[]}}`)
+		n := 0
+		e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			n++
+			if n == 1 {
+				return failingAfter(created, &llm.ReadError{Kind: llm.ReadIncomplete})(ctx, req)
+			}
+			return tt.fallback(ctx, req)
 		}
-		return failingAfter("", &llm.ReadError{Kind: llm.ReadIncomplete})(ctx, req)
-	}
-	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["claude"]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out := w.Body.String(); n != 2 || !strings.HasPrefix(out, "event: response.created") || !strings.Contains(out, `"sequence_number":1`) {
-		t.Errorf("%d calls, answered\n%s", n, out)
+		w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["claude"]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := events(t, w.Body.String())
+		if n != 2 || len(got) != 2 {
+			t.Fatalf("%s: %d calls, answered\n%s", name, n, w.Body.String())
+		}
+		first, last := got[0]["response"].(map[string]any), got[1]["response"].(map[string]any)
+		if got[1]["type"] != "response.failed" || got[1]["sequence_number"] != 1.0 || last["id"] != first["id"] || last["created_at"] != 123.0 ||
+			last["error"].(map[string]any)["code"] != tt.code {
+			t.Errorf("%s: answered\n%s", name, w.Body.String())
+		}
 	}
 }
 
