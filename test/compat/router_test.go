@@ -244,12 +244,12 @@ func TestProviderErrors(t *testing.T) {
 	}
 	overloaded := []reply{errorReply(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, nil)}
 	cases := slices.Concat(
-		errorCases("responses/openai", responses("errors-openai", "")),
-		errorCases("responses/azure", responses("errors-azure", "")),
-		errorCases("chat/openai", chat("errors-openai")),
-		errorCases("chat/azure", chat("errors-azure")),
+		errorCases("responses/openai", responses("router-errors-openai", "")),
+		errorCases("responses/azure", responses("router-errors-azure", "")),
+		errorCases("chat/openai", chat("router-errors-openai")),
+		errorCases("chat/azure", chat("router-errors-azure")),
 		// a stream refused before it starts is answered as any other call
-		errorCases("responses/openai/stream", responses("errors-openai", `,"stream":true`))[:1],
+		errorCases("responses/openai/stream", responses("router-errors-openai", `,"stream":true`))[:1],
 		[]compatCase{
 			{name: "responses/anthropic/529", logs: 1, replies: overloaded, req: responses("claude-native", "")},
 			{name: "responses/anthropic/413", logs: 1, req: responses("claude-native", ""), replies: []reply{
@@ -265,7 +265,7 @@ func TestProviderErrors(t *testing.T) {
 		},
 	)
 	// so are the calls on a stored response
-	stored := "/v1/responses/" + llm.EncodeResponseID("openai", "errors-openai-1", "resp_up_1")
+	stored := "/v1/responses/" + llm.EncodeResponseID("openai", "router-errors-openai-1", "resp_up_1")
 	for _, c := range errorCases("stored", clientRequest{Method: http.MethodGet, Path: stored}) {
 		c.logs = 0
 		cases = append(cases, c)
@@ -273,7 +273,7 @@ func TestProviderErrors(t *testing.T) {
 	// an id that names a deployment and a group is routed to the group, which retries
 	failed := errorReply(http.StatusTooManyRequests, openAIError429, nil)
 	cases = append(cases, compatCase{name: "stored/of-a-group", replies: []reply{failed, failed, failed},
-		req: clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + llm.EncodeResponseID("azure", "errors-azure", "resp_up_1")}})
+		req: clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + llm.EncodeResponseID("azure", "router-errors-azure", "resp_up_1")}})
 	for name, req := range map[string]clientRequest{"stored/delete": {Method: http.MethodDelete, Path: stored}, "stored/cancel": {Path: stored + "/cancel"}} {
 		c := errorCases(name, req)[0]
 		c.logs = 0
