@@ -7,6 +7,7 @@ package hook
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -129,7 +130,23 @@ type GuardrailInformation struct {
 	EndTime           float64         `json:"end_time"`
 	Duration          float64         `json:"duration"`
 	MaskedEntityCount map[string]int  `json:"masked_entity_count"`
+	// Untimed is whether the times are null in a log: the guardrail had nothing to check.
+	Untimed bool `json:"-"`
 	GuardrailDetail
+}
+
+// MarshalJSON writes the times of a run that took none as null.
+func (g GuardrailInformation) MarshalJSON() ([]byte, error) {
+	type plain GuardrailInformation
+	if !g.Untimed {
+		return json.Marshal(plain(g))
+	}
+	return json.Marshal(struct {
+		plain
+		StartTime *float64 `json:"start_time"`
+		EndTime   *float64 `json:"end_time"`
+		Duration  *float64 `json:"duration"`
+	}{plain: plain(g)})
 }
 
 // GuardrailDetail is what a guardrail's provider reported of a run beside its verdict (LiteLLM's

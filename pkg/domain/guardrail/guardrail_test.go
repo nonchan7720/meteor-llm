@@ -2,6 +2,7 @@ package guardrail_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -141,6 +142,21 @@ func TestDynamicRequestBodyParams(t *testing.T) {
 	}
 	if got := (guardrail.Base{Name: "x"}).DynamicRequestBodyParams(req); len(got) != 0 {
 		t.Fatalf("got %v, want empty", got)
+	}
+}
+
+// A scope that leaves nothing to check is a mistake.
+func TestValidateScope(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[guardrail.Scope]string{
+		{}: "", {SkipSystem: true, SkipTool: true, LatestUser: true}: "", {OnlyToolResults: true, SkipSystem: true}: "",
+		{OnlyToolResults: true, LatestUser: true}: "role filtering never scans tool results",
+		{OnlyToolResults: true, SkipTool: true}:   "scan_only_tool_results and skip_tool_message_in_guardrail are enabled together",
+	} {
+		err := guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PreCall}, Scope: scope}.Validate([]guardrail.EventHook{guardrail.PreCall})
+		if (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: %v", scope, err)
+		}
 	}
 }
 

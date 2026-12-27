@@ -40,13 +40,14 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 	if s, ok := fieldSlot(body, "instructions"); !ok || s.Text != "" {
 		slots, _ = contentSlots(body, "instructions")
 	}
+	systemPrompt(slots)
 	if s, ok := fieldSlot(body, "input"); ok {
-		return append(slots, s), nil
+		return append(slots, ofMessage(noMessage, nil, []Slot{s})...), nil
 	}
 	input := asList(body["input"])
 	for i, it := range input {
 		if text, ok := it.(string); ok {
-			slots = append(slots, elementSlot(input, i, text))
+			slots = append(slots, ofMessage(i, nil, []Slot{elementSlot(input, i, text)})...)
 			continue
 		}
 		item, ok := asMap(it)
@@ -54,23 +55,26 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 			continue
 		}
 		if s, ok := compactionSlot(item); ok {
-			slots = append(slots, s)
+			slots = append(slots, ofMessage(i, item, []Slot{s})...)
 			continue
 		}
 		if t, _ := item["type"].(string); toolOutputItemTypes[t] {
-			slots = append(slots, toolOutputSlots(item)...)
-			images = append(images, partImages(asList(item["output"]))...)
+			// the content of one is no output: LiteLLM reads it as that of a message
+			texts, _ := contentSlots(item, "content")
+			slots = append(slots, ofMessage(i, item, append(sentBy(fromTool, toolOutputSlots(item)), texts...))...)
+			images = append(append(images, partImages(asList(item["output"]))...), partImages(blocksOf(item["content"]))...)
 			continue
 		}
 		texts, _ := contentSlots(item, "content")
-		slots = append(slots, texts...)
 		images = append(images, partImages(blocksOf(item["content"]))...)
+		var found []Slot
 		for _, k := range toolFields {
-			slots = append(slots, fieldSlots(item, k)...)
+			found = append(found, fieldSlots(item, k)...)
 		}
 		if item["type"] == "web_search_call" {
-			slots = append(slots, stringSlots(item["action"])...)
+			found = append(found, stringSlots(item["action"])...)
 		}
+		slots = append(slots, ofMessage(i, item, append(texts, sentBy(fromTool, found)...))...)
 	}
 	return slots, images
 }

@@ -12,7 +12,7 @@
 //
 // Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`), contextual grounding,
 // scan_tool_calls_as_text and scan_tool_descriptions_as_text. Not ported yet, and ignored: splitting
-// inputs that are too large, experimental_use_latest_role_message_only and per-request extra_body.
+// inputs that are too large and per-request extra_body.
 package bedrock
 
 import (
@@ -171,22 +171,51 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 	if len(inputs.Texts) == 0 || inputType == guardrail.InputResponse && strings.Join(inputs.Texts, "") == "" {
 		return inputs, nil
 	}
-	content := make([]types.GuardrailContentBlock, len(inputs.Texts))
-	for i, text := range inputs.Texts {
-		content[i] = textBlock(text)
-	}
-
-	out, err := g.scan(ctx, inputType, content, req)
-	if err != nil {
+	if inputs.Latest == nil {
+		masked, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
+		if len(masked) > 0 {
+			inputs.Texts = masked
+		}
 		return inputs, err
 	}
-
-	// LiteLLM takes an empty output for none. Masked texts that are not one for each text fail the call
-	// (see apiformat): they would corrupt it at the wrong positions, and the originals say what was masked.
-	if masked := slices.DeleteFunc(out.texts(), func(text string) bool { return text == "" }); len(masked) > 0 {
-		inputs.Texts = masked
+	if len(inputs.Latest) == 0 {
+		// the user said nothing
+		guardrail.Record(ctx, guardrail.Finding{Response: "allow", Own: true})
+		return inputs, nil
+	}
+	latest := make([]string, len(inputs.Latest))
+	for i, at := range inputs.Latest {
+		latest[i] = inputs.Texts[at]
+	}
+	masked, err := g.scanTexts(ctx, inputType, latest, req)
+	switch {
+	case err != nil || len(masked) == 0:
+		return inputs, err
+	case len(masked) != len(latest):
+		// not one for each text: see scanTexts
+		inputs.Texts = nil
+		return inputs, nil
+	}
+	inputs.Texts = slices.Clone(inputs.Texts)
+	for i, at := range inputs.Latest {
+		inputs.Texts[at] = masked[i]
 	}
 	return inputs, nil
+}
+
+// scanTexts has Bedrock check texts, and returns them as it masked them, none when it did not. LiteLLM takes an
+// empty output for none. Masked texts that are not one for each text fail the call (see apiformat): they would
+// corrupt it at the wrong positions, and the originals say what was masked.
+func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request) ([]string, error) {
+	content := make([]types.GuardrailContentBlock, len(texts))
+	for i, text := range texts {
+		content[i] = textBlock(text)
+	}
+	out, err := g.scan(ctx, inputType, content, req)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(out.texts(), func(text string) bool { return text == "" }), nil
 }
 
 func textBlock(text string) types.GuardrailContentBlock {

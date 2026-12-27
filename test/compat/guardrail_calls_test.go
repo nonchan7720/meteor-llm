@@ -215,20 +215,18 @@ func TestGuardrailCalls(t *testing.T) {
 	pair{litellmDB, meteorDB}.runCases(t, cases)
 }
 
-// TestGuardrailLogs compares a guardrail that checks what is logged (logging_only), on proxies of its own:
-// it checks every call of a proxy.
-func TestGuardrailLogs(t *testing.T) {
-	t.Parallel()
-	guards := []guardrail{{Name: "guard-log", Mode: "logging_only"}, {Name: "guard-list", Mode: "[post_call]"}}
+// startPair starts proxies of their own with guards.
+func startPair(t *testing.T, name string, guards []guardrail) pair {
+	t.Helper()
 	dir := t.TempDir()
 	bin, err := buildMeteor(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := pair{newProxy("litellm-logs", ""), newProxy("meteor-llm-logs", "")}
+	own := pair{newProxy("litellm-"+name, ""), newProxy("meteor-llm-"+name, "")}
 	for p, start := range map[*proxy]func() (func(), error){
-		logs.litellm: func() (func(), error) { return startLiteLLM(dir, logs.litellm) },
-		logs.meteor:  func() (func(), error) { return startMeteor(dir, bin, logs.meteor) },
+		own.litellm: func() (func(), error) { return startLiteLLM(dir, own.litellm) },
+		own.meteor:  func() (func(), error) { return startMeteor(dir, bin, own.meteor) },
 	} {
 		t.Cleanup(p.close)
 		p.guardrails = guards
@@ -238,6 +236,15 @@ func TestGuardrailLogs(t *testing.T) {
 		}
 		t.Cleanup(stop)
 	}
+	return own
+}
+
+// TestGuardrailLogs compares a guardrail that checks what is logged (logging_only), on proxies of its own:
+// it checks every call of a proxy.
+func TestGuardrailLogs(t *testing.T) {
+	t.Parallel()
+	guards := []guardrail{{Name: "guard-log", Mode: "logging_only"}, {Name: "guard-list", Mode: "[post_call]"}}
+	logs := startPair(t, "logs", guards)
 	var cases []compatCase
 	add := func(name string, req clientRequest, r reply) {
 		cases = append(cases, compatCase{name: name, req: req, logs: 1, replies: []reply{r}})

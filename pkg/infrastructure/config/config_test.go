@@ -99,7 +99,7 @@ func TestLoad(t *testing.T) {
 	}
 	g := cfg.Guardrails[0]
 	if g.GuardrailName != "bedrock-pre" || g.LiteLLMParams.Guardrail != "bedrock" || !bool(g.LiteLLMParams.DefaultOn) ||
-		!g.Base().ModeList || !reflect.DeepEqual(g.Base().Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
+		!g.Base(cfg.LiteLLMSettings).ModeList || !reflect.DeepEqual(g.Base(cfg.LiteLLMSettings).Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
 		t.Errorf("guardrail: %+v", g)
 	}
 	params := g.LiteLLMParams.Params
@@ -212,14 +212,39 @@ func TestUnknownKeysAreAnError(t *testing.T) {
 	}
 }
 
+// A guardrail's own setting wins over the one of litellm_settings.
+func TestGuardrailScope(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte(`
+litellm_settings: {skip_system_message_in_guardrail: true, skip_tool_message_in_guardrail: true}
+guardrails:
+  - {guardrail_name: a, litellm_params: {guardrail: bedrock, mode: pre_call}}
+  - {guardrail_name: b, litellm_params: {guardrail: bedrock, mode: pre_call, skip_system_message_in_guardrail: false, skip_tool_message_in_guardrail: "false", scan_only_tool_results: true}}
+  - {guardrail_name: c, litellm_params: {guardrail: bedrock, mode: pre_call, experimental_use_latest_role_message_only: "true"}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []guardrail.Scope{
+		{SkipSystem: true, SkipTool: true}, {OnlyToolResults: true}, {SkipSystem: true, SkipTool: true, LatestUser: true},
+	} {
+		if got := cfg.Guardrails[i].Base(cfg.LiteLLMSettings).Scope; got != want {
+			t.Errorf("%s: %+v", cfg.Guardrails[i].GuardrailName, got)
+		}
+	}
+	if keys := cfg.UnsupportedKeys(); len(keys) != 0 {
+		t.Errorf("unsupported: %v", keys)
+	}
+}
+
 func TestGuardrailMode(t *testing.T) {
 	t.Parallel()
 	cfg, err := config.Parse([]byte("guardrails:\n  - guardrail_name: g\n    litellm_params: {guardrail: bedrock, mode: during_call}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(cfg.Guardrails[0].Base().Mode, guardrail.Mode{guardrail.DuringCall}) || cfg.Guardrails[0].Base().ModeList {
-		t.Errorf("mode %v", cfg.Guardrails[0].Base().Mode)
+	if !reflect.DeepEqual(cfg.Guardrails[0].Base(cfg.LiteLLMSettings).Mode, guardrail.Mode{guardrail.DuringCall}) || cfg.Guardrails[0].Base(cfg.LiteLLMSettings).ModeList {
+		t.Errorf("mode %v", cfg.Guardrails[0].Base(cfg.LiteLLMSettings).Mode)
 	}
 	// a guardrail without a mode would never run: LiteLLM requires it
 	for _, bad := range []string{"mode: nope", "mode: {tags: {}}", "default_on: true", "mode: []"} {

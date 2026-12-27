@@ -64,7 +64,7 @@ func Guardrails(cfg *config.Config, reg *GuardrailRegistry) ([]guardrail.Guardra
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}
-		g, err := newGuardrail(e.Base(), guardrail.Params(e.LiteLLMParams.Params))
+		g, err := newGuardrail(e.Base(cfg.LiteLLMSettings), guardrail.Params(e.LiteLLMParams.Params))
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}

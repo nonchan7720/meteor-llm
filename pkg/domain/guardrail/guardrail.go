@@ -93,6 +93,9 @@ type Inputs struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Model is the model the client asked for.
 	Model string `json:"model,omitempty"`
+	// Latest are the positions of those of Texts that are of the user's last message, for a guardrail that
+	// checks these alone (Scope.LatestUser); nil when that is not known, and all are checked.
+	Latest []int `json:"-"`
 }
 
 // Attachment is one attachment of a request: an image, the text of a document, or else content that
@@ -156,6 +159,33 @@ type Base struct {
 	LoggingOnlyScope string
 	// LoggingOnlyContinue has it check the response though it refused the request, or failed to check it.
 	LoggingOnlyContinue bool
+	// Scope narrows what of a request it checks.
+	Scope Scope
+}
+
+// Scope narrows what of a request a guardrail checks; the zero one is everything.
+type Scope struct {
+	// SkipSystem leaves out the system prompt and the messages of the role system, SkipTool the results of
+	// tools.
+	SkipSystem, SkipTool bool
+	// OnlyToolResults leaves out everything but the results of tools.
+	OnlyToolResults bool
+	// LatestUser leaves out everything but the last message of the user.
+	LatestUser bool
+}
+
+// validate refuses a scope that leaves nothing to check, in LiteLLM's words.
+func (s Scope) validate(name string) error {
+	switch {
+	case s.OnlyToolResults && s.LatestUser:
+		return fmt.Errorf("Guardrail %s: scan_only_tool_results is enabled, but this guardrail's role filtering never scans "+ //nolint:staticcheck // LiteLLM's words
+			"tool results, so no request content would ever be scanned. Remove scan_only_tool_results or the guardrail's "+
+			"role-filtering option.", name)
+	case s.OnlyToolResults && s.SkipTool:
+		return fmt.Errorf("Guardrail %s: scan_only_tool_results and skip_tool_message_in_guardrail are enabled together, which "+ //nolint:staticcheck // LiteLLM's words
+			"excludes every message from scanning, so no request content would ever be scanned. Remove one of the two.", name)
+	}
+	return nil
 }
 
 // Validate checks that the mode only names events the implementation supports.
@@ -171,7 +201,7 @@ func (b Base) Validate(supported []EventHook) error {
 	if b.LoggingOnlyScope != "" && b.LoggingOnlyScope != "input" && b.LoggingOnlyScope != "output" {
 		return fmt.Errorf("guardrail %s: logging_only_scope is input or output, not %q", b.Name, b.LoggingOnlyScope)
 	}
-	return nil
+	return b.Scope.validate(b.Name)
 }
 
 // ShouldRun reports whether the guardrail runs on the event for this request

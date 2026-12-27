@@ -240,6 +240,9 @@ type LiteLLMSettings struct {
 	// DropParams, when true, sends every call without the parameters its provider has no equivalent
 	// for; when false, coding agents' calls no longer do so by default (LITELLM_DROP_PARAMS when unset).
 	DropParams any `yaml:"drop_params"`
+	// SkipSystemMessageInGuardrail and SkipToolMessageInGuardrail are those of every guardrail without its own.
+	SkipSystemMessageInGuardrail Flag `yaml:"skip_system_message_in_guardrail"`
+	SkipToolMessageInGuardrail   Flag `yaml:"skip_tool_message_in_guardrail"`
 	// EnableAzureADTokenRefresh gets the Microsoft Entra ID tokens of the Azure deployments with no
 	// credential of their own from DefaultAzureCredential.
 	EnableAzureADTokenRefresh Flag `yaml:"enable_azure_ad_token_refresh"`
@@ -388,18 +391,30 @@ type GuardrailEntry struct {
 // GuardrailParams are the settings every guardrail has, and the provider's own (Params).
 type GuardrailParams struct {
 	// Guardrail is the provider (e.g. bedrock).
-	Guardrail           string         `yaml:"guardrail"`
-	Mode                Mode           `yaml:"mode"`
-	DefaultOn           Flag           `yaml:"default_on"`
-	MaskRequestContent  Flag           `yaml:"mask_request_content"`
-	MaskResponseContent Flag           `yaml:"mask_response_content"`
-	LoggingOnlyScope    string         `yaml:"logging_only_scope"`
-	LoggingOnlyContinue Flag           `yaml:"logging_only_continue_on_input_failure"`
-	Params              map[string]any `yaml:",inline"`
+	Guardrail           string `yaml:"guardrail"`
+	Mode                Mode   `yaml:"mode"`
+	DefaultOn           Flag   `yaml:"default_on"`
+	MaskRequestContent  Flag   `yaml:"mask_request_content"`
+	MaskResponseContent Flag   `yaml:"mask_response_content"`
+	LoggingOnlyScope    string `yaml:"logging_only_scope"`
+	LoggingOnlyContinue Flag   `yaml:"logging_only_continue_on_input_failure"`
+	// The settings that narrow what of a request is checked. The first two are those of litellm_settings when
+	// unset.
+	SkipSystem      *Flag          `yaml:"skip_system_message_in_guardrail"`
+	SkipTool        *Flag          `yaml:"skip_tool_message_in_guardrail"`
+	OnlyToolResults Flag           `yaml:"scan_only_tool_results"`
+	OnlyLatestUser  Flag           `yaml:"experimental_use_latest_role_message_only"`
+	Params          map[string]any `yaml:",inline"`
 }
 
-// Base is the configuration every guardrail shares.
-func (g GuardrailEntry) Base() guardrail.Base {
+// Base is the configuration every guardrail shares, with what it leaves unset from s.
+func (g GuardrailEntry) Base(s LiteLLMSettings) guardrail.Base {
+	value := func(own *Flag, all Flag) Flag {
+		if own != nil {
+			return *own
+		}
+		return all
+	}
 	return guardrail.Base{
 		Name:                g.GuardrailName,
 		Provider:            g.LiteLLMParams.Guardrail,
@@ -410,6 +425,12 @@ func (g GuardrailEntry) Base() guardrail.Base {
 		MaskResponseContent: bool(g.LiteLLMParams.MaskResponseContent),
 		LoggingOnlyScope:    g.LiteLLMParams.LoggingOnlyScope,
 		LoggingOnlyContinue: bool(g.LiteLLMParams.LoggingOnlyContinue),
+		Scope: guardrail.Scope{
+			SkipSystem:      bool(value(g.LiteLLMParams.SkipSystem, s.SkipSystemMessageInGuardrail)),
+			SkipTool:        bool(value(g.LiteLLMParams.SkipTool, s.SkipToolMessageInGuardrail)),
+			OnlyToolResults: bool(g.LiteLLMParams.OnlyToolResults),
+			LatestUser:      bool(g.LiteLLMParams.OnlyLatestUser),
+		},
 	}
 }
 

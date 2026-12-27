@@ -37,6 +37,16 @@ func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.
 	})
 }
 
+// NotRun records on req that g had nothing to check, and why.
+func NotRun(g Guardrail, req *hook.Request, why string, event EventHook) {
+	now := epochSeconds(time.Now())
+	req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
+		GuardrailName: g.Base().Name, GuardrailMode: string(event), GuardrailResponse: why,
+		GuardrailStatus: hook.GuardrailNotRun, StartTime: now, EndTime: now, Untimed: true,
+	})
+	req.AddAppliedGuardrail(g.Base().Name)
+}
+
 // record runs check, which returns its verdict when it passes, and records the run on req: an entry
 // for each of the findings the guardrail recorded (see Record), else one for the run. Its error says
 // which guardrail raised it, as LiteLLM's enrich_http_exception_with_guardrail_context has it say.
@@ -49,10 +59,6 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 	base := g.Base()
 	status, summary := outcome(verdict, err)
 	findings, mode := native.findings, event
-	var provider *string
-	if len(findings) > 0 && base.Provider != "" {
-		provider = &base.Provider
-	}
 	switch {
 	case len(findings) == 0:
 		findings = []Finding{{Response: summary, Start: start, end: end}}
@@ -67,11 +73,19 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 			if f.Start.IsZero() {
 				f.Start = start
 			}
+			var provider *string
+			at := mode
+			if f.Own {
+				at = event
+			}
+			if len(native.findings) > 0 && !f.Own && base.Provider != "" {
+				provider = &base.Provider
+			}
 			req.Masked = append(req.Masked, masked(f.Response)...)
 			req.GuardrailInformation = append(req.GuardrailInformation, hook.GuardrailInformation{
 				GuardrailName:     base.Name,
 				GuardrailProvider: provider,
-				GuardrailMode:     string(mode),
+				GuardrailMode:     string(at),
 				GuardrailResponse: forLog(f.Response),
 				GuardrailStatus:   cmp.Or(f.Status, status),
 				StartTime:         epochSeconds(f.Start),
@@ -222,6 +236,8 @@ type recorder struct{ findings []Finding }
 type Finding struct {
 	// Response is the provider's response.
 	Response any
+	// Own is whether it is what the guardrail found by itself, not its provider.
+	Own bool
 	// Status is the outcome of the call; empty for the outcome of the run.
 	Status hook.GuardrailStatus
 	// Start is when the call started; the zero time for the start of the run.

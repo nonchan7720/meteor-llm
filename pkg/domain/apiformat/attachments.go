@@ -24,10 +24,11 @@ var unreadableParts = map[string]bool{
 	"document": true, "container_upload": true,
 }
 
-// attachmentBlock is a content block, and how many documents it is in.
+// attachmentBlock is a content block, how many documents it is in, and whether a tool put it out.
 type attachmentBlock struct {
 	block map[string]any
 	depth int
+	tool  bool
 	// in says where it is, of one in a block that LiteLLM does not look into
 	in string
 }
@@ -36,34 +37,36 @@ type attachmentBlock struct {
 // of its documents, and the content no guardrail reads (files, audio, documents that are not text), so
 // a guardrail that must see everything can refuse it (LiteLLM's find_request_attachments).
 func RequestAttachments(callType hook.CallType, body map[string]any) []guardrail.Attachment {
-	var blocks []attachmentBlock
+	return attachmentsInScope(callType, body, guardrail.Scope{})
+}
+
+// attachments are the attachments of the messages of body that kept takes the index of, in the blocks that in
+// takes, and of its stored prompt.
+func attachments(callType hook.CallType, body map[string]any, kept func(int) bool, in func(attachmentBlock) bool) []guardrail.Attachment {
 	classify := classifyOpenAIBlock
 	switch callType {
 	case hook.CallTypeAnthropicMessages:
 		classify = classifyAnthropicBlock
-		blocks = messageBlocks(body["messages"])
-	case hook.CallTypeCompletion:
-		blocks = messageBlocks(body["messages"])
-	case hook.CallTypeResponses:
-		for item := range objects(body["input"]) {
-			content := item["content"]
-			if t, _ := item["type"].(string); toolOutputAttachmentTypes[t] {
-				content = item["output"]
-			}
-			for block := range objects(blocksOf(content)) {
-				blocks = appendDocument(blocks, attachmentBlock{block: block})
-			}
-		}
+	case hook.CallTypeResponses, hook.CallTypeCompletion:
+	default:
+		return nil
 	}
-	out := classified(blocks, classify)
-	if callType == hook.CallTypeResponses || callType == hook.CallTypeCompletion || callType == hook.CallTypeAnthropicMessages {
-		blocks = nil
-		for part := range objects(slices.Collect(promptParts(body))) {
-			blocks = appendDocument(blocks, attachmentBlock{block: part})
+	var blocks, prompt []attachmentBlock
+	for i, m := range messagesOf(callType, body) {
+		msg, ok := asMap(m)
+		if !ok || !kept(i) {
+			continue
 		}
-		out = append(out, classified(blocks, classifyOpenAIBlock)...)
+		if t, _ := msg["type"].(string); callType == hook.CallTypeResponses && toolOutputAttachmentTypes[t] {
+			blocks = appendContent(blocks, msg["output"], true, "")
+		}
+		blocks = appendMessage(blocks, i, msg)
 	}
-	return out
+	for part := range objects(slices.Collect(promptParts(body))) {
+		prompt = appendDocument(prompt, attachmentBlock{block: part})
+	}
+	out := func(b attachmentBlock) bool { return !in(b) }
+	return append(classified(slices.DeleteFunc(blocks, out), classify), classified(slices.DeleteFunc(prompt, out), classifyOpenAIBlock)...)
 }
 
 // classified are the attachments among blocks, as classify tells them.
@@ -90,27 +93,26 @@ func classified(blocks []attachmentBlock, classify func(map[string]any) (guardra
 	return out
 }
 
-// messageBlocks are the blocks of the content of each of messages, and those in the results of tools.
-func messageBlocks(messages any) []attachmentBlock {
-	var blocks []attachmentBlock
-	for i, m := range asList(messages) {
-		msg, _ := asMap(m)
-		for j, b := range blocksOf(msg["content"]) {
-			block, ok := asMap(b)
-			if !ok {
-				continue
+// appendMessage appends the blocks of the content of msg, the i-th message, and those in them.
+func appendMessage(blocks []attachmentBlock, i int, msg map[string]any) []attachmentBlock {
+	tool := msg["role"] == "tool" || msg["role"] == "function"
+	for j, b := range blocksOf(msg["content"]) {
+		block, ok := asMap(b)
+		if !ok {
+			continue
+		}
+		in := ""
+		t, _ := block["type"].(string)
+		if t != "tool_result" {
+			name := "a content block"
+			if serverResults[t] {
+				name = t
 			}
-			in := ""
-			if t, _ := block["type"].(string); t != "tool_result" {
-				if !serverResults[t] {
-					t = "a content block"
-				}
-				in = fmt.Sprintf(" in %s (messages[%d].content[%d])", t, i, j)
-			}
-			blocks = appendDocument(blocks, attachmentBlock{block: block})
-			if !unread(block) {
-				blocks = appendContent(blocks, block["content"], in)
-			}
+			in = fmt.Sprintf(" in %s (messages[%d].content[%d])", name, i, j)
+		}
+		blocks = appendDocument(blocks, attachmentBlock{block: block, tool: tool})
+		if !unread(block) {
+			blocks = appendContent(blocks, block["content"], tool || t == "tool_result" || serverResults[t], in)
 		}
 	}
 	return blocks
@@ -122,12 +124,13 @@ var serverResults = map[string]bool{
 	"bash_code_execution_tool_result": true, "text_editor_code_execution_tool_result": true, "tool_search_tool_result": true,
 }
 
-// appendContent appends the blocks of content, which is in the block that in says, and those in them, at any depth.
-func appendContent(blocks []attachmentBlock, content any, in string) []attachmentBlock {
+// appendContent appends the blocks of content, which is in the block that in says, and those in them, at any
+// depth. tool is whether a tool put content out.
+func appendContent(blocks []attachmentBlock, content any, tool bool, in string) []attachmentBlock {
 	for block := range objects(blocksOf(content)) {
-		blocks = appendDocument(blocks, attachmentBlock{block: block, in: in})
+		blocks = appendDocument(blocks, attachmentBlock{block: block, tool: tool, in: in})
 		if !unread(block) {
-			blocks = appendContent(blocks, block["content"], in)
+			blocks = appendContent(blocks, block["content"], tool, in)
 		}
 	}
 	return blocks
@@ -151,7 +154,7 @@ func appendDocument(blocks []attachmentBlock, b attachmentBlock) []attachmentBlo
 		return blocks
 	}
 	for inner := range objects(documentBlocks(b.block)) {
-		blocks = appendDocument(blocks, attachmentBlock{block: inner, depth: b.depth + 1, in: b.in})
+		blocks = appendDocument(blocks, attachmentBlock{block: inner, depth: b.depth + 1, tool: b.tool, in: b.in})
 	}
 	return blocks
 }
