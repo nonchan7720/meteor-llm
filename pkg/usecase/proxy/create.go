@@ -144,7 +144,9 @@ type call struct {
 	// holding: the logs of the call, and of its auto router's classifier call, wait in held until the call
 	// ends (see release)
 	holding bool
-	held    []heldLog
+	// returned is whether the call came to its end, which a panic keeps it from
+	returned bool
+	held     []heldLog
 	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
 	// answers with the routed model's own name, not the router's
 	routedGroup  string
@@ -176,9 +178,10 @@ func (s *Proxy) Create(ctx context.Context, in CallInput, w Sink) error {
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
 	err := c.run(ctx, w)
 	if err != nil {
-		return c.fail(ctx, w, err)
+		err = c.fail(ctx, w, err)
 	}
-	return nil
+	c.returned = true
+	return err
 }
 
 // Refuse ends a call the proxy refused before running it (its key did not authenticate): the
