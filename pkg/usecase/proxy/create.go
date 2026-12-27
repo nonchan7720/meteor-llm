@@ -138,8 +138,10 @@ type call struct {
 	// items is what the client gets of the provider's objects, until it is recorded, unproven the objects the
 	// request names that may be others'; itemsRefusal is why the call may not send the items of its input, to a
 	// deployment that stores any
-	items        responseid.Output
-	unproven     map[string]bool
+	items    responseid.Output
+	unproven map[string]bool
+	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
+	standIns     map[string]bool
 	itemsRefusal error
 	rawModelName bool
 }
