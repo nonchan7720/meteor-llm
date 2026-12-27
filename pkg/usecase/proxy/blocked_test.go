@@ -578,8 +578,7 @@ func TestLoggingOnlyPanicOfACacheHit(t *testing.T) {
 	}
 }
 
-// The logs of a call and of the call that classified it are checked each on its own, and what is found of one is in
-// neither.
+// The call that classifies another is not checked by itself: its log goes by what is found of the other's.
 func TestLoggingOnlyPanicOfTheClassifier(t *testing.T) {
 	t.Parallel()
 	eachCrash(t, "smart", func(t *testing.T, gs []guardrail.Guardrail, _, refused bool) {
