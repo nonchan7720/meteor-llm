@@ -94,23 +94,34 @@ func chatResponseSlots(resp map[string]any) []Slot {
 		if !ok {
 			continue
 		}
+		add := func(s Slot) {
+			set := s.Set
+			s.Set = func(v string) {
+				set(v)
+				if choice["logprobs"] != nil {
+					// they name the tokens of the original
+					choice["logprobs"] = nil
+				}
+			}
+			slots = append(slots, s)
+		}
 		msg, ok := asMap(choice["message"])
 		if !ok {
 			continue
 		}
 		if s, ok := fieldSlot(msg, "content"); ok && s.Text != "" {
-			slots = append(slots, s)
+			add(s)
 		} else if !ok {
 			for _, p := range asList(msg["content"]) {
 				if part, ok := asMap(p); ok {
 					if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
-						slots = append(slots, s)
+						add(s)
 					}
 				}
 			}
 		}
 		if s, ok := fieldSlot(msg, "refusal"); ok && s.Text != "" {
-			slots = append(slots, s)
+			add(s)
 		}
 	}
 	return slots

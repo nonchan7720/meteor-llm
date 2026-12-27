@@ -3,6 +3,7 @@ package apiformat_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -112,5 +113,28 @@ func TestGuardMisalignedTexts(t *testing.T) {
 	}
 	if req.Body["input"] != "hi" {
 		t.Errorf("body changed: %v", req.Body)
+	}
+}
+
+// The logprobs beside a masked text would name the tokens of the original.
+func TestMaskedTextHasNoLogprobs(t *testing.T) {
+	t.Parallel()
+	for ct, bodies := range map[hook.CallType][2]string{
+		hook.CallTypeCompletion: {
+			`{"choices":[{"index":0,"message":{"role":"assistant","content":"a MASKME"},"logprobs":{"content":[{"token":"MASKME"}]}},{"index":1,"message":{"role":"assistant","content":"b"},"logprobs":{"content":[{"token":"b"}]}}]}`,
+			`{"choices":[{"index":0,"message":{"role":"assistant","content":"a {NAME}"},"logprobs":null},{"index":1,"message":{"role":"assistant","content":"b"},"logprobs":{"content":[{"token":"b"}]}}]}`,
+		},
+		hook.CallTypeResponses: {
+			`{"output":[{"type":"message","content":[{"type":"output_text","text":"a MASKME","logprobs":[{"token":"MASKME"}]},{"type":"output_text","text":"b","logprobs":[{"token":"b"}]}]}]}`,
+			`{"output":[{"type":"message","content":[{"type":"output_text","text":"a {NAME}","logprobs":[]},{"type":"output_text","text":"b","logprobs":[{"token":"b"}]}]}]}`,
+		},
+	} {
+		resp := jsonMap(t, bodies[0])
+		if err := apiformat.GuardResponse(context.Background(), marker(false), &hook.Request{CallType: ct}, resp, guardrail.PostCall); err != nil {
+			t.Fatal(err)
+		}
+		if want := jsonMap(t, bodies[1]); !reflect.DeepEqual(resp, want) {
+			t.Errorf("%s: %v, want %v", ct, resp, want)
+		}
 	}
 }
