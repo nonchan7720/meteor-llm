@@ -300,6 +300,10 @@ func TestBlockedShortTextIsNotLogged(t *testing.T) {
 						t.Fatalf("%d events", len(events))
 					}
 					p := events[0].Payload
+					for i := range p.GuardrailInfo {
+						// a time may have any digits
+						p.GuardrailInfo[i].StartTime, p.GuardrailInfo[i].EndTime, p.GuardrailInfo[i].Duration = 0, 0, 0
+					}
 					b, err := json.Marshal([]any{p.Messages, p.Response, p.GuardrailInfo, p.ErrorStr, p.ErrorInformation, p.ModelParameters, p.RequestTags,
 						p.Metadata, p.EndUser, events[0].Request.Body, events[0].Response})
 					if err != nil {
