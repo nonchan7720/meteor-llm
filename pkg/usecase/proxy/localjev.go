@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/decisions/localjev"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -67,6 +68,7 @@ func (c *call) decideLocally(ctx context.Context, d llm.Deployment) (*llm.Upstre
 	if err != nil {
 		return nil, err
 	}
+	c.sys.usage = &decisions.Usage{InputTokens: int64(c.localJev.usage.InputTokens), OutputTokens: int64(c.localJev.usage.OutputTokens)}
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": {"application/json"}},

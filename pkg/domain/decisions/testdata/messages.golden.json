@@ -129,6 +129,7 @@
   "state_missing": "Invalid Decisions request: state: field required",
   "state_null": "Invalid Decisions request: state: expected a string, an object or an array, got null",
   "state_number": "Invalid Decisions request: state: expected a string, an object or an array, got a number",
+  "state_number_overflow": "Out of range float values are not JSON compliant: inf",
   "unsupported_all": "typesafe does not support parameters: ['safety_identifier', 'images', 'assets', 'box questions', 'audio', 'videos'], for model=typesafe/jev-latest. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",
   "unsupported_drop_only_box": "typesafe does not support parameters: ['assets', 'box questions'], for model=typesafe/jev-latest, and dropping them leaves no questions to answer",
   "videos": "typesafe does not support parameters: ['videos'], for model=typesafe/jev-latest. Set `drop_params: true` (under `litellm_settings`, or on the model) to drop unsupported parameters instead.",

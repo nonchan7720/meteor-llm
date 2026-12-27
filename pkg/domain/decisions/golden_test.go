@@ -80,13 +80,6 @@ func goldenMessages(t *testing.T) *translatetest.Messages {
 	return translatetest.LoadMessages(t, filepath.Join("testdata", "messages.golden.json"))
 }
 
-// goldenPending are the cases meteor-llm answers otherwise than LiteLLM, and why.
-var goldenPending = map[string]string{
-	// httpx refuses to write an infinity (APIConnectionError, 500); UpstreamBody writes Infinity, as
-	// json.dumps does, and the caller sends it.
-	"state_number_overflow": "a float too large for JSON",
-}
-
 func (c goldenCase) deployment() decisions.Deployment {
 	g := c.Deployment
 	provider, upstream, _ := strings.Cut(g.Model, "/")
@@ -155,10 +148,6 @@ func TestGoldenSystemOne(t *testing.T) {
 	messages := goldenMessages(t)
 	for _, c := range loadGolden[goldenCase](t, "systemone.json") {
 		t.Run(c.Name, func(t *testing.T) {
-			reason, pending := goldenPending[c.Name]
-			if pending {
-				t.Skip(reason)
-			}
 			fail := func(err error) {
 				t.Helper()
 				if c.Status == http.StatusOK {
@@ -192,10 +181,15 @@ func TestGoldenSystemOne(t *testing.T) {
 				fail(err)
 				return
 			}
+			data, err := call.UpstreamBody()
+			if err != nil {
+				fail(err)
+				return
+			}
 			if c.Upstream == nil {
 				t.Fatalf("LiteLLM sent nothing upstream (status %d)", c.Status)
 			}
-			if got := string(call.UpstreamBody()); got != c.Upstream.Body {
+			if got := string(data); got != c.Upstream.Body {
 				t.Errorf("upstream body\n got %s\nwant %s", got, c.Upstream.Body)
 			}
 			checkUpstreamHeaders(t, decisions.RequestHeaders(call.Headers(), "ts-fake"), c.Upstream.HeaderOrder, c.Upstream.Headers)

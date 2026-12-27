@@ -374,6 +374,48 @@ func intText(n json.Number) string {
 // whatever its value.
 type pyNumber float64
 
+// infinite is the first number of v too large for a float.
+func infinite(v any) (float64, bool) {
+	switch x := v.(type) {
+	case json.Number:
+		if !isInt(x) {
+			f := pyFloat(x)
+			return f, math.IsInf(f, 0)
+		}
+	case []any:
+		for _, el := range x {
+			if f, ok := infinite(el); ok {
+				return f, true
+			}
+		}
+	case object:
+		for _, m := range x {
+			if f, ok := infinite(m.val); ok {
+				return f, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// tooLong reports whether v has an integer orjson does not write: one below int64 or above uint64.
+func tooLong(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		if !isInt(x) {
+			return false
+		}
+		_, signed := strconv.ParseInt(string(x), 10, 64)
+		_, unsigned := strconv.ParseUint(string(x), 10, 64)
+		return signed != nil && unsigned != nil
+	case []any:
+		return slices.ContainsFunc(x, tooLong)
+	case object:
+		return slices.ContainsFunc(x, func(m member) bool { return tooLong(m.val) })
+	}
+	return false
+}
+
 // style is how a value is written.
 type style struct {
 	// itemSep and keySep separate the items of a container and a key from its value
@@ -411,8 +453,7 @@ var (
 	// pyDumps is Python's json.dumps(v): ", " and ": ", ASCII only.
 	pyDumps = style{itemSep: ", ", keySep: ": ", ascii: true, float: pytext.FloatRepr, nonFinite: pythonNonFinite}
 	// httpxJSON is how httpx writes a json= body: json.dumps(v, ensure_ascii=False,
-	// separators=(",", ":"), allow_nan=False). An infinity is written as json.dumps would with
-	// allow_nan (httpx refuses it; see the package documentation).
+	// separators=(",", ":"), allow_nan=False); see infinite.
 	httpxJSON = style{itemSep: ",", keySep: ":", float: pytext.FloatRepr, nonFinite: pythonNonFinite}
 	// stateJSON is httpxJSON with an infinity written as a number JSON can hold, too large for a
 	// float (a state comes from JSON, so it holds no NaN; one is written as null).

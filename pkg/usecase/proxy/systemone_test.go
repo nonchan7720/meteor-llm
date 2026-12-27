@@ -145,6 +145,56 @@ func TestSystemOneTypeSafeError(t *testing.T) {
 	}
 }
 
+// A call with a number too large for a float is not sent: it fails as a connection that could not be
+// made, which the router retries, and its log names where it would have gone.
+func TestSystemOneInfinityNotSent(t *testing.T) {
+	t.Parallel()
+	up := &scripted{}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	_, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":{"n":1e999},"questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok || svc.StatusCode != 500 || svc.Class != "APIConnectionError" || svc.Type != "internal_server_error" {
+		t.Fatalf("error %#v", err)
+	}
+	if n := len(up.requests()); n != 0 {
+		t.Errorf("%d calls", n)
+	}
+	e.flush(t)
+	if len(e.rec.failures) != 1 || e.rec.failures[0].Payload.APIBase != srv.URL+"/v1/systemone" {
+		t.Errorf("failures %+v", e.rec.failures)
+	}
+}
+
+// An answer with an integer beyond 64 bits is one LiteLLM's proxy cannot write: the client gets its
+// bare 500, and the call is logged as the success it was.
+func TestSystemOneUnwritable(t *testing.T) {
+	t.Parallel()
+	up := &scripted{replies: []scriptedReply{{200, `{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1000,"output_tokens":3},"id":18446744073709551616}`}}}
+	srv := httptest.NewServer(up)
+	t.Cleanup(srv.Close)
+	e := systemOneEnv(t, srv, router.DefaultSettings(),
+		llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+	w, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Body.String(); w.Code != 500 || got != `{"error":{"message":"Internal server error","type":"internal_server_error"}}` {
+		t.Errorf("%d %s", w.Code, got)
+	}
+	for k := range w.Header() {
+		if strings.HasPrefix(strings.ToLower(k), "x-litellm-") {
+			t.Errorf("header %s", k)
+		}
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 || e.rec.successes[0].Payload.PromptTokens != 1000 || e.rec.successes[0].Payload.ResponseCost == 0 {
+		t.Errorf("successes %+v", e.rec.successes)
+	}
+}
+
 // openAIChat is OpenAI's chat completion answering with content.
 func openAIChat(content string, prompt, completion int) string {
 	c, _ := json.Marshal(content)
@@ -204,6 +254,12 @@ func TestSystemOneLocalJev(t *testing.T) {
 	want := 700*1.5e-07 + 30*6e-07
 	if p.CustomLLMProvider != "localjev" || p.Model != "localjev/gpt-mini" || p.PromptTokens != 700 || math.Abs(p.ResponseCost-want) > 1e-12 {
 		t.Errorf("logged %s %s tokens %d cost %v, want %v", p.CustomLLMProvider, p.Model, p.PromptTokens, p.ResponseCost, want)
+	}
+	if b := p.CostBreakdown; b == nil || math.Abs(b.TotalCost-want) > 1e-12 {
+		t.Errorf("logged the breakdown %+v, want a total of %v", b, want)
+	}
+	if u, _ := json.Marshal(p.Metadata.UsageObject); !strings.Contains(string(u), `"prompt_tokens":700`) || !strings.Contains(string(u), `"completion_tokens":30`) {
+		t.Errorf("logged the usage %s", u)
 	}
 }
 
