@@ -1239,7 +1239,7 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(pause)
 			continue
 		}
-		if ev == "compat:drop" {
+		if ev == streamDrop {
 			send()
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
@@ -1315,6 +1315,13 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 	flusher, _ := w.(http.Flusher)
 	for ev := range strings.SplitSeq(strings.TrimSpace(sse), "\n\n") {
 		var name, data string
+		switch ev {
+		case "":
+			// a stream without an event
+			continue
+		case streamDrop:
+			name = "drop"
+		}
 		for line := range strings.SplitSeq(ev, "\n") {
 			if v, ok := strings.CutPrefix(line, "event: "); ok {
 				name = v
@@ -1357,7 +1364,10 @@ func writeConverseStream(w http.ResponseWriter, sse string) {
 			time.Sleep(600 * time.Millisecond)
 			continue
 		case "drop":
-			// the connection is closed without ending the body
+			// the connection is closed without ending the body, once the response has begun
+			if flusher != nil {
+				flusher.Flush()
+			}
 			if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 				_ = conn.Close()
 			}

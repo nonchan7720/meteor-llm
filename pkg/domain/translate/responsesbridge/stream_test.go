@@ -2,6 +2,7 @@ package responsesbridge
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -296,11 +297,15 @@ func TestResponsesBridgeStreamNamedEventsAndCloseAfterStop(t *testing.T) {
 			}
 		}
 	}
-	finished := len(out)
-	testFeed(t, stream, emit, testTextBlock(t, 1, "late")...)
+	// the response completes once the provider's stream ended
+	if last := out[len(out)-1].name; last == "response.completed" {
+		t.Errorf("completed before the end")
+	}
 	if err := stream.Close(emit); err != nil {
 		t.Fatal(err)
 	}
+	finished := len(out)
+	testFeed(t, stream, emit, testTextBlock(t, 1, "late")...)
 	if err := stream.Close(emit); err != nil {
 		t.Fatal(err)
 	}
@@ -338,11 +343,22 @@ func TestResponsesBridgeStreamSkipsDataThatIsNotAnObject(t *testing.T) {
 	}
 }
 
-// Data that is not JSON at all ends the stream with an error.
-func TestResponsesBridgeStreamRejectsUnparseableData(t *testing.T) {
-	stream := NewResponsesStream(testDecode(t, testTextRequest), testModel, testModel)
-	if err := stream.Event("message_start", []byte(`{"type": "message_start", `), func(string, []byte) {}); err == nil {
-		t.Fatal("want an error for truncated JSON")
+// Data that is no JSON by itself is joined with what comes after it until that reads
+// (_handle_accumulated_json_chunk); what never reads is dropped.
+func TestResponsesBridgeStreamJoinsFragments(t *testing.T) {
+	testFixIDs(t)
+	delta := `{"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hi"}}`
+	head := testEvents(testMessageStart(t, testModel, testUsage(9, 1)),
+		`{"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}`)
+	tail := testEvents(testMessageDelta(t, map[string]any{"stop_reason": "end_turn"}, 4), testMessageStop)
+	out := testRunStream(t, testTextRequest, slices.Concat(head, []string{delta[:30], delta[30:], delta}, tail)...)
+	if got := testJoinedDeltas(out, "response.output_text.delta"); got != "HiHi" || out[len(out)-1].name != "response.completed" {
+		t.Errorf("text %q, last event %s", got, out[len(out)-1].name)
+	}
+	testFixIDs(t)
+	out = testRunStream(t, testTextRequest, slices.Concat(head, []string{delta, `{bad`}, tail)...)
+	if got := testJoinedDeltas(out, "response.output_text.delta"); got != "Hi" || out[len(out)-1].name != "response.failed" {
+		t.Errorf("text %q, last event %s", got, out[len(out)-1].name)
 	}
 }
 
@@ -777,7 +793,7 @@ func TestResponsesBridgeStreamEmptyAnswerKeepsItsMessage(t *testing.T) {
 
 // A stream that ends after message_delta without message_stop is finished by Close; one that ends
 // before any finish reason fails ("Stream ended before a finish_reason was received"), with the
-// stream's response id and the next sequence number.
+// stream's response id and the next sequence number; one without an event completes empty.
 func TestResponsesBridgeStreamClose(t *testing.T) {
 	t.Run("finish_reason_without_message_stop", func(t *testing.T) {
 		testFixIDs(t)
@@ -804,12 +820,9 @@ func TestResponsesBridgeStreamClose(t *testing.T) {
 	t.Run("nothing_received", func(t *testing.T) {
 		testFixIDs(t)
 		out := testRunStream(t, testTextRequest)
-		testEqualJSON(t, out[0].data, `{"type": "response.failed", "sequence_number": 0, "response": {
-			"id": "chatcmpl-uuid-1", "object": "response", "created_at": 1700000000, "status": "failed", "output": [],
-			"error": {"code": "server_error", "message": "Stream ended before a finish_reason was received"}}}`)
-		if len(out) != 1 {
-			t.Errorf("events = %q", testTypes(out))
-		}
+		testEqualStrings(t, testTypes(out), []string{"response.created", "response.in_progress",
+			"response.output_item.added", "response.content_part.added", "response.output_text.done",
+			"response.content_part.done", "response.output_item.done", "response.completed"})
 	})
 }
 

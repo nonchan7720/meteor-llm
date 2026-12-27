@@ -481,6 +481,8 @@ func TestCrossFormat(t *testing.T) {
 	}
 	cases = append(cases, responsesEndCases("messages-to-openai/end/", clientRequest{Path: "/v1/messages",
 		Body: `{"model":"gpt-native","max_tokens":64,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":1}`})...)
+	cases = append(cases, chatEndCases("responses-to-anthropic/end/", clientRequest{Path: "/v1/responses",
+		Body: `{"model":"claude-native","input":"Say hello","stream":true,"num_retries":1}`}, anthropicEnds)...)
 	pr.runCases(t, cases)
 }
 
@@ -809,7 +811,7 @@ func TestBedrockClaude(t *testing.T) {
 // a model LiteLLM reaches through Converse alone.
 func TestBedrockConverse(t *testing.T) {
 	pr := mainPair(t)
-	pr.runCases(t, []compatCase{
+	cases := []compatCase{
 		{
 			name: "responses-claude/text",
 			req: clientRequest{Path: "/v1/responses",
@@ -1090,7 +1092,12 @@ func TestBedrockConverse(t *testing.T) {
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"nova-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}],"top_p":0.5,"output_config":{"effort":"low"}}`},
 			replies: []reply{jsonReply(converseText)},
 		},
-	})
+	}
+	cases = append(cases, chatEndCases("responses-nova/end/", clientRequest{Path: "/v1/responses",
+		Body: `{"model":"nova-bedrock","input":"Say hello","stream":true,"num_retries":1}`}, converseEnds)...)
+	cases = append(cases, chatEndCases("messages-nova/end/", clientRequest{Path: "/v1/messages",
+		Body: `{"model":"nova-bedrock","max_tokens":64,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":1}`}, converseEnds)...)
+	pr.runCases(t, cases)
 }
 
 // TestDropParams: a call whose parameters the deployment has no equivalent for is refused, unless

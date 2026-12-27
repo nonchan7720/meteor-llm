@@ -105,7 +105,7 @@ LiteLLM と同じく、ストリームが始まってから失敗した呼び出
 
 ### 出力の前
 
-リトライかフォールバックの余地がある間は、最初の出力（Responses API はライフサイクル以外のイベント、Messages API は `content_block_delta`）までイベントを保留します。その前の失敗（上流のエラーイベントのうち 429・5xx・ステータス不明のもの、接続の切断）は、送る前に断られたのと同じくリトライ・フォールバックし、クライアントには引き継いだ先のストリームだけが届きます。Messages API の `ping` は、ほかのフレームと一緒でなく単独で届いたとき（さらにフォールバックできるフォールバック先と、変換したストリームでは常に）、保留しているフレームを追い越してすぐ送ります。リトライしかできない（フォールバック先がない）Messages API のストリームは、LiteLLM と同じく `message_start` もほかのフレームより先ならすぐ送り（`thread` を付けたリクエストは除く）、引き継いだリトライのストリームの `message_start` は捨てます。Bedrock のストリームの例外は、LiteLLM と同じく最初のイベントより後なら引き継ぎません。すべて失敗したときは、Responses API は保留していたイベントと `response.failed`、Messages API は JSON のエラー（529 など）を返します。ストリームで応答した試行は、その段（グループ）が応答したものとして扱います。その後の失敗は、その段のリトライとフォールバックだけで引き継ぎ、呼び出し元の段の次のフォールバック先には進みません（Chat Completions は、最初のチャンクより前の失敗なら進みます）。引き継いだ先が HTTP のエラーで断ったときは、LiteLLM と同じく切れたストリームの失敗を返します（`x-litellm-attempted-fallbacks` は切れた試行のもの）。`ping` を送った後（応答はもう始まっています）に失敗したときは、保留していたフレームを捨てて `error` イベントで終えます。Responses API の `response.failed` は、それまでにクライアントに届いたイベントのレスポンスの `id` と `created_at` を引き継ぎ、まだ届いていなければ LiteLLM と同じく新しい `resp_` の id と今の時刻で、`model` なしにします。
+リトライかフォールバックの余地がある間は、最初の出力（Responses API はライフサイクル以外のイベント、Messages API は `content_block_delta`）までイベントを保留します。その前の失敗（上流のエラーイベントのうち 429・5xx・ステータス不明のもの、接続の切断）は、送る前に断られたのと同じくリトライ・フォールバックし、クライアントには引き継いだ先のストリームだけが届きます。Messages API の `ping` は、ほかのフレームと一緒でなく単独で届いたとき（さらにフォールバックできるフォールバック先と、変換したストリームでは常に）、保留しているフレームを追い越してすぐ送ります。リトライしかできない（フォールバック先がない）Messages API のストリームは、LiteLLM と同じく `message_start` もほかのフレームより先ならすぐ送り（`thread` を付けたリクエストは除く）、引き継いだリトライのストリームの `message_start` は捨てます。Bedrock InvokeModel のネイティブの Messages API のストリームの例外は、LiteLLM と同じく最初のイベントより後なら引き継ぎません（Converse の例外は、ほかの失敗と同じく出力の前なら引き継ぎます）。すべて失敗したときは、Responses API は保留していたイベントと `response.failed`、Messages API は JSON のエラー（529 など）を返します。ストリームで応答した試行は、その段（グループ）が応答したものとして扱います。その後の失敗は、その段のリトライとフォールバックだけで引き継ぎ、呼び出し元の段の次のフォールバック先には進みません（Chat Completions は、最初のチャンクより前の失敗なら進みます）。引き継いだ先が HTTP のエラーで断ったときは、LiteLLM と同じく切れたストリームの失敗を返します（`x-litellm-attempted-fallbacks` は切れた試行のもの）。`ping` を送った後（応答はもう始まっています）に失敗したときは、保留していたフレームを捨てて `error` イベントで終えます。Responses API の `response.failed` は、それまでにクライアントに届いたイベントのレスポンスの `id` と `created_at` を引き継ぎ、まだ届いていなければ LiteLLM と同じく新しい `resp_` の id と今の時刻で、`model` なしにします。
 
 ほかのストリームが引き継いだときの `x-litellm-attempted-retries`・`x-litellm-attempted-fallbacks`・`x-litellm-max-retries` は、LiteLLM のストリームのラッパーが受け渡すとおりです。引き継いだラッパーは引き継いだ先のヘッダーを受け取り（Responses API は先のヘッダーそのものを共有し、Messages API は自分のヘッダーに重ねます）、リトライならそのリトライの回数（先のヘッダーの回数との大きいほう）と上限を書き込みます。クライアントに最初のイベントが届くとき、それがストリームのイベントなら、各ラッパーは下のラッパーがさらに引き継いでいればそのヘッダーを受け取り直します（Responses API はリトライのラッパーだけ）。たとえば Responses API で最初のイベントが失敗のまますべて失敗したときは、リトライの上限にかかわらず `x-litellm-attempted-retries` は 1 で、`x-litellm-attempted-fallbacks` はありません。リトライの後のフォールバックが応答したときは、`x-litellm-attempted-retries` は元のグループのリトライの回数です。Messages API でリトライが応答したときは、最初のストリームの `x-litellm-attempted-fallbacks`（0）が残ります。
 
@@ -117,13 +117,24 @@ LiteLLM と同じく、ストリームが始まってから失敗した呼び出
 
 続けず、上流の `error` イベントをそのまま流します。
 
+### 上流のストリームの終わり方
+
+上流のストリームが「最後まで届いた」とみなす条件は、LiteLLM と同じく上流の API で決まります（クライアントが呼んだ API は関係ありません）。
+
+- Responses API: 終わりのイベント（`response.completed`・`response.incomplete`・`response.failed`）が来たら完了です。その後の切断は成功のままで、来る前に閉じたり切れたりしたら失敗です。`data: [DONE]` より後は読まず、JSON のオブジェクトでないデータは飛ばします。usage のない応答には見積もりを入れます。
+- Chat Completions として読むもの（Responses API から変換した Claude、Bedrock Converse、Messages API から変換した Azure）: 終わりの理由（`finish_reason`）が来たら完了です。来る前に閉じたら `RemoteProtocolError`、切れたら `ReadError` の失敗です。中身が 1 つも来ないまま閉じたら空の応答として成功し、Responses API ではログを残しません。
+  - 終わりの理由の後に接続が切れても成功です。止まったとき（タイムアウト）は、終わりの理由の後でも `ReadTimeout` の失敗です。
+  - Claude は、終わりの理由の次の行でストリームを終えます。それより後のイベントは読みません。
+  - 上流が usage を送らなければ見積もります（ツール呼び出しは JSON にして、推論は別に数えます）。見積もった usage に入力の内訳（`input_tokens_details`）は付きません。
+- これらの例外は LiteLLM がプロバイダーのエラーに直さないので、ログの `error_code` と `llm_provider` は空です。
+
 ## ログ
 
 ルーターを通った呼び出しも、LiteLLM と同じ件数と形で記録します。
 
-- Responses API: 呼び出しの最初の失敗だけを、失敗した時点で記録します。リトライかフォールバックで応答できたときはその成功も記録します（`model_group` は応答したグループ）。すべて失敗したときは最初の失敗の 1 件だけです。
+- Responses API: 呼び出しの最初の失敗だけを、失敗した時点で記録します。Chat Completions として読むストリームの失敗だけは、試行ごとに記録します。リトライかフォールバックで応答できたときはその成功も記録します（`model_group` は応答したグループ）。すべて失敗したときは最初の失敗の 1 件だけです。
 - Messages API: ストリームが始まる前の失敗（エラー応答など）は最初の 1 件だけ、ストリームの失敗は試行ごとに記録します。
-- ストリームの失敗のクラス: Responses API のストリームが上流のエラーで切れたときは `MidStreamFallbackError`（`error_code` は上流のエラーのステータス）、Messages API で本文の前に切れたときは `InternalServerError`（500）です。接続が切れたときは `ReadError`、止まったときは `ReadTimeout` で、`error_code` と `llm_provider` は空です。相互変換の経路で変換先が返したエラーは、そのエラーのクラスです。
+- ストリームの失敗のクラス: Responses API のストリームが上流のエラーで切れたときは `MidStreamFallbackError`（`error_code` は上流のエラーのステータス）、Messages API で本文の前に切れたときは `InternalServerError`（500）です。接続が切れたときは `ReadError`、止まったときは `ReadTimeout` で、`error_code` と `llm_provider` は空です（終わりの理由の前に閉じたときなどは[上流のストリームの終わり方](#上流のストリームの終わり方)）。相互変換の経路で変換先が返したエラーは、そのエラーのクラスです。
 - ストリームの失敗の usage: 上流のストリームの開始が報告した入力トークン数と、それまでに生成したテキストとツール引数のトークン数です。開始が入力を報告しない Responses API のストリームでは、LiteLLM と同じくリクエストから見積もります（何も生成していなければ usage はありません）。
 - 続けたストリームは、最初に切れた分だけを失敗として記録します。続きを書いたフォールバック先の成功は、そのとき送ったリクエストのパラメータ（減らした `max_output_tokens` など）で記録します。
 - 失敗の記録は `stream` を付けず、`model_parameters` にルーターの項目（`fallbacks`・`num_retries` など）を載せません。429 とコンテキスト長超過の `error_code` はステータスです。デプロイメントを選べなかった呼び出し（すべてクールダウン中など）は `RouterRateLimitError` で、`custom_llm_provider` と `api_base` は空です。

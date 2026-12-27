@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
@@ -100,23 +101,29 @@ type converseResponsesStream struct {
 	out    *responsesbridge.ChatStream
 	roles
 	failures
+	chatReading
 }
 
 func (s *converseResponsesStream) Event(name string, data []byte, emit translate.Emit) error {
-	payload, err := converseEvent(name, data)
-	if err == nil {
-		payload, err = s.chunks.Chunk(payload)
-	}
-	if err != nil {
+	chunk, over, err := s.readConverse(s.chunks, name, data)
+	switch {
+	case over:
+		return s.Close(emit)
+	case err != nil:
 		status, message := s.record(err)
-		s.out.Fail(emit, status, message)
-		return nil
+		return s.Fail(emit, status, message)
 	}
-	chunk := payload
-	if !s.relays(chunk) {
-		return nil
+	relayed := s.relays(chunk)
+	s.see(chunk, relayed)
+	if relayed {
+		s.out.Chunk(chunk, emit)
 	}
-	s.out.Chunk(chunk, emit)
+	return nil
+}
+
+// Fail ends the client's stream with the error of status and message.
+func (s *converseResponsesStream) Fail(emit translate.Emit, status int, message string) error {
+	s.out.Fail(emit, status, message)
 	return nil
 }
 
@@ -173,6 +180,12 @@ type failures struct{ failure error }
 // record keeps err (an error that is none of the translation's is a 500) and returns the status
 // and message the client's failure event carries.
 func (f *failures) record(err error) (int, string) {
+	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
+		if f.failure == nil {
+			f.failure = se
+		}
+		return se.StatusCode, se.Message
+	}
 	he, ok := errors.AsType[*hook.HTTPError](err)
 	if !ok {
 		he = &hook.HTTPError{StatusCode: http.StatusInternalServerError, Detail: err.Error()}
@@ -184,10 +197,26 @@ func (f *failures) record(err error) (int, string) {
 	return he.StatusCode, msg
 }
 
+// anthropicError is the error event of status and message a Messages stream ends with, with the code of
+// the provider's error, if it named one, as LiteLLM's proxy sends it (anthropic_error_sse_frame).
+func (f *failures) anthropicError(status int, message string) []byte {
+	event := messagesbridge.AnthropicError(status, message)
+	if se, ok := errors.AsType[*hook.ServiceError](f.failure); ok && (reportedError{code: se.Code}).named() {
+		if detail, ok := event["error"].(map[string]any); ok {
+			detail["provider_specific_fields"] = map[string]any{"code": se.Code}
+		}
+	}
+	data, _ := json.Marshal(event)
+	return data
+}
+
 // Failure is the error the stream failed with, nil if it did not.
 func (f *failures) Failure() error { return f.failure }
 
 func (s *converseResponsesStream) Close(emit translate.Emit) error {
+	if chunk := s.closing(); chunk != nil {
+		s.out.Chunk(chunk, emit)
+	}
 	return s.out.Close(emit)
 }
 

@@ -311,7 +311,7 @@ func TestNewPayloadMidStreamCut(t *testing.T) {
 func TestNewPayloadDroppedStream(t *testing.T) {
 	t.Parallel()
 	req := &hook.Request{CallType: hook.CallTypeAnthropicMessages, CallID: "c", Model: "group", Body: map[string]any{"messages": []any{}}}
-	err := &hook.ServiceError{Service: "anthropic", StatusCode: 500, Class: "ReadError", Message: "dropped"}
+	err := &hook.ServiceError{Service: "anthropic", StatusCode: 500, Class: "ReadError", Message: "dropped", Unmapped: true}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{
 		Request: req, Err: err, Provider: "anthropic",
 		Counted: &callback.CountedUsage{Prompt: 14, CacheRead: 2, Completion: 1, Details: callback.ReadDetails},
@@ -573,6 +573,27 @@ func TestNewPayloadMasksTheAuthToken(t *testing.T) {
 	for _, r := range []*hook.Request{req, &chat} {
 		if b, _ := json.Marshal(callback.NewPayload(callback.PayloadInput{Request: r})); bytes.Contains(b, []byte("0123456789abcdef")) {
 			t.Errorf("%s: a key is logged: %s", r.CallType, b)
+		}
+	}
+}
+
+// TestNewPayloadUnmappedFailure: a failure the reader of a provider's stream raised has no status to
+// name it by: its class or its message does, and its code is the provider's, if any.
+func TestNewPayloadUnmappedFailure(t *testing.T) {
+	t.Parallel()
+	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "group", Body: map[string]any{"input": "hi"}}
+	for _, tt := range []struct{ class, code, normalized string }{
+		{"RemoteProtocolError", "", "500_PROVIDER_CONNECTION_ERROR"},
+		{"APIConnectionError", "", "500_PROVIDER_CONNECTION_ERROR"},
+		{"ReadTimeout", "", "408_UPSTREAM_TIMEOUT"},
+		{"JSONDecodeError", "", "UNCLASSIFIED"},
+		{"APIError", "server_error", "UNCLASSIFIED"},
+	} {
+		err := &hook.ServiceError{Service: "azure", StatusCode: 500, Class: tt.class, Code: tt.code, Message: "odd", Unmapped: true}
+		p := callback.NewPayload(callback.PayloadInput{Request: req, Err: err, Provider: "azure"})
+		e := p.ErrorInformation
+		if e.ErrorClass != tt.class || e.ErrorCode != tt.code || *e.LLMProvider != "" || string(e.NormalizedError) != tt.normalized {
+			t.Errorf("%s: %+v, normalized %s", tt.class, e, e.NormalizedError)
 		}
 	}
 }

@@ -1,17 +1,13 @@
 package proxy
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
-	"net/http"
 	"strings"
 
-	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
 
@@ -94,29 +90,27 @@ type azureChatMessagesStream struct {
 	failed bool
 	// model is the model the chunks name
 	model string
+	roles
 	failures
+	chatReading
 }
+
+// Start sends message_start, before the provider's stream is read.
+func (s *azureChatMessagesStream) Start(emit translate.Emit) error { return s.out.Start(emit) }
 
 // AnsweredModel is the model Azure's chunks named.
 func (s *azureChatMessagesStream) AnsweredModel() string { return s.model }
 
 func (s *azureChatMessagesStream) Event(_ string, data []byte, emit translate.Emit) error {
-	data = bytes.TrimSpace(data)
-	if s.failed || len(data) == 0 || string(data) == "[DONE]" {
+	if s.failed {
 		return nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var chunk map[string]any
-	if err := dec.Decode(&chunk); err != nil || chunk == nil {
-		s.fail(emit, translate.Internal("Azure sent a stream chunk that is not a JSON object: "+string(data)))
-		return nil
+	chunk, ok, err := decodeChunk(data)
+	if err != nil {
+		status, message := s.record(err)
+		return s.Fail(emit, status, message)
 	}
-	if e, ok := chunk["error"]; ok && e != nil {
-		// the openai SDK raises an APIError of the event's error, which has no status
-		raw, _ := json.Marshal(chunk)
-		status, class, message := azurechat.MapError(http.StatusInternalServerError, string(raw))
-		s.fail(emit, &hook.HTTPError{StatusCode: status, Class: class, Detail: message})
+	if !ok {
 		return nil
 	}
 	if m, _ := chunk["model"].(string); m != "" {
@@ -124,19 +118,30 @@ func (s *azureChatMessagesStream) Event(_ string, data []byte, emit translate.Em
 		// deployment's when Azure names none)
 		s.model = m
 	}
-	return s.out.Chunk(azurechat.StreamChunk(chunk), emit)
+	chunk = azurechat.StreamChunk(chunk)
+	s.answered = true
+	s.see(chunk, s.relays(chunk))
+	return s.out.Chunk(chunk, emit)
 }
 
-func (s *azureChatMessagesStream) fail(emit translate.Emit, err error) {
-	status, message := s.record(err)
+// Fail ends the client's stream with the error of status and message.
+func (s *azureChatMessagesStream) Fail(emit translate.Emit, status int, message string) error {
+	if s.failed {
+		return nil
+	}
 	s.failed = true
-	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
-	emit("error", data)
+	emit("error", s.anthropicError(status, message))
+	return nil
 }
 
 func (s *azureChatMessagesStream) Close(emit translate.Emit) error {
 	if s.failed {
 		return nil
+	}
+	if chunk := s.closing(); chunk != nil {
+		if err := s.out.Chunk(chunk, emit); err != nil {
+			return err
+		}
 	}
 	return s.out.Close(emit)
 }

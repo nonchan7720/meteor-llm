@@ -47,7 +47,7 @@ var azureChatStream = "" +
 // Authorization, and body) is compared with LiteLLM's, as is the answer and its log.
 func TestAzure(t *testing.T) {
 	pr := mainPair(t)
-	pr.runCases(t, []compatCase{
+	cases := []compatCase{
 		{
 			name:    "responses/text",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"gpt-azure","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
@@ -170,5 +170,8 @@ func TestAzure(t *testing.T) {
 				`"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
 			replies: []reply{jsonReply(azureChatToolCall)},
 		},
-	})
+	}
+	cases = append(cases, chatEndCases("messages/chat-end/", clientRequest{Path: "/v1/messages",
+		Body: `{"model":"gpt-azure","max_tokens":64,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":1}`}, azureChatEnds)...)
+	pr.runCases(t, cases)
 }

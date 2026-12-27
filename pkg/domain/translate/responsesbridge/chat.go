@@ -130,6 +130,8 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 			write = details["cache_creation_tokens"]
 		}
 		u.cacheCreation = usageCount(write)
+	} else {
+		u.undetailed = true
 	}
 	if details, ok := jsonvalue.Object(usage["completion_tokens_details"]); ok {
 		if n, ok := jsonvalue.Integer(details["reasoning_tokens"]); ok {
@@ -138,6 +140,8 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 		if n, ok := jsonvalue.Integer(details["text_tokens"]); ok {
 			u.textTokens = &n
 		}
+	} else {
+		u.unsplit = true
 	}
 	return u
 }
@@ -204,6 +208,7 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 	if s.ended {
 		return
 	}
+	s.answered = true
 	if usage, ok := jsonvalue.Object(chunk["usage"]); ok {
 		s.parser.usage = chatUsageOf(usage)
 	}
@@ -216,6 +221,10 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 		// for it, as LiteLLM's stream wrapper holds the finish back until the stream ends
 		s.receivedFinish = cc.finishReason
 		return
+	}
+	if _, usage := chunk["usage"]; !usage && !cc.carries() && s.receivedFinish == "" {
+		// the assistant's role alone begins the response
+		s.begin(emit)
 	}
 	s.feed(cc, emit)
 }

@@ -23,7 +23,15 @@ func (h *hop) readsResponses() bool { return h.path == upstreamPath(hook.CallTyp
 // event of another API is read as it is.
 func (h *hop) readEvent(ev sse.Event) (read sse.Event, skip, done bool) {
 	if !h.readsResponses() {
-		return ev, false, false
+		// the openai SDK reads no further than "[DONE]" either
+		done = h.readByOpenAI() && ev.Data == "[DONE]"
+		if !done && h.lineByLine && h.wrapsFinished() {
+			// LiteLLM ends an Anthropic stream that finished at its next line that is no data: ahead of an
+			// event's data, or after it
+			h.over = true
+			done = ev.Name != "" || ev.Data == ""
+		}
+		return ev, done, done
 	}
 	if ev.Data == "[DONE]" {
 		return ev, true, true
@@ -78,6 +86,12 @@ func (h *hop) estimated(ev sse.Event, fields map[string]json.RawMessage) sse.Eve
 	return rewritten(ev, fields)
 }
 
+// wrapsFinished is whether the chat stream LiteLLM reads finished the answer.
+func (h *hop) wrapsFinished() bool {
+	w, ok := h.tr.stream.(chatWrapped)
+	return ok && w.Finished()
+}
+
 func isNull(raw json.RawMessage) bool { return raw == nil || string(raw) == "null" }
 
 func rewritten(ev sse.Event, fields map[string]json.RawMessage) sse.Event {
@@ -93,6 +107,9 @@ func rewritten(ev sse.Event, fields map[string]json.RawMessage) sse.Event {
 // the end of a whole stream, which a connection that breaks once the terminal event came is too; a
 // Responses stream that ends without one failed (_raise_if_ended_without_terminal_event).
 func (h *hop) endOf(err error, eof bool) error {
+	if w, ok := h.tr.stream.(chatWrapped); ok {
+		return h.endOfChat(w, err, eof)
+	}
 	if !h.readsResponses() {
 		if eof {
 			return nil
@@ -109,18 +126,23 @@ func (h *hop) endOf(err error, eof bool) error {
 	return err
 }
 
-// brokenStream is the failure re of reading a provider's stream as LiteLLM logs it: httpx's ReadError
-// or ReadTimeout, an exception of no provider; an APIConnectionError of its own for a Responses stream
-// that ended early.
+// brokenStream is the failure re of reading a provider's stream as LiteLLM logs it: httpx's ReadError,
+// ReadTimeout or RemoteProtocolError, an exception of no provider, whichever client reads the stream (the
+// openai SDK passes httpx's on); an APIConnectionError of its own for a Responses stream that ended early.
 func (h *hop) brokenStream(re *llm.ReadError) *hook.ServiceError {
 	class := "ReadError"
 	switch re.Kind {
 	case llm.ReadTimeout:
 		class = "ReadTimeout"
+	case llm.ReadUnfinished:
+		class = "RemoteProtocolError"
 	case llm.ReadEnded:
 		class = "APIConnectionError"
 	}
-	return &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: re.Status(), Class: class, Message: re.Error()}
+	return &hook.ServiceError{
+		Service: string(h.deployment.Provider), StatusCode: re.Status(), Class: class, Message: re.Error(),
+		Unmapped: re.Kind != llm.ReadEnded,
+	}
 }
 
 // answersFailed is whether a stream that failed before it sent anything is still answered with a
