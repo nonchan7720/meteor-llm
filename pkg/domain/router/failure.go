@@ -25,6 +25,9 @@ type Failure struct {
 	// unsent is a call refused before it reached the deployment: it says nothing of the
 	// deployment's health.
 	unsent bool
+	// outside is a refusal that says nothing of the deployment's health: the previous response the
+	// call names is not on it.
+	outside bool
 	// hopeless is a failure no retry within the group serves; a fallback may.
 	hopeless bool
 	// routerCooldown is a deployment the router refused for its own limit: it cools down for the
@@ -164,7 +167,7 @@ func FailureOf(err error) Failure {
 		}
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
-		f := Failure{Status: e.StatusCode, Class: e.Class}
+		f := Failure{Status: e.StatusCode, Class: e.Class, outside: e.ProviderParam() == "previous_response_id"}
 		if f.Class == "" {
 			f.Class = llm.StatusClass(f.Status)
 		}
