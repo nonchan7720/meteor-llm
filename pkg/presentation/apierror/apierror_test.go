@@ -47,7 +47,9 @@ func TestOpenAIEnvelope(t *testing.T) {
 		{"param", &hook.HTTPError{StatusCode: 400, Detail: "no verbosity", Param: "text.verbosity"}, 400,
 			`{"error":{"code":"400","message":"no verbosity","param":"text.verbosity","type":"invalid_request_error"}}`},
 		{"string detail", &hook.HTTPError{StatusCode: 404, Detail: "Guardrail 'x' not found."}, 404,
-			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"not_found_error"}}`},
+			`{"error":{"code":"404","message":"Guardrail 'x' not found.","param":null,"type":"invalid_request_error"}}`},
+		{"forbidden", &hook.HTTPError{StatusCode: 403, Detail: "not yours"}, 403,
+			`{"error":{"code":"403","message":"not yours","param":null,"type":"permission_error"}}`},
 		{"raised", &hook.GuardrailRaisedError{GuardrailName: "g", Message: "no"}, 400,
 			`{"error":{"code":"400","message":"no","param":null,"type":"invalid_request_error"}}`},
 		// a provider's failure is typed as LiteLLM's proxy types it (openai_error_type): by the type its
