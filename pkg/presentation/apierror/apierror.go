@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
 // Unauthorized is the error of a request without a valid key.
@@ -89,6 +90,20 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 	logInternal(err)
 	status, body := OpenAIBody(err)
 	WriteJSON(w, status, body)
+}
+
+// WriteStream writes err as LiteLLM's proxy answers a stream that fails before its first event is out,
+// on any API: an OpenAI error as the only event.
+func WriteStream(w http.ResponseWriter, err error) {
+	logInternal(err)
+	status, body := OpenAIBody(err)
+	data, mErr := json.Marshal(body)
+	if mErr != nil {
+		status, data = http.StatusInternalServerError, []byte(`{"error":{}}`)
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(sse.Encode("", data), sse.Encode("", []byte("[DONE]"))...))
 }
 
 // AnthropicBody is err as an Anthropic error body, and its status.

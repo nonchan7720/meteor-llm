@@ -56,8 +56,8 @@ func (s *Stream) Guard(ctx context.Context, g guardrail.Guardrail, req *hook.Req
 	return nil
 }
 
-func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot) error {
-	return guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil)
+func guardStreamed(ctx context.Context, g guardrail.Guardrail, req *hook.Request, slots []Slot, calls bool) error {
+	return guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, calls)
 }
 
 func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
@@ -71,7 +71,7 @@ func (s *Stream) guardChat(ctx context.Context, g guardrail.Guardrail, req *hook
 			}
 		}
 	}
-	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response)); err != nil {
+	if err := guardStreamed(ctx, g, req, chatResponseSlots(s.Response), false); err != nil {
 		return err
 	}
 	s.Events = chatAsChunk(s.Response)
@@ -141,19 +141,27 @@ func messagesEvent(data map[string]any) sse.Event {
 func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *hook.Request) error {
 	masks := g.Base().MaskResponseContent
 	if masks && !s.wholeMessage() {
+		req.AddAppliedGuardrail(g.Base().Name)
 		s.refuse(g.Base().Name + ": streamed response could not be assembled for scanning, blocking it")
 		return nil
 	}
 	var texts []string
-	for _, slot := range anthropicResponseSlots(s.Response) {
-		texts = append(texts, slot.Text)
-	}
-	if len(texts) == 0 {
-		return nil
+	for _, b := range asList(s.Response["content"]) {
+		if block, _ := asMap(b); block["type"] == "text" {
+			text, _ := block["text"].(string)
+			texts = append(texts, text)
+		}
 	}
 	var masked *string
-	joined := Slot{Text: strings.Join(texts, ""), Set: func(v string) { masked = &v }}
-	err := guardStreamed(ctx, g, req, []Slot{joined})
+	var slots []Slot
+	if !masks {
+		// LiteLLM's own check of a stream it masks reads the text alone
+		slots = anthropicStreamSlots(s.Response)
+	}
+	if text := strings.Join(texts, ""); text != "" {
+		slots = append(slots, Slot{Text: text, Set: func(v string) { masked = &v }})
+	}
+	err := guard(ctx, g, req, guardrail.InputResponse, guardrail.PostCall, slots, nil, nil, !masks && len(asList(s.Response["content"])) > 0)
 	if !masks {
 		return err
 	}
@@ -219,6 +227,9 @@ func maskedMessage(msg map[string]any, text string) map[string]any {
 		}
 	}
 	out := maps.Clone(msg)
+	if out["stop_reason"] == nil {
+		out["stop_reason"] = "end_turn"
+	}
 	out["content"] = slices.Concat(thought, server, others, []any{map[string]any{"type": "text", "text": text}}, calls)
 	return out
 }
@@ -355,8 +366,8 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	}
 	outside = append(outside, rs.earlierSlots(s.Earlier, to != nil)...)
 
-	for _, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
-		if err := guardStreamed(ctx, g, req, slots); err != nil {
+	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
+		if err := guardStreamed(ctx, g, req, slots, i == 0 && callsTools(req.CallType, envelope)); err != nil {
 			return err
 		}
 	}

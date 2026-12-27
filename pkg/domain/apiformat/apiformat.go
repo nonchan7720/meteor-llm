@@ -13,6 +13,25 @@ type Slot struct {
 	Set  func(string)
 	// at is where the text is in a Responses answer
 	at place
+	// part is the part of a Messages request the text is of
+	part requestPart
+}
+
+// requestPart is a part of a Messages request, in the order a during_call guardrail reads them.
+type requestPart int
+
+const (
+	partMessage requestPart = iota
+	partSystem
+	partToolResult
+)
+
+// ofPart is slots as texts of part.
+func ofPart(part requestPart, slots []Slot) []Slot {
+	for i := range slots {
+		slots[i].part = part
+	}
+	return slots
 }
 
 // RequestSlots returns the texts of a request body in a fixed order, and the images it carries. Call

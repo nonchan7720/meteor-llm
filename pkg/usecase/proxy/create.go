@@ -113,6 +113,9 @@ type call struct {
 	charged bool
 	// whole is set while response is the whole answer of the provider, which bills it
 	whole bool
+	// replaced is set once a guardrail's reply is the answer, with none of the headers of one;
+	// blockedStream once it replaces the provider's stream
+	replaced, blockedStream bool
 	// cache is what the call does with the response cache
 	cache cacheCall
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
@@ -1008,7 +1011,8 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		c.logSuccess(ctx)
 		return nil
 	}
-	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
+	raw, blocked, err := c.postCall(ctx, w, body, raw, changed)
+	if blocked || err != nil {
 		return err
 	}
 	c.costHeaders(w.Header())
@@ -1065,12 +1069,14 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 	_ = c.failureHooks(ctx, block)
 	resp := apiformat.BlockResponse(c.in.CallType, block)
 	c.response = resp
+	// LiteLLM names the guardrails only on a block that replaces a stream
+	c.replaced = !c.blockedStream
 	if c.req.Stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		c.writeHeader(ctx, w, nil, resp, http.StatusOK)
-		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp))
+		_, _ = w.Write(apiformat.BlockStream(c.in.CallType, resp, c.blockedStream))
 	} else {
-		out, mErr := json.Marshal(resp)
+		out, mErr := json.Marshal(apiformat.BlockAnswer(c.in.CallType, resp))
 		if mErr != nil {
 			return mErr
 		}
@@ -1097,6 +1103,9 @@ func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, re
 }
 
 func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
+	if len(c.req.AppliedGuardrails) > 0 && !c.replaced {
+		w.Header().Set("x-litellm-applied-guardrails", strings.Join(c.req.AppliedGuardrails, ","))
+	}
 	for _, h := range callback.HooksOf[hook.ResponseHeadersHook](c.s.callbacks) {
 		for k, v := range h.ResponseHeaders(ctx, c.req, resp) {
 			w.Header().Set(k, v)
@@ -1107,6 +1116,12 @@ func (c *call) hookHeaders(ctx context.Context, w Sink, resp map[string]any) {
 // fail runs the failure hooks, logs the failure and returns the error for the client.
 func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	out := c.failureHooks(ctx, err)
+	if _, ok := errors.AsType[*StreamError](err); ok {
+		c.streamFailed = true
+		if _, ok := errors.AsType[*StreamError](out); !ok {
+			out = &StreamError{Err: out}
+		}
+	}
 	if c.sys != nil && c.sys.silent {
 		// refused by the System One route before it routes the call: no call id, and no log
 		w.Header().Del("x-litellm-call-id")
@@ -1143,6 +1158,9 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 // isStreamFailure is whether err is the failure of a stream the provider opened, before its output.
 func isStreamFailure(err error) bool {
 	if _, ok := errors.AsType[*cutError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*StreamError](err); ok {
 		return true
 	}
 	_, ok := errors.AsType[*streamStartFailure](err)
