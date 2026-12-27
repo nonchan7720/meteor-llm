@@ -16,6 +16,27 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
+// responsesAPICheck is the pre-call check that keeps a previous_response_id on its deployment.
+const responsesAPICheck = "responses_api_deployment_check"
+
+// unsupportedChecks are the pre-call checks of the settings the proxy does not run.
+func (rs RouterSettings) unsupportedChecks() []string {
+	var out []string
+	for _, c := range rs.OptionalPreCallChecks {
+		if c != responsesAPICheck {
+			out = append(out, "router_settings.optional_pre_call_checks."+c)
+		}
+	}
+	for group, checks := range rs.ModelGroupAffinityConfig {
+		for _, c := range checks {
+			if c != responsesAPICheck {
+				out = append(out, "router_settings.model_group_affinity_config."+group+"."+c)
+			}
+		}
+	}
+	return out
+}
+
 // RouterSettings are the settings of the router (router_settings), LiteLLM's names.
 type RouterSettings struct {
 	RoutingStrategy        string                    `yaml:"routing_strategy"`
@@ -38,6 +59,12 @@ type RouterSettings struct {
 	DefaultMaxParallelRequests *int `yaml:"default_max_parallel_requests"`
 	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
 	FallbackOnUnsupportedParams *bool `yaml:"fallback_on_unsupported_params"`
+	// OptionalPreCallChecks are the router's pre-call checks; of LiteLLM's, the proxy runs
+	// responses_api_deployment_check (see router.Settings.ResponsesAffinity).
+	OptionalPreCallChecks []string `yaml:"optional_pre_call_checks"`
+	// ModelGroupAffinityConfig are the affinity checks of a model group, in the group's place of
+	// the router's.
+	ModelGroupAffinityConfig map[string][]string `yaml:"model_group_affinity_config"`
 	// The Redis the router shares its state through (see Config.Redis).
 	RedisURL      string         `yaml:"redis_url"`
 	RedisHost     string         `yaml:"redis_host"`
@@ -101,6 +128,13 @@ func (c *Config) Router() (router.Settings, error) {
 	s.RetryAfter = seconds(rs.RetryAfter)
 	if rs.FallbackOnUnsupportedParams != nil {
 		s.FallbackOnUnsupportedParams = *rs.FallbackOnUnsupportedParams
+	}
+	s.ResponsesAffinity = slices.Contains(rs.OptionalPreCallChecks, responsesAPICheck)
+	for group, checks := range rs.ModelGroupAffinityConfig {
+		if s.GroupResponsesAffinity == nil {
+			s.GroupResponsesAffinity = map[string]bool{}
+		}
+		s.GroupResponsesAffinity[group] = slices.Contains(checks, responsesAPICheck)
 	}
 	var errs []error
 	args, err := rs.RoutingStrategyArgs.args()

@@ -90,7 +90,7 @@ func litellmBoot(ctx context.Context, cfg string, env []string, port int) *exec.
 		args = append(args, "-e", e)
 	}
 	cmd := exec.CommandContext(ctx, "docker", append(args, image, "--config", "/app/config.yaml", "--host", "127.0.0.1", "--port", fmt.Sprint(port))...)
-	cmd.Cancel = func() error { return exec.Command("docker", "rm", "-f", name).Run() }
+	cmd.Cancel = func() error { return exec.Command("docker", "rm", "-fv", name).Run() }
 	return cmd
 }
 
