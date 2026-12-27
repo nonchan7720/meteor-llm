@@ -1219,7 +1219,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// a body that is no JSON object: LiteLLM's proxy refuses it before it gives the call an id,
 		// though it logs the failure (under an id of its own, not the client's)
 		w.Header().Del("x-litellm-call-id")
-		c.req.CallID = ids.UUID()
+		c.req.CallID, c.req.TraceID = ids.UUID(), ""
 	}
 	switch {
 	case c.failedStream != nil:
