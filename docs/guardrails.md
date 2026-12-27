@@ -139,7 +139,7 @@ DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログ�
 | 列 | 内容 |
 |---|---|
 | `id` | 行の ID（UUID） |
-| `call_id` | 呼び出しの ID（`x-litellm-call-id`。ログの `litellm_call_id` と同じ） |
+| `call_id` | 呼び出しの ID（ログの `litellm_call_id` と同じ。`x-litellm-call-id` が UUID ならその値、それ以外ならプロキシが作った別の ID） |
 | `created_at` | ブロックした時刻（UTC、マイクロ秒まで） |
 | `key_hash`・`key_alias`・`user_id`・`team_id` | 仮想キーのハッシュ・別名と、その持ち主。master key のハッシュは保存せず、`litellm_proxy_master_key` と書きます |
 | `guardrail_name`・`guardrail_mode` | 止めたガードレールと、そのとき（`pre_call` / `during_call` / `post_call` / `logging_only`） |
