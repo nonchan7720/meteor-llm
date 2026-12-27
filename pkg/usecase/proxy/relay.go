@@ -353,7 +353,8 @@ func (h *hop) stops(f error, data []byte) bool {
 	if h.continuable(status) {
 		return true
 	}
-	h.synthesis = !h.bridged()
+	// a bridge's failure event ends the stream as it is, but for one that begins with another's events
+	h.synthesis = !h.bridged() || !h.cs.started && h.cs.lifecycle(h) != h
 	return h.synthesis
 }
 
@@ -818,7 +819,11 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	switch {
 	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
 		// the bridge's own failure event, or a Messages stream's error frame
-		cs.send(h, *h.cutEvent)
+		if begun {
+			cs.send(h, cs.ending.goOn(*h.cutEvent))
+		} else {
+			cs.send(h, *h.cutEvent)
+		}
 	case h.cutEvent == nil && read:
 		// a failure reading the rest ends the stream with an error event (response.failed on the
 		// Responses API), as LiteLLM's does
@@ -834,7 +839,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		status, message := failureOf(err)
 		var of reportedError
 		if h.cutEvent != nil {
-			of = inBandError([]byte(h.cutEvent.Data))
+			of = inBandError(h.deployment.Provider, []byte(h.cutEvent.Data))
 		}
 		cs.send(h, cs.ending.failure(status, message, of))
 	}

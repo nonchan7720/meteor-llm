@@ -286,7 +286,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.ErrorStr = &errStr
 		errClass := cmp.Or(class, errorClass(status, message))
 		code := providerErrorCode(in.Err)
-		if codeless[errClass] {
+		if codeless[errClass] && !keepsCode(in.Err, errClass) {
 			code = ""
 		}
 		p.ErrorInformation = &ErrorInformation{
@@ -500,6 +500,13 @@ func namesProvider(err error) bool {
 // error code: their error_code is the status.
 var codeless = map[string]bool{"RateLimitError": true, "ContextWindowExceededError": true}
 
+// keepsCode is whether err, of a codeless class, keeps its code all the same: a context window exceeded
+// that Azure OpenAI reports within a stream does.
+func keepsCode(err error, class string) bool {
+	e, ok := errors.AsType[*hook.ServiceError](err)
+	return ok && class == "ContextWindowExceededError" && e.Service == string(llm.ProviderAzure) && len(e.Body) == 0
+}
+
 // errorClass is the name of the exception LiteLLM raises for a failure with this status.
 func errorClass(status int, message string) string {
 	if strings.HasPrefix(message, "Connection error") {
@@ -573,6 +580,10 @@ func normalizedError(err error, status int, class, message string) string {
 // normalize_error: what the message says, then an overloaded status, then the LiteLLM exception
 // class it names, then its status. A class whose message is the proxy's own wording goes first.
 func NormalizedError(status int, class, message string) string {
+	if class == "MidStreamFallbackError" && status == http.StatusGatewayTimeout {
+		// its message repeats that of the Timeout LiteLLM maps the status to
+		return "408_UPSTREAM_TIMEOUT"
+	}
 	if code, ok := normalizedByClass[class]; ok {
 		return code
 	}

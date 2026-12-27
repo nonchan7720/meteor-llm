@@ -77,28 +77,45 @@ func (n *nativeStream) failure(status int, message string, of reportedError) sse
 	if n.ct == hook.CallTypeResponses {
 		name = "response.failed"
 		errObj := map[string]any{"code": of.clientCode(status), "message": message}
-		if of.named() {
-			errObj["provider_specific_fields"] = map[string]any{"code": of.code}
+		if fields := of.fields(); fields != nil {
+			errObj["provider_specific_fields"] = fields
 		}
-		// the response the client's events named; before any did, LiteLLM names one of its own, made
-		// now, with no model (format_failure leaves out what is None)
-		response := map[string]any{
-			"id": n.id, "object": "response", "created_at": n.createdAt, "status": "failed", "output": []any{},
-			"error": errObj,
-		}
-		if n.id == "" {
-			response["id"] = "resp_" + strings.ReplaceAll(ids.UUID(), "-", "")
-		}
-		if n.createdAt == nil {
-			response["created_at"] = time.Now().Unix()
-		}
-		if n.modeled {
-			response["model"] = n.model
-		}
-		event = map[string]any{"type": name, "sequence_number": nextSequence(n.sequence), "response": response}
+		event = n.failed(errObj)
 	}
 	data, _ := translate.Marshal(event)
 	return sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)}
+}
+
+// failed is the response.failed event of the error errObj: of the response the client's events named;
+// before any did, LiteLLM names one of its own, made now, with no model (format_failure leaves out what
+// is None).
+func (n *nativeStream) failed(errObj any) map[string]any {
+	response := map[string]any{
+		"id": n.id, "object": "response", "created_at": n.createdAt, "status": "failed", "output": []any{},
+		"error": errObj,
+	}
+	if n.id == "" {
+		response["id"] = "resp_" + strings.ReplaceAll(ids.UUID(), "-", "")
+	}
+	if n.createdAt == nil {
+		response["created_at"] = time.Now().Unix()
+	}
+	if n.modeled {
+		response["model"] = n.model
+	}
+	return map[string]any{"type": "response.failed", "sequence_number": nextSequence(n.sequence), "response": response}
+}
+
+// goOn is the response.failed event ev of another stream as the next event of n's.
+func (n *nativeStream) goOn(ev sse.Event) sse.Event {
+	var failed struct {
+		Response struct {
+			Error json.RawMessage `json:"error"`
+		} `json:"response"`
+	}
+	_ = json.Unmarshal([]byte(ev.Data), &failed)
+	data, _ := translate.Marshal(n.failed(failed.Response.Error))
+	return sse.Event{Name: ev.Name, Data: string(data), Raw: sse.Encode(ev.Name, data)}
 }
 
 // chatDone is the data of the event that ends a Chat Completions stream.
@@ -343,12 +360,12 @@ func readResponsesFailure(p llm.Provider, data []byte) *responsesFailure {
 	switch {
 	case code == "context_length_exceeded":
 		class = "ContextWindowExceededError"
-	case code == "cyber_policy":
+	case code == "cyber_policy" && p != llm.ProviderAzure:
 		class = "ContentPolicyViolationError"
 	case class == "UnprocessableEntityError":
 		class = "BadRequestError"
 	}
-	if class == "Timeout" {
+	if class == "Timeout" || p == llm.ProviderAzure && status == http.StatusInternalServerError {
 		code = "" // raised without the provider's code
 	}
 	return &responsesFailure{
@@ -385,8 +402,25 @@ const unknownCode = "unknown_error"
 // the code of its status.
 var uncoded = map[string]bool{"context_length_exceeded": true, "vector_store_timeout": true}
 
-// reportedError is the code and the type of the error a provider's failure event reports.
-type reportedError struct{ code, typ string }
+// reportedError is the code and the type of the error a provider's failure event reports. azure is the
+// error object of one of Azure OpenAI's, whose errors LiteLLM maps by rules of their own.
+type reportedError struct {
+	code, typ string
+	azure     map[string]any
+}
+
+// fields are the provider_specific_fields of the client's failure event, nil for none: the code, and with
+// an Azure content policy's (create_content_policy_violation_error) the error it was.
+func (e reportedError) fields() map[string]any {
+	if !e.named() {
+		return nil
+	}
+	fields := map[string]any{"code": e.code}
+	if e.azure != nil && e.code == "content_policy_violation" {
+		fields["innererror"], fields["inner_error"], fields["azure_error"] = nil, nil, e.azure
+	}
+	return fields
+}
 
 // named is whether the code is a name, not a status.
 func (e reportedError) named() bool {
@@ -398,6 +432,15 @@ func (e reportedError) named() bool {
 // rate limit if the provider's code or, else, its type is one, else the provider's code, else the
 // status's.
 func (e reportedError) clientCode(status int) string {
+	if e.azure != nil {
+		// Azure's errors of the server lose their code, and a context window's keeps it
+		switch {
+		case status == http.StatusInternalServerError:
+			return responsesbridge.FailureCode(status)
+		case e.code == "context_length_exceeded":
+			return e.code
+		}
+	}
 	if uncoded[e.code] {
 		return responsesbridge.FailureCode(status)
 	}
@@ -427,19 +470,38 @@ func errorCodeText(v any) string {
 	return codeOf(v)
 }
 
-// inBandError is the error a Responses stream's failure event reports, zero when it has none.
-func inBandError(data []byte) reportedError {
+// inBandError is the error a Responses stream's failure event of the provider p reports, zero when it has
+// none.
+func inBandError(p llm.Provider, data []byte) reportedError {
+	e := reportedErrorOf(data)
+	if p == llm.ProviderAzure {
+		e.azure = map[string]any{"message": nil, "code": nullable(e.code), "type": nullable(e.typ)}
+		if f := readResponsesFailure(p, data); f != nil {
+			e.azure["message"] = f.err.Message
+		}
+	}
+	return e
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func reportedErrorOf(data []byte) reportedError {
 	var ev failureEvent
 	if json.Unmarshal(data, &ev) != nil {
 		return reportedError{}
 	}
 	switch {
 	case ev.Response != nil && ev.Response.Error != nil:
-		return reportedError{errorCodeText(ev.Response.Error.Code), ev.Response.Error.Type}
+		return reportedError{code: errorCodeText(ev.Response.Error.Code), typ: ev.Response.Error.Type}
 	case ev.Error != nil && ev.Error.Code == nil:
-		return reportedError{unknownCode, ev.Error.Type}
+		return reportedError{code: unknownCode, typ: ev.Error.Type}
 	case ev.Error != nil:
-		return reportedError{errorCodeText(ev.Error.Code), ev.Error.Type}
+		return reportedError{code: errorCodeText(ev.Error.Code), typ: ev.Error.Type}
 	}
 	return reportedError{code: errorCodeText(flatError(data).Code)}
 }
