@@ -58,16 +58,6 @@ func TestFieldsBesideMessages(t *testing.T) {
 	}
 }
 
-// Instructions given as messages are read as the input is.
-func TestInstructionsAsMessages(t *testing.T) {
-	t.Parallel()
-	body := decode(t, `{"instructions":[{"role":"developer","content":[{"type":"input_text","text":"a"}]},{"role":"user","content":"b"}],"input":"hi"}`)
-	slots, _ := apiformat.RequestSlots(hook.CallTypeResponses, body)
-	if got := strings.Join(texts(slots), "|"); got != "hi|a|b" {
-		t.Errorf("texts = %s", got)
-	}
-}
-
 // Two names masked alike stay two fields, and the values under a masked name are masked too, by a second guardrail as
 // well.
 func TestMaskedFieldNames(t *testing.T) {

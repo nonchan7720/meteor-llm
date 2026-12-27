@@ -13,7 +13,6 @@ Responses API と Chat Completions のリクエストに `system` を書くと�
 - `prediction`（予測した出力）
 - 答えの形式のスキーマ（`response_format`、`text.format`、`output_format`、`output_config.format`）: `description`、`title`、`$comment`、`const`、`default`、`enum`、`examples` の値。型や項目名などは、英数字と記号だけの短い名前なら検査しません。項目名を伏せ字にすると、モデルの答えの項目名も変わります
 - `web_search_options`（場所など）と、Messages API の `compaction` の `instructions`
-- Responses API の `instructions` にメッセージのリストで書いた文章
 - meteor-llm が知らない項目（プロバイダにそのまま渡します）。`api_key` や `*_token` のように名前が認証情報を表すものは、ガードレールに渡しません
 - メッセージの `name`（短い英数字の名前は除きます）
 

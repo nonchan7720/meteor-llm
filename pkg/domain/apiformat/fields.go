@@ -22,11 +22,6 @@ import (
 // besideMessagesSlots are the texts of those fields of body.
 func besideMessagesSlots(callType hook.CallType, body map[string]any) []Slot {
 	slots := fieldWords(body, "prediction", nil)
-	if items, ok := body["instructions"].([]any); ok && callType == hook.CallTypeResponses {
-		// not a text but a list of messages, as the input is
-		texts, _ := responsesRequestSlots(map[string]any{"input": items})
-		slots = append(slots, texts...)
-	}
 	text, _ := asMap(body["text"])
 	config, _ := asMap(body["output_config"])
 	for _, format := range []any{body["response_format"], text["format"], body["output_format"], config["format"]} {
