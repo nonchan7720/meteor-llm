@@ -988,7 +988,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
     model_info:
       id: router-count-parallel
   # groups with limits of requests and tokens, whose answers tell what is left of them (TestLimitHeaders)
-  - model_name: limits-openai
+  - model_name: router-limits-openai
     litellm_params:
       model: openai/gpt-limits
       api_base: {{.Upstream}}/v1
@@ -996,27 +996,27 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 1000
       rpm: 50
     model_info:
-      id: limits-openai-1
-  - model_name: limits-claude
+      id: router-limits-openai-1
+  - model_name: router-limits-claude
     litellm_params:
       model: anthropic/claude-limits
       api_base: {{.Upstream}}
       api_key: sk-upstream
       tpm: 1000
       rpm: 50
-  - model_name: limits-claude-rpm
+  - model_name: router-limits-claude-rpm
     litellm_params:
       model: anthropic/claude-limits-rpm
       api_base: {{.Upstream}}
       api_key: sk-upstream
       rpm: 50
-  - model_name: limits-backup
+  - model_name: router-limits-backup
     litellm_params:
       model: openai/gpt-limits-backup
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream
       tpm: 300
-  - model_name: limits-tiers
+  - model_name: router-limits-tiers
     litellm_params:
       model: openai/gpt-limits-tier-1
       api_base: {{.Upstream}}/v1
@@ -1025,9 +1025,9 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       rpm: 50
       order: 1
     model_info:
-      id: limits-tier-1
+      id: router-limits-tier-1
       cooldown_time: 0
-  - model_name: limits-tiers
+  - model_name: router-limits-tiers
     litellm_params:
       model: openai/gpt-limits-tier-2
       api_base: {{.Upstream}}/v1
@@ -1035,8 +1035,8 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       tpm: 20
       order: 2
     model_info:
-      id: limits-tier-2
-  - model_name: limits-info
+      id: router-limits-tier-2
+  - model_name: router-limits-info
     litellm_params:
       model: openai/gpt-limits-info
       api_base: {{.Upstream}}/v1
@@ -1044,19 +1044,19 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
     model_info:
       tpm: 500
       rpm: 7
-  - model_name: limits-info-shared
+  - model_name: router-limits-info-shared
     litellm_params:
       model: openai/gpt-limits-info
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream
       rpm: 3
-  - model_name: limits-smart
+  - model_name: router-limits-smart
     litellm_params:
       model: auto_router/complexity_router
       tpm: 77
       complexity_router_config:
         context_compaction: false
-        tiers: {SIMPLE: limits-openai, MEDIUM: limits-openai, COMPLEX: limits-openai, REASONING: limits-openai}
+        tiers: {SIMPLE: router-limits-openai, MEDIUM: router-limits-openai, COMPLEX: router-limits-openai, REASONING: router-limits-openai}
   - model_name: router-shared-usage-a
     litellm_params:
       model: openai/gpt-shared-usage-a
