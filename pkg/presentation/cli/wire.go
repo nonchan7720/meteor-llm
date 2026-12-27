@@ -51,6 +51,9 @@ type app struct {
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
 // apply_guardrail and the health probes.
 func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app, error) {
+	if err := setIDKey(cfg.IDSecret()); err != nil {
+		return nil, err
+	}
 	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes())
 	if err != nil {
 		return nil, err
@@ -118,6 +121,24 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		applyguardrail.WithBlockedTexts(a.blocked))).Register(a.mux)
 	handler.Health(a.mux)
 	return a, nil
+}
+
+// setIDKey derives the key of the ids that logs have in place of a client's from secret. Without one it stays that of
+// this process.
+func setIDKey(secret string) error {
+	if secret == "" {
+		return nil
+	}
+	root, err := slowkey.New(secret, callback.IDPurpose)
+	if err != nil {
+		return err
+	}
+	key, err := root.Derive(nil, callback.IDPurpose+"/hmac-sha256", 32)
+	if err != nil {
+		return err
+	}
+	callback.SetIDKey(key)
+	return nil
 }
 
 // close flushes and closes the callbacks, writes the spends and the blocked texts not written yet, and

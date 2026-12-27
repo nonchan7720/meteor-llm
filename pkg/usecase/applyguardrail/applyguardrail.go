@@ -141,7 +141,12 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 	}
 	paid := guardrail.Price(req.GuardrailInformation, s.prices)
 	if s.spend != nil && paid > 0 {
-		s.spend.Record(spend.Call{ID: req.CallID, At: end, Session: spend.SessionOf(in.Headers), Scopes: scopes,
+		session := callback.SessionID(req, spend.SessionOf(in.Headers))
+		if len(s.loggingOnly) > 0 {
+			// they check the call once this is handed on
+			session = callback.SafeSessionID(req, session)
+		}
+		s.spend.Record(spend.Call{ID: req.CallID, At: end, Session: session, Scopes: scopes,
 			Record: cost.Record{Guardrails: paid}.Strip()})
 	}
 	ev := &callback.LogEvent{Request: req, Response: logged, Err: err, StartTime: start, EndTime: end}
