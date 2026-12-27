@@ -47,6 +47,10 @@ type Call struct {
 	// Stream is a streamed call: latency-based routing ranks deployments by their time to first
 	// token for it.
 	Stream bool
+	// OwnDeployment, when set, is whether an attempt on d makes of it a deployment of the caller's own, once
+	// the call's parameters and overrides, those of the fallbacks it is made for, are laid over it (its
+	// api_key, its api_base): how it goes there says nothing of d, which it neither cools down nor ranks.
+	OwnDeployment func(d llm.Deployment, overrides []Override) bool
 	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
 	// hold against the deployments' tpm; nil for 0. It is called once at most.
 	InputTokens func() int
@@ -120,6 +124,9 @@ type Attempting struct {
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
+	// Overrides are the fallbacks whose parameters the attempt is made with, a later one's over the
+	// others': they are for the group each names.
+	Overrides []Override
 }
 
 type attemptingKey struct{}
@@ -179,8 +186,10 @@ type level struct {
 	group  string
 	order  *int
 	params map[string]any
-	depth  int
-	pinned string
+	// overrides are the targets whose parameters params are, in order
+	overrides []Override
+	depth     int
+	pinned    string
 }
 
 // lists are the fallback lists the call reads: the request's own where it gave them.
@@ -258,10 +267,20 @@ func (r *Router) badRequestWithoutFallback(f Failure) bool {
 	return false
 }
 
+// Override is what a fallback sets of the request's parameters.
+type Override struct {
+	Group  string
+	Params map[string]any
+	// Request is set for a fallback of the request's own, not one of the config's.
+	Request bool
+}
+
 // step is one step of a level's fallbacks: a target, or an order tier of the level's group.
 type step struct {
 	Target
 	order *int
+	// request is set for a target of the request's own fallbacks
+	request bool
 }
 
 func (s step) id() string {
@@ -278,17 +297,20 @@ func (r *Router) fallbackSteps(w *walk, lv level, f Failure) ([]step, bool) {
 	fallbacks, contextWindow, contentPolicy := w.lists(r.settings)
 	lookup := w.lookup(lv)
 	var special []Target
-	hasSpecial := false
+	hasSpecial, own := false, false
 	switch {
 	case f.is("ContextWindowExceededError"):
 		special, hasSpecial = contextWindow.Lookup(lookup...)
+		own = w.call.ContextWindowFallbacks != nil
 	case f.is("ContentPolicyViolationError"):
 		special, hasSpecial = contentPolicy.Lookup(lookup...)
+		own = w.call.ContentPolicyFallbacks != nil
 	}
 	if hasSpecial {
-		return steps(special), false
+		return steps(special, own), false
 	}
 	chain, _ := fallbacks.Lookup(lookup...)
+	own = w.call.Fallbacks != nil
 	if orders := r.orders(lv.group); len(orders) > 1 {
 		current := orders[0]
 		if lv.order != nil {
@@ -300,18 +322,18 @@ func (r *Router) fallbackSteps(w *walk, lv level, f Failure) ([]step, bool) {
 				out = append(out, step{Group: lv.group, order: &o})
 			}
 		}
-		out = append(out, steps(chain)...)
+		out = append(out, steps(chain, own)...)
 		if len(out) > 0 {
 			return out, true
 		}
 	}
-	return steps(chain), false
+	return steps(chain, own), false
 }
 
-func steps(chain []Target) []step {
+func steps(chain []Target, request bool) []step {
 	out := make([]step, 0, len(chain))
 	for _, t := range chain {
-		out = append(out, step{Target: t})
+		out = append(out, step{Target: t, request: request})
 	}
 	return out
 }
@@ -336,7 +358,7 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 		return Result{}, nil, false
 	}
 	w.tried[Target{Group: lv.group}.id()] = true
-	params := lv.params
+	params, overrides := lv.params, lv.overrides
 	hop := lv.depth
 	for _, s := range steps {
 		group := s.Group
@@ -363,9 +385,10 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 			}
 			maps.Copy(merged, s.Params)
 			params = merged
+			overrides = append(slices.Clip(overrides), Override{Group: group, Params: s.Params, Request: s.request})
 		}
 		hop++
-		res, err := r.withFallbacks(ctx, w, level{group: group, order: s.order, params: params, depth: hop})
+		res, err := r.withFallbacks(ctx, w, level{group: group, order: s.order, params: params, overrides: overrides, depth: hop})
 		if err == nil {
 			res.Fallbacks = hop
 			return res, nil, true
@@ -458,10 +481,14 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 			return d, nil, err
 		}
 	}
+	own := w.call.OwnDeployment != nil && w.call.OwnDeployment(d, lv.overrides)
 	start := r.now()
 	res.Deployment = d
-	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), Overrides: lv.overrides}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
+		if own {
+			return d, nil, err
+		}
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
 		if !f.unsent && !f.final && !w.failed {
@@ -472,12 +499,17 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 		}
 		return d, nil, err
 	}
-	r.succeeded(ctx, d)
+	if !own {
+		r.succeeded(ctx, d)
+	}
 	served = true
 	var once sync.Once
 	return d, func(o Outcome) {
 		once.Do(func() {
 			done()
+			if own {
+				return
+			}
 			if o.Err != nil {
 				r.failed(ctx, d, FailureOf(o.Err), o.Err.Error(), w.call.CooldownTime)
 				return

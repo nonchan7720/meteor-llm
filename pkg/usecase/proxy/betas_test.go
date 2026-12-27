@@ -18,7 +18,7 @@ func TestResponsesStructuredOutputBeta(t *testing.T) {
 	gw := &gateway{reply: reply(200, "application/json", `{"id":"msg_up","type":"message","role":"assistant",
 		"model":"claude-sonnet-4-5-20250929","content":[{"type":"text","text":"{\"a\":\"x\"}"}],"stop_reason":"end_turn",
 		"usage":{"input_tokens":4,"output_tokens":1}}`)}
-	svc := proxy.New(llm.NewDeployments([]llm.Deployment{
+	svc := proxy.New(keyed([]llm.Deployment{
 		{ModelName: "sonnet", ID: "sonnet-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5-20250929"},
 	}), gw, nil, newEnv(t).cbs)
 	for _, tt := range []struct {

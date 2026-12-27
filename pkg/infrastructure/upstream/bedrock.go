@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -96,6 +97,10 @@ func bedrockInvokeBody(model string, body []byte, header http.Header, opts trans
 	return out, stream, err
 }
 
+// maxKeptCredentials is how many deployments' clients, or token sources, are kept: a call may bring
+// credentials of its own, and those of every call must not pile up.
+const maxKeptCredentials = 1024
+
 // bedrockClients are the Bedrock runtime clients of the deployments, by bedrockClientKey.
 type bedrockClients struct {
 	mu    sync.Mutex
@@ -127,6 +132,15 @@ func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: aws configuration of %s: %w", d.ID, err)
 	}
+	if d.ClientOnly && (d.AWS.AccessKeyID == "" || d.AWS.SecretAccessKey == "") {
+		// not those of the SDK's default chain, nor a role assumed with them
+		cfg.Credentials = nil
+	}
+	if e := invokeEndpoint(d); e != "" {
+		if _, err := url.Parse(e); err != nil {
+			return nil, errInvalidEndpoint(d)
+		}
+	}
 	client := bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
 		o.HTTPClient = awsconfig.HTTPClient(g.client)
 		// LiteLLM sends Bedrock its requests over its own HTTP client, without botocore's retries
@@ -138,14 +152,26 @@ func (g *Gateway) bedrockConn(ctx context.Context, d llm.Deployment, modelRegion
 			// a Bedrock API key is a bearer token instead of a signature
 			o.BearerAuthTokenProvider = bearer.StaticTokenProvider{Token: bearer.Token{Value: d.APIKey}}
 			o.AuthSchemePreference = []string{"httpBearerAuth"}
+		} else if d.ClientOnly {
+			// the SDK's client took AWS_BEARER_TOKEN_BEDROCK
+			o.BearerAuthTokenProvider, o.AuthSchemePreference = nil, []string{"sigv4"}
 		}
 	})
 	c := &bedrockConn{cfg: cfg, client: client}
-	if g.bedrock.conns == nil {
+	if g.bedrock.conns == nil || len(g.bedrock.conns) >= maxKeptCredentials {
 		g.bedrock.conns = map[string]*bedrockConn{}
 	}
 	g.bedrock.conns[key] = c
 	return c, nil
+}
+
+// bedrockToken is the Bedrock API key a call to d is authorized with: its own, else
+// AWS_BEARER_TOKEN_BEDROCK, as LiteLLM and the SDK; "" for a call to sign.
+func bedrockToken(d llm.Deployment) string {
+	if d.APIKey != "" || d.ClientOnly {
+		return d.APIKey
+	}
+	return os.Getenv("AWS_BEARER_TOKEN_BEDROCK")
 }
 
 // invokeEndpoint is the endpoint of LiteLLM's invoke route: api_base, else
@@ -157,7 +183,7 @@ func invokeEndpoint(d llm.Deployment) string {
 // bedrockClientKey keys a deployment's client on everything the client is built from, so two
 // deployments that share an id never share credentials, a region or an endpoint.
 func bedrockClientKey(d llm.Deployment, modelRegion string) string {
-	return fmt.Sprintf("%q", []string{
+	return fmt.Sprintf("%t %q", d.ClientOnly, []string{
 		d.ID, modelRegion, d.APIKey, d.APIBase, d.AWS.Region, d.AWS.AccessKeyID, d.AWS.SecretAccessKey, d.AWS.SessionToken,
 		d.AWS.ProfileName, d.AWS.RoleName, d.AWS.SessionName, d.AWS.ExternalID, d.AWS.RuntimeEndpoint,
 	})
@@ -207,7 +233,7 @@ func (g *Gateway) sendBedrock(ctx context.Context, req llm.UpstreamRequest) (*ll
 	}
 	var header http.Header
 	watch := &bodyWatch{idle: idle}
-	bearer := d.APIKey != "" || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
+	bearer := bedrockToken(d) != ""
 	capture := func(o *bedrockruntime.Options) {
 		o.APIOptions = append(o.APIOptions, captureHeader(&header), sendExtraHeaders(invokeHeaders(modelID, d, req.Header), bearer))
 		o.HTTPClient = watchedClient{inner: o.HTTPClient, watch: watch}

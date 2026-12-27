@@ -38,7 +38,7 @@ type compatCase struct {
 
 // upstreamHeaders are the request headers compared at the upstream.
 var upstreamHeaders = []string{"authorization", "api-key", "x-api-key", "anthropic-version", "anthropic-beta", "openai-beta", "content-type", "x-team",
-	"typesafe-danger-zone-images", "typesafe-danger-zone-long-context", "x-custom"}
+	"typesafe-danger-zone-images", "typesafe-danger-zone-long-context", "x-custom", "openai-organization"}
 
 // sigV4Volatile are the parts of a SigV4 Authorization that differ on every request: the date of the
 // credential scope and the signature. sigV4SignedHeaders are the headers signed, which the SDKs
@@ -513,6 +513,14 @@ func TestBedrockClaude(t *testing.T) {
 			// LiteLLM's mid-stream fallback wrapper holds lifecycle events back until the first
 			// content delta but sends a ping at once, so the ping overtakes content_block_start
 			allow: []string{"$.body[1].*", "$.body[2].*"},
+		},
+		{
+			// signed with the call's own AWS credentials, which are in no body and no log
+			name: "messages/own-credentials",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],` +
+				`"aws_access_key_id":"AKIDOWN","aws_secret_access_key":"own-secret","aws_session_token":"own-token","aws_region_name":"eu-west-1","extra_headers":{"x-custom":"own"}}`},
+			replies: []reply{jsonReply(anthropicText)},
+			logs:    1,
 		},
 		{
 			name: "messages/tool-use",

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -67,9 +66,12 @@ func AzureURL(d llm.Deployment, path, query string) (string, error) {
 	if d.APIBase == "" {
 		return "", ErrAzureAPIBase
 	}
+	if _, err := url.Parse(d.APIBase); err != nil {
+		return "", errInvalidEndpoint(d)
+	}
 	u, err := url.Parse(azureResponsesURL(d.APIBase, d.Azure))
 	if err != nil {
-		return "", fmt.Errorf("azure api_base %q: %w", d.APIBase, err)
+		return "", errInvalidEndpoint(d)
 	}
 	if rest, ok := strings.CutPrefix(path, "/responses"); ok && rest != "" {
 		// a stored response: its id after the Responses API's path, before its query (LiteLLM's
@@ -320,7 +322,7 @@ func (t *azureTokens) token(ctx context.Context, az llm.Azure, client *http.Clie
 		return az.ADToken, nil
 	}
 	t.mu.Lock()
-	if t.sources == nil {
+	if t.sources == nil || len(t.sources) >= maxKeptCredentials {
 		t.sources = map[llm.Azure]*tokenSource{}
 	}
 	src, ok := t.sources[az]
@@ -448,7 +450,7 @@ func AzureChatURL(d llm.Deployment, model, query string) (string, error) {
 	}
 	base, err := url.Parse(d.APIBase)
 	if err != nil {
-		return "", fmt.Errorf("azure api_base %q: %w", d.APIBase, err)
+		return "", errInvalidEndpoint(d)
 	}
 	var out *url.URL
 	if v, v1 := azureChatAPIVersion(base.Path, d.Azure); v1 {
@@ -463,7 +465,7 @@ func AzureChatURL(d llm.Deployment, model, query string) (string, error) {
 			trimmed = strings.TrimSuffix(trimmed, "/openai") + "/openai/v1"
 		}
 		if out, err = url.Parse(trimmed + llm.AzureChatPath); err != nil {
-			return "", fmt.Errorf("azure api_base %q: %w", d.APIBase, err)
+			return "", errInvalidEndpoint(d)
 		}
 		out.RawQuery = encodeQuery(base.RawQuery, q)
 	} else {
@@ -482,7 +484,7 @@ func AzureChatURL(d llm.Deployment, model, query string) (string, error) {
 			u += "/deployments/" + url.PathEscape(model)
 		}
 		if out, err = url.Parse(u + llm.AzureChatPath); err != nil {
-			return "", fmt.Errorf("azure api_base %q: %w", d.APIBase, err)
+			return "", errInvalidEndpoint(d)
 		}
 		out.RawQuery = encodeQuery(base.RawQuery, q)
 	}
