@@ -64,7 +64,7 @@ func (a RoutingStrategyArgs) args() (router.StrategyArgs, error) {
 	}
 	if p := a.TTFTPercentile; p != nil {
 		if *p <= 0 || *p > 1 {
-			return out, fmt.Errorf("router_settings.routing_strategy_args.ttft_percentile %v is not in (0, 1]", *p)
+			return out, errors.New("router_settings.routing_strategy_args.ttft_percentile is not in (0, 1]")
 		}
 		out.TTFTPercentile = *p
 	}
@@ -161,7 +161,7 @@ func checkRetryPolicy(name string, p map[string]int) error {
 			known = known || f == k
 		}
 		if !known {
-			return fmt.Errorf("router_settings.%s: %q is not a retry policy field (%s)", name, k, strings.Join(fields, ", "))
+			return fmt.Errorf("router_settings.%s: a name%s is not a retry policy field (%s)", name, shown(k), strings.Join(fields, ", "))
 		}
 	}
 	return nil
@@ -191,11 +191,11 @@ func countsOf(name string, v any, fields []string) (map[string]int, error) {
 	out := map[string]int{}
 	for k, raw := range m {
 		if !slices.Contains(fields, k) {
-			return nil, fmt.Errorf("%s: %q is not a field (%s)", name, k, strings.Join(fields, ", "))
+			return nil, fmt.Errorf("%s: a name%s is not a field (%s)", name, shown(k), strings.Join(fields, ", "))
 		}
 		n, ok := number(raw)
 		if !ok || n != math.Trunc(n) {
-			return nil, fmt.Errorf("%s.%s: %v is not a whole number", name, k, raw)
+			return nil, fmt.Errorf("%s.%s is not a whole number", name, k)
 		}
 		out[k] = int(n)
 	}
@@ -229,7 +229,7 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 	}
 	if o, ok := num("order", p.Order, info["order"]); ok {
 		if o != math.Trunc(o) {
-			errs = append(errs, fmt.Errorf("order %v: not a whole number", o))
+			errs = append(errs, errors.New("order is not a whole number"))
 		}
 		n := int(o)
 		r.Order = &n

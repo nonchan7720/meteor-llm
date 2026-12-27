@@ -21,11 +21,20 @@ const (
 	includeKey = "include"
 	// tagTuple is the tag of a pair of an ordered map (see pyyaml)
 	tagTuple = "!!python/tuple"
+
+	keyNotString = "a key is not a string: quote it"
 )
+
+// document is a config, the configs it includes merged into it.
+type document struct {
+	root *yaml.Node
+	// files are the included configs, by the nodes that are in them
+	files map[*yaml.Node]string
+}
 
 // readDocument reads the config b of the file at path as LiteLLM does: as YAML 1.1 (see pyyaml), with the
 // configs its include names merged into it.
-func readDocument(b []byte, path string) (*yaml.Node, error) {
+func readDocument(b []byte, path string) (*document, error) {
 	root, err := pyyaml.Load(b)
 	if err != nil {
 		return nil, err
@@ -39,17 +48,38 @@ func readDocument(b []byte, path string) (*yaml.Node, error) {
 	if err := topLevel(root); err != nil {
 		return nil, err
 	}
-	if err := mergeIncludes(root, path); err != nil {
+	d := &document{root: root, files: map[*yaml.Node]string{}}
+	if err := d.mergeIncludes(path); err != nil {
 		return nil, err
 	}
-	if err := checkMappings(root); err != nil {
+	if err := d.checkMappings(); err != nil {
 		return nil, err
 	}
-	if err := checkStrings(root); err != nil {
+	if err := d.checkStrings(); err != nil {
 		return nil, err
 	}
 	pythonText(root)
-	return root, nil
+	return d, nil
+}
+
+// nodeError is what is wrong with a node of a config. It does not show the node, which may be a key.
+type nodeError struct {
+	node *yaml.Node
+	what string
+}
+
+func (e nodeError) Error() string {
+	return fmt.Sprintf("line %d, column %d: %s", e.node.Line, e.node.Column, e.what)
+}
+
+// located is err with the file its node is in, for one of an included config.
+func (d *document) located(err error) error {
+	if e := (nodeError{}); errors.As(err, &e) {
+		if file := d.files[e.node]; file != "" {
+			return fmt.Errorf("the included config %s: %w", file, err)
+		}
+	}
+	return err
 }
 
 // topLevel refuses a config that is not a mapping by names.
@@ -68,7 +98,7 @@ func checkKeys(n *yaml.Node) error {
 	}
 	for i := 0; i < len(n.Content); i += 2 {
 		if k := n.Content[i]; k.Tag != "!!str" && k.Tag != "!!binary" {
-			return fmt.Errorf("line %d, column %d: a key is not a string: quote it", k.Line, k.Column)
+			return nodeError{k, keyNotString}
 		}
 	}
 	return nil
@@ -76,22 +106,23 @@ func checkKeys(n *yaml.Node) error {
 
 // checkMappings refuses what LiteLLM does not start with: a key that is not a string in an entry of the
 // model_list and its parameters, what its router cannot hold in them, and what is no JSON in the settings.
-func checkMappings(root *yaml.Node) error {
+func (d *document) checkMappings() error {
+	root := d.root
 	if models := field(root, "model_list"); models != nil {
 		for _, m := range models.Content {
 			if err := checkKeys(m); err != nil {
-				return err
+				return d.located(err)
 			}
 			for _, n := range []*yaml.Node{field(m, "litellm_params"), field(m, "model_info")} {
 				if err := cmp.Or(checkKeys(n), checkHeld(n)); err != nil {
-					return err
+					return d.located(err)
 				}
 			}
 		}
 	}
 	for _, name := range []string{"litellm_settings", "general_settings", "router_settings"} {
 		if err := checkJSON(field(root, name)); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return fmt.Errorf("%s: %w", name, d.located(err))
 		}
 	}
 	return nil
@@ -103,11 +134,11 @@ func checkHeld(n *yaml.Node) error {
 		return nil
 	}
 	if n.Tag == "!!int" && isBig(n.Value) {
-		return fmt.Errorf("line %d, column %d: the number is too large", n.Line, n.Column)
+		return nodeError{n, "the number is too large"}
 	}
 	for i, c := range n.Content {
 		if n.Tag == "!!map" && i%2 == 0 && (c.Tag == "!!timestamp" || c.Tag == "!!binary") {
-			return fmt.Errorf("line %d, column %d: a key is not a string: quote it", c.Line, c.Column)
+			return nodeError{c, keyNotString}
 		}
 		if err := checkHeld(c); err != nil {
 			return err
@@ -128,9 +159,9 @@ func checkJSON(n *yaml.Node) error {
 	}
 	switch n.Tag {
 	case "!!timestamp":
-		return fmt.Errorf("line %d, column %d: YAML reads the value as a date: quote it", n.Line, n.Column)
+		return nodeError{n, "YAML reads the value as a date: quote it"}
 	case tagTuple:
-		return fmt.Errorf("line %d, column %d: an ordered map cannot be a setting", n.Line, n.Column)
+		return nodeError{n, "an ordered map cannot be a setting"}
 	case "!!set":
 	default:
 		if err := checkKeys(n); err != nil {
@@ -148,10 +179,11 @@ func checkJSON(n *yaml.Node) error {
 // included is an entry of an include, and the config it is in.
 type included struct{ file, declaredIn string }
 
-// mergeIncludes merges the configs root's include names, and those theirs name after them, into root: a list
+// mergeIncludes merges the configs the root's include names, and those theirs name after them, into root: a list
 // extends the one of its name, any other value replaces it. No config is read twice (LiteLLM's
 // resolve_includes).
-func mergeIncludes(root *yaml.Node, path string) error {
+func (d *document) mergeIncludes(path string) error {
+	root := d.root
 	pending, err := takeIncludes(root, path)
 	if err != nil {
 		return err
@@ -172,11 +204,20 @@ func mergeIncludes(root *yaml.Node, path string) error {
 			return fmt.Errorf("%s: %w", file, err)
 		}
 		pending = append(pending, more...)
+		d.own(n, file)
 		for i := 0; i < len(n.Content); i += 2 {
 			merge(root, n.Content[i], n.Content[i+1])
 		}
 	}
 	return nil
+}
+
+// own makes n and what is in it the file's.
+func (d *document) own(n *yaml.Node, file string) {
+	d.files[n] = file
+	for _, c := range n.Content {
+		d.own(c, file)
+	}
 }
 
 func merge(root, key, value *yaml.Node) {
@@ -289,14 +330,15 @@ func stringFields[T any]() []string {
 // an api_version of 2024-10-21, which is a date: LiteLLM leaves the deployment out or fails its calls. What
 // was read may not be what is written (0123 is 83), so it is not used as a string either. The error does not
 // show the value, which may be a key.
-func checkStrings(root *yaml.Node) error {
+func (d *document) checkStrings() error {
+	root := d.root
 	var errs []error
 	check := func(name string, n *yaml.Node, allowed ...string) {
 		if n == nil || n.Kind != yaml.ScalarNode || n.Tag == "!!str" || slices.Contains(allowed, n.Tag) {
 			return
 		}
 		what := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!timestamp": "a date", "!!null": "null"}[n.Tag]
-		errs = append(errs, fmt.Errorf("line %d: YAML reads the %s as %s: quote it", n.Line, name, cmp.Or(what, n.Tag)))
+		errs = append(errs, d.located(nodeError{n, fmt.Sprintf("YAML reads the %s as %s: quote it", name, cmp.Or(what, n.Tag))}))
 	}
 	if models := field(root, "model_list"); models != nil {
 		for i, m := range models.Content {
@@ -307,7 +349,7 @@ func checkStrings(root *yaml.Node) error {
 			}
 			if headers := field(params, "extra_headers"); headers != nil && headers.Kind == yaml.MappingNode {
 				for j := 0; j < len(headers.Content); j += 2 {
-					check(at+"litellm_params.extra_headers."+headers.Content[j].Value, headers.Content[j+1])
+					check(at+"litellm_params.extra_headers"+strings.Replace(shown(headers.Content[j].Value), " ", ".", 1), headers.Content[j+1])
 				}
 			}
 			check(at+"model_info.id", field(info, "id"), "!!null", "!!int", "!!bool")

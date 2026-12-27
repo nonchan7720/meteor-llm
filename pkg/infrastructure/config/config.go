@@ -9,16 +9,13 @@
 package config
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -176,11 +173,11 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 	for name, v := range map[string]*int{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
 		"questions_per_call": lj.QuestionsPerCall, "outcomes_per_call": lj.OutcomesPerCall} {
 		if v != nil && (*v < 0 || *v == 0 && name != "malformed_retries") {
-			return llm.LocalJev{}, fmt.Errorf("localjev.%s %d: out of range", name, *v)
+			return llm.LocalJev{}, fmt.Errorf("localjev.%s is out of range", name)
 		}
 	}
 	if t := lj.Temperature; t != nil && (*t < 0 || *t > 2) {
-		return llm.LocalJev{}, fmt.Errorf("localjev.temperature %v: not between 0 and 2", *t)
+		return llm.LocalJev{}, errors.New("localjev.temperature is not between 0 and 2")
 	}
 	out := llm.LocalJev{
 		MalformedRetries: lj.MalformedRetries, MaxTokens: lj.MaxOutputTokens, Temperature: lj.Temperature,
@@ -210,16 +207,16 @@ func checkLocalJev(ds []llm.Deployment) error {
 		}
 		group, ok := groups[d.UpstreamModel]
 		if !ok {
-			errs = append(errs, fmt.Errorf("%s: localjev/%s: no model group %q in model_list", d.ModelName, d.UpstreamModel, d.UpstreamModel))
+			errs = append(errs, fmt.Errorf("%s: the model group localjev/ names is not in model_list", d.ModelName))
 			continue
 		}
 		for _, g := range group {
 			if g.Provider == llm.ProviderLocalJev || g.Provider == llm.ProviderTypeSafe {
-				errs = append(errs, fmt.Errorf("%s: localjev/%s: the model group asked must be of chat models, not localjev or typesafe deployments", d.ModelName, d.UpstreamModel))
+				errs = append(errs, fmt.Errorf("%s: the model group localjev/ names must be of chat models, not localjev or typesafe deployments", d.ModelName))
 				break
 			}
 			if !g.Serves(hook.CallTypeCompletion) {
-				errs = append(errs, fmt.Errorf("%s: localjev/%s: %s/%s cannot answer Chat Completions, which LocalJev asks the model group", d.ModelName, d.UpstreamModel, g.Provider, g.UpstreamModel))
+				errs = append(errs, fmt.Errorf("%s: a deployment of %s in the model group localjev/ names cannot answer Chat Completions, which LocalJev asks it for", d.ModelName, g.Provider))
 				break
 			}
 		}
@@ -371,7 +368,7 @@ func (q *CostQueue) validate(database string) []error {
 			missing("brokers")
 		}
 	default:
-		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type %q: not one of %s", q.Type, strings.Join(CostQueueTypes, ", ")))
+		errs = append(errs, fmt.Errorf("general_settings.cost_queue.type%s: not one of %s", shown(q.Type), strings.Join(CostQueueTypes, ", ")))
 	}
 	if database == "" {
 		// the queue carries the spends to the database
@@ -425,11 +422,11 @@ func (m *Mode) UnmarshalYAML(node *yaml.Node) error {
 		}
 	default:
 		// LiteLLM's tag-based mode ({tags, default}) is an enterprise feature and is not supported.
-		return fmt.Errorf("line %d: guardrail mode must be a string or a list of strings", node.Line)
+		return nodeError{node, "is not a string or a list of strings"}
 	}
 	mode, err := guardrail.NewMode(values)
 	if err != nil {
-		return fmt.Errorf("line %d: %w", node.Line, err)
+		return nodeError{node, "is not a guardrail mode (pre_call, during_call, post_call, logging_only)"}
 	}
 	*m = Mode(mode)
 	return nil
@@ -473,7 +470,7 @@ func decodeScalar[T any](node *yaml.Node, what string, parse func(string) (T, bo
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!str" {
 		v, ok := parse(strings.TrimSpace(node.Value))
 		if !ok {
-			return v, fmt.Errorf("line %d: the value is not %s", node.Line, what)
+			return v, nodeError{node, "is not " + what}
 		}
 		return v, nil
 	}
@@ -506,7 +503,7 @@ func (l *StringList) UnmarshalYAML(node *yaml.Node) error {
 		*l = append(StringList{}, splitList(node.Value)...)
 		return nil
 	default:
-		return fmt.Errorf("line %d: want a string or a list of strings", node.Line)
+		return nodeError{node, "is not a string or a list of strings"}
 	}
 }
 
@@ -545,24 +542,17 @@ func Load(path string) (*Config, error) {
 func Parse(b []byte) (*Config, error) { return parse(b, "config.yaml") }
 
 func parse(b []byte, path string) (*Config, error) {
-	root, err := readDocument(b, path)
+	doc, err := readDocument(b, path)
 	if err != nil {
 		return nil, err
 	}
-	permitUnsafe := permitsUnsafeMasterKey(root)
-	if err := resolveEnv(root); err != nil {
+	permitUnsafe := permitsUnsafeMasterKey(doc.root)
+	if err := doc.resolveEnv(doc.root); err != nil {
 		return nil, err
 	}
 	cfg := &Config{}
-	// re-encode the resolved tree so the decoder can check for unknown fields
-	resolved, err := yaml.Marshal(root)
-	if err != nil {
+	if err := doc.decode(cfg); err != nil {
 		return nil, err
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(resolved))
-	dec.KnownFields(true)
-	if err := dec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
-		return nil, withoutValues(err)
 	}
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
@@ -587,18 +577,6 @@ func parse(b []byte, path string) (*Config, error) {
 	return cfg, nil
 }
 
-var quotedValue = regexp.MustCompile("(?s) `.*?` into ")
-
-// withoutValues is the error of a decoder without the start of each value it could not decode, which may be a key.
-func withoutValues(err error) error {
-	if t := (*yaml.TypeError)(nil); errors.As(err, &t) {
-		for i, e := range t.Errors {
-			t.Errors[i] = quotedValue.ReplaceAllString(e, " into ")
-		}
-	}
-	return err
-}
-
 // CostMap is the model cost map calls are priced with: the one bundled (LiteLLM's), with the rows of
 // general_settings.cost_map laid over it as LiteLLM's register_model lays them (a row's fields
 // replace those of the bundled row of its key, whose others are kept; a row of a new key is added,
@@ -610,6 +588,8 @@ func (c *Config) CostMap() *cost.Map {
 	}
 	return c.costMap
 }
+
+var errCostMapRows = errors.New("general_settings.cost_map: reading the model cost map: not rows by model")
 
 // readCostMap reads general_settings.cost_map; nil when it is not set. A relative path is from the
 // working directory.
@@ -623,7 +603,8 @@ func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
 		path := n.Value
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+			// without the path, which os.ReadFile's error has
+			return nil, fmt.Errorf("general_settings.cost_map: the file cannot be read: %w", errors.Unwrap(err))
 		}
 		data = b
 		if ext := strings.ToLower(filepath.Ext(path)); ext == ".yaml" || ext == ".yml" {
@@ -634,34 +615,34 @@ func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
 				err = n.Decode(&v)
 			}
 			if err != nil {
-				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+				return nil, errors.New("general_settings.cost_map: the file is not a YAML mapping of rows by model")
 			}
 			if data, err = json.Marshal(v); err != nil {
-				return nil, fmt.Errorf("general_settings.cost_map %s: %w", path, err)
+				return nil, errCostMapRows
 			}
 		}
 	case yaml.MappingNode:
 		var v map[string]any
 		if err := n.Decode(&v); err != nil {
-			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+			return nil, errCostMapRows
 		}
 		b, err := json.Marshal(v)
 		if err != nil {
-			return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+			return nil, errCostMapRows
 		}
 		data = b
 	default:
-		return nil, fmt.Errorf("general_settings.cost_map (line %d): a file's path or rows by model", n.Line)
+		return nil, errors.New("general_settings.cost_map is not a file's path or rows by model")
 	}
 	rows, err := cost.ParseRows(data)
 	if err != nil {
-		return nil, fmt.Errorf("general_settings.cost_map: %w", err)
+		return nil, errCostMapRows
 	}
 	base := cost.Default()
 	var errs []error
-	for _, key := range slices.Sorted(maps.Keys(rows)) {
+	for i, key := range slices.Sorted(maps.Keys(rows)) {
 		if _, ok := rows[key]["litellm_provider"].(string); !ok && base.Row(key) == nil {
-			errs = append(errs, fmt.Errorf("general_settings.cost_map: %s is no model of the bundled cost map: its row needs litellm_provider", key))
+			errs = append(errs, fmt.Errorf("general_settings.cost_map: the row%s (number %d by name) is of no model of the bundled cost map: it needs litellm_provider", shown(key), i+1))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -671,12 +652,12 @@ func (g *GeneralSettings) readCostMap() (*cost.Map, error) {
 }
 
 // resolveEnv replaces every "os.environ/NAME" string with the value of NAME.
-func resolveEnv(n *yaml.Node) error {
+func (d *document) resolveEnv(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!str" && strings.HasPrefix(n.Value, envPrefix) {
 		name := strings.TrimPrefix(n.Value, envPrefix)
 		v, ok := os.LookupEnv(name)
 		if !ok {
-			return fmt.Errorf("line %d: environment variable %s is not set", n.Line, name)
+			return d.located(nodeError{n, "environment variable " + name + " is not set"})
 		}
 		n.Value = v
 		n.Style = yaml.DoubleQuotedStyle
@@ -686,7 +667,7 @@ func resolveEnv(n *yaml.Node) error {
 			// a mapping's key is a name, never a value to replace
 			continue
 		}
-		if err := resolveEnv(c); err != nil {
+		if err := d.resolveEnv(c); err != nil {
 			return err
 		}
 	}
@@ -782,7 +763,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		provider, model, ok := strings.Cut(m.LiteLLMParams.Model, "/")
 		p := llm.Provider(provider)
 		if !ok || !slices.Contains(configuredProviders, p) || p == llm.ProviderAutoRouter && !strings.HasPrefix(model, "complexity_router") {
-			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model %q: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", i, m.ModelName, m.LiteLLMParams.Model))
+			errs = append(errs, fmt.Errorf("model_list[%d] (%s): model%s: only openai/<model>, anthropic/<model>, bedrock/<model>, azure/<deployment>, typesafe/<model>, localjev/<model group> and auto_router/complexity_router are supported", i, m.ModelName, cmp.Or(shown(m.LiteLLMParams.Model), shown(provider))))
 			continue
 		}
 		apiBase := m.LiteLLMParams.APIBase
@@ -897,7 +878,7 @@ func (c *Config) requestTimeout() (time.Duration, error) {
 	if v := strings.TrimSpace(os.Getenv(EnvRequestTimeout)); v != "" {
 		t, err := strconv.ParseFloat(v, 64)
 		if err != nil || t <= 0 {
-			return defaultRequestTimeout, fmt.Errorf("%s=%q: not a positive number of seconds", EnvRequestTimeout, v)
+			return defaultRequestTimeout, fmt.Errorf("%s is not a positive number of seconds", EnvRequestTimeout)
 		}
 		return seconds(t), nil
 	}
@@ -994,7 +975,7 @@ func (p ModelParams) azure(tokenRefresh bool) llm.Azure {
 func (p ModelParams) azureErr(apiBase string, az llm.Azure) error {
 	switch {
 	case az.MessagesAPI != "" && az.MessagesAPI != llm.AzureMessagesChat && az.MessagesAPI != llm.AzureMessagesResponses:
-		return fmt.Errorf("messages_api %q: not chat_completions or responses", az.MessagesAPI)
+		return errors.New("messages_api is not chat_completions or responses")
 	case apiBase == "":
 		return errors.New("an azure/ deployment needs api_base (or AZURE_API_BASE): its resource's endpoint, such as https://<resource>.openai.azure.com")
 	case strings.HasPrefix(az.ADToken, "oidc/"):
