@@ -1,12 +1,12 @@
 package converse
 
 import (
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -288,13 +288,8 @@ func (m *mapper) thinking(value any) error {
 		return nil
 	}
 	if t, ok := jsonvalue.Object(value); ok && t["type"] == "adaptive" && !cmHas(model, capAdaptiveThinking) {
-		maxTokens := chat["max_completion_tokens"]
-		if !jsonvalue.Truthy(maxTokens) {
-			maxTokens = chat["max_tokens"]
-		}
-		thinking := map[string]any{"type": "enabled", "budget_tokens": effortBudgets["medium"]}
-		if capped, ok := capThinkingBudget(thinking, maxTokens); ok {
-			out["thinking"] = capped
+		if legacy := anthropicmsg.LegacyThinking(chat); legacy != nil {
+			out["thinking"] = legacy
 		}
 		return nil
 	}
@@ -302,80 +297,20 @@ func (m *mapper) thinking(value any) error {
 	return translateLegacyThinking(model, out, m.drop)
 }
 
-// capThinkingBudget is cap_thinking_budget_to_max_tokens; false means thinking is dropped.
-func capThinkingBudget(thinking map[string]any, maxTokens any) (map[string]any, bool) {
-	budget, ok := pytext.Int(thinking["budget_tokens"])
-	maxN, isInt := pytext.Int(maxTokens)
-	if maxTokens == nil || !ok || !isInt {
-		return thinking, true
+// ChatModel is what model takes of Chat Completions parameters.
+func ChatModel(model string) translate.ChatModel {
+	return translate.ChatModel{
+		Supported:     SupportedParams(model),
+		AdaptThinking: func(params map[string]any, drop bool) error { return translateLegacyThinking(model, params, drop) },
 	}
-	if maxN <= minThinkingBudget {
-		return nil, false
-	}
-	if budget < maxN {
-		return thinking, true
-	}
-	return map[string]any{"type": getOr(thinking, "type", "enabled"), "budget_tokens": maxN - 1}, true
 }
 
-// translateLegacyThinking is translate_legacy_thinking_for_adaptive_model. A budget that is no
-// number is refused, or with drop left out: the model then picks the effort.
+// translateLegacyThinking is translate_legacy_thinking_for_adaptive_model.
 func translateLegacyThinking(model string, out map[string]any, drop bool) error {
 	if !cmHas(model, capAdaptiveThinking) || cmHas(model, capLegacyThinking) {
 		return nil
 	}
-	thinking, ok := jsonvalue.Object(out["thinking"])
-	if !ok || thinking["type"] != "enabled" {
-		return nil
-	}
-	budget, err := legacyBudget(getOr(thinking, "budget_tokens", int64(0)))
-	if err != nil && !drop {
-		return err
-	}
-	adaptive := map[string]any{}
-	for k, v := range thinking {
-		if k != "type" && k != "budget_tokens" && k != "display" {
-			adaptive[k] = v
-		}
-	}
-	adaptive["type"] = "adaptive"
-	if d := thinking["display"]; d == "summarized" || d == "omitted" {
-		adaptive["display"] = d
-	}
-	out["thinking"] = adaptive
-	if err != nil {
-		return nil
-	}
-	effort := "low"
-	switch {
-	case budget >= effortBudgets["xhigh"] && cmHas(model, capEffortXhigh):
-		effort = "xhigh"
-	case budget >= effortBudgets["high"]:
-		effort = "high"
-	case budget >= effortBudgets["medium"]:
-		effort = "medium"
-	}
-	oc := map[string]any{"effort": effort}
-	if existing, ok := jsonvalue.Object(out["output_config"]); ok {
-		maps.Copy(oc, existing)
-	}
-	out["output_config"] = oc
-	return nil
-}
-
-// legacyBudget is the legacy thinking budget as a number.
-func legacyBudget(v any) (int64, error) {
-	if _, isBool := v.(bool); !isBool {
-		if f, ok := jsonvalue.Float(v); ok {
-			return int64(f), nil
-		}
-		if s, ok := v.(string); ok {
-			if n, ok := parseInt(s); ok {
-				return n, nil
-			}
-		}
-	}
-	return 0, translate.UnsupportedParams("thinking.budget_tokens must be a number, got " + jsonvalue.JSONType(v) + ". " + translate.DropParamsHint)
+	return anthropicmsg.AdaptThinking(out, cmHas(model, capEffortXhigh), false, drop)
 }
 
 func (m *mapper) reasoningEffort(effort string) error {

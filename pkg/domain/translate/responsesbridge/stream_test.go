@@ -68,7 +68,7 @@ func testCheckSequence(t *testing.T, events []testStreamEvent) {
 // stream.
 func testRunStream(t *testing.T, req string, events ...string) []testStreamEvent {
 	t.Helper()
-	stream := NewResponsesStream(testDecode(t, req), testModel, testModel)
+	stream := NewResponsesStream(testDecode(t, req), testModel, testModel, answeredRequest)
 	var out []testStreamEvent
 	emit := testCollector(t, &out)
 	for _, e := range events {
@@ -282,7 +282,7 @@ func TestResponsesBridgeStreamTextEventSequence(t *testing.T) {
 // change nothing, and Close after a finished stream emits nothing more.
 func TestResponsesBridgeStreamNamedEventsAndCloseAfterStop(t *testing.T) {
 	testFixIDs(t)
-	stream := NewResponsesStream(testDecode(t, testTextRequest), testModel, testModel)
+	stream := NewResponsesStream(testDecode(t, testTextRequest), testModel, testModel, answeredRequest)
 	var out []testStreamEvent
 	emit := testCollector(t, &out)
 	for _, e := range testArgentinaStream(t) {
@@ -340,7 +340,7 @@ func TestResponsesBridgeStreamSkipsDataThatIsNotAnObject(t *testing.T) {
 
 // Data that is not JSON at all ends the stream with an error.
 func TestResponsesBridgeStreamRejectsUnparseableData(t *testing.T) {
-	stream := NewResponsesStream(testDecode(t, testTextRequest), testModel, testModel)
+	stream := NewResponsesStream(testDecode(t, testTextRequest), testModel, testModel, answeredRequest)
 	if err := stream.Event("message_start", []byte(`{"type": "message_start", `), func(string, []byte) {}); err == nil {
 		t.Fatal("want an error for truncated JSON")
 	}
@@ -924,7 +924,7 @@ func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T)
 		{"type": "text", "text": "Checking."},
 		{"type": "tool_use", "id": "toolu_w", "name": "get_weather", "input": {"city": "Paris"}},
 		{"type": "tool_use", "id": "toolu_p", "name": "apply_patch", "input": {"content": "*** Begin Patch"}}]}`)
-	direct, err := ToResponsesResponse(resp, testDecode(t, req), testModel)
+	direct, err := ToResponsesResponse(resp, testDecode(t, req), testModel, answeredRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -951,7 +951,7 @@ func TestResponsesBridgeStreamCompletedMatchesTheNonStreamResponse(t *testing.T)
 // as a function call (the chunk parser's JSON mode).
 func TestResponsesBridgeStreamJSONToolAnswerIsText(t *testing.T) {
 	testFixIDs(t)
-	stream := NewResponsesStream(testDecode(t, testJSONSchemaRequest), "claude-3-7-sonnet", "claude-3-7-sonnet")
+	stream := NewResponsesStream(testDecode(t, testJSONSchemaRequest), "claude-3-7-sonnet", "claude-3-7-sonnet", answeredRequest)
 	var out []testStreamEvent
 	emit := testCollector(t, &out)
 	testFeed(t, stream, emit, testEvents(
@@ -982,7 +982,7 @@ func TestResponsesBridgeStreamJSONToolAnswerIsText(t *testing.T) {
 func TestResponsesBridgeStreamContextIsTheUpstreamModels(t *testing.T) {
 	testFixIDs(t)
 	req := `{"input": "Hi", "text": {"format": {"type": "json_schema", "name": "risk", "schema": ` + testRiskSchema + `}}}`
-	stream := NewResponsesStream(testDecode(t, req), "claude-sonnet-4-5", "claude-3-7-sonnet")
+	stream := NewResponsesStream(testDecode(t, req), "claude-sonnet-4-5", "claude-3-7-sonnet", answeredRequest)
 	var out []testStreamEvent
 	emit := testCollector(t, &out)
 	testFeed(t, stream, emit, testEvents(

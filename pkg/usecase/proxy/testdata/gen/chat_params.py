@@ -22,6 +22,10 @@ litellm.suppress_debug_info = True
 logging.disable(logging.CRITICAL)
 
 ANSWERS = {
+    "messages": {
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-x", "content": [{"type": "text", "text": "hi"}],
+        "stop_reason": "end_turn", "usage": {"input_tokens": 3, "output_tokens": 2},
+    },
     "completions": {
         "id": "c1", "object": "chat.completion", "created": 1, "model": "gpt-4o",
         "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "hi"}}],
@@ -32,6 +36,10 @@ ANSWERS = {
         "output": [{"type": "message", "id": "m", "status": "completed", "role": "assistant",
                     "content": [{"type": "output_text", "text": "hi", "annotations": []}]}],
         "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+    },
+    "converse": {
+        "output": {"message": {"role": "assistant", "content": [{"text": "hi"}]}}, "stopReason": "end_turn",
+        "usage": {"inputTokens": 3, "outputTokens": 2, "totalTokens": 5}, "metrics": {"latencyMs": 1},
     },
 }
 SENT = []
@@ -67,20 +75,27 @@ def enabled(budget, **more):
 
 
 ALLOWED = {
-    "responses": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5"], {
+    "chat": (["claude-bedrock", "nova"], {
+        "temperature": 0.3, "top_p": 0.4, "unknown": 1, "stop": ["x"], "n": 2, "seed": 3, "user": "u", "max_tokens": 5,
+        "max_completion_tokens": 6, "verbosity": "low", "logprobs": True, "prediction": {"type": "content", "content": "hi"},
+        "thinking": enabled(1024), "reasoning_effort": "low", "functions": [{"name": "f", "parameters": {"type": "object", "properties": {}}}],
+        "response_format": {"type": "json_object"}, "parallel_tool_calls": True, "web_search_options": {},
+        "tool_choice": "none", "store": True, "service_tier": "flex",
+    }),
+    "responses": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5", "claude", "claude-bedrock", "nova"], {
         "temperature": 0.3, "top_p": 0.4, "context_management": [{"type": "compaction"}], "unknown": 1, "stop": ["x"], "max_tool_calls": 3,
         "truncation": "auto", "include": ["reasoning.encrypted_content"], "background": False, "prompt_cache_key": "k", "store": True,
         "reasoning": {"effort": "low"}, "text": {"verbosity": "low"}, "service_tier": "flex", "stream_options": {"include_obfuscation": False},
         "n": 2, "thinking": enabled(1024), "prompt_cache_retention": "24h", "seed": 3, "max_tokens": 5, "logprobs": True, "top_logprobs": 2,
         "user": "u", "safety_identifier": "s", "verbosity": "low", "client_metadata": {"a": "b"}, "prompt": {"id": "p"},
     }),
-    "messages": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5"], {
+    "messages": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5", "claude-bedrock", "nova", "claude"], {
         "temperature": 0.3, "top_p": 0.4, "unknown": 1, "service_tier": "flex", "stream_options": {"a": 1}, "max_tokens": 100, "top_k": 5,
     }),
 }
 EFFORTS = ["none", "medium", "max", "default", "bogus"]
 LEVELS = {
-    "chat": (["gpt", "azure"], {
+    "chat": (["gpt", "azure", "claude-bedrock", "opus-bedrock", "nova", "nova-2", "gpt-oss"], {
         **{e: {"reasoning_effort": e} for e in EFFORTS},
         "thinking": {"thinking": enabled(3000)},
         "thinking-display": {"thinking": enabled(3000, display="summarized")},
@@ -93,14 +108,20 @@ LEVELS = {
         "output-thinking": {"output_config": {"effort": "medium"}, "thinking": enabled(9000)},
         "output-default": {"output_config": {"effort": "default"}, "thinking": enabled(9000)},
         "format": {"reasoning_effort": "medium", "max_tokens": 9000, "response_format": {"type": "json_schema", "json_schema": {
-            "name": "a", "schema": {"type": "object", "properties": {"a": {"type": "string"}}}}}},
+            "name": "a", "schema": {"additionalProperties": False, "properties": {"a": {"type": "string"}}, "type": "object"}}}},
     }),
-    "responses": (["gpt-5", "azure-5"], {
+    "responses": (["gpt-5", "azure-5", "claude", "opus", "claude-bedrock", "opus-bedrock", "nova", "gpt-oss"], {
         **{e: {"reasoning": {"effort": e}} for e in EFFORTS},
         "summary": {"reasoning": {"effort": "medium", "summary": "auto"}},
         "thinking": {"thinking": enabled(3000)},
+        "thinking-adaptive": {"thinking": {"type": "adaptive"}, "max_output_tokens": 1500},
+        "thinking-default": {"thinking": enabled(9000), "reasoning": {"effort": "default"}},
+        "thinking-format": {"thinking": enabled(3000), "text": {"format": {"type": "json_schema", "name": "a", "schema": {
+            "additionalProperties": False, "properties": {"a": {"type": "string"}}, "type": "object"}}}},
+        "thinking-tool": {"thinking": enabled(3000), "tool_choice": "required", "tools": [
+            {"type": "function", "name": "f", "parameters": {"properties": {}, "type": "object"}}]},
     }),
-    "messages": (["azure", "azure-5"], {
+    "messages": (["azure", "azure-5", "claude-bedrock", "opus-bedrock", "nova"], {
         "thinking": {"thinking": enabled(3000), "max_tokens": 9999},
         "thinking-off": {"thinking": {"type": "disabled"}},
         "adaptive": {"thinking": {"type": "adaptive"}},
@@ -111,8 +132,10 @@ LEVELS = {
 
 
 def deployments(url):
+    aws = {"aws_access_key_id": "a", "aws_secret_access_key": "s", "aws_region_name": "us-east-1", "aws_bedrock_runtime_endpoint": url}
     azure = {"api_base": url, "api_key": "k", "api_version": "2025-04-01-preview"}
     openai = {"api_base": url + "/v1", "api_key": "k"}
+    anthropic = {"api_base": url, "api_key": "k"}
     models = {
         "gpt": {"model": "openai/gpt-4o", **openai},
         "gpt-o3": {"model": "openai/o3-mini", **openai},
@@ -120,6 +143,13 @@ def deployments(url):
         "azure": {"model": "azure/gpt-4o", **azure},
         "azure-o3": {"model": "azure/o3", **azure},
         "azure-5": {"model": "azure/gpt-5.1", **azure},
+        "claude": {"model": "anthropic/claude-sonnet-4-5", **anthropic},
+        "opus": {"model": "anthropic/claude-opus-4-7", **anthropic},
+        "claude-bedrock": {"model": "bedrock/converse/anthropic.claude-sonnet-4-5-20250929-v1:0", **aws},
+        "opus-bedrock": {"model": "bedrock/converse/anthropic.claude-opus-4-7", **aws},
+        "nova": {"model": "bedrock/converse/amazon.nova-pro-v1:0", **aws},
+        "nova-2": {"model": "bedrock/converse/amazon.nova-2-lite-v1:0", **aws},
+        "gpt-oss": {"model": "bedrock/converse/openai.gpt-oss-120b-1:0", **aws},
     }
     out = [{"model_name": name, "litellm_params": params} for name, params in models.items()]
     return out + [
@@ -160,6 +190,8 @@ async def main():
     for api, (models, fields) in ALLOWED.items():
         for model in models:
             for field, value in fields.items():
+                if field == "context_management" and not model.startswith(("gpt", "azure")):
+                    continue
                 for drop in ({}, {"drop_params": True}):
                     body = {field: value, "allowed_openai_params": [field], **drop}
                     cases.append(await run(route, log, api, model, f"allowed/{field}{'-dropped' * bool(drop)}", body))

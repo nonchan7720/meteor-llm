@@ -13,36 +13,41 @@ import (
 
 // messagesConverse serves the Messages API on a Bedrock deployment LiteLLM reaches through Converse:
 // its Messages to Chat Completions adapter, then its Converse transformation.
-var messagesConverse = &bridge{
-	path:          llm.BedrockConversePath,
-	upstreamError: converseUpstreamError,
-	reportedTotal: converse.ReportedTotal,
-	request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
-		call, err := newConverseMessagesCall(body, upstream, opts)
-		return call.request(upstream, opts, err)
-	},
-	response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
-		call, err := newConverseMessagesCall(req, upstream, answeredRequest)
-		if err != nil {
-			return nil, err
-		}
-		chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
-		if err != nil {
-			return nil, err
-		}
-		return messageschat.ResponseFromChat(chat, req, model)
-	},
-	chat: func(body map[string]any, upstream string) []any {
-		call, _ := newConverseMessagesCall(body, upstream, answeredRequest)
-		return call.messages
-	},
-	stream: func(req map[string]any, model, upstream string) translate.Stream {
-		call, _ := newConverseMessagesCall(req, upstream, answeredRequest)
-		return &converseMessagesStream{
-			chunks: converse.NewStream(converseModel(upstream), call.optional),
-			out:    messageschat.NewStreamWrapper(req, model),
-		}
-	},
+var messagesConverse = &bridge{path: llm.BedrockConversePath, bind: messagesConverseBridge}
+
+func messagesConverseBridge(d llm.Deployment) *bridge {
+	answered := answeredBy(d)
+	return &bridge{
+		path:          llm.BedrockConversePath,
+		upstreamError: converseUpstreamError,
+		reportedTotal: converse.ReportedTotal,
+		request: func(body map[string]any, upstream string, opts translate.RequestOptions) (map[string]any, map[string]any, error) {
+			call, err := newConverseMessagesCall(body, upstream, opts)
+			return call.request(upstream, opts, err)
+		},
+		response: func(resp, req map[string]any, model, upstream string) (map[string]any, error) {
+			call, err := newConverseMessagesCall(req, upstream, answered)
+			if err != nil {
+				return nil, err
+			}
+			chat, err := converse.Response(converseModel(upstream), resp, call.messages, call.optional)
+			if err != nil {
+				return nil, err
+			}
+			return messageschat.ResponseFromChat(chat, req, model)
+		},
+		chat: func(body map[string]any, upstream string) []any {
+			call, _ := newConverseMessagesCall(body, upstream, answered)
+			return call.messages
+		},
+		stream: func(req map[string]any, model, upstream string) translate.Stream {
+			call, _ := newConverseMessagesCall(req, upstream, answered)
+			return &converseMessagesStream{
+				chunks: converse.NewStream(converseModel(upstream), call.optional),
+				out:    messageschat.NewStreamWrapper(req, model),
+			}
+		},
+	}
 }
 
 // newConverseMessagesCall is the call of a Messages request.

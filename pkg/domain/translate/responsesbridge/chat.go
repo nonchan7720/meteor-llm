@@ -7,6 +7,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -65,13 +66,15 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 // bridgedKwargs is _bridge_kwargs with no Responses API config for the provider: the fields of req
 // litellm.responses() takes as **kwargs, less client_metadata, or the refusal of the untranslatable
 // Responses fields among them that are not null; with drop, those are left out instead.
+// One the call allows (allowed_openai_params) goes with the kwargs.
 func bridgedKwargs(req map[string]any, provider, model string, drop bool) (map[string]any, error) {
 	kwargs := map[string]any{}
+	allowed := chatparams.Allowed(req)
 	var untranslatable []string
 	for k, v := range req {
 		switch {
 		case slices.Contains(namedParams, k), slices.Contains(neverBridged, k):
-		case slices.Contains(untranslatableFields, k):
+		case slices.Contains(untranslatableFields, k) && !slices.Contains(allowed, k):
 			if v != nil {
 				untranslatable = append(untranslatable, k)
 			}
@@ -206,7 +209,7 @@ type ChatStream struct {
 // NewChatStream is the stream answering a Responses request (body is the client's request;
 // requestModel the model name the client asked for).
 func NewChatStream(body map[string]any, requestModel string) *ChatStream {
-	return &ChatStream{s: NewResponsesStream(body, requestModel, requestModel).(*responsesStream)}
+	return &ChatStream{s: NewResponsesStream(body, requestModel, requestModel, translate.RequestOptions{DropParams: true}).(*responsesStream)}
 }
 
 // Chunk translates one chunk.

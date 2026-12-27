@@ -54,14 +54,13 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 		chat["tools"] = withoutAnthropicOnlyToolKeys(tools)
 	}
 	supported := supportedParams(model, opts.BaseModel)
-	sendsEffort, err := opts.Levels.Settle(chat, opts.DropParams)
+	err := opts.Levels.Settle(chat, translate.ChatModel{Supported: supported}, opts.DropParams)
 	if err != nil {
 		return Call{}, err
 	}
-	reasoning := opts.Levels.Settled(chat)
-	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
-		// reasoning_effort_needs_allowing
-		chatparams.Allow(chat, "reasoning_effort")
+	var reasoning map[string]any
+	if opts.Levels != nil {
+		reasoning = effortlevels.Reasoning(chat)
 	}
 	if msg := chatparams.Unsupported("OpenAI", model, chat, supported); msg != "" {
 		if !opts.DropParams {
