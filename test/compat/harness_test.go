@@ -983,6 +983,60 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-azure
       api_version: 2025-04-01-preview
       extra_headers: [x-team]
+  - model_name: router-headers-empty-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: []
+  - model_name: router-headers-zero-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: 0
+  - model_name: router-headers-empty-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: []
+  - model_name: router-headers-zero-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: 0
+  - model_name: router-headers-empty-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: []
+  - model_name: router-headers-zero-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: 0
+  - model_name: router-headers-empty-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: []
+  - model_name: router-headers-zero-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: 0
   # its key is the one the environment_variables set
   - model_name: router-environment
     litellm_params:
@@ -1003,7 +1057,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"router-left-out-fallback": ["router-left-out", "router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"router-left-out-fallback": ["router-backup"]}, {"router-left-out-three": ["router-left-out", "router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}
