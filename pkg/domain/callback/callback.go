@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
@@ -112,18 +113,36 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 }
 
 // After runs log, which sends events, once complete added to them what it takes time to tell, without blocking the
-// caller. Close waits for both.
-func (m *Manager) After(ctx context.Context, complete func(context.Context), log func()) {
+// caller. Close waits for both. When complete did not come to its end, as it panicked, what the events must not say
+// is not known, and log has to leave out all of it (see Withhold).
+func (m *Manager) After(ctx context.Context, complete func(context.Context), log func(completed bool)) {
 	ctx = context.WithoutCancel(ctx)
 	m.wg.Go(func() {
-		m.run("log event", func() error { complete(ctx); return nil })
-		log()
+		completed := m.Try(func() { complete(ctx) })
+		m.Try(func() { log(completed) })
 	})
+}
+
+// Try runs f, which reads the texts of a call, and is whether it came to its end. That it panicked goes to the
+// proxy's own log, without what may quote the call.
+func (m *Manager) Try(f func()) (completed bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.logger.Error("checking a log failed", "error", guardrail.Panicked(r))
+		}
+	}()
+	f()
+	return true
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
-	m.After(ctx, complete, func() { m.dispatch(ctx, ev, EventSuccess) })
+	m.After(ctx, complete, func(completed bool) {
+		if !completed {
+			Withhold(ev)
+		}
+		m.dispatch(ctx, ev, EventSuccess)
+	})
 }
 
 // LogFailure sends ev to every failure logger, without blocking the caller.

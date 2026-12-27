@@ -13,7 +13,7 @@ type heldLog struct {
 	// ev is nil for a scan of a call that logs nothing by itself
 	ev *callback.LogEvent
 	// scan has the logging_only guardrails check the call before it is logged, nil when there are none
-	scan func(context.Context) scanned
+	scan func(context.Context, *scanned)
 	send func()
 }
 
@@ -49,33 +49,36 @@ func (c *call) release(ctx context.Context) {
 // sendLogs sends logs in their order. When logging_only guardrails check one of them first, what they find is kept
 // out of all: a failed attempt has the request of the call that a later one served.
 func (c *call) sendLogs(ctx context.Context, logs []heldLog) {
-	send := func() {
+	send := func(checked bool) {
 		for _, l := range logs {
+			if !checked && l.ev != nil {
+				callback.Withhold(l.ev)
+			}
 			l.send()
 		}
 	}
 	if !slices.ContainsFunc(logs, func(l heldLog) bool { return l.scan != nil }) {
-		send()
+		send(true)
 		return
 	}
 	c.s.callbacks.After(ctx, func(ctx context.Context) {
 		found := make([]scanned, len(logs))
 		for i, l := range logs {
 			if l.scan != nil {
-				found[i] = l.scan(ctx)
+				found[i].failed = !c.s.callbacks.Try(func() { l.scan(ctx, &found[i]) })
 			}
 		}
 		for i, l := range logs {
 			if l.ev == nil || l.ev.Request == nil {
 				continue
 			}
-			req := *l.ev.Request
+			// what its own guardrails refused is the refusal its log tells first
+			found[i].apply(l.ev)
 			for j := range found {
 				if j != i {
-					found[j].apply(&req)
+					found[j].apply(l.ev)
 				}
 			}
-			l.ev.Request = &req
 		}
 	}, send)
 }
