@@ -97,6 +97,55 @@ func TestSpend(t *testing.T) {
 	}
 }
 
+// sessions keeps the sessions of the calls that are published.
+type sessions struct{ got []string }
+
+func (q *sessions) Publish(_ context.Context, b spend.Batch) error {
+	q.got = append(q.got, b.Session)
+	return nil
+}
+
+func (q *sessions) Consume(ctx context.Context, _ func(context.Context, spend.Batch) error) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (q *sessions) Close() error { return nil }
+
+// What is counted of a refused call, or of one that a logging_only guardrail may still refuse, is not in the session the
+// client names, in which it may write a text, but in one of the proxy's.
+func TestSpendSession(t *testing.T) {
+	t.Parallel()
+	loggingOnly := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}}}
+	for _, c := range []struct {
+		name, text string
+		guards     []guardrail.Guardrail
+		kept       bool
+	}{
+		{"allowed", "hi", nil, true},
+		{"refused", "bad", nil, false},
+		{"logging_only", "hi", []guardrail.Guardrail{loggingOnly}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			q := &sessions{}
+			tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			s := applyguardrail.New(append([]guardrail.Guardrail{&billed{guardrail.Base{Name: "b"}}}, c.guards...), callbacks, cost.Default(),
+				applyguardrail.WithSpend(tracker, spend.DefaultHeaders()))
+			_, _ = s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "b", Text: c.text, Headers: http.Header{"X-Litellm-Session-Id": {"YmFk"}},
+				Auth: hook.UserAPIKeyAuth{KeyMetadata: map[string]any{spend.MetadataScopes: map[string]any{"project": "a"}}}})
+			_ = callbacks.Close(t.Context())
+			if err := tracker.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.got) != 1 || q.got[0] == "" || (q.got[0] == "YmFk") != c.kept {
+				t.Errorf("counted in the sessions %q", q.got)
+			}
+		})
+	}
+}
+
 // A text the guardrail refuses is not logged, nor is what the client sent beside it; the refusal is.
 func TestBlockedTextIsNotLogged(t *testing.T) {
 	t.Parallel()
