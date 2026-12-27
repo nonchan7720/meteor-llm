@@ -158,7 +158,7 @@ func TestLoggedMessages(t *testing.T) {
 	}
 }
 
-// logGuard is a logging_only guardrail that keeps what it is asked, masks "secret" and blocks "bad".
+// logGuard is a logging_only guardrail that keeps what it is asked, masks "secret" and blocks "so bad" (a call id may hold "bad").
 type logGuard struct {
 	base  guardrail.Base
 	asked []string
@@ -168,7 +168,7 @@ func (l *logGuard) Base() *guardrail.Base { return &l.base }
 
 func (l *logGuard) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, t guardrail.InputType) (guardrail.Inputs, error) {
 	l.asked = append(l.asked, string(t)+" "+in.Texts[0])
-	if strings.Contains(in.Texts[0], "bad") {
+	if strings.Contains(in.Texts[0], "so bad") {
 		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: hook.ClassHTTPException, Detail: "no"}
 	}
 	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "secret", "***")}}, nil
