@@ -155,6 +155,9 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-converse/nova-context-management", "nova-bedrock", `"context_management":[{"type":"compaction"}]`, jsonReply(converseText)),
 		responses("responses-converse/nova-context-management-dropped", "nova-bedrock", `"drop_params":true,"context_management":[{"type":"compaction"}]`,
 			jsonReply(converseText)),
+		responses("responses-converse/web-search", "claude-bedrock", `"tools":[{"type":"web_search"},`+
+			`{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}]`, jsonReply(converseText)),
+		responses("responses-converse/web-search-alone", "claude-bedrock", `"tools":[{"type":"web_search_preview"}],"tool_choice":"required"`, jsonReply(converseText)),
 		responses("responses-converse/untranslatable-dropped", "nova-bedrock", `"max_tool_calls":3,"drop_params":true`, jsonReply(converseText)),
 		// what the call allows is sent beside what it is mapped to
 		responses("responses-to-anthropic/allowed", "claude-native",

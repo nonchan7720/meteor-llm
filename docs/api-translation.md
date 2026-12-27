@@ -28,7 +28,7 @@ LiteLLM の proxy と同じく次のように扱います。
 
 Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、`context_management`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
 
-Responses API と Chat Completions API の `context_management` は、OpenAI の書き方（`[{"type":"compaction"}]`）でも、Anthropic の `edits` に直して Claude に送ります。Bedrock の Claude には、受け付ける圧縮の edit（`compact_20260112`）だけを送ります。ほかのモデルでは 400 で、`drop_params` なら外します。`max_tool_calls` のように Chat Completions に対応するものがない Responses API の項目も、`drop_params` なら外して送ります。
+Responses API と Chat Completions API の `context_management` は、OpenAI の書き方（`[{"type":"compaction"}]`）でも、Anthropic の `edits` に直して Claude に送ります。Bedrock の Claude には、受け付ける圧縮の edit（`compact_20260112`）だけを送ります。ほかのモデルでは 400 で、`drop_params` なら外します。`max_tool_calls` のように Chat Completions に対応するものがない Responses API の項目も、`drop_params` なら外して送ります。 Responses API の `web_search` ツールは、ウェブ検索を持たない Bedrock のモデル（Claude など）には、外して送ります。
 
 ## `anthropic-beta` ヘッダ
 
