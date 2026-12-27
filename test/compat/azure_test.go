@@ -250,10 +250,18 @@ func TestAzure(t *testing.T) {
 			logs:    1,
 		},
 		{
-			// refused before it is sent: the map does not have the model reason
-			name: "responses/azure-mistral-reasoning",
-			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"azure-mistral","input":"hi","reasoning":{"effort":"low"}}`},
-			logs: 1,
+			// sent: OpenAI's provider knows nothing of the model
+			name:    "responses/azure-mistral-reasoning",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"azure-mistral","input":"hi","reasoning":{"effort":"low"},"max_output_tokens":5}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name: "messages/azure-mistral-effort",
+			req: clientRequest{Path: "/v1/messages", Body: `{"model":"azure-mistral","max_tokens":2048,"output_config":{"effort":"low"},` +
+				`"thinking":{"type":"enabled","budget_tokens":1024},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// a refusal of the Responses API is Azure's, by the model's name; the others are OpenAI's
