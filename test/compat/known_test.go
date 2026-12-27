@@ -19,8 +19,6 @@ type knownDiff struct {
 	within string
 	// tests are the tests (name prefixes) the difference is known in; empty for every test.
 	tests []string
-	// except are the tests (name prefixes) the difference is not known in, of those tests covers.
-	except []string
 	// meteor is the value meteor-llm has at paths (JSON), when the difference is known only for it.
 	meteor string
 }
@@ -69,18 +67,6 @@ var known = []knownDiff{
 		paths:  []string{"$.log[*].metadata.requester_custom_headers.*"},
 		tests:  []string{"TestProxyEdges/headers/credentials"},
 		meteor: `"***REDACTED***"`,
-	},
-	{
-		reason: "the response names the upstream model, LiteLLM the model the client asked for",
-		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
-		// the names a complexity router's answers give are compared
-		except: []string{"TestComplexityRouter/", "TestResponseCache/router", "TestResponseCache/responses-router-stream"},
-	},
-	{
-		reason: "LiteLLM adds the requested model to every event of a Responses stream",
-		paths:  []string{"$.body[*].data.model"},
-		// a Chat Completions chunk's model is compared on a complexity router's stream
-		except: []string{"TestComplexityRouter/chat/", "TestComplexityRouter/raw/chat/", "TestResponseCache/router"},
 	},
 	{
 		reason: "LiteLLM re-serializes responses through its own types: fields the provider left out appear " +
@@ -392,11 +378,6 @@ func (k knownDiff) absentField(d string) string {
 }
 
 func (k knownDiff) in(test string) bool {
-	for _, prefix := range k.except {
-		if strings.HasPrefix(test, prefix) {
-			return false
-		}
-	}
 	if len(k.tests) == 0 {
 		return true
 	}

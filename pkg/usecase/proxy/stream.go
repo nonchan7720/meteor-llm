@@ -11,11 +11,12 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
-// streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
-func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
+// streamTranslator hands the provider's events to pass, translated through the call's bridge if any;
+// model is the model the translated events name ("" for the provider's; see translatedModel).
+func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, model string) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
+		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far

@@ -4,6 +4,7 @@
 package chatstream
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strconv"
@@ -16,6 +17,11 @@ type Wrapper struct {
 	// model is the model the client asked for, which every chunk names
 	// (_restamp_streaming_chunk_model)
 	model string
+	// Called is the model LiteLLM calls the provider with (CustomStreamWrapper.model): what a stream
+	// that is not restamped names where LiteLLM makes the chunk itself, or the provider named none yet
+	Called string
+	// named is the model the provider's chunks named last, nil for none, which those without one name too
+	named any
 	// usage is whether the client asked for the stream's usage (stream_options.include_usage)
 	usage bool
 	// roles are the choices whose role was given
@@ -33,7 +39,7 @@ type Wrapper struct {
 	fingerprint, tier any
 }
 
-// New is a Wrapper of a stream of the model the client asked for; usage is whether it asked for the
+// New is a Wrapper of a stream of the model the client asked for, "" for one that is not restamped; usage is whether it asked for the
 // stream's usage.
 func New(model string, usage bool) *Wrapper {
 	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}}
@@ -60,11 +66,20 @@ var openAIChunkKeys = map[string]bool{
 func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
 	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
-	if _, ok := chunk["model"]; ok && w.model != "" {
+	usage, hadUsage := jsonvalue.Object(chunk["usage"])
+	if m := chunk["model"]; m != nil {
+		w.named = m
+	}
+	switch {
+	case w.model != "":
 		chunk["model"] = w.model
+	case !hadUsage && w.named != nil:
+		chunk["model"] = w.named
+	default:
+		// _record_and_strip_usage_chunk makes a chunk with a usage anew, without the provider's model
+		chunk["model"] = w.Called
 	}
 	chunk["object"] = "chat.completion.chunk"
-	usage, hadUsage := jsonvalue.Object(chunk["usage"])
 	if hadUsage {
 		w.report(usage)
 	}
@@ -145,7 +160,7 @@ func (w *Wrapper) Usage() (chunk map[string]any, sent, ok bool) {
 		return nil, false, false
 	}
 	chunk = map[string]any{
-		"id": w.id, "created": w.created, "model": w.model, "object": "chat.completion.chunk",
+		"id": w.id, "created": w.created, "model": cmp.Or(w.model, w.Called), "object": "chat.completion.chunk",
 		"choices": []any{}, "usage": w.final(),
 	}
 	if w.fingerprint != nil {

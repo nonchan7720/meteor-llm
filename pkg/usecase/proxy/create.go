@@ -127,10 +127,10 @@ type call struct {
 	classifies *call
 	classifier *autoRouter
 	question   *complexityrouter.Question
-	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
-	// answers with the routed model's own name, not the router's
-	routedGroup  string
-	rawModelName bool
+	// routedGroup is the model group an auto router routed the call to ("" for none); returnsRaw is
+	// whether that router answers with the routed model's own name (see rawModelName)
+	routedGroup string
+	returnsRaw  bool
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -966,20 +966,11 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
+		// the translation names the model the client asked for when the proxy restamps it anyway,
+		// else the one LiteLLM's translation names (see publicModel)
+		if body, err = c.bridge.response(body, c.req.Body, c.publicModel(), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
-		changed = true
-	}
-	// the model the response named before it was given the client's, which the cache keeps
-	var answered any
-	if model, named := body["model"]; named && model != c.req.Model && c.answersAsAsked() {
-		if c.bridge == nil {
-			// the client gets the model it asked for; the call is priced by the one that answered
-			c.answeredModel, _ = model.(string)
-		}
-		answered = model
-		body["model"] = c.req.Model
 		changed = true
 	}
 	// the answer is in hand, in the client's format: the deployment is done with the call, as
@@ -991,14 +982,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if c.cache.store {
 		answer := raw
 		if changed {
-			// kept as LiteLLM's cache keeps it: naming the model that answered, which a hit is
-			// priced by and gives the client's in its place as the call does
-			kept := body
-			if answered != nil {
-				kept = maps.Clone(body)
-				kept["model"] = answered
-			}
-			answer, _ = json.Marshal(kept)
+			answer, _ = json.Marshal(body)
 		}
 		c.storeAnswer(ctx, body, answer)
 	}

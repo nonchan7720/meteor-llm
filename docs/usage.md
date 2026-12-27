@@ -49,6 +49,18 @@ CONFIG_FILE_PATH=config.example.yaml ./bin/meteor-llm proxy            # LLM pro
 | `/key/*` | 仮想キーの管理（[仮想キー](virtual-keys.md)） |
 | `/cost/*` | コスト上限の設定と集計の参照（[コスト集計と上限](cost.md)） |
 
+## 応答のモデル名
+
+応答が名乗る `model` は、LiteLLM の proxy と同じくクライアントが指定したモデル名（モデルグループ名）にします。プロバイダが返したモデル名ではありません。
+
+- ストリームでない応答（Responses・Messages・Chat Completions）: 応答に `model` があれば書き換えます。フォールバック先が答えた呼び出し、Azure Model Router（モデル名に `model-router` / `model_router` を含む）への呼び出しは、プロバイダ（変換した応答では変換結果）のモデル名のままです。ガードレール・post-call フック・キャッシュ・コストの計算はプロバイダのモデル名で見ます。
+- Responses API のストリーム: すべてのイベントに `model` を付け、`response` を持つイベントはその `model` も書き換えます。フォールバックが答えたと分かってからはフォールバック先のグループ名です。呼び出す前のフォールバックなら最初のイベントから、ストリームが途中で切れたあとのフォールバックなら `response.completed` からで、2 段以上たどったときも最初のフォールバック先の名前です。ストリームを終わらせるプロキシ自身の `response.failed` は書き換えません。Azure Model Router への呼び出しと `fastest_response` 付きの呼び出しは、フォールバックするまで書き換えません。
+- Chat Completions のストリーム: すべてのチャンクの `model` を書き換えます。フォールバック先のストリームのチャンクはフォールバック先（最初のフォールバック先）のグループ名です。
+- Messages API のストリーム: 最初の `message_start` の `message.model` を、フォールバックしたときも含めて指定したモデル名にします。
+- キャッシュから返すストリームも同じです。
+
+リクエストの `metadata` か `litellm_metadata` に `"_complexity_router_return_raw_model_name": true` があると、どれも書き換えません。
+
 ## 認証
 
 認証は LiteLLM と同じく `x-litellm-api-key`、`Authorization`（`Bearer` / `Basic` / AWS SigV4 の `Credential=`）、`API-Key`、`x-api-key`、`x-goog-api-key`、`Ocp-Apim-Subscription-Key` の順にキーを読みます。空のヘッダはないものとして扱います。キーがない・形式が違う・見つからない・期限切れ・停止中の 401 は、メッセージ・`type`・`param` とも LiteLLM と同じです。`master_key` が未設定なら起動しません（[設定](configuration.md)）。

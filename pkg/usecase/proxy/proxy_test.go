@@ -484,6 +484,10 @@ var anthropicStream = sseBody(
 	`{"type":"message_stop"}`,
 )
 
+// anthropicStreamOut is anthropicStream as a client that asked for model "claude" gets it: its
+// message_start names that model (AnthropicStreamModelRestamper).
+var anthropicStreamOut = strings.Replace(anthropicStream, `"output_tokens":1}}}`, `"output_tokens":1},"model":"claude"}}`, 1)
+
 func TestStreamPassthrough(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -492,7 +496,7 @@ func TestStreamPassthrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Body.String() != anthropicStream || w.Header().Get("Content-Type") != "text/event-stream" || !w.Flushed {
+	if w.Body.String() != anthropicStreamOut || w.Header().Get("Content-Type") != "text/event-stream" || !w.Flushed {
 		t.Errorf("stream %v %q", w.Header(), w.Body.String())
 	}
 	e.flush(t)
@@ -555,7 +559,7 @@ func TestStreamPostCallBlock(t *testing.T) {
 	// a clean verdict releases the stream as it came; masks are dropped on streams (block only)
 	g.apply = upper
 	w, err = e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","stream":true,"messages":[]}`)
-	if err != nil || w.Body.String() != anthropicStream {
+	if err != nil || w.Body.String() != anthropicStreamOut {
 		t.Errorf("released stream %v %q", err, w.Body.String())
 	}
 }

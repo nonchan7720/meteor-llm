@@ -12,13 +12,7 @@ import pytest
 
 # Known failures, by (target, test name): each is a strict xfail, so the run fails once it passes
 # and the entry has to go.
-MODEL_NAME = "returns the upstream model name instead of the one the client asked for"
-KNOWN: dict[tuple[str, str], str] = {
-    ("meteor-llm", "test_responses_text"): MODEL_NAME,
-    ("meteor-llm", "test_responses_stream"): MODEL_NAME,
-    ("meteor-llm", "test_messages_text"): MODEL_NAME,
-    ("meteor-llm", "test_messages_stream"): MODEL_NAME,
-}
+KNOWN: dict[tuple[str, str], str] = {}
 
 
 @dataclass(frozen=True)

@@ -18,7 +18,7 @@ import (
 // ResponseFromChat translates a Chat Completions response (LiteLLM's ModelResponse as
 // model_dump(exclude_none=True) gives it) into the Anthropic Messages response LiteLLM's proxy answers for the
 // request body: translate_openai_response_to_anthropic, with the client's requestModel reported as the proxy
-// restamps it.
+// restamps it (the chat response's own model, else "unknown-model", for "").
 func ResponseFromChat(chat map[string]any, body map[string]any, requestModel string) (map[string]any, error) {
 	mapping := toolNameMapping(body["tools"])
 	choices := list(chat["choices"])
@@ -70,11 +70,16 @@ func ResponseFromChat(chat map[string]any, body map[string]any, requestModel str
 			stopDetails = refusalStopDetails(refusalText, refusalFound)
 		}
 	}
+	model := requestModel
+	if model == "" {
+		// translate_openai_response_to_anthropic: the chat response's model
+		model = pytext.Str(or(chat["model"], "unknown-model"))
+	}
 	return map[string]any{
 		"id":            chat["id"],
 		"type":          "message",
 		"role":          "assistant",
-		"model":         requestModel,
+		"model":         model,
 		"stop_sequence": nil,
 		"usage":         usageDelta(usage),
 		"content":       content,

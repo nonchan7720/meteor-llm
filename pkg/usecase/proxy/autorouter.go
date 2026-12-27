@@ -1,9 +1,7 @@
 package proxy
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -281,7 +279,7 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 		return badRequest(fmt.Sprintf("model=%s is a complexity router: the request has no conversation to route", c.req.Model))
 	}
 	c.routedGroup = d.Group
-	c.rawModelName = ar.Config.ReturnRawModelName
+	c.returnsRaw = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
 	pinTierParams(c.in.CallType, c.req.Body, d.Params)
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
@@ -363,82 +361,4 @@ func pinTierParams(ct hook.CallType, body, params map[string]any) {
 		}
 	}
 	maps.Copy(body, params)
-}
-
-// answersAsAsked reports whether the response names the model the client asked for
-// (_override_openai_response_model): a Chat Completions call's, and an auto router's, which answers
-// as itself unless it returns the routed model's own name; not when a fallback served the call.
-func (c *call) answersAsAsked() bool {
-	switch {
-	case c.servedGroup != "":
-		return false
-	case c.routedGroup != "":
-		return !c.rawModelName
-	}
-	return c.in.CallType == hook.CallTypeCompletion
-}
-
-// rawRouted reports whether the call is an auto router's that returns the routed model's own name
-// (return_raw_model_name), which LiteLLM's proxy stamps on no answer of the call.
-func (c *call) rawRouted() bool { return c.routedGroup != "" && c.rawModelName }
-
-// bridgeModel is the model a translated answer names: the one the client asked for, which LiteLLM's
-// proxy stamps on the answer, except on an auto router's call of rawRouted or served by a fallback,
-// which keeps the name LiteLLM's translation gives it: the model the provider answered with (resp),
-// else, on a stream (no resp), the deployment's model.
-func (c *call) bridgeModel(resp map[string]any) string {
-	if !c.rawRouted() && (c.routedGroup == "" || c.servedGroup == "") {
-		return c.req.Model
-	}
-	if model, _ := resp["model"].(string); model != "" {
-		return model
-	}
-	return c.deployment.UpstreamModel
-}
-
-// replayModel is the model a replayed stream names: the one the client asked for, which LiteLLM's
-// proxy stamps on a stream, else ("") the one stored.
-func (c *call) replayModel() string {
-	if c.rawRouted() {
-		return ""
-	}
-	return c.req.Model
-}
-
-// asRouter is a stream event of an auto router's call, sent by an attempt on a deployment of group,
-// as the client gets it: naming the router in place of the routed model as LiteLLM restamps it
-// (_restamp_streaming_chunk_model), on a Chat Completions chunk's model, the response of a Responses
-// event, and a Messages message_start's message; an attempt of a fallback (another group) names its
-// group, as LiteLLM names a fallback's stream (x-litellm-model-group). False when the event names no
-// other model, and on a call of rawRouted.
-func (c *call) asRouter(group string, data []byte) ([]byte, bool) {
-	if c.routedGroup == "" || c.rawModelName || !bytes.Contains(data, []byte(`"model"`)) {
-		return nil, false
-	}
-	target := c.req.Model
-	if group != c.routedGroup {
-		target = group
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var ev map[string]any
-	if dec.Decode(&ev) != nil || ev == nil {
-		return nil, false
-	}
-	named := ev
-	switch c.in.CallType {
-	case hook.CallTypeResponses:
-		named, _ = ev["response"].(map[string]any)
-	case hook.CallTypeAnthropicMessages:
-		if ev["type"] != "message_start" {
-			return nil, false
-		}
-		named, _ = ev["message"].(map[string]any)
-	}
-	if model, ok := named["model"]; !ok || model == nil || model == target {
-		return nil, false
-	}
-	named["model"] = target
-	out, err := json.Marshal(ev)
-	return out, err == nil
 }

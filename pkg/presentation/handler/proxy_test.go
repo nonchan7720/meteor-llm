@@ -133,7 +133,9 @@ func TestProxyStreams(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 || string(got) != stream || resp.Header.Get("Content-Type") != "text/event-stream" {
+	// message_start names the model the client asked for
+	want := strings.Replace(stream, `"content":[]}}`, `"content":[],"model":"claude"}}`, 1)
+	if resp.StatusCode != 200 || string(got) != want || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Errorf("%d %v %q", resp.StatusCode, resp.Header, got)
 	}
 }
