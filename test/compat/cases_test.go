@@ -480,6 +480,8 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 	})
+	pr.runCases(t, errorCases("messages-to-openai/error", clientRequest{Path: "/v1/messages",
+		Body: `{"model":"gpt-native","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}))
 }
 
 // refusedLog are where the failure log of a call refused for its key differs: LiteLLM logs it

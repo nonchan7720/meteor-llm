@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // openAIError500 is a provider failing on its side.
@@ -158,4 +160,80 @@ func TestRouter(t *testing.T) {
 			logs: 2,
 		},
 	})
+}
+
+// providerErrors are a provider's errors, for errorCases.
+func providerErrors() []providerError {
+	failure := func(typ, param, code, extra string) string {
+		return `{"error":{"message":"It failed","type":` + typ + `,"param":` + param + `,"code":` + code + extra + `}}`
+	}
+	return []providerError{
+		{"429", http.StatusTooManyRequests, failure(`"requests"`, `null`, `"rate_limit_exceeded"`, ``)},
+		{"400", http.StatusBadRequest, failure(`"image_error"`, `"input"`, `"invalid_value"`, ``)},
+		{"400-extras", http.StatusBadRequest, failure(`"BadRequestError"`, `"None"`, `400`, `,"object":"error","inner":{"a":[1,2.5]}`)},
+		{"400-declared", http.StatusBadRequest, failure(`null`, `null`, `"x"`, `,"inner":1,"provider_specific_fields":{"z":1}`)},
+		{"400-flat", http.StatusBadRequest, `{"object":"error","message":"It failed","type":"BadRequestError","param":null,"code":1234}`},
+		{"400-no-message", http.StatusBadRequest, `{"error":{"code":"x","inner":1}}`},
+		{"400-text", http.StatusBadRequest, `{"error":"It failed"}`},
+		{"422", http.StatusUnprocessableEntity, failure(`"some_error"`, `null`, `"c"`, ``)},
+		{"500", http.StatusInternalServerError, failure(`"server_error"`, `null`, `"503"`, ``)},
+		{"503", http.StatusServiceUnavailable, failure(`"server_error"`, `null`, `"overloaded"`, ``)},
+		{"529", 529, failure(`"server_error"`, `"input"`, `"busy"`, ``)},
+	}
+}
+
+type providerError struct {
+	name   string
+	status int
+	body   string
+}
+
+// errorCases are calls of req to a deployment that answers with each of providerErrors.
+func errorCases(name string, req clientRequest) []compatCase {
+	var cases []compatCase
+	for _, e := range providerErrors() {
+		cases = append(cases, compatCase{name: name + "/" + e.name, logs: 1, replies: []reply{errorReply(e.status, e.body, nil)}, req: req})
+	}
+	return cases
+}
+
+// TestProviderErrors: a provider's error reaches the client of an OpenAI API in the proxy's envelope:
+// the status as its code, the provider's own fields in provider_specific_fields. (TestCrossFormat and
+// TestAzure have those of the Messages API.)
+func TestProviderErrors(t *testing.T) {
+	pr := mainPair(t)
+	responses := func(model, params string) clientRequest {
+		return clientRequest{Path: "/v1/responses", Body: `{"model":"` + model + `","num_retries":0,"input":"hi"` + params + `}`}
+	}
+	chat := func(model string) clientRequest {
+		return clientRequest{Path: "/v1/chat/completions", Body: `{"model":"` + model + `","num_retries":0,"messages":[{"role":"user","content":"hi"}]}`}
+	}
+	overloaded := []reply{errorReply(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, nil)}
+	cases := slices.Concat(
+		errorCases("responses/openai", responses("gpt-native", "")),
+		errorCases("responses/azure", responses("gpt-azure", "")),
+		errorCases("chat/openai", chat("gpt-mini-chat")),
+		errorCases("chat/azure", chat("gpt-azure")),
+		// a stream refused before it starts is answered as any other call
+		errorCases("responses/openai/stream", responses("gpt-native", `,"stream":true`))[:1],
+		[]compatCase{
+			{name: "responses/anthropic/529", logs: 1, replies: overloaded, req: responses("claude-native", "")},
+			{name: "messages/anthropic/529", logs: 1, replies: overloaded,
+				req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}},
+		},
+	)
+	// so are the calls on a stored response
+	stored := "/v1/responses/" + llm.EncodeResponseID("openai", "gpt-pair-b", "resp_up_1")
+	for _, c := range errorCases("stored", clientRequest{Method: http.MethodGet, Path: stored}) {
+		if c.replies[0].Status < http.StatusInternalServerError { // the others are retried
+			c.logs = 0
+			cases = append(cases, c)
+		}
+	}
+	for name, req := range map[string]clientRequest{"stored/delete": {Method: http.MethodDelete, Path: stored}, "stored/cancel": {Path: stored + "/cancel"}} {
+		c := errorCases(name, req)[0]
+		c.logs = 0
+		cases = append(cases, c)
+	}
+	pr.runCases(t, cases)
 }

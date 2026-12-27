@@ -1,6 +1,7 @@
 package messagesbridge
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,6 +52,11 @@ var anthropicErrorTypes = map[int]string{
 	429: "rate_limit_error",
 	500: "api_error",
 	529: "overloaded_error",
+}
+
+// ErrorType is the type of an Anthropic error for a provider's failure of status.
+func ErrorType(status int) string {
+	return cmp.Or(anthropicErrorTypes[status], "api_error")
 }
 
 // errorEventError is LiteLLM's _error_event_error_object: the error of a Responses API error event, nested or
@@ -131,11 +137,7 @@ func AnthropicError(status int, rawMessage string) map[string]any {
 	if isObject {
 		message = errorBodyMessage(parsed, rawMessage)
 	}
-	errType, ok := anthropicErrorTypes[status]
-	if !ok {
-		errType = "api_error"
-	}
-	detail := map[string]any{"type": errType, "message": message}
+	detail := map[string]any{"type": ErrorType(status), "message": message}
 	if details := embeddedErrorDetails(rawMessage); details != nil {
 		detail["details"] = details
 	}

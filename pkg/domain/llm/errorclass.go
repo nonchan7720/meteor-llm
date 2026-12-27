@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 )
+
+// statusOverloaded is Anthropic's status of an overloaded API.
+const statusOverloaded = 529
 
 // StatusClass is the class of LiteLLM's exception for a provider's HTTP status.
 func StatusClass(status int) string {
@@ -60,6 +64,15 @@ func ProviderErrorClass(p Provider, status int, body string) string {
 			return "InternalServerError"
 		case strings.Contains(body, "content filtering policy"):
 			return "ContentPolicyViolationError"
+		case status == http.StatusPaymentRequired:
+			return "PaymentRequiredError"
+		case status == statusOverloaded:
+			return "InternalServerError"
+		case status > http.StatusInternalServerError && StatusClass(status) == "InternalServerError":
+			return "APIError"
+		case status < http.StatusInternalServerError && slices.Contains([]string{"APIError", "UnprocessableEntityError"}, StatusClass(status)):
+			// any other 4xx is a bad request
+			return "BadRequestError"
 		}
 	default:
 		switch {
@@ -73,6 +86,10 @@ func ProviderErrorClass(p Provider, status int, body string) string {
 			strings.Contains(body, "Invalid prompt") && strings.Contains(body, "violating our usage policy"),
 			strings.Contains(lower, "request was rejected as a result of the safety system"):
 			return "ContentPolicyViolationError"
+		case p == ProviderOpenAI && status == http.StatusUnprocessableEntity:
+			return "BadRequestError"
+		case p == ProviderOpenAI && status > http.StatusInternalServerError && StatusClass(status) == "InternalServerError":
+			return "APIError"
 		}
 	}
 	return StatusClass(status)

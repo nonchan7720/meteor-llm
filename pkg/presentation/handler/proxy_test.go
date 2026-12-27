@@ -3,10 +3,12 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +40,7 @@ func newProxy(t *testing.T, gw *fakeGateway) http.Handler {
 	deps := llm.NewDeployments([]llm.Deployment{
 		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+		{ModelName: "azure", ID: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-dep"},
 	})
 	// a failure is retried at once: the test waits for no backoff
 	r, err := router.New(deps.All(), router.DefaultSettings(),
@@ -84,7 +87,7 @@ func TestProxyRoutes(t *testing.T) {
 	if w := do(h, "DELETE", "/v1/responses/resp_1", "sk-1", ""); w.Code != 200 || gw.last.Method != "DELETE" || gw.last.Path != "/responses/resp_1" {
 		t.Errorf("delete: %d %s %+v", w.Code, w.Body.String(), gw.last)
 	}
-	if w := do(h, "POST", "/v1/responses/resp_1/cancel", "sk-1", ""); w.Code != 200 || gw.last.Path != "/responses/resp_1/cancel" {
+	if w := do(h, "POST", "/v1/responses/resp_1/cancel", "sk-1", ""); w.Code != 200 || gw.last.Path != "/responses/resp_1/cancel" || string(gw.last.Body) != "{}" {
 		t.Errorf("cancel: %d %+v", w.Code, gw.last)
 	}
 	w := do(h, "GET", "/v1/models", "sk-1", "")
@@ -108,6 +111,18 @@ func TestProxyErrorEnvelopes(t *testing.T) {
 	if w.Code != 400 || !strings.Contains(w.Body.String(), "Invalid model name") {
 		t.Errorf("400: %d %s", w.Code, w.Body.String())
 	}
+	// the refusal names the route's endpoint, in the fields too
+	for path, endpoint := range map[string]string{"/v1/responses": "/responses", "/v1/messages": "anthropic_messages"} {
+		var body struct {
+			Error struct {
+				Fields map[string]string `json:"provider_specific_fields"`
+			}
+		}
+		w = do(h, "POST", path, "sk-1", `{"model":"nope"}`)
+		if _ = json.Unmarshal(w.Body.Bytes(), &body); !strings.HasPrefix(body.Error.Fields["error"], endpoint+": Invalid model name passed in model=nope.") {
+			t.Errorf("%s: %s", path, w.Body.String())
+		}
+	}
 }
 
 func TestProxyPassesProviderErrors(t *testing.T) {
@@ -116,6 +131,81 @@ func TestProxyPassesProviderErrors(t *testing.T) {
 	w := do(h, "POST", "/v1/messages", "sk-1", `{"model":"claude","messages":[]}`)
 	if w.Code != 529 || w.Body.String() != `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}` {
 		t.Errorf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// A provider's error as LiteLLM's proxy answers it on the OpenAI APIs: the status as its code, what
+// else the provider said in provider_specific_fields, and the type its exception carries.
+func TestProviderErrorEnvelope(t *testing.T) {
+	t.Parallel()
+	const (
+		openAI  = `POST /v1/responses {"model":"gpt","input":"hi"}`
+		chat    = `POST /v1/chat/completions {"model":"gpt","messages":[{"role":"user","content":"hi"}]}`
+		azure   = `POST /v1/responses {"model":"azure","input":"hi"}`
+		message = `POST /v1/messages {"model":"azure","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`
+		claude  = `POST /v1/responses {"model":"claude","input":"hi"}`
+		stored  = `GET /v1/responses/resp_1 `
+	)
+	limited := `{"error":{"message":"m","type":"tokens","param":null,"code":"rate_limit_exceeded"}}`
+	limitedWant := `{"message":"m","type":"throttling_error","param":null,"code":"429","provider_specific_fields":{"code":"rate_limit_exceeded"}}`
+	for _, tt := range []struct {
+		name, req string
+		status    int
+		body      string
+		answered  int
+		want      string
+	}{
+		{"429", openAI, 429, limited, 429, limitedWant},
+		{"chat 429", chat, 429, limited, 429, limitedWant},
+		{"stored 429", stored, 429, limited, 429, limitedWant},
+		{"azure 429", azure, 429, limited, 429, limitedWant},
+		{"own type", openAI, 400, `{"error":{"message":"m","type":"image_error","param":"input","code":null}}`, 400,
+			`{"message":"m","type":"image_error","param":"input","code":"400"}`},
+		{"type of a class", openAI, 400, `{"error":{"message":"m","type":"BadRequestError","param":"None","code":400}}`, 400,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"400"}`},
+		{"type of the status", openAI, 402, `{"error":{"message":"m","type":"own_type","param":null,"code":""}}`, 402,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"402"}`},
+		{"401 of an invalid request", openAI, 401, `{"error":{"message":"m","type":"invalid_request_error","param":null,"code":"c"}}`, 401,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"401","provider_specific_fields":{"code":"c"}}`},
+		{"401 of a wrong key", openAI, 401, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}`, 401,
+			`{"message":"Incorrect API key provided","type":"authentication_error","param":null,"code":"401","provider_specific_fields":{"code":"invalid_api_key"}}`},
+		{"chat 401", chat, 401, `{"error":{"message":"m","type":"invalid_request_error","param":null,"code":"c"}}`, 401,
+			`{"message":"m","type":"authentication_error","param":null,"code":"401","provider_specific_fields":{"code":"c"}}`},
+		{"azure 422", azure, 422, `{"error":{"message":"m","type":"own_type","param":null,"code":"c"}}`, 422,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"422","provider_specific_fields":{"code":"c"}}`},
+		{"extra fields", openAI, 400, `{"error":{"object":"error","message":"m","code":1234,"inner":{"a":[1,2.5]}}}`, 400,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"400","provider_specific_fields":{"code":1234,"inner":{"a":[1,2.5]}}}`},
+		{"declared fields", openAI, 400, `{"error":{"message":"m","code":"c","inner":1,"provider_specific_fields":{"z":1}}}`, 400,
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"400","provider_specific_fields":{"z":1}}`},
+		{"without a message", openAI, 400, `{"error":{"code":"c","inner":1}}`, 400,
+			`{"message":"{\"error\":{\"code\":\"c\",\"inner\":1}}","type":"invalid_request_error","param":null,"code":"400","provider_specific_fields":{"code":"c"}}`},
+		{"no object", openAI, 400, `{"error":"m","code":"c"}`, 400,
+			`{"message":"{\"error\":\"m\",\"code\":\"c\"}","type":"invalid_request_error","param":null,"code":"400"}`},
+		{"no JSON", openAI, 500, `down`, 500, `{"message":"down","type":"internal_server_error","param":null,"code":"500"}`},
+		{"overloaded", openAI, 529, `{"error":{"message":"m","type":"t","param":"p","code":"c"}}`, 503,
+			`{"message":"m","type":"service_unavailable_error","param":null,"code":"server_is_overloaded","provider_specific_fields":{"code":"c"}}`},
+		{"overloaded claude", claude, 529, `{"type":"error","error":{"type":"overloaded_error","message":"m"}}`, 503,
+			`{"message":"m","type":"service_unavailable_error","param":null,"code":"server_is_overloaded"}`},
+		{"overloaded for a stored response", stored, 529, `{"error":{"message":"m","type":"t","param":"p","code":"c"}}`, 529,
+			`{"message":"m","type":"internal_server_error","param":"p","code":"529","provider_specific_fields":{"code":"c"}}`},
+		{"messages", message, 429, limited, 429, `{"message":"litellm.RateLimitError: AzureException RateLimitError - m","type":"rate_limit_error","provider_specific_fields":{"code":"rate_limit_exceeded"}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			method, rest, _ := strings.Cut(tt.req, " ")
+			path, body, _ := strings.Cut(rest, " ")
+			w := do(newProxy(t, &fakeGateway{status: tt.status, ctype: "application/json", body: tt.body}), method, path, "sk-1", body)
+			var got struct {
+				Error map[string]any `json:"error"`
+			}
+			var want map[string]any
+			if err := errors.Join(json.Unmarshal(w.Body.Bytes(), &got), json.Unmarshal([]byte(tt.want), &want)); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != tt.answered || !reflect.DeepEqual(got.Error, want) {
+				t.Errorf("%d %s\nwant %d %s", w.Code, w.Body.String(), tt.answered, tt.want)
+			}
+		})
 	}
 }
 

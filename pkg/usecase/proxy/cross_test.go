@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,6 +95,66 @@ func TestCrossFormatUpstreamErrorCodeLogged(t *testing.T) {
 	}
 	if code := e.rec.failures[0].Payload.ErrorInformation.ErrorCode; code != "invalid_value" {
 		t.Errorf("logged code %q", code)
+	}
+}
+
+// The logged code of a provider's error is the provider's own only when LiteLLM's exception is given
+// the error's body, else the status; an overloaded Anthropic is logged as the 500 it is raised as.
+func TestLoggedErrorCode(t *testing.T) {
+	t.Parallel()
+	const (
+		responses = `{"model":"%s","input":"hi"}`
+		chat      = `{"model":"%s","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`
+	)
+	deps := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt", ID: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+		{ModelName: "azure", ID: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-dep"},
+		{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+	})
+	coded := `{"error":{"message":"m","type":"invalid_request_error","code":"c"}}`
+	flat := `{"message":"m","code":1234}`
+	for _, tt := range []struct {
+		ct          hook.CallType
+		model       string
+		status      int
+		body        string
+		class, code string
+	}{
+		{hook.CallTypeResponses, "gpt", 400, coded, "BadRequestError", "c"},
+		{hook.CallTypeResponses, "gpt", 400, flat, "BadRequestError", "400"},
+		{hook.CallTypeResponses, "gpt", 401, coded, "AuthenticationError", "c"},
+		{hook.CallTypeResponses, "gpt", 422, coded, "BadRequestError", "c"},
+		{hook.CallTypeResponses, "gpt", 429, coded, "RateLimitError", "429"},
+		{hook.CallTypeResponses, "gpt", 500, coded, "InternalServerError", "c"},
+		{hook.CallTypeResponses, "gpt", 503, coded, "ServiceUnavailableError", "503"},
+		{hook.CallTypeResponses, "gpt", 529, coded, "APIError", "529"},
+		{hook.CallTypeCompletion, "gpt", 400, flat, "BadRequestError", "1234"},
+		{hook.CallTypeCompletion, "gpt", 401, coded, "AuthenticationError", "401"},
+		{hook.CallTypeAnthropicMessages, "gpt", 503, coded, "ServiceUnavailableError", "503"},
+		{hook.CallTypeResponses, "azure", 400, coded, "BadRequestError", "400"},
+		{hook.CallTypeCompletion, "azure", 400, coded, "BadRequestError", "c"},
+		{hook.CallTypeCompletion, "azure", 422, coded, "BadRequestError", "422"},
+		{hook.CallTypeCompletion, "azure", 500, coded, "APIError", "500"},
+		{hook.CallTypeAnthropicMessages, "azure", 400, coded, "BadRequestError", "c"},
+		{hook.CallTypeResponses, "claude", 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "InternalServerError", "500"},
+		{hook.CallTypeAnthropicMessages, "claude", 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "InternalServerError", "500"},
+	} {
+		e := newEnvOf(t, deps)
+		e.gw.reply = reply(tt.status, "application/json", tt.body)
+		body := chat
+		if tt.ct == hook.CallTypeResponses {
+			body = responses
+		}
+		if _, err := e.create(t, tt.ct, fmt.Sprintf(body, tt.model)); err == nil {
+			t.Fatal("no error")
+		}
+		e.flush(t)
+		if len(e.rec.failures) == 0 {
+			t.Fatalf("%s %s %d: nothing logged", tt.ct, tt.model, tt.status)
+		}
+		if got := e.rec.failures[0].Payload.ErrorInformation; got.ErrorClass != tt.class || got.ErrorCode != tt.code {
+			t.Errorf("%s %s %d %s: logged %s %s, want %s %s", tt.ct, tt.model, tt.status, tt.body, got.ErrorClass, got.ErrorCode, tt.class, tt.code)
+		}
 	}
 }
 

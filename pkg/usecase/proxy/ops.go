@@ -133,12 +133,22 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 			c.failures = append(c.failures, attemptFailure{err, d.ReadTimeout(false)})
 		}
 	}()
+	header := forwardHeaders(d.API(in.CallType), in.Header)
+	// LiteLLM's requests: only cancelling has a body, and only reading from Azure names no content type
+	var body []byte
+	if in.Method == http.MethodPost {
+		body = []byte("{}")
+	}
+	if d.Provider != llm.ProviderAzure || in.Method != http.MethodGet {
+		header.Set("Content-Type", "application/json")
+	}
 	resp, err = c.gatewaySend(ctx, llm.UpstreamRequest{
 		Deployment: d,
 		Method:     in.Method,
 		Path:       "/responses/" + llm.OriginalResponseID(in.ResponseID) + in.Suffix,
 		Query:      in.Query,
-		Header:     forwardHeaders(d.API(in.CallType), in.Header),
+		Header:     header,
+		Body:       body,
 	})
 	if err != nil {
 		return nil, err
@@ -146,7 +156,10 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 	if resp.StatusCode >= http.StatusBadRequest {
 		failed := resp // the deferred close runs once resp, the result, is nil
 		defer func() { _ = failed.Body.Close() }()
-		return nil, providerError(d.Provider, failed)
+		svc := providerError(d.Provider, failed)
+		svc.Class = llm.ProviderErrorClass(d.Provider, svc.StatusCode, string(svc.Body))
+		openAIError(svc, hook.CallTypeResponses)
+		return nil, svc
 	}
 	if err := c.readAnswer(ctx, resp); err != nil {
 		return nil, err
