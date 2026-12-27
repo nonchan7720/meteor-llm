@@ -9,6 +9,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ var errSealed = errors.New("the blocked text cannot be decrypted")
 // open are the texts of row. Only the tests read a row back: the proxy cannot.
 func (s *Sealer) open(row Row) (Texts, error) {
 	parts := strings.Split(row.Sealed, ".")
-	if len(parts) != 3 || parts[0] != version || parts[1] != s.keyID {
+	if len(parts) != 3 || parts[0] != version || parts[1] != s.salt {
 		return Texts{}, errSealed
 	}
 	b, err := base64.RawURLEncoding.DecodeString(parts[2])
@@ -30,7 +31,7 @@ func (s *Sealer) open(row Row) (Texts, error) {
 		return Texts{}, errSealed
 	}
 	nonce, sealed := b[:s.aead.NonceSize()], b[s.aead.NonceSize():]
-	plain, err := s.aead.Open(nil, nonce, sealed, boundTo(row, s.keyID))
+	plain, err := s.aead.Open(nil, nonce, sealed, boundTo(row, s.salt))
 	if err != nil {
 		return Texts{}, errSealed
 	}
@@ -39,6 +40,16 @@ func (s *Sealer) open(row Row) (Texts, error) {
 		return Texts{}, errSealed
 	}
 	return out, nil
+}
+
+// salt is that of the sealed text.
+func salt(t *testing.T, sealed string) []byte {
+	t.Helper()
+	b, err := base64.RawURLEncoding.DecodeString(strings.Split(sealed, ".")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // quick derives keys from the secret it is, at once.
@@ -50,7 +61,7 @@ func (q quick) Derive(salt []byte, info string, n int) ([]byte, error) {
 
 func sealer(t *testing.T, secret string) *Sealer {
 	t.Helper()
-	s, err := NewSealer(quick(secret))
+	s, err := NewSealer(func(salt []byte) (Keys, error) { return quick(secret + string(salt)), nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +69,7 @@ func sealer(t *testing.T, secret string) *Sealer {
 }
 
 func call() Call {
-	return Call{ID: "call-1", At: time.Date(2026, 1, 2, 3, 4, 5, 6789, time.FixedZone("", 3600)), KeyHash: "h", KeyAlias: "a", UserID: "u",
+	return Call{ID: "call-1", At: time.Date(2026, 1, 2, 3, 4, 5, 6789, time.FixedZone("", 3600)), ExpiresAt: time.Date(2026, 2, 2, 3, 4, 5, 6789, time.UTC), KeyHash: "h", KeyAlias: "a", UserID: "u",
 		TeamID: "t", GuardrailName: "g", Mode: "pre_call", Direction: Input, CallType: "acompletion", Model: "gpt"}
 }
 
@@ -82,6 +93,22 @@ func TestSeal(t *testing.T) {
 	}
 }
 
+// Nobody can prepare guesses of a secret: every process has a salt of its own, which its rows say.
+func TestSealerHasASalt(t *testing.T) {
+	t.Parallel()
+	var salts [2][]byte
+	for i := range salts {
+		row, err := sealer(t, "sk-1").Seal("row-1", call(), Texts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		salts[i] = salt(t, row.Sealed)
+	}
+	if len(salts[0]) != 16 || bytes.Equal(salts[0], salts[1]) {
+		t.Errorf("salts %x", salts)
+	}
+}
+
 // A text opens with its key and in its row only, and only unchanged.
 func TestSealedTextIsBound(t *testing.T) {
 	t.Parallel()
@@ -94,7 +121,9 @@ func TestSealedTextIsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sealer(t, "sk-2").open(row); err == nil {
+	another := sealer(t, "sk-2")
+	another.salt = s.salt
+	if _, err := another.open(row); err == nil {
 		t.Error("opened with another key")
 	}
 	for name, change := range map[string]func(*Row){
@@ -102,6 +131,8 @@ func TestSealedTextIsBound(t *testing.T) {
 		"id":        func(r *Row) { r.ID = "row-2" },
 		"call":      func(r *Row) { r.Call.ID = "x" },
 		"time":      func(r *Row) { r.At = r.At.Add(time.Microsecond) },
+		"expiry":    func(r *Row) { r.ExpiresAt = r.ExpiresAt.Add(time.Microsecond) },
+		"no expiry": func(r *Row) { r.ExpiresAt = time.Time{} },
 		"key":       func(r *Row) { r.KeyHash = "x" },
 		"alias":     func(r *Row) { r.KeyAlias = "x" },
 		"user":      func(r *Row) { r.UserID = "x" },
@@ -143,6 +174,13 @@ func TestStored(t *testing.T) {
 	if !got.At.Equal(time.Date(2026, 1, 2, 2, 4, 5, 6000, time.UTC)) || got.At.Location() != time.UTC {
 		t.Errorf("at %v", got.At)
 	}
+	if want := time.Date(2026, 2, 2, 3, 4, 5, 6000, time.UTC); !got.ExpiresAt.Equal(want) {
+		t.Errorf("until %v", got.ExpiresAt)
+	}
+	c.ExpiresAt = time.Time{}
+	if got := c.stored(); !got.ExpiresAt.IsZero() {
+		t.Errorf("until %v", got.ExpiresAt)
+	}
 }
 
 // body is a text of n bytes, and whether it stays in memory. One collection may find it on a stack that has not
@@ -179,6 +217,7 @@ func TestStoredHoldsNoOtherText(t *testing.T) {
 
 func TestBounded(t *testing.T) {
 	t.Parallel()
+	s := sealer(t, "sk-1")
 	small := Texts{Refused: []string{"a"}, Request: []any{map[string]any{"role": "user", "content": []any{"a", json.Number("1"), nil, true}}}}
 	if got := small.Bounded(); !reflect.DeepEqual(got, small) {
 		t.Errorf("a small text became %+v", got)
@@ -189,16 +228,34 @@ func TestBounded(t *testing.T) {
 	for range 1000 {
 		nested = []any{nested}
 	}
+	letters := strings.Repeat("a", MaxBytes)
 	for name, texts := range map[string]Texts{
-		"long text":    {Refused: []string{"first", long, "last"}, Request: []any{long}},
-		"long request": {Refused: []string{"first"}, Request: []any{map[string]any{"content": long}}},
-		"many values":  {Refused: []string{"first"}, Request: many},
-		"deep":         {Refused: []string{"first"}, Request: nested},
+		"long number":        {Refused: []string{"first"}, Request: []any{json.Number("0." + strings.Repeat("1", MaxBytes))}},
+		"long numbers":       {Refused: []string{"first"}, Request: slices.Repeat([]any{json.Number("0." + strings.Repeat("1", 1000))}, 5000)},
+		"numbers":            {Refused: []string{"first"}, Request: slices.Repeat([]any{-1.2345678901234567e-300}, MaxBytes)},
+		"empty texts":        {Refused: append([]string{"first"}, make([]string, MaxBytes)...)},
+		"HTML":               {Refused: []string{"first", strings.Repeat("<>&", MaxBytes)}},
+		"control characters": {Refused: []string{"first", strings.Repeat("\x01\n\"\\", MaxBytes)}},
+		"line separators":    {Refused: []string{"first", strings.Repeat("\u2028", MaxBytes)}},
+		"no UTF-8":           {Refused: []string{"first", strings.Repeat("\xff", MaxBytes)}},
+		"names":              {Refused: []string{"first"}, Request: slices.Repeat([]any{map[string]any{"\x01": false, "\x02": map[string]any{}}}, MaxBytes)},
+		"long name":          {Refused: []string{"first"}, Request: map[string]any{letters: letters}},
+		"long text":          {Refused: []string{"first", long, "last"}, Request: []any{long}},
+		"long request":       {Refused: []string{"first"}, Request: []any{map[string]any{"content": long}}},
+		"many values":        {Refused: []string{"first"}, Request: many},
+		"deep":               {Refused: []string{"first"}, Request: nested},
 	} {
 		got := texts.Bounded()
-		b, err := json.Marshal(got)
-		if err != nil || !got.Truncated || got.Refused[0] != "first" || len(b) > MaxBytes+1024 || !utf8.Valid(b) {
-			t.Errorf("%s: %d bytes, truncated %v, %v", name, len(b), got.Truncated, err)
+		row, err := s.Seal("row-1", call(), got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := base64.RawURLEncoding.DecodedLen(len(row.Sealed)) - len(row.Call.ID)
+		if opened, err := s.open(row); err != nil || !got.Truncated || opened.Refused[0] != "first" || size > MaxBytes+128 {
+			t.Errorf("%s: %d bytes, truncated %v, %v", name, size, got.Truncated, err)
+		}
+		if fits := name != "deep" && name != "long number"; fits && size < MaxBytes/4 {
+			t.Errorf("%s: only %d bytes", name, size)
 		}
 	}
 }

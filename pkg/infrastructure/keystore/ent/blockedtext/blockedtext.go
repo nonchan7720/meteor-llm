@@ -33,6 +33,8 @@ const (
 	FieldCallType = "call_type"
 	// FieldModel holds the string denoting the model field in the database.
 	FieldModel = "model"
+	// FieldExpiresAt holds the string denoting the expires_at field in the database.
+	FieldExpiresAt = "expires_at"
 	// FieldSealedText holds the string denoting the sealed_text field in the database.
 	FieldSealedText = "sealed_text"
 	// Table holds the table name of the blockedtext in the database.
@@ -53,6 +55,7 @@ var Columns = []string{
 	FieldDirection,
 	FieldCallType,
 	FieldModel,
+	FieldExpiresAt,
 	FieldSealedText,
 }
 
@@ -162,6 +165,11 @@ func ByCallType(opts ...sql.OrderTermOption) OrderOption {
 // ByModel orders the results by the model field.
 func ByModel(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldModel, opts...).ToFunc()
+}
+
+// ByExpiresAt orders the results by the expires_at field.
+func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExpiresAt, opts...).ToFunc()
 }
 
 // BySealedText orders the results by the sealed_text field.

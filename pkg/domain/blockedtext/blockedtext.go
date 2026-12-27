@@ -16,6 +16,8 @@ type Call struct {
 	// ID is the call's (x-litellm-call-id), which its log names too.
 	ID string
 	At time.Time
+	// ExpiresAt is when it is no longer to be kept, zero for never.
+	ExpiresAt time.Time
 	// KeyHash is the virtual key's; never that of a master key.
 	KeyHash, KeyAlias string
 	UserID, TeamID    string
@@ -48,8 +50,8 @@ type Texts struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
-// MaxBytes is how much text of a call is stored, in bytes of UTF-8: the refused texts first, then those of
-// the request.
+// MaxBytes is how much of a call's texts is stored, in bytes of the JSON that is encrypted: the refused texts first,
+// then the request.
 const MaxBytes = 1 << 20
 
 // maxDepth is how deep a request is stored.
@@ -60,7 +62,7 @@ func (t Texts) Bounded() Texts {
 	b := bounds{left: MaxBytes}
 	out := Texts{Refused: make([]string, 0, len(t.Refused))}
 	for _, text := range t.Refused {
-		if b.left <= 0 {
+		if b.left -= perValue; b.left <= 0 {
 			b.cut = true
 			break
 		}
@@ -79,21 +81,28 @@ type bounds struct {
 	cut  bool
 }
 
+// text is the start of s that still fits, as JSON writes it.
 func (b *bounds) text(s string) string {
-	if len(s) > b.left {
-		b.cut = true
-		n := max(b.left, 0)
-		for n > 0 && !utf8.RuneStart(s[n]) {
-			n--
+	for i, r := range s {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == '"', r == '\\', r == '\b', r == '\f', r == '\n', r == '\r', r == '\t':
+			size = 2
+		case r < ' ', r == '\u2028', r == '\u2029', r == utf8.RuneError && size == 1:
+			size = len(`\u0000`)
 		}
-		s = s[:n]
+		if size > b.left {
+			b.left, b.cut = 0, true
+			return s[:i]
+		}
+		b.left -= size
 	}
-	b.left -= len(s)
 	return s
 }
 
-// perValue is what a value costs beside its texts, so that many small ones are bounded too.
-const perValue = 8
+// perValue is what a value costs beside its text: at most the quotes of its name and of itself, a colon and a comma, or
+// a flag with them.
+const perValue = 9
 
 func (b *bounds) value(v any, depth int) any {
 	b.left -= perValue
@@ -104,7 +113,16 @@ func (b *bounds) value(v any, depth int) any {
 	switch n := v.(type) {
 	case string:
 		return b.text(n)
-	case json.Number, bool, float64, int, int64, nil:
+	case bool, nil:
+		return v
+	case json.Number, float64, int, int64:
+		// a client's number may have any length
+		number, err := json.Marshal(n)
+		if err != nil || len(number) > b.left {
+			b.cut = true
+			return nil
+		}
+		b.left -= len(number)
 		return v
 	case map[string]any:
 		out := make(map[string]any, len(n))
@@ -150,11 +168,14 @@ type Row struct {
 // maxField is how many characters of a field are stored in the clear.
 const maxField = 255
 
-// stored is c as the database holds it, in every database alike: the time in UTC to the microsecond and
+// stored is c as the database holds it, in every database alike: the times in UTC to the microsecond and
 // the fields cut to the length of their columns. What the encryption is bound to must read back the same. The
 // fields are copies: one that is a part of a larger text would keep all of that in memory.
 func (c Call) stored() Call {
 	c.At = c.At.UTC().Truncate(time.Microsecond)
+	if !c.ExpiresAt.IsZero() {
+		c.ExpiresAt = c.ExpiresAt.UTC().Truncate(time.Microsecond)
+	}
 	for _, field := range []*string{&c.ID, &c.KeyHash, &c.KeyAlias, &c.UserID, &c.TeamID, &c.GuardrailName, &c.Mode, &c.CallType, &c.Model} {
 		// PostgreSQL stores no NUL, and no database text that is not UTF-8
 		*field = strings.ReplaceAll(strings.ToValidUTF8(*field, "\uFFFD"), "\x00", "\uFFFD")
