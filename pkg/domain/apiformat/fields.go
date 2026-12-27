@@ -22,6 +22,11 @@ import (
 // besideMessagesSlots are the texts of those fields of body.
 func besideMessagesSlots(callType hook.CallType, body map[string]any) []Slot {
 	slots := fieldWords(body, "prediction", nil)
+	if items, ok := body["instructions"].([]any); ok && callType == hook.CallTypeResponses {
+		// not a text but a list of messages, as the input is
+		texts, _ := responsesRequestSlots(map[string]any{"input": items})
+		slots = append(slots, texts...)
+	}
 	text, _ := asMap(body["text"])
 	config, _ := asMap(body["output_config"])
 	for _, format := range []any{body["response_format"], text["format"], body["output_format"], config["format"]} {
@@ -83,20 +88,53 @@ var settings = map[string]bool{"type": true, "search_context_size": true}
 // secretName is the name of a field that holds a credential, which a guardrail is not given.
 var secretName = regexp.MustCompile(`(?i)authorization|cookie|passw(or)?d|secret|credential|(^|[-_])token$|(^|[-_])api[-_]?key$|[-_]key$`)
 
-// fieldWords are the texts of m[key], itself one or at any depth in it, but for those skip says are none and the
+// field is a field of an object. Its name may be masked, as its value may.
+type field struct {
+	of   map[string]any
+	name string
+}
+
+func (f *field) set(s string) { f.of[f.name] = s }
+
+// rename gives the field another name. One that is taken gets a number, so that no field is lost.
+func (f *field) rename(name string) {
+	if name == f.name {
+		return
+	}
+	v := f.of[f.name]
+	delete(f.of, f.name)
+	f.name = name
+	for i := 2; ; i++ {
+		if _, taken := f.of[f.name]; !taken {
+			break
+		}
+		f.name = name + "_" + strconv.Itoa(i)
+	}
+	f.of[f.name] = v
+}
+
+// nameSlots is the name of a field that the client made up, which reaches the model as a text does: none when it is
+// an identifier.
+func (f *field) nameSlots() []Slot { return word(f.name, isIdentifier, f.rename) }
+
+// words are the texts of the field, itself one or at any depth in it, but for those skip says are none and the
 // settings.
-func fieldWords(m map[string]any, key string, skip func(string) bool) []Slot {
-	if secretName.MatchString(key) {
+func (f *field) words(skip func(string) bool) []Slot {
+	if secretName.MatchString(f.name) {
 		return nil
 	}
-	text, ok := m[key].(string)
+	text, ok := f.of[f.name].(string)
 	if !ok {
-		return wordsIn(m[key], skip)
+		return wordsIn(f.of[f.name], skip)
 	}
-	if settings[key] && isIdentifier(text) {
+	if settings[f.name] && isIdentifier(text) {
 		return nil
 	}
-	return word(text, skip, func(s string) { m[key] = s })
+	return word(text, skip, f.set)
+}
+
+func fieldWords(m map[string]any, key string, skip func(string) bool) []Slot {
+	return (&field{m, key}).words(skip)
 }
 
 func wordsIn(v any, skip func(string) bool) []Slot {
@@ -104,7 +142,8 @@ func wordsIn(v any, skip func(string) bool) []Slot {
 	switch n := v.(type) {
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(n)) {
-			slots = append(append(slots, nameSlots(n, k)...), fieldWords(n, k, skip)...)
+			f := &field{n, k}
+			slots = append(append(slots, f.nameSlots()...), f.words(skip)...)
 		}
 	case []any:
 		for i, e := range n {
@@ -116,27 +155,6 @@ func wordsIn(v any, skip func(string) bool) []Slot {
 		}
 	}
 	return slots
-}
-
-// nameSlots is the name k of a field of m that the client made up, which reaches the model as a text does: none when
-// it is an identifier. A masked one that is taken gets a number.
-func nameSlots(m map[string]any, k string) []Slot {
-	name := k
-	return word(k, isIdentifier, func(s string) {
-		if s == name {
-			return
-		}
-		v := m[name]
-		delete(m, name)
-		name = s
-		for i := 2; ; i++ {
-			if _, taken := m[name]; !taken {
-				break
-			}
-			name = s + "_" + strconv.Itoa(i)
-		}
-		m[name] = v
-	})
 }
 
 func word(text string, skip func(string) bool, set func(string)) []Slot {
@@ -163,13 +181,18 @@ func schemaSlots(v any, named bool) []Slot {
 	switch n := v.(type) {
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(n)) {
-			slots = append(slots, nameSlots(n, k)...)
-			_, isText := n[k].(string)
+			f := &field{n, k}
+			slots = append(slots, f.nameSlots()...)
+			text, isText := n[k].(string)
 			switch {
 			case !named && schemaTexts[k]:
-				slots = append(slots, valueWords(n, k)...)
+				if isText {
+					slots = append(slots, word(text, nil, f.set)...)
+				} else {
+					slots = append(slots, wordsIn(n[k], nil)...)
+				}
 			case isText:
-				slots = append(slots, word(n[k].(string), isIdentifier, func(s string) { n[k] = s })...)
+				slots = append(slots, word(text, isIdentifier, f.set)...)
 			default:
 				slots = append(slots, schemaSlots(n[k], !named && schemaNames[k])...)
 			}
@@ -184,12 +207,4 @@ func schemaSlots(v any, named bool) []Slot {
 		}
 	}
 	return slots
-}
-
-// valueWords are all the texts of the keyword key of schema.
-func valueWords(schema map[string]any, key string) []Slot {
-	if text, ok := schema[key].(string); ok {
-		return word(text, nil, func(s string) { schema[key] = s })
-	}
-	return wordsIn(schema[key], nil)
 }

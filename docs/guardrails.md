@@ -8,6 +8,20 @@
 
 Responses API と Chat Completions のリクエストに `system` を書くと、LiteLLM と同じく変換先のプロバイダにそのまま渡します（Anthropic ではシステムプロンプトになります）。LiteLLM のガードレールはこの `system` を検査しませんが、meteor-llm は `instructions` や `messages` と同じように検査し、伏せ字にした結果を送ります。ログに残すのも伏せ字にした後のものです。 `context_management` の圧縮の指示（`instructions`）も、どの API のリクエストでも検査します（LiteLLM は検査しません）。
 
+次の項目の文章も、どの API のリクエストでも検査し、伏せ字を書き戻します。プロバイダに送るとモデルに届くためです。LiteLLM は検査しません。
+
+- `prediction`（予測した出力）
+- 答えの形式のスキーマ（`response_format`、`text.format`、`output_format`、`output_config.format`）: `description`、`title`、`$comment`、`const`、`default`、`enum`、`examples` の値。型や項目名などは、英数字と記号だけの短い名前なら検査しません。項目名を伏せ字にすると、モデルの答えの項目名も変わります
+- `web_search_options`（場所など）と、Messages API の `compaction` の `instructions`
+- Responses API の `instructions` にメッセージのリストで書いた文章
+- meteor-llm が知らない項目（プロバイダにそのまま渡します）。`api_key` や `*_token` のように名前が認証情報を表すものは、ガードレールに渡しません
+- メッセージの `name`（短い英数字の名前は除きます）
+
+次の項目は送りますが、検査しません。
+
+- 識別子や設定で、モデルが読む文章ではないもの: `user`、`safety_identifier`、`prompt_cache_key`、`metadata`、`stop`、`logit_bias`、`service_tier`、`conversation`、`container`、`tool_choice` など
+- ツールの定義（`tools`、`functions`、`mcp_servers`）
+
 ## ログ
 
 ログ（StandardLoggingPayload の `guardrail_information`）には、LiteLLM と同じくガードレールに渡したテキストを載せません。ガードレールの応答も、一致した文字列（`match` / `regex`）を `[REDACTED]` にしてから載せます。
