@@ -67,3 +67,31 @@ func TestFilesOfAKey(t *testing.T) {
 		}
 	}
 }
+
+// What is sent is checked as the provider gets it: Azure's gets the fields of a tool's function in the tool. The
+// arguments of a call sent to Converse are any names.
+func TestFilesAsSent(t *testing.T) {
+	t.Parallel()
+	security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}, DenyFiles: true})
+	bob := hook.UserAPIKeyAuth{APIKeyHash: "bob", VirtualKey: true}
+	for _, tool := range []string{
+		`{"type":"x_code_execution_output","function":{"type":"code_interpreter","container":{"type":"auto","file_ids":["file_1"]}}}`,
+		`{"type":"tool_use","function":{"type":"image_generation","input_image_mask":{"file_id":"file_1"}}}`,
+		// seen only once the type is raised
+		`{"type":"code_execution_output","file_id":"file_1","function":{"type":"x"}}`,
+	} {
+		e := newEnvOf(t, azureDeployments)
+		e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+		_, err := (&ownedEnv{e}).as(bob, `{"type":"code_execution_output","model":"gpt-az","input":"x","tools":[`+tool+`]}`)
+		if refusal, _ := errors.AsType[*hook.ProxyError](err); refusal == nil || refusal.Type != "key_file_access_denied" || (&ownedEnv{e}).sent() != 0 {
+			t.Errorf("%s: %v", tool, err)
+		}
+	}
+	e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+	e.gw.reply = reply(200, "application/json", `{"output":{"message":{"role":"assistant","content":[{"text":"a"}]}},"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`)
+	body := `{"model":"bedrock-nova","max_tokens":9,"tools":[{"name":"f","input_schema":{"type":"object","properties":{}}}],"messages":[{"role":"user","content":"x"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{"file_id":"x"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]}`
+	if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bob, body); err != nil {
+		t.Error(err)
+	}
+}
