@@ -316,3 +316,29 @@ func (e *events) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error
 	e.messages = append(e.messages, ev.Payload.Messages)
 	return nil
 }
+
+// reader is a guardrail that keeps the messages of the request.
+type reader struct {
+	base     guardrail.Base
+	messages any
+}
+
+func (r *reader) Base() *guardrail.Base { return &r.base }
+
+func (r *reader) ApplyGuardrail(_ context.Context, in guardrail.Inputs, req *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	r.messages = req.Body["messages"]
+	return in, nil
+}
+
+// A guardrail reads the messages of the call as those of any request: an answer is graded against them.
+func TestMessagesOfTheRequest(t *testing.T) {
+	t.Parallel()
+	g := &reader{base: guardrail.Base{Name: "r"}}
+	s := applyguardrail.New([]guardrail.Guardrail{g}, callback.NewManager(slog.New(slog.DiscardHandler)), nil)
+	if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "r", Text: "hi", Messages: []map[string]any{{"role": "user", "content": "q"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if messages, ok := g.messages.([]any); !ok || len(messages) != 1 {
+		t.Errorf("messages = %#v", g.messages)
+	}
+}

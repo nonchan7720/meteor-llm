@@ -10,8 +10,8 @@
 // The images and documents of a request are checked before its texts, in calls of their own; what
 // Bedrock cannot check (a file, audio, an image by URL) blocks it (see scanAttachments).
 //
-// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`) and contextual grounding. Not
-// ported yet, and ignored: splitting inputs that are too large and per-request extra_body.
+// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`). Not ported yet, and ignored:
+// splitting inputs that are too large and per-request extra_body.
 package bedrock
 
 import (
@@ -71,18 +71,14 @@ type Params struct {
 	APIKey string `json:"api_key"`
 	// Checks selects LiteLLM's InvokeGuardrailChecks mode, which is not supported.
 	Checks any `json:"checks"`
-	// ContextualGroundingFromMessages has LiteLLM check more than the texts, which is not supported: a
-	// guardrail that ignored it would let through what it is meant to check.
+	// ContextualGroundingFromMessages has an answer graded against the messages of its request (see grounding).
 	ContextualGroundingFromMessages bool `json:"contextual_grounding_from_messages"`
 }
 
 // unsupported is the first option p sets that the proxy would leave something unchecked without.
 func (p Params) unsupported() string {
-	switch {
-	case p.Checks != nil:
+	if p.Checks != nil {
 		return "checks"
-	case p.ContextualGroundingFromMessages:
-		return "contextual_grounding_from_messages"
 	}
 	return ""
 }
@@ -291,7 +287,11 @@ func (g *Guardrail) applyToTexts(ctx context.Context, inputs guardrail.Inputs, r
 		}
 	}
 	if inputs.Latest == nil {
-		masked, _, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
+		var against []types.GuardrailContentBlock
+		if inputType == guardrail.InputResponse {
+			against = g.grounding(req, inputs.Event)
+		}
+		masked, _, err := g.scanTexts(ctx, inputType, inputs.Texts, req, against...)
 		if len(masked) > 0 {
 			inputs.Texts = masked
 		}
@@ -354,21 +354,29 @@ func (g *Guardrail) scanNew(ctx context.Context, inputs guardrail.Inputs, req *h
 // scanTexts has Bedrock check texts, and returns them as it masked them, none when it did not. LiteLLM takes an
 // empty output for none. Masked texts that are not one for each text fail the call (see apiformat): they would
 // corrupt it at the wrong positions, and the originals say what was masked. clean is whether Bedrock did not
-// intervene: it may without a mask or a block.
-func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request) (masked []string, clean bool, err error) {
-	content := make([]types.GuardrailContentBlock, len(texts))
-	for i, text := range texts {
-		content[i] = textBlock(text)
+// intervene: it may without a mask or a block. The texts of an answer go after what they are graded against, if anything.
+func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request, against ...types.GuardrailContentBlock) (masked []string, clean bool, err error) {
+	content := slices.Clone(against)
+	var qualifiers []types.GuardrailContentQualifier
+	if len(against) > 0 {
+		qualifiers = []types.GuardrailContentQualifier{types.GuardrailContentQualifierGuardContent}
+	}
+	for _, text := range texts {
+		content = append(content, textBlock(text, qualifiers...))
 	}
 	out, err := g.scan(ctx, inputType, content, req)
 	if err != nil {
 		return nil, false, err
 	}
-	return slices.DeleteFunc(out.texts(), func(text string) bool { return text == "" }), !out.intervened(), nil
+	made := out.texts()
+	if len(made) == len(content) {
+		made = made[len(against):]
+	}
+	return slices.DeleteFunc(made, func(text string) bool { return text == "" }), !out.intervened(), nil
 }
 
-func textBlock(text string) types.GuardrailContentBlock {
-	return &types.GuardrailContentBlockMemberText{Value: types.GuardrailTextBlock{Text: aws.String(text)}}
+func textBlock(text string, qualifiers ...types.GuardrailContentQualifier) types.GuardrailContentBlock {
+	return &types.GuardrailContentBlockMemberText{Value: types.GuardrailTextBlock{Text: aws.String(text), Qualifiers: qualifiers}}
 }
 
 // scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so. calls are the
