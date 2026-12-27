@@ -93,8 +93,8 @@ func (c *call) authorizeHop(params map[string]any) error {
 }
 
 // continues keeps the call that continues the response prev on the deployment that holds the
-// conversation, which its id names, when that is in the model group asked for, as LiteLLM's router pins
-// it.
+// conversation, which its id names, when that is in the model group asked for and the router's
+// responses_api_deployment_check pins it.
 func (c *call) continues(prev string) {
 	d, ok := llm.DecodeResponseID(prev)
 	if !ok {
@@ -102,7 +102,7 @@ func (c *call) continues(prev string) {
 	}
 	if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
 		c.holder = &pinned
-		if pinned.ModelName == c.req.Model {
+		if pinned.ModelName == c.req.Model && c.s.router.PinsResponses(c.req.Model) {
 			c.deployment, c.pinned = pinned, pinned.ID
 		}
 	}

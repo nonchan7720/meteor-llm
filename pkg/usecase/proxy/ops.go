@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -84,6 +85,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 		Path:       "/responses/" + original + in.Suffix,
 		Query:      in.Query,
 		Header:     forwardHeaders(dep.API(in.CallType), in.Header),
+		Stream:     in.CallType == hook.CallTypeGetResponses && streamAsked(in.Query),
 	})
 	if err != nil {
 		return err
@@ -127,6 +129,12 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	return nil
 }
 
+// streamAsked is whether the query asks for the response as a stream, which the deployment's stream_timeout bounds.
+func streamAsked(query string) bool {
+	values, _ := url.ParseQuery(query)
+	return strings.EqualFold(values.Get("stream"), "true")
+}
+
 // pathSegment is whether id can only be one segment of a URL's path, wherever on the way to the provider's API the
 // path is unescaped or its dots resolved. More would reach another API of the provider's with the deployment's key.
 func pathSegment(id string) bool {
@@ -134,36 +142,98 @@ func pathSegment(id string) bool {
 }
 
 // opStream relays the events of a response read as a stream (GET /v1/responses/{id}?stream=true), each
-// with the id the client gets for it.
+// with the id the client gets for it. A stream that breaks off, or that tells of a response that failed, is
+// logged as a failure.
 func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) {
 	c.req.Stream = true
 	c.writeHeader(ctx, w, resp.Header, nil, resp.StatusCode)
 	ids, assembler := &streamIDs{c: c}, apiformat.NewStreamAssembler(hook.CallTypeResponses)
+	seen := &nativeStream{ct: hook.CallTypeResponses}
+	// ended is whether the response's last event came: what comes after it, or does not, is no failure
+	ended := false
+	// log sets the response before it is logged: a background response the stream tells finished is
+	// charged however the stream ends
+	log := func(err error) {
+		c.response = assembler.Response()
+		c.whole = ended && c.response != nil
+		if c.response != nil && ids.logged != "" {
+			c.response["id"] = ids.logged
+		}
+		c.log(ctx, err)
+	}
+	var failure error
 	reader := sse.NewReader(resp.Body)
 	for {
 		ev, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
 		if err != nil {
-			c.log(ctx, unreachable(ctx, c.deployment.Provider, err))
-			return
+			if !ended && (!errors.Is(err, io.EOF) || !c.completionStart.IsZero()) {
+				// a stream asked for from its end on has no event
+				failure = storedCut(ctx, c.deployment.Provider, err)
+			}
+			break
 		}
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
 		}
 		raw, data := ids.rewrite(ev)
 		assembler.Add(data)
+		seen.see(string(data))
+		if f := inBandFailure(hook.CallTypeResponses, string(c.deployment.Provider), data); f != nil {
+			ended, failure = true, storedFailure(f, data)
+		} else if isTerminal(data) {
+			ended = true
+		}
 		if _, err := w.Write(raw); err != nil {
-			c.log(ctx, &clientGone{err})
+			log(&clientGone{err})
 			return
 		}
 		w.Flush()
 	}
-	if c.response = assembler.Response(); c.response != nil && ids.logged != "" {
-		c.response["id"] = ids.logged
+	if !ended && failure != nil && !contextCanceled(ctx) {
+		if r, ok := assembler.Response()["model"].(string); ok {
+			seen.model = r
+		}
+		status, message := failureOf(failure)
+		_, _ = w.Write(seen.failure(status, message, "").Raw)
+		w.Flush()
 	}
-	c.logSuccess(ctx)
+	log(failure)
+}
+
+// isTerminal is whether an event of a Responses stream is its last.
+func isTerminal(data []byte) bool {
+	var ev struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(data, &ev) == nil && (ev.Type == "response.completed" || ev.Type == "response.incomplete" || ev.Type == "response.failed")
+}
+
+// storedCut is the failure of a stored response's stream that ended with err before the response's last event:
+// httpx's, reading the stream, as LiteLLM logs it, or its own of a stream that just ends.
+func storedCut(ctx context.Context, p llm.Provider, err error) error {
+	if errors.Is(err, io.EOF) {
+		return &hook.ServiceError{Service: string(p), StatusCode: http.StatusInternalServerError, Class: "APIConnectionError",
+			Message: string(p) + " closed the responses stream before any terminal event (response.completed, response.incomplete or response.failed)"}
+	}
+	if re, ok := errors.AsType[*llm.ReadError](err); ok && !contextCanceled(ctx) {
+		return readFailure(string(p), re)
+	}
+	return unreachable(ctx, p, err)
+}
+
+// storedFailure is f, which the event data of a stored response's stream tells of, as it is logged: with the
+// provider's code for the failure of the response, as the router's for an error of the stream.
+func storedFailure(f error, data []byte) error {
+	svc, ok := errors.AsType[*hook.ServiceError](f)
+	if !ok {
+		return f
+	}
+	if isTerminal(data) {
+		svc.Class, svc.Code = llm.StatusClass(svc.StatusCode), inBandCode(data)
+	} else {
+		svc.Class = "MidStreamFallbackError"
+	}
+	return svc
 }
 
 // responseDeployment is the deployment that holds a response: the one its id names, else the only
