@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -649,25 +648,25 @@ func TestLoggingOnlyMaskOfAFailedAttempt(t *testing.T) {
 // crasher is a logging_only guardrail that panics with the text it checks: in its own check, or, when late, once that
 // is over, in what the proxy makes of it.
 type crasher struct {
-	base  guardrail.Base
-	late  bool
-	armed atomic.Bool
+	base guardrail.Base
+	late bool
 }
 
-func (c *crasher) Base() *guardrail.Base {
-	if c.armed.Swap(false) {
-		panic(marker)
-	}
-	return &c.base
-}
+func (c *crasher) Base() *guardrail.Base { return &c.base }
 
 func (c *crasher) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
 	if !c.late {
 		panic(strings.Join(in.Texts, " "))
 	}
-	c.armed.Store(true)
-	return in, nil
+	return in, lateCrash{}
 }
+
+// lateCrash is an error that panics once it is looked into: where the run is recorded, after the check, and never in
+// another call.
+type lateCrash struct{}
+
+func (lateCrash) Error() string { return "late" }
+func (lateCrash) As(any) bool   { panic(marker) }
 
 // crashing are the logging_only guardrails of a call: one that refuses the marker and one that panics, in either order.
 func crashing(late, first bool) []guardrail.Guardrail {
@@ -793,6 +792,41 @@ func TestLoggingOnlyPanicOfACacheHit(t *testing.T) {
 					t.Fatalf("%d successes", len(e.rec.successes))
 				}
 				checkCrashed(t, refused, stored, e.rec.successes...)
+			})
+		}
+	}
+}
+
+// A guardrail that panics while the client waits ends the call, whose earlier attempts are logged as those of a refused
+// one: what it would have found is not known.
+func TestPanicWithholdsTheEarlierAttempts(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/stream=%v", ct, stream), func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t, &crasher{base: guardrail.Base{Name: "crasher", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
+				body, answer := markedCall(ct, stream)
+				var calls int
+				e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+					if calls++; calls == 1 {
+						return reply(http.StatusInternalServerError, "application/json", `{"error":{"message":"cannot read `+marker+`"}}`)(ctx, req)
+					}
+					return answer(ctx, req)
+				}
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Error("no panic")
+						}
+					}()
+					_, _ = e.create(t, ct, body)
+				}()
+				e.flush(t)
+				if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+					t.Fatalf("%d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
+				}
+				checkCrashed(t, false, e.rec.failures...)
 			})
 		}
 	}
