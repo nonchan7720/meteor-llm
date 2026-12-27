@@ -71,6 +71,10 @@ func misconfigured(d llm.Deployment, ct hook.CallType, stream bool) (prepared bo
 		return false, nil
 	case h.Empty:
 		number := h.Type == "int" || h.Type == "float" || h.Type == "bool"
+		if openAI && chat && !number {
+			// the SDK refuses it, with the request at hand
+			return true, fail(http.StatusInternalServerError, "InternalServerError", "InternalServerError: OpenAIException - '"+h.Type+"' object is not a mapping")
+		}
 		if openAI && chat || native || number && (chat || messages && !openAI) {
 			return false, refuse(http.StatusInternalServerError, "APIConnectionError", "'"+h.Type+"' object is not a mapping")
 		}
@@ -90,6 +94,7 @@ func misconfigured(d llm.Deployment, ct hook.CallType, stream bool) (prepared bo
 		}
 		if azure && ct != hook.CallTypeResponses {
 			failed.Class = "APIError"
+			failed.Message = strings.Replace(failed.Message, "litellm.APIConnectionError: ", "litellm.APIError: AzureException APIError - ", 1)
 		}
 		return false, &llm.RequestError{URL: url, Err: failed}
 	case h.Header == "":

@@ -739,8 +739,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		}
 		resp, err := c.gatewaySend(ctx, upstreamReq)
 		if re, ok := errors.AsType[*llm.RequestError](err); ok {
-			if c.deployment.Provider == llm.ProviderAzure && c.in.CallType != hook.CallTypeResponses {
-				// LiteLLM's log has the resource alone
+			if c.bridge != nil && c.bridge.logsAPIBase {
 				re.URL = c.deployment.APIBase
 			}
 			err = router.Unsent(err)
