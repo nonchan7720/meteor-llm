@@ -775,6 +775,10 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			opts.Betas = anthropicbeta.Supported(anthropicbeta.BedrockConverse, c.namedBetas())
 			c.beta = anthropicbeta.Join(opts.Betas)
 		}
+		if c.deployment.API(c.in.CallType) == llm.ProviderOpenAI && !strings.HasPrefix(c.deployment.UpstreamModel, "responses/") {
+			opts.Efforts = c.s.capabilities.Efforts(string(c.deployment.Provider), model,
+				cmp.Or(c.deployment.ParamsBaseModel, c.deployment.BaseModel), c.deployment.Info)
+		}
 		translated, chat, err := c.bridge.request(body, model, opts)
 		switch {
 		case c.in.CallType == hook.CallTypeCompletion && err == nil:

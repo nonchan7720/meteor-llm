@@ -1,6 +1,7 @@
 package messagesbridge
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -10,8 +11,8 @@ import (
 const (
 	// reasoningOff is the effort that turns reasoning off.
 	reasoningOff = "none"
-	// unsetEffort is the effort adaptive thinking asks for when the client sets none (Anthropic's default).
-	unsetEffort = "high"
+	// unsetEffort is the effort adaptive thinking asks for when the client sets none.
+	unsetEffort = "medium"
 	// The thinking budgets at which an Anthropic budget becomes each OpenAI effort.
 	highThinkingBudget   = 4096
 	mediumThinkingBudget = 2048
@@ -59,8 +60,22 @@ func betweenToolCalls(messages []any) bool {
 	return false
 }
 
-// requestedEffort is the adapter's _requested_effort, with no deployment default effort. With
-// dropParams, a budget that is not a number is dropped rather than refused.
+// strengths are the reasoning efforts by their strength (REASONING_EFFORT_STRENGTH_ORDER).
+var strengths = []any{"minimal", "low", "medium", "high", "xhigh", "max"}
+
+// withinBudget is the effort an output_config asks for beside the one its thinking's budget buckets into, which
+// it can lower but not raise (reasoning_effort_within_thinking_budget); budget is nil for one that was dropped.
+func withinBudget(configured, budget any) any {
+	budgetRank := slices.Index(strengths, budget)
+	s, ok := configured.(string)
+	if budgetRank < 0 || !ok || s == "" || s == "default" || slices.Index(strengths, configured) > budgetRank {
+		return budget
+	}
+	return configured
+}
+
+// requestedEffort is the adapter's _requested_effort. With dropParams, a budget that is not a number is dropped
+// rather than refused.
 func requestedEffort(thinking map[string]any, configured any, between, dropParams bool) (any, error) {
 	switch thinking["type"] {
 	case "adaptive":
@@ -77,10 +92,7 @@ func requestedEffort(thinking map[string]any, configured any, between, dropParam
 		case !dropParams:
 			return nil, err
 		}
-		if s, ok := configured.(string); ok && s != "" && s != "default" {
-			return s, nil
-		}
-		return effort, nil
+		return withinBudget(configured, effort), nil
 	case "disabled":
 		return reasoningOff, nil
 	case "between_tools":
@@ -119,39 +131,104 @@ func requestedSummary(thinking map[string]any) any {
 	return nil
 }
 
-// reasoning is the adapter's translate_thinking_to_reasoning with reasoning_auto_summary off (LiteLLM's default):
-// the Responses reasoning param, or nil.
-func reasoning(body map[string]any, dropParams bool) (map[string]any, error) {
-	thinking := jsonvalue.Map(body["thinking"])
-	if thinking == nil {
-		thinking = map[string]any{}
+// translateThinking is the adapter's translate_thinking_to_reasoning with reasoning_auto_summary off (LiteLLM's
+// default): the Responses reasoning param, or nil.
+func translateThinking(thinking map[string]any, configured any, between, dropParams bool) (map[string]any, error) {
+	effort, err := requestedEffort(thinking, configured, between, dropParams)
+	if err != nil || effort == nil {
+		return nil, err
 	}
+	out := map[string]any{"effort": jsonvalue.Clone(effort)}
+	if effort == reasoningOff {
+		return out, nil
+	}
+	if summary := requestedSummary(thinking); jsonvalue.Truthy(summary) {
+		out["summary"] = summary
+	}
+	return out, nil
+}
+
+// reasoning is the Responses reasoning param of a Messages request, nil for none: what its thinking and
+// output_config ask for, as far as the model takes it, else its own reasoning, else its reasoning_effort
+// (_build_responses_kwargs, then litellm.responses()).
+func reasoning(body map[string]any, opts translate.RequestOptions) (any, error) {
+	thinking := jsonvalue.Map(body["thinking"])
 	var configured any
 	if output := jsonvalue.Map(body["output_config"]); output != nil {
 		configured = output["effort"]
 	}
 	between := betweenToolCalls(jsonvalue.List(body["messages"]))
-	effort, err := requestedEffort(thinking, configured, between, dropParams)
+	bridged, err := translateThinking(thinking, configured, between, opts.DropParams)
 	if err != nil {
 		return nil, err
 	}
-	if effort == reasoningOff {
-		return map[string]any{"effort": reasoningOff}, nil
+	target := target{ModelEfforts: opts.Efforts, drop: opts.DropParams, off: thinking["type"] == "disabled",
+		betweenTools: thinking["type"] == "between_tools" && !between}
+	requested, dropped := map[string]any(nil), false
+	if len(thinking) > 0 || body["reasoning_effort"] == nil && (opts.Efforts == nil || opts.Efforts.MapsBare()) {
+		requested, dropped = target.reasoning(bridged)
 	}
-	thinkingType := thinking["type"]
-	takesDeploymentEffort := !jsonvalue.Truthy(configured) && (thinkingType == "adaptive" || (thinkingType == "between_tools" && between))
-	if effort == nil && !takesDeploymentEffort {
+	if thinking["type"] == "enabled" && (requested != nil || dropped) {
+		// the budget speaks for an effort that the model does not take, or that is raised above it
+		budget, err := translateThinking(thinking, nil, between, opts.DropParams)
+		if err != nil {
+			return nil, err
+		}
+		if budget != nil && budget["effort"] != bridged["effort"] && (dropped || raised(requested["effort"], budget["effort"])) {
+			requested, dropped = target.reasoning(budget)
+		}
+	}
+	if requested != nil {
+		return requested, nil
+	}
+	if own := body["reasoning"]; own != nil {
+		return own, nil
+	}
+	effort := body["reasoning_effort"]
+	if effort == nil || dropped {
 		return nil, nil
 	}
-	reasoning := map[string]any{}
-	if effort != nil {
-		reasoning["effort"] = jsonvalue.Clone(effort)
+	if _, ok := effort.(map[string]any); ok {
+		return effort, nil
 	}
-	if summary := requestedSummary(thinking); jsonvalue.Truthy(summary) {
-		reasoning["summary"] = summary
+	return map[string]any{"effort": effort}, nil
+}
+
+// raised is whether effort is stronger than budget, both known ones.
+func raised(effort, budget any) bool {
+	return slices.Contains(strengths, budget) && slices.Index(strengths, effort) > slices.Index(strengths, budget)
+}
+
+// target is the model a reasoning is for: what is known of its efforts, nil for nothing.
+type target struct {
+	translate.ModelEfforts
+	drop bool
+	// off and betweenTools are whether the thinking turns reasoning off, or does so until the model has tool
+	// results to read
+	off, betweenTools bool
+}
+
+// reasoning is r with an effort the model takes, nil for none; dropped is whether a call that drops parameters
+// leaves its effort out (_reasoning_for_target).
+func (t target) reasoning(r map[string]any) (out map[string]any, dropped bool) {
+	effort, ok := r["effort"].(string)
+	if !ok || t.ModelEfforts == nil {
+		return r, false
 	}
-	if len(reasoning) == 0 {
-		return nil, nil
+	var level string
+	if effort == reasoningOff && (t.off || t.betweenTools) {
+		if level, dropped = t.Off(t.drop, t.betweenTools); level == "" {
+			return nil, dropped
+		}
+	} else {
+		if t.drop && !t.Known(effort) {
+			return nil, true
+		}
+		if level = t.Lower(effort); t.drop && t.Excludes(level) {
+			return nil, true
+		}
 	}
-	return reasoning, nil
+	r = maps.Clone(r)
+	r["effort"] = level
+	return r, false
 }

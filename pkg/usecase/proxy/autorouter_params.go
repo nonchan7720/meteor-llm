@@ -1,15 +1,21 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/openaichat"
 )
 
 // outputLimitFields are a request's output limits, by API (OUTPUT_TOKEN_CEILING_PARAMS).
@@ -84,6 +90,41 @@ func dropLimits(body map[string]any) {
 // opened.
 func (c *call) recovers(err error) bool {
 	return isStreamFailure(err)
+}
+
+// tierParams are the parameters a tier pins on the call it sends to a group, without the reasoning effort that no
+// deployment of the group takes, unless the tier or the call allows it (_tier_params_the_target_accepts). Of the
+// other parameters, and of other providers than OpenAI, nothing is left out.
+func (c *call) tierParams(group string, params map[string]any) map[string]any {
+	effort, ok := params["reasoning_effort"]
+	allows := func(m any) bool {
+		return slices.Contains(chatparams.Allowed(map[string]any{"allowed_openai_params": m}), "reasoning_effort")
+	}
+	if !ok || allows(params["allowed_openai_params"]) || allows(c.req.Body["allowed_openai_params"]) {
+		return params
+	}
+	found := false
+	for _, d := range c.s.deployments.All() {
+		if d.ModelName != group {
+			continue
+		}
+		found = true
+		if d.Provider != llm.ProviderOpenAI || allows(d.AllowedOpenAIParams) || openaichat.TakesEffort(d.UpstreamModel,
+			cmp.Or(d.ParamsBaseModel, d.BaseModel), effort, func(model string) ([]string, bool) {
+				if level, ok := effortlevels.Level(effort); ok && effortlevels.Of(d).Declares(level) {
+					return nil, false // the deployment's own levels have it
+				}
+				return c.s.capabilities.ListedEfforts(model)
+			}) {
+			return params
+		}
+	}
+	if !found {
+		return params
+	}
+	params = maps.Clone(params)
+	delete(params, "reasoning_effort")
+	return params
 }
 
 // pinTierParams lays the tier's parameters over the request (_pin_tier_params): the output limit

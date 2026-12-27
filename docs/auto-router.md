@@ -175,5 +175,5 @@ model_list:
 ### 振る舞いの違い
 
 - 会話を読み取れないリクエスト（`input` も `messages` もないものなど）は、400 で返します。LiteLLM はこのリクエストを振り分けません。
-- 段階のパラメーターのうち送り先のプロバイダーが受け付けないものを、LiteLLM は送る前に外します。meteor-llm は外しません（`drop_params` で扱ってください）。
-- 段階のパラメーターの `reasoning_effort` を、Messages API の呼び出しでは変換しません。LiteLLM は、Anthropic へ送るときに `thinking` に変えます。
+- 段階のパラメーターのうち送り先のプロバイダーが受け付けないものを、LiteLLM は送る前に外します。meteor-llm が外すのは、OpenAI のモデルが受け付けない `reasoning_effort` だけです（ほかは `drop_params` で扱ってください）。
+- 段階のパラメーターの `reasoning_effort` を、Messages API のまま Anthropic へ送る呼び出しでは変換しません。LiteLLM は `thinking` に変えます。

@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -270,6 +271,71 @@ func TestClassifierOfAFallback(t *testing.T) {
 	}
 }
 
+// The reasoning effort of a tier is left out when no OpenAI deployment of its group takes it, and sent to the
+// others in the form of the API called.
+func TestTierEffortTheGroupTakes(t *testing.T) {
+	t.Parallel()
+	levels := map[string]any{"reasoning_effort_levels": []any{"low"}}
+	allowed := []any{"reasoning_effort"}
+	for _, tt := range []struct {
+		name string
+		d    llm.Deployment
+		tier map[string]any
+		// chat and other are the effort sent in Chat Completions, and in the Responses and Messages APIs;
+		// refused is whether the latter refuse it
+		chat, other any
+		refused     bool
+	}{
+		{"none", llm.Deployment{UpstreamModel: "gpt-4o"}, nil, nil, nil, false},
+		{"taken", llm.Deployment{UpstreamModel: "gpt-5"}, nil, "low", "low", false},
+		{"unknown model", llm.Deployment{UpstreamModel: "gpt-big"}, nil, "low", nil, true},
+		{"not listed", llm.Deployment{UpstreamModel: "chat-latest"}, nil, nil, nil, false},
+		{"base model takes it", llm.Deployment{UpstreamModel: "gpt-4o", BaseModel: "gpt-5"}, nil, nil, nil, false},
+		{"base model does not list it", llm.Deployment{UpstreamModel: "gpt-5", BaseModel: "gpt-5-pro"}, nil, "low", "low", false},
+		{"levels", llm.Deployment{UpstreamModel: "gpt-4o", Info: levels}, nil, nil, nil, false},
+		{"allowed", llm.Deployment{UpstreamModel: "gpt-4o", AllowedOpenAIParams: allowed}, nil, "low", nil, true},
+		{"allowed by the tier", llm.Deployment{UpstreamModel: "gpt-4o"}, map[string]any{"allowed_openai_params": allowed}, "low", nil, true},
+	} {
+		for _, ct := range []hook.CallType{hook.CallTypeCompletion, hook.CallTypeResponses, hook.CallTypeAnthropicMessages} {
+			t.Run(tt.name+"/"+string(ct), func(t *testing.T) {
+				t.Parallel()
+				params := map[string]any{"reasoning_effort": "low"}
+				maps.Copy(params, tt.tier)
+				tier := []any{map[string]any{"model_name": "big", "litellm_params": params}}
+				d := tt.d
+				d.ModelName, d.ID, d.Provider, d.APIBase = "big", "big-dep", llm.ProviderOpenAI, "https://provider.example/v1"
+				e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{d, {ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter,
+					UpstreamModel: "complexity_router", ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"context_compaction": false,
+						"tiers": map[string]any{"SIMPLE": tier, "MEDIUM": tier, "COMPLEX": tier, "REASONING": tier}}}}}))
+				var sent map[string]any
+				e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+					if err := json.Unmarshal(req.Body, &sent); err != nil {
+						t.Error(err)
+					}
+					if req.Path == llm.OpenAIChatPath {
+						req.Path = llm.AzureChatPath // it answers alike
+					}
+					return translatedReply(ctx, req)
+				}
+				_, err := e.create(t, ct, `{"model":"smart","num_retries":0,"max_tokens":20,"input":"hi","messages":[{"role":"user","content":"hi"}]}`)
+				if ct == hook.CallTypeCompletion {
+					if err != nil || sent["reasoning_effort"] != tt.chat {
+						t.Errorf("sent %v (%v), want %v", sent, err, tt.chat)
+					}
+					return
+				}
+				if (err != nil) != tt.refused {
+					t.Fatalf("error %v", err)
+				}
+				reasoning, _ := sent["reasoning"].(map[string]any)
+				if reasoning["effort"] != tt.other {
+					t.Errorf("sent %v, want %v", sent, tt.other)
+				}
+			})
+		}
+	}
+}
+
 // A fallback's routing that failed too is not told in the failure's headers.
 func TestFailedFallbackRouterTellsNothing(t *testing.T) {
 	t.Parallel()
@@ -300,7 +366,7 @@ func TestRouterRefusesAFailedStream(t *testing.T) {
 	up.answers["gpt-big"] = modelAnswer{contentType: "text/event-stream",
 		body: "data: {\"error\":{\"message\":\"boom\",\"type\":\"server_error\",\"code\":500}}\n\n"}
 	e := pinnedEnv(t, up, []any{map[string]any{"big": []any{"next"}}})
-	w, _ := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"stream":true}`)
+	w, _ := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":20,"stream":true,"drop_params":true}`)
 	if got, _ := up.requests(); len(got) != 1 {
 		t.Errorf("upstream got %v", got)
 	}

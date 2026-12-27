@@ -418,14 +418,20 @@ func (c *Capabilities) DefaultsToNone(name string) bool {
 // map's own, not one a deployment declares: that one is the deployment's alone. No flag speaks for
 // max, which the same model takes in the Responses API and refuses in Chat Completions.
 func (c *Capabilities) DisablesEffort(name, level string) bool {
-	levels, ok := EffortLevels(c.catalog[name][levelsField])
-	if !ok && IsChatLatest(name) {
-		levels, ok = EffortLevels(c.catalog[chatLatest][levelsField])
-	}
-	if ok {
+	if levels, ok := c.ListedEfforts(name); ok {
 		return !slices.Contains(levels, level)
 	}
 	return level != "max" && c.declared(name, effortField(level)) == false
+}
+
+// ListedEfforts are the reasoning effort levels the map lists for the model; ok is false when it lists none
+// (row_declared_reasoning_efforts).
+func (c *Capabilities) ListedEfforts(name string) (levels []string, ok bool) {
+	levels, ok = EffortLevels(c.catalog[name][levelsField])
+	if !ok && IsChatLatest(name) {
+		levels, ok = EffortLevels(c.catalog[chatLatest][levelsField])
+	}
+	return levels, ok
 }
 
 // ReasonsByName is whether a model named without a provider is one LiteLLM knows to reason

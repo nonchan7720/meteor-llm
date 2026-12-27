@@ -11,6 +11,7 @@ in the image pkg/domain/cost/testdata/gen/litellm.env pins.
 import asyncio
 import json
 import logging
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -167,6 +168,58 @@ LEVELS = {
     }),
 }
 
+# the Messages API's efforts to the Responses API, by what the cost map and the deployment say of the model
+EFFORT_MODELS = [
+    "gpt-4o", "o3", "gpt-5", "gpt-5-codex", "gpt-5-search-api", "gpt-5-pro", "gpt-5.1", "gpt-5.4-pro", "gpt-5.5", "gpt-6-astra", "gpt-6-sol",
+    "chat-latest", "gpt-7", "mine",
+]
+EFFORT_INFOS = [
+    ("mine", {"base_model": "gpt-5"}), ("mine", {"base_model": "openai/gpt-6-sol"}), ("mine", {"supports_reasoning": True}),
+    ("mine", {"supports_reasoning": False}), ("mine", {"supports_minimal_reasoning_effort": True}), ("mine", {"mode": "chat"}),
+    ("gpt-5", {"supports_reasoning": False}), ("gpt-5", {"supports_none_reasoning_effort": True}), ("gpt-5.1", {"default_reasoning_effort": "low"}),
+    ("gpt-5", {"base_model": "gpt-4o"}), ("gpt-5", {"base_model": "gpt-5.1"}), ("gpt-4o", {"reasoning_effort_levels": ["low", "high"]}),
+    ("gpt-5", {"reasoning_effort_levels": []}), ("gpt-5", {"reasoning_effort_levels": ["none"]}), ("mine", {"reasoning_effort_levels": ["none", "max"]}),
+    ("gpt-5.6", {"reasoning_effort_levels": ["minimal", "low"], "reasoning_effort_rounding": "down"}),
+]
+TOOL_RESULT = [
+    {"role": "user", "content": "hi"},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "f", "input": {}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "1"}]},
+]
+EFFORT_BODIES = {
+    **{f"output-{e}": {"output_config": {"effort": e}} for e in ["none", "minimal", "low", "medium", "xhigh", "max", "default", "bogus"]},
+    "output-empty": {"output_config": {"effort": ""}},
+    "output-number": {"output_config": {"effort": 3}},
+    "thinking": {"thinking": enabled(3000), "max_tokens": 9999},
+    "thinking-minimal": {"thinking": enabled(100)},
+    "thinking-none": {"thinking": enabled("x")},
+    "thinking-low": {"thinking": enabled(1024), "output_config": {"effort": "max"}, "max_tokens": 9999},
+    "thinking-high": {"thinking": enabled(9000), "output_config": {"effort": "minimal"}, "max_tokens": 9999},
+    "thinking-bogus": {"thinking": enabled(9000), "output_config": {"effort": "bogus"}, "max_tokens": 9999},
+    "off": {"thinking": {"type": "disabled"}},
+    "off-output": {"thinking": {"type": "disabled"}, "output_config": {"effort": "high"}},
+    "adaptive": {"thinking": {"type": "adaptive"}},
+    "adaptive-max": {"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "max"}},
+    "between": {"thinking": {"type": "between_tools"}},
+    "between-tools": {"thinking": {"type": "between_tools"}, "messages": TOOL_RESULT},
+    "effort": {"reasoning_effort": "low", "output_config": {"effort": "high"}},
+    "effort-bogus": {"reasoning_effort": "low", "output_config": {"effort": "bogus"}, "thinking": {"type": "adaptive"}},
+    "effort-object": {"reasoning_effort": {"effort": "max", "summary": "auto"}},
+    "effort-thinking": {"reasoning_effort": "low", "thinking": enabled(3000), "max_tokens": 9999},
+    "reasoning": {"reasoning": {"effort": "low"}},
+}
+
+
+def effort_deployments(url):
+    openai = {"api_base": url + "/v1", "api_key": "k"}
+    return (
+        [{"model_name": f"effort-{m}", "litellm_params": {"model": f"openai/{m}", **openai}} for m in EFFORT_MODELS]
+        + [
+            {"model_name": f"effort-info-{i}", "litellm_params": {"model": f"openai/{m}", **openai}, "model_info": info}
+            for i, (m, info) in enumerate(EFFORT_INFOS)
+        ]
+    )
+
 
 def deployments(url):
     aws = {"aws_access_key_id": "a", "aws_secret_access_key": "s", "aws_region_name": "us-east-1", "aws_bedrock_runtime_endpoint": url}
@@ -226,7 +279,8 @@ async def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log = Log()
     litellm.callbacks = [log]
-    route = Router(deployments(f"http://127.0.0.1:{server.server_port}"), num_retries=0)
+    url = f"http://127.0.0.1:{server.server_port}"
+    route = Router(deployments(url), num_retries=0)
     cases = []
     for api, (models, fields) in ALLOWED.items():
         for model in models:
@@ -245,7 +299,29 @@ async def main():
             for name, body in bodies.items():
                 cases.append(await run(route, log, api, model + "-allowed", name, body))
     server.shutdown()
-    sys.stdout.write("[\n" + ",\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n]\n")
+    lines = [json.dumps(c, ensure_ascii=False) for c in cases]
+    for part in range(len(EFFORT_INFOS) + 1):
+        done = subprocess.run([sys.executable, "-I", __file__, str(part)], check=True, stdout=subprocess.PIPE, text=True)
+        lines += done.stdout.splitlines()
+    sys.stdout.write("[\n" + ",\n".join(lines) + "\n]\n")
 
 
-asyncio.run(main())
+async def efforts(part):
+    """The Messages API's efforts, a line for each case: with the plain models, or one of EFFORT_INFOS. Each in its own
+    process, as a deployment's model_info stays in the cost map for the later deployments of its model."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    log = Log()
+    litellm.callbacks = [log]
+    ds = effort_deployments(f"http://127.0.0.1:{server.server_port}")
+    ds = ds[: len(EFFORT_MODELS)] if part == 0 else [ds[len(EFFORT_MODELS) + part - 1]]
+    route = Router(ds, num_retries=0)
+    for d in ds:
+        for name, body in EFFORT_BODIES.items():
+            for drop in ({}, {"drop_params": True}):
+                case = await run(route, log, "messages", d["model_name"], f"{name}{'-dropped' * bool(drop)}", {**body, **drop})
+                print(json.dumps(case, ensure_ascii=False))
+    server.shutdown()
+
+
+asyncio.run(efforts(int(sys.argv[1])) if len(sys.argv) > 1 else main())

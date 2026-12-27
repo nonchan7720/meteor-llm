@@ -189,6 +189,17 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-converse/metadata", "nova-bedrock", clientMetadata, jsonReply(converseText)),
 
 		// the Messages API through LiteLLM's translations
+		// the effort of an output_config or a thinking is one the model takes
+		messages("messages-to-openai/effort-bare", "gpt-5", `"output_config":{"effort":"max"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/effort-default-none", "gpt-51", `"output_config":{"effort":"high"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/effort-no-reasoning", "gpt-native", `"output_config":{"effort":"high"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/effort-unknown-dropped", "gpt-5", `"output_config":{"effort":"turbo"},"drop_params":true`, jsonReply(openAIText)),
+		messages("messages-to-openai/effort-levels", "gpt-levels", `"output_config":{"effort":"medium"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/adaptive", "gpt-5", `"thinking":{"type":"adaptive"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/thinking-disabled", "gpt-5", `"thinking":{"type":"disabled"}`, jsonReply(openAIText)),
+		messages("messages-to-openai/budget-below-effort", "gpt-o3", `"thinking":{"type":"enabled","budget_tokens":1024},"output_config":{"effort":"high"}`,
+			jsonReply(openAIText)),
+		messages("messages-to-openai/reasoning-effort", "gpt-5", `"reasoning_effort":"low"`, jsonReply(openAIText)),
 		messages("messages-to-openai/owned", "gpt-native", ownedParams, jsonReply(openAIText)),
 		messages("messages-to-azure-chat/owned", "gpt-azure", ownedParams, jsonReply(azureChatText)),
 		messages("messages-converse/owned", "nova-bedrock", ownedParams, jsonReply(converseText)),

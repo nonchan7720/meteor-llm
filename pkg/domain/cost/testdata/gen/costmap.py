@@ -45,6 +45,7 @@ REASONING_FIELDS = {
     "supports_minimal_reasoning_effort",
     "supports_low_reasoning_effort",
     "supports_xhigh_reasoning_effort",
+    "supports_max_reasoning_effort",
     "reasoning_effort_levels",
     "default_reasoning_effort",
 }
