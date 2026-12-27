@@ -182,5 +182,5 @@ func TestAzure(t *testing.T) {
 		},
 	})
 	pr.runCases(t, errorCases("messages/error", clientRequest{Path: "/v1/messages",
-		Body: `{"model":"errors-azure","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}))
+		Body: `{"model":"router-errors-azure","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}))
 }
