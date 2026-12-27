@@ -30,8 +30,6 @@
 // Not ported, or ported only in part:
 //   - o-series models LiteLLM fakes a stream for (a model its cost map says streams none): the
 //     stream is asked of Azure.
-//   - \N{name} escapes in a schema's pattern are taken as valid whatever the name (Go has no
-//     table of Unicode names); Python rejects an unknown name.
 //   - An error event in Azure's stream fails the stream as a 500 of LiteLLM's mapping of its body
 //     (the openai SDK raises it without a status).
 package azurechat

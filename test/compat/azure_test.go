@@ -177,7 +177,7 @@ func TestAzure(t *testing.T) {
 
 // TestAzureChatMarks sends Azure's Chat Completions what depends on the model reading
 // prompt_cache_breakpoint (its name does not say, its model_info may), with and without
-// drop_params.
+// drop_params, and tool schemas whose patterns name characters, which Python's re reads.
 func TestAzureChatMarks(t *testing.T) {
 	const messages = `"messages":[{"role":"system","content":"be brief","cache_control":{"type":"ephemeral"}},` +
 		`{"role":"user","content":[{"type":"text","text":"a","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}},` +
@@ -193,5 +193,16 @@ func TestAzureChatMarks(t *testing.T) {
 			})
 		}
 	}
+	const patterns = `"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object","properties":{` +
+		`"known":{"type":"string","pattern":"^[\\N{DIGIT ZERO}-\\N{digit nine}]\\N{HANGUL SYLLABLE GAGG}$"},` +
+		`"unknown":{"type":"string","pattern":"\\N{NO SUCH NAME}"},` +
+		`"reversed":{"type":"string","pattern":"[\\N{DIGIT NINE}-\\N{DIGIT ZERO}]"},` +
+		`"escapes":{"type":"string","pattern":"[\\t-\\r]"}}}}}]`
+	cases = append(cases, compatCase{
+		name:    "tool-patterns",
+		req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"hi"}],` + patterns + `}`},
+		replies: []reply{jsonReply(azureChatText)},
+		logs:    1,
+	})
 	mainPair(t).runCases(t, cases)
 }

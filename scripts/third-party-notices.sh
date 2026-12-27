@@ -3,7 +3,9 @@
 # the license of LiteLLM, which meteor-llm ports and takes its model cost data from
 # (third_party/litellm/LICENSE, copied verbatim from LiteLLM's repository), and of LocalJev, whose engine it
 # ports (third_party/localjev/LICENSE, likewise), and of redis-py, whose reading of a connection's arguments it
-# ports (third_party/redis-py/LICENSE, from its release), then the Go modules
+# ports (third_party/redis-py/LICENSE, from its release), of CPython, whose check of a regular expression it
+# ports (third_party/cpython/LICENSE, from its release), and of the Unicode data that port embeds
+# (third_party/unicode/LICENSE), then the Go modules
 # linked into the meteor-llm binaries of every release target (.goreleaser.yaml): each module's
 # license and, where it has one, its NOTICE (Apache-2.0 section 4(d)). The list is the same on
 # every machine. Run from the repo root.
@@ -78,6 +80,25 @@ license_file() {
   echo
   echo '```'
   cat third_party/redis-py/LICENSE
+  echo '```'
+  echo
+  echo "### CPython (https://github.com/python/cpython)"
+  echo
+  echo "meteor-llm ports the checks that CPython's re module makes of a regular expression to Go, without the"
+  echo "compiling and the matching (pkg/domain/translate/pyregex; re/_parser.py and re/_compiler.py,"
+  echo "Copyright (c) 1998-2001 by Secret Labs AB. All rights reserved.). CPython's license:"
+  echo
+  echo '```'
+  cat third_party/cpython/LICENSE
+  echo '```'
+  echo
+  echo "### Unicode Character Database (https://www.unicode.org/ucd/)"
+  echo
+  echo "The binaries embed data derived from the Unicode Character Database"
+  echo "(pkg/domain/translate/pyregex/names.txt.gz). Its license:"
+  echo
+  echo '```'
+  cat third_party/unicode/LICENSE
   echo '```'
   echo
   echo "## Go modules"
