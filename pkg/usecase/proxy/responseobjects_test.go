@@ -133,6 +133,9 @@ func TestContainersOfMessages(t *testing.T) {
 			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"container_upload","file_id":"file_made"}]}]}`:                      false,
 			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_made"}}]}]}`:     false,
 			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_uploaded"}}]}]}`: true,
+			// a history says what its calls made, whoever's they were
+			`{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":"x"},{"role":"assistant","content":[{"type":"bash_code_execution_tool_result","tool_use_id":"t",` +
+				`"content":{"type":"bash_code_execution_result","content":[{"type":"bash_code_execution_output","file_id":"file_made"}]}}]},{"role":"user","content":"y"}]}`: true,
 		} {
 			for _, ct := range []hook.CallType{hook.CallTypeAnthropicMessages, hook.CallTypeAnthropicCountTokens} {
 				if ct == hook.CallTypeAnthropicCountTokens && strings.Contains(body, "fallbacks") {
@@ -156,8 +159,12 @@ func TestContainersOfMessages(t *testing.T) {
 				t.Errorf("%s: %s: err = %v", name, field, err)
 			}
 		}
-		if _, err := e.asks(t, hook.CallTypeCompletion, bobKey, `{"model":"gpt","messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"file_made"}}]}]}`); !isForbidden(err) {
-			t.Errorf("%s: err = %v", name, err)
+		for _, typ := range []string{"", `"type":"code_execution_output",`, `"type":"bash_code_execution_output",`} {
+			before := e.sent()
+			body := `{"model":"gpt","messages":[{"role":"user","content":[{"type":"file","file":{` + typ + `"file_id":"file_made"}}]}]}`
+			if _, err := e.asks(t, hook.CallTypeCompletion, bobKey, body); !isForbidden(err) || e.sent() != before {
+				t.Errorf("%s: %s: err = %v", name, body, err)
+			}
 		}
 	}
 }
