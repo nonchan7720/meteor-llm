@@ -97,7 +97,11 @@ func TestCompactionInstructions(t *testing.T) {
 		`[{"type": "compaction", "instructions": "sum up"}]`,
 	} {
 		for _, api := range []hook.CallType{hook.CallTypeResponses, hook.CallTypeCompletion, hook.CallTypeAnthropicMessages} {
-			body := decode(t, `{"input": "hi", "messages": [{"role": "user", "content": "hi"}], "context_management": `+cm+`}`)
+			said := `"messages": [{"role": "user", "content": "hi"}]`
+			if api == hook.CallTypeResponses {
+				said = `"input": "hi"`
+			}
+			body := decode(t, `{`+said+`, "context_management": `+cm+`}`)
 			slots, _ := apiformat.RequestSlots(api, body)
 			if got := strings.Join(texts(slots), "|"); got != "sum up|hi" {
 				t.Errorf("%s: texts = %s", api, got)
