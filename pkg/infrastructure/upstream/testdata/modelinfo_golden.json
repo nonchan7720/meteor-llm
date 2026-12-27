@@ -1,0 +1,4868 @@
+{
+ "cases": [
+  {
+   "model": "ollama/base-bare",
+   "env": {
+    "OLLAMA_API_BASE": "{server}"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-bare\"}"
+    }
+   ],
+   "result": {
+    "key": "base-bare",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-slash",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-slash\"}"
+    }
+   ],
+   "result": {
+    "key": "base-slash",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-generate",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/api/generate"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-generate\"}"
+    }
+   ],
+   "result": {
+    "key": "base-generate",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-chat-slashes",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/api/chat//"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "28",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-chat-slashes\"}"
+    }
+   ],
+   "result": {
+    "key": "base-chat-slashes",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-show",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/api/show"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-show\"}"
+    }
+   ],
+   "result": {
+    "key": "base-show",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-tags",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/api/tags"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-tags\"}"
+    }
+   ],
+   "result": {
+    "key": "base-tags",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-embed",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/api/embeddings"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-embed\"}"
+    }
+   ],
+   "result": {
+    "key": "base-embed",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-systemone",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama/v1/systemone"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "25",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-systemone\"}"
+    }
+   ],
+   "result": {
+    "key": "base-systemone",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-dots",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/a/./b/../c"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/a/c/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-dots\"}"
+    }
+   ],
+   "result": {
+    "key": "base-dots",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-space",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/sp ace/x"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/sp%20ace/x/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-space\"}"
+    }
+   ],
+   "result": {
+    "key": "base-space",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-escapes",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/p%2Fq/%zz/é"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/p%2Fq/%zz/%C3%A9/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "23",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-escapes\"}"
+    }
+   ],
+   "result": {
+    "key": "base-escapes",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-query",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/q?x=1&y="
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/q?x=1&y=/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-query\"}"
+    }
+   ],
+   "result": {
+    "key": "base-query",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-query-slash",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/q/?x=1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/q?x=1/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "27",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-query-slash\"}"
+    }
+   ],
+   "result": {
+    "key": "base-query-slash",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-fragment",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/f#frag"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/f",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-fragment\"}"
+    }
+   ],
+   "result": {
+    "key": "base-fragment",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-upper",
+   "env": {
+    "OLLAMA_API_BASE": "HTTP://{hostport}/Upper"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/Upper/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-upper\"}"
+    }
+   ],
+   "result": {
+    "key": "base-upper",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-userinfo",
+   "env": {
+    "OLLAMA_API_BASE": "http://us%20er:p%40ss@{hostport}/auth",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/auth/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Basic dXMgZXI6cEBzcw==",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"base-userinfo\"}"
+    }
+   ],
+   "result": {
+    "key": "base-userinfo",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-bool",
+   "env": {
+    "OLLAMA_API_BASE": " True "
+   },
+   "replies": [],
+   "requests": [],
+   "result": null
+  },
+  {
+   "model": "ollama/base-scheme",
+   "env": {
+    "OLLAMA_API_BASE": "ftp://{hostport}"
+   },
+   "replies": [],
+   "requests": [],
+   "result": {
+    "key": "base-scheme",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/base-nohost",
+   "env": {
+    "OLLAMA_API_BASE": "http://"
+   },
+   "replies": [],
+   "requests": [],
+   "result": {
+    "key": "base-nohost",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/key",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "14",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"key\"}"
+    }
+   ],
+   "result": {
+    "key": "key",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/key-bool",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "true"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer true",
+      "content-length": "19",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"key-bool\"}"
+    }
+   ],
+   "result": {
+    "key": "key-bool",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/key-spaces",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": " ok-1 "
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [],
+   "result": {
+    "key": "key-spaces",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/key-inner-space",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok 1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok 1",
+      "content-length": "26",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"key-inner-space\"}"
+    }
+   ],
+   "result": {
+    "key": "key-inner-space",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/key-unicode",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ké"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [],
+   "result": {
+    "key": "key-unicode",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama_chat/chat-key",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "19",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"chat-key\"}"
+    }
+   ],
+   "result": {
+    "key": "chat-key",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/model-unicode-ラマ",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "31",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"model-unicode-ラマ\"}"
+    }
+   ],
+   "result": {
+    "key": "model-unicode-ラマ",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/model-\"quote\"\\",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "28",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"model-\\\"quote\\\"\\\\\"}"
+    }
+   ],
+   "result": {
+    "key": "model-\"quote\"\\",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-big",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjEwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMH19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-big\"}"
+    }
+   ],
+   "result": {
+    "key": "v-big",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "100000000000000000000000000"
+    },
+    "max_output_tokens": {
+     "int": "100000000000000000000000000"
+    },
+    "listed_input": "100000000000000000000000000",
+    "listed_output": "100000000000000000000000000",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-nan",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOk5hTn19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-nan\"}"
+    }
+   ],
+   "result": {
+    "key": "v-nan",
+    "mode": "chat",
+    "max_input_tokens": {
+     "float": "nan"
+    },
+    "max_output_tokens": {
+     "float": "nan"
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-inf",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOi1JbmZpbml0eX19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-inf\"}"
+    }
+   ],
+   "result": {
+    "key": "v-inf",
+    "mode": "chat",
+    "max_input_tokens": {
+     "float": "-inf"
+    },
+    "max_output_tokens": {
+     "float": "-inf"
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-huge-float",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjFlNDAwfX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "23",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-huge-float\"}"
+    }
+   ],
+   "result": {
+    "key": "v-huge-float",
+    "mode": "chat",
+    "max_input_tokens": {
+     "float": "inf"
+    },
+    "max_output_tokens": {
+     "float": "inf"
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-float",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjgxOTIuOX19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "18",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-float\"}"
+    }
+   ],
+   "result": {
+    "key": "v-float",
+    "mode": "chat",
+    "max_input_tokens": {
+     "float": "8192.9"
+    },
+    "max_output_tokens": {
+     "float": "8192.9"
+    },
+    "listed_input": "8192",
+    "listed_output": "8192",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-exp",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjJFM319"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-exp\"}"
+    }
+   ],
+   "result": {
+    "key": "v-exp",
+    "mode": "chat",
+    "max_input_tokens": {
+     "float": "2000.0"
+    },
+    "max_output_tokens": {
+     "float": "2000.0"
+    },
+    "listed_input": "2000",
+    "listed_output": "2000",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-str",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOiIgXHUwNjYxXHUwNjYyXzMgIn19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-str\"}"
+    }
+   ],
+   "result": {
+    "key": "v-str",
+    "mode": "chat",
+    "max_input_tokens": {
+     "str": " ١٢_3 "
+    },
+    "max_output_tokens": {
+     "str": " ١٢_3 "
+    },
+    "listed_input": "123",
+    "listed_output": "123",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-str-bad",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOiIxMmsifX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-str-bad\"}"
+    }
+   ],
+   "result": {
+    "key": "v-str-bad",
+    "mode": "chat",
+    "max_input_tokens": {
+     "str": "12k"
+    },
+    "max_output_tokens": {
+     "str": "12k"
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-bool",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOnRydWV9fQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-bool\"}"
+    }
+   ],
+   "result": {
+    "key": "v-bool",
+    "mode": "chat",
+    "max_input_tokens": {
+     "bool": true
+    },
+    "max_output_tokens": {
+     "bool": true
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-list",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOlsxXX19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-list\"}"
+    }
+   ],
+   "result": {
+    "key": "v-list",
+    "mode": "chat",
+    "max_input_tokens": {
+     "other": "list"
+    },
+    "max_output_tokens": {
+     "other": "list"
+    },
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-order",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImIuY29udGV4dF9sZW5ndGgiOjEsImEiOjIsImIuY29udGV4dF9sZW5ndGgiOjMsImMuY29udGV4dF9sZW5ndGgiOjR9fQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "18",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-order\"}"
+    }
+   ],
+   "result": {
+    "key": "v-order",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "3"
+    },
+    "max_output_tokens": {
+     "int": "3"
+    },
+    "listed_input": "3",
+    "listed_output": "3",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-none",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-none\"}"
+    }
+   ],
+   "result": {
+    "key": "v-none",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-no-window",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImEiOjF9fQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "22",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-no-window\"}"
+    }
+   ],
+   "result": {
+    "key": "v-no-window",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-null",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjpudWxsfQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-null\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-info-list",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjpbMV19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "22",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-info-list\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-top-list",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "WzFd"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-top-list\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-text",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "aGVsbG8="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-text\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-empty",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "18",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-empty\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-trailing",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0geA=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-trailing\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-utf16",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "//57ACIAbQBvAGQAZQBsAF8AaQBuAGYAbwAiADoAewAiAGwAbABhAG0AYQAuAGMAbwBuAHQAZQB4AHQAXwBsAGUAbgBnAHQAaAAiADoANAAwADkANgB9AH0A"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "18",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-utf16\"}"
+    }
+   ],
+   "result": {
+    "key": "v-utf16",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-utf8-bom",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "77u/eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-utf8-bom\"}"
+    }
+   ],
+   "result": {
+    "key": "v-utf8-bom",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-surrogate",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7Ilx1ZDgwMC5jb250ZXh0X2xlbmd0aCI6NX19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "22",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-surrogate\"}"
+    }
+   ],
+   "result": {
+    "key": "v-surrogate",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "5"
+    },
+    "max_output_tokens": {
+     "int": "5"
+    },
+    "listed_input": "5",
+    "listed_output": "5",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/v-digits",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5OTk5fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "19",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-digits\"}"
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "ollama/v-template",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7InguY29udGV4dF9sZW5ndGgiOjd9LCJ0ZW1wbGF0ZSI6W3siYSI6TmFOfV19"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"v-template\"}"
+    }
+   ],
+   "result": {
+    "key": "v-template",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "7"
+    },
+    "max_output_tokens": {
+     "int": "7"
+    },
+    "listed_input": "7",
+    "listed_output": "7",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-201",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 201,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-201\"}"
+    }
+   ],
+   "result": {
+    "key": "s-201",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-404",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 404,
+     "headers": {},
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-404\"}"
+    }
+   ],
+   "result": {
+    "key": "s-404",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-500",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 500,
+     "headers": {},
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-500\"}"
+    }
+   ],
+   "result": {
+    "key": "s-500",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "H4sIAPDPKWsC/6tWys1PSc2Jz8xLy1eyqlbKyUnMTdRLzs8rSa0oic9JzUsvyVCyMjGwNKutBQC/c1cSLAAAAA=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip-upper",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": " GZIP "
+     },
+     "body": "H4sIAPDPKWsC/6tWys1PSc2Jz8xLy1eyqlbKyUnMTdRLzs8rSa0oic9JzUsvyVCyMjGwNKutBQC/c1cSLAAAAA=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "23",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip-upper\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip-upper",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip-trailing",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "H4sIAPDPKWsC/6tWys1PSc2Jz8xLy1eyqlbKyUnMTdRLzs8rSa0oic9JzUsvyVCyMjGwNKutBQC/c1cSLAAAAB+LCADwzylrAv+rVsrNT0nNic/MS8tXsqqurQUAHKMubBEAAAA="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "26",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip-trailing\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip-trailing",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip-truncated",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "H4sIAPDPKWsC/6tWys1PSc2Jz8xLy1eyqlbKyUnMTdRLzs8rSa0oic9JzUsvyVCyMjGwNKutBQC/cw=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "27",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip-truncated\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip-truncated",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip-bad",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip-bad\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip-bad",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-deflate",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "deflate"
+     },
+     "body": "eJyrVsrNT0nNic/MS8tXsqpWyslJzE3US87PK0mtKInPSc1LL8lQsjIxsDSrrQUAbvEP9w=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "20",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-deflate\"}"
+    }
+   ],
+   "result": {
+    "key": "s-deflate",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-deflate-raw",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "deflate"
+     },
+     "body": "q1bKzU9JzYnPzEvLV7KqVsrJScxN1EvOzytJrSiJz0nNSy/JULIyMbA0q60FAA=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-deflate-raw\"}"
+    }
+   ],
+   "result": {
+    "key": "s-deflate-raw",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-deflate-bad",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "deflate"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-deflate-bad\"}"
+    }
+   ],
+   "result": {
+    "key": "s-deflate-bad",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-gzip-deflate",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip, deflate"
+     },
+     "body": "eJwBQAC//x+LCADwzylrAv+rVsrNT0nNic/MS8tXsqpWyslJzE3US87PK0mtKInPSc1LL8lQsjIxsDSrrQUAv3NXEiwAAAARoh1f"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "25",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-gzip-deflate\"}"
+    }
+   ],
+   "result": {
+    "key": "s-gzip-deflate",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-identity",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "identity"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "21",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-identity\"}"
+    }
+   ],
+   "result": {
+    "key": "s-identity",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/s-br",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "br"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"s-br\"}"
+    }
+   ],
+   "result": {
+    "key": "s-br",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-307",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 307,
+     "headers": {
+      "location": "/moved/api/show"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-307\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/moved/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-307\"}"
+    }
+   ],
+   "result": {
+    "key": "r-307",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-308-relative",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 308,
+     "headers": {
+      "location": "moved"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "25",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-308-relative\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/ollama/api/moved",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "25",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-308-relative\"}"
+    }
+   ],
+   "result": {
+    "key": "r-308-relative",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-301",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 301,
+     "headers": {
+      "location": "{server}/m301"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-301\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/m301",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-type": "application/json"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "r-301",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-302",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 302,
+     "headers": {
+      "location": "/m302?a=b c"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-302\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/m302?a=b%20c",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-type": "application/json"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "r-302",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-303",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 303,
+     "headers": {
+      "location": "/m303"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "16",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-303\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/m303",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-type": "application/json"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "r-303",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-other-host",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 307,
+     "headers": {
+      "location": "http://localhost:{port}/other"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "23",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-other-host\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/other",
+     "headers": {
+      "host": "localhost:{port}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "23",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-other-host\"}"
+    }
+   ],
+   "result": {
+    "key": "r-other-host",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-scheme-only",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama",
+    "OLLAMA_API_KEY": "ok-1"
+   },
+   "replies": [
+    {
+     "status": 307,
+     "headers": {
+      "location": "http:/nohost"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer ok-1",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-scheme-only\"}"
+    }
+   ],
+   "result": {
+    "key": "r-scheme-only",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-no-location",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 301,
+     "headers": {},
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "24",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-no-location\"}"
+    }
+   ],
+   "result": {
+    "key": "r-no-location",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-loop",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    },
+    {
+     "status": 302,
+     "headers": {
+      "location": "/loop"
+     },
+     "body": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "17",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-loop\"}"
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/loop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-type": "application/json"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "r-loop",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-20",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 307,
+     "headers": {
+      "location": "/hop"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtb2RlbF9pbmZvIjp7ImxsYW1hLmNvbnRleHRfbGVuZ3RoIjo0MDk2fX0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    },
+    {
+     "method": "POST",
+     "target": "/hop",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "15",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-20\"}"
+    }
+   ],
+   "result": {
+    "key": "r-20",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "4096"
+    },
+    "max_output_tokens": {
+     "int": "4096"
+    },
+    "listed_input": "4096",
+    "listed_output": "4096",
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "ollama/r-bad-location",
+   "env": {
+    "OLLAMA_API_BASE": "{server}/ollama"
+   },
+   "replies": [
+    {
+     "status": 307,
+     "headers": {
+      "location": "http://[bad/"
+     },
+     "body": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/ollama/api/show",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "25",
+      "content-type": "application/json"
+     },
+     "body": "{\"name\":\"r-bad-location\"}"
+    }
+   ],
+   "result": {
+    "key": "r-bad-location",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "ollama"
+   }
+  },
+  {
+   "model": "lemonade/l-base",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-base",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-slash",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1/"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-base-slash",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-slash",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-chat",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1/chat/completions"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-base-chat",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-chat",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-chat-slash",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1/chat/completions/"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-base-chat-slash",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-chat-slash",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-query",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1?k=v&k=w&blank=&flag&sp=a+b&pct=%41%2F"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1?k=w&sp=a+b&pct=A%2F%2Fmodels%2Fl-base-query",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-query",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-query-fragment",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1?a=1#f"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1?a=1",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-query-fragment",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-blank-query",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1?"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-base-blank-query",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-base-bool",
+   "env": {
+    "LEMONADE_API_BASE": "false"
+   },
+   "replies": [],
+   "requests": [],
+   "result": {
+    "key": "lemonade/l-base-bool",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-key",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1",
+    "LEMONADE_API_KEY": "lk-1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-key",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer lk-1"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-key",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-key-default",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1",
+    "LEMONADE_API_KEY": "lemonade"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-key-default",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-key-default",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/l-key-bool",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1",
+    "LEMONADE_API_KEY": "TRUE"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/l-key-bool",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/l-key-bool",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/a/b c?d#e%41",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/a%2Fb%20c%3Fd%23e%2541",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/a/b c?d#e%41",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/ü",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/%C3%BC",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/ü",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/Gemma-3-4b-it-GGUF",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtYXhfb3V0cHV0X3Rva2VucyI6MTB9"
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/Gemma-3-4b-it-GGUF",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/Gemma-3-4b-it-GGUF",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": {
+     "int": "10"
+    },
+    "listed_input": null,
+    "listed_output": "10",
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-ctx",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJyZWNpcGVfb3B0aW9ucyI6eyJjdHhfc2l6ZSI6IjAifSwibWF4X2lucHV0X3Rva2VucyI6MTIuMCwiY29udGV4dF93aW5kb3ciOiI5IiwibWF4X291dHB1dF90b2tlbnMiOjAsIm1heF90b2tlbnMiOjd9"
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-ctx",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-ctx",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "9"
+    },
+    "max_output_tokens": null,
+    "listed_input": "9",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-entry",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJwcm92aWRlcl9zcGVjaWZpY19lbnRyeSI6eyJtYXhfY29udGV4dF93aW5kb3ciOjUsIngiOjF9LCJtYXhfb3V0cHV0X3Rva2VucyI6IjMifQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-entry",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-entry",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "5"
+    },
+    "max_output_tokens": {
+     "int": "3"
+    },
+    "listed_input": "5",
+    "listed_output": "3",
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-entry-over",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJwcm92aWRlcl9zcGVjaWZpY19lbnRyeSI6eyJjb250ZXh0X3dpbmRvdyI6NX0sImNvbnRleHRfd2luZG93IjotMSwibWF4X2NvbnRleHRfd2luZG93IjoiIDggIn0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-entry-over",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-entry-over",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "8"
+    },
+    "max_output_tokens": null,
+    "listed_input": "8",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-recipe",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJwcm92aWRlcl9zcGVjaWZpY19lbnRyeSI6eyJyZWNpcGVfb3B0aW9ucyI6eyJjdHhfc2l6ZSI6MTF9fSwibWF4X2lucHV0X3Rva2VucyI6M30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-recipe",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-recipe",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "11"
+    },
+    "max_output_tokens": null,
+    "listed_input": "11",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-recipe-list",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJyZWNpcGVfb3B0aW9ucyI6WzFdLCJtYXhfaW5wdXRfdG9rZW5zIjp0cnVlLCJjb250ZXh0X3dpbmRvdyI6MTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwfQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-recipe-list",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-recipe-list",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "100000000000000000000000000"
+    },
+    "max_output_tokens": null,
+    "listed_input": "100000000000000000000000000",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-strings",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtYXhfaW5wdXRfdG9rZW5zIjoiMWUzIiwiY29udGV4dF93aW5kb3ciOiJcdTA2NjNfMCIsIm1heF9vdXRwdXRfdG9rZW5zIjoiLTIiLCJtYXhfdG9rZW5zIjoiIDQgIn0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-strings",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-strings",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "30"
+    },
+    "max_output_tokens": null,
+    "listed_input": "30",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-entry-list",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJwcm92aWRlcl9zcGVjaWZpY19lbnRyeSI6WzFdLCJtYXhfaW5wdXRfdG9rZW5zIjoyfQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-entry-list",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-entry-list",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "2"
+    },
+    "max_output_tokens": null,
+    "listed_input": "2",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-list",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "WzEsMl0="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-list",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": null
+  },
+  {
+   "model": "lemonade/w-text",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "bm9wZQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-text",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-text",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-404",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 404,
+     "headers": {},
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-404",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-404",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-gzip",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "H4sIAPDPKWsC/6tWyk2siM/MKygtiS/Jz07NK1ayMjOpBQBmd5OOFwAAAA=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-gzip",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-gzip",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "64"
+    },
+    "max_output_tokens": null,
+    "listed_input": "64",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-gzip-bad",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1"
+   },
+   "replies": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json",
+      "content-encoding": "gzip"
+     },
+     "body": "e30="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-gzip-bad",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-gzip-bad",
+    "mode": "chat",
+    "max_input_tokens": null,
+    "max_output_tokens": null,
+    "listed_input": null,
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  },
+  {
+   "model": "lemonade/w-redirect",
+   "env": {
+    "LEMONADE_API_BASE": "{server}/lemonade/api/v1",
+    "LEMONADE_API_KEY": "lk-1"
+   },
+   "replies": [
+    {
+     "status": 302,
+     "headers": {
+      "location": "/elsewhere?q=1"
+     },
+     "body": ""
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": "eyJtYXhfaW5wdXRfdG9rZW5zIjo1fQ=="
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "target": "/lemonade/api/v1/models/w-redirect",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer lk-1"
+     },
+     "body": ""
+    },
+    {
+     "method": "GET",
+     "target": "/elsewhere?q=1",
+     "headers": {
+      "host": "{hostport}",
+      "accept": "*/*",
+      "accept-encoding": "gzip, deflate",
+      "authorization": "Bearer lk-1"
+     },
+     "body": ""
+    }
+   ],
+   "result": {
+    "key": "lemonade/w-redirect",
+    "mode": "chat",
+    "max_input_tokens": {
+     "int": "5"
+    },
+    "max_output_tokens": null,
+    "listed_input": "5",
+    "listed_output": null,
+    "litellm_provider": "lemonade"
+   }
+  }
+ ]
+}
