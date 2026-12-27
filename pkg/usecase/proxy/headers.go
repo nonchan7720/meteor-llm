@@ -13,6 +13,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/secret"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/version"
@@ -276,17 +277,25 @@ const maxCallID = 256
 // when it is of a length LiteLLM takes, else one of the proxy's (resolve_litellm_call_id). LiteLLM
 // reads a header as Latin-1, which is what its length is counted in and how it is logged. A call with
 // the client's id is still part of a trace of its own.
+//
+// An id that holds a credential is answered, to the client that sent it, but is not the call's, which
+// names the call in the logs and the spend event: that is the proxy's own then. LiteLLM logs the
+// client's.
 func (c *call) takeCallID(h http.Header) {
 	c.req.CallID = ids.UUID()
+	answered := c.req.CallID
 	if given := c.in.Header.Get("X-Litellm-Call-Id"); given != "" && len(given) <= maxCallID {
-		c.req.TraceID = c.req.CallID
+		c.req.TraceID = ids.UUID()
 		id := make([]rune, len(given))
 		for i := range len(given) {
 			id[i] = rune(given[i])
 		}
-		c.req.CallID = string(id)
+		answered = string(id)
+		if !secret.In(answered) {
+			c.req.CallID = answered
+		}
 	}
-	setHeader(h, "x-litellm-call-id", c.req.CallID)
+	setHeader(h, "x-litellm-call-id", answered)
 }
 
 // setHeader sets a header as LiteLLM's proxy does: not one without a value ("None" is Python's), nor

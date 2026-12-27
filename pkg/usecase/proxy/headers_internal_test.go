@@ -78,6 +78,14 @@ func TestTakeCallID(t *testing.T) {
 			t.Errorf("%s: id %q, header %q, trace %q", tt.name, c.req.CallID, got, c.traceID())
 		}
 	}
+	// a credential is answered, but names neither the call nor its trace
+	const key = "sk-proj-0123456789abcdef"
+	c := (&Proxy{}).newCall(CallInput{Header: http.Header{"X-Litellm-Call-Id": {key}}})
+	out := http.Header{}
+	c.takeCallID(out)
+	if len(c.req.CallID) != 36 || len(c.traceID()) != 36 || out.Get("x-litellm-call-id") != key {
+		t.Errorf("credential: id %q, header %q, trace %q", c.req.CallID, out.Get("x-litellm-call-id"), c.traceID())
+	}
 }
 
 func TestSafeURL(t *testing.T) {

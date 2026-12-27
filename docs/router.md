@@ -53,7 +53,7 @@ router_settings:
 ## 応答ヘッダとデプロイメント ID
 
 - 応答ヘッダは LiteLLM と同じものを、同じ条件で返します。
-  - 呼び出しの ID: `x-litellm-call-id`。クライアントが同じ名前のヘッダーで ID（256 文字まで）を送っていればそれを使い、ログの `litellm_call_id` にも残します。
+  - 呼び出しの ID: `x-litellm-call-id`。クライアントが同じ名前のヘッダーで ID（256 文字まで）を送っていればそれを使い、ログの `litellm_call_id` にも残します（認証情報の形をした値は[ログに残しません](callbacks.md#litellm-との差分)）。
   - どこが答えたか: `x-litellm-model-id`（デプロイメント）、`x-litellm-model-group`、`x-litellm-model-name`（`litellm_params.model`）、`x-litellm-model-api-base`、`x-litellm-version`（meteor-llm のバージョン）。
   - `x-litellm-model-api-base` は設定に書いた `api_base`（`?` より前）で、OpenAI で省いたときは `https://api.openai.com` です。環境変数で渡したものは返しません。LiteLLM と同じく、社内のホスト名もクライアントに見えます。URL に書いた認証情報（`https://user:pass@…`）は、LiteLLM はそのまま返しますが、meteor-llm は除いて返します（意図的な違い）。
   - ルーター: `x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。失敗した呼び出しには `x-litellm-timeout`（秒）が付きます。
