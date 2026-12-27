@@ -12,7 +12,7 @@ import (
 func Of(req *hook.Request, at time.Time) (Call, Texts) {
 	b := req.Block
 	c := Call{
-		ID: req.CallID, At: at, KeyHash: req.Auth.APIKeyHash, KeyAlias: req.Auth.KeyAlias, UserID: req.Auth.UserID, TeamID: req.Auth.TeamID,
+		ID: callback.CallID(req), At: at, KeyHash: req.Auth.APIKeyHash, KeyAlias: req.Auth.KeyAlias, UserID: req.Auth.UserID, TeamID: req.Auth.TeamID,
 		GuardrailName: b.GuardrailName, Mode: b.Mode, Direction: Input, CallType: string(req.CallType), Model: req.Model,
 	}
 	if req.Auth.UserRole == hook.RoleProxyAdmin {

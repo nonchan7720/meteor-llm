@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -210,5 +212,64 @@ func TestLogOfAFailedCheck(t *testing.T) {
 	}
 	if all := string(b) + program.String(); strings.Contains(all, text) || !strings.Contains(all, callback.Blocked) || !strings.Contains(all, "panic with a string") {
 		t.Errorf("logged %s", all)
+	}
+}
+
+// A client can choose the id of its call, and write in it what a guardrail refuses or masks: such an id is in no log,
+// which names the call by one of the proxy's.
+func TestLoggedCallID(t *testing.T) {
+	t.Parallel()
+	const text, own = "the secret plan", "0b6e7a1c-3f52-4d0e-9a51-2f7f0a3c9d11"
+	form := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+	for _, c := range []struct {
+		name, text, id  string
+		blocked, masked bool
+		kept            bool
+	}{
+		{name: "blocked", text: text, id: "of " + text, blocked: true},
+		{name: "blocked, a short text", text: "0471", id: "pin0471x", blocked: true},
+		{name: "blocked, a uuid as text", text: own, id: own, blocked: true},
+		{name: "blocked, no uuid", text: text, id: "call-1", blocked: true},
+		{name: "blocked, a uuid", text: text, id: own, blocked: true, kept: true},
+		{name: "masked", text: text, id: "of The Secret  Plan", masked: true},
+		{name: "blocked and masked", text: text, id: "of " + text, blocked: true, masked: true},
+		{name: "masked, another id", text: text, id: "call-1", masked: true, kept: true},
+		{name: "neither", text: text, id: "of " + text, kept: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			event := func(at int64, trace string) *callback.LogEvent {
+				ev := refusedEvent(c.text, verdict, verdict)
+				req := ev.Request
+				req.CallID, req.TraceID, req.StartTime = c.id, trace, time.Unix(0, at)
+				if !c.blocked {
+					req.Block = nil
+				}
+				if c.masked {
+					req.Masked = []string{c.text}
+				}
+				ev.Payload = callback.NewPayload(callback.PayloadInput{Request: req, Err: verdict})
+				return ev
+			}
+			ev := event(1, "")
+			got := sent(t, ev)
+			id := got.Request.CallID
+			if (id == c.id) != c.kept || !c.kept && !form.MatchString(id) {
+				t.Errorf("logged as %q", id)
+			}
+			if p := got.Payload; p.ID != id || string(p.LiteLLMCallID) != id || p.TraceID != id {
+				t.Errorf("ids %q, %q, trace %q; want %q", p.ID, p.LiteLLMCallID, p.TraceID, id)
+			}
+			if ev.Request.CallID != c.id || ev.Payload.ID != c.id {
+				t.Error("the call itself changed")
+			}
+			if again := callback.CallID(ev.Request); again != id {
+				t.Errorf("another id of the same call: %q, %q", again, id)
+			}
+			if other := sent(t, event(2, "trace-1")); (other.Payload.ID == id) != c.kept || other.Payload.TraceID != "trace-1" || other.Request.TraceID != "trace-1" {
+				t.Errorf("another call is %q of trace %q", other.Payload.ID, other.Payload.TraceID)
+			}
+		})
 	}
 }
