@@ -50,23 +50,42 @@ func TestVectorStores(t *testing.T) {
 		"in no tool":  responses(`,"vector_store_ids":"vs_ok"`),
 		"in the chat": {"/v1/chat/completions", `{"model":"gpt-native","messages":[{"role":"user","content":"Say hello"}],"tools":[{"type":"file_search","vector_store_ids":"vs_ok"}]}`},
 	}
-	asks := func(key, name string, req [2]string) keyStep {
+	// refused is whether the key may not name the stores of a request of names, open the setting's value
+	refused := func(open bool, key, name string) bool {
+		switch key {
+		case masterKey:
+			return false
+		case keyStores:
+			return name != "none" && name != "listed"
+		}
+		return !open && name != "none"
+	}
+	asks := func(key, name string, req [2]string, refused bool) keyStep {
 		s := asKey(key+" names "+name, http.MethodPost, key, req[0], req[1])
 		switch req[0] {
 		case "/v1/messages":
 			s.replies = []reply{jsonReply(anthropicText)}
 		case "/v1/messages/count_tokens":
 			s.replies, s.logs = []reply{jsonReply(`{"input_tokens":7}`)}, 0
+			if !refused { // as TestNative/messages/count-tokens (known_test.go)
+				s.allow = []string{"$.body.litellm_count_source", "$.upstream[*].header.anthropic-beta"}
+			}
 		case "/v1/chat/completions":
 			s.replies = []reply{jsonReply(openAIChatText)}
 		default:
 			s.replies = []reply{jsonReply(openAIText)}
 		}
+		if refused {
+			s.allow = refusedLog
+		} else if name == "unknown model" { // as TestProxyEdges/unknown-model (known_test.go)
+			s.allow = []string{"$.body.error.provider_specific_fields*"}
+		}
 		return s
 	}
-	of := func(key string, requests map[string][2]string) (steps []keyStep) {
+	of := func(open bool, key string, requests map[string][2]string) (steps []keyStep) {
 		for _, name := range slices.Sorted(maps.Keys(requests)) {
-			steps = append(steps, asks(key, name, requests[name]))
+			_, bad := malformed[name]
+			steps = append(steps, asks(key, name, requests[name], bad || refused(open, key, name)))
 		}
 		return steps
 	}
@@ -74,7 +93,7 @@ func TestVectorStores(t *testing.T) {
 		l, m := settingsPair(t, "stores", "  vector_store_deny_by_default: true\n")
 		var scenarios []keyScenario
 		for _, key := range []string{keyNoStores, keyStores, keyEmptyStores, masterKey} {
-			scenarios = append(scenarios, scenario(key, keys, of(key, names), of(key, malformed)))
+			scenarios = append(scenarios, scenario(key, keys, of(false, key, names), of(false, key, malformed)))
 		}
 		runKeyScenariosOn(t, l, m, scenarios)
 	})
@@ -82,10 +101,10 @@ func TestVectorStores(t *testing.T) {
 		l, m := settingsPair(t, "stores-open", "  vector_store_deny_by_default: false\n")
 		var scenarios []keyScenario
 		for _, key := range []string{keyNoStores, keyStores, keyEmptyStores} {
-			scenarios = append(scenarios, scenario(key, keys, of(key, names)))
+			scenarios = append(scenarios, scenario(key, keys, of(true, key, names)))
 		}
-		scenarios = append(scenarios, scenario("malformed", keys, []keyStep{asks(keyStores, "at the top", malformed["at the top"]),
-			asks(keyStores, "in no tool", responses(`,"vector_store_ids":"vs_bad"`))}))
+		scenarios = append(scenarios, scenario("malformed", keys, []keyStep{asks(keyStores, "at the top", malformed["at the top"], true),
+			asks(keyStores, "in no tool", responses(`,"vector_store_ids":"vs_bad"`), true)}))
 		runKeyScenariosOn(t, l, m, scenarios)
 	})
 }

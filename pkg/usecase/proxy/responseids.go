@@ -24,11 +24,13 @@ func WithVectorStores(v responseid.VectorStores) Option {
 }
 
 // authorizeGrants refuses a call that names a vector store its caller's key does not list, as a key that did not
-// authenticate: before the hooks and the model's lookup. A fallback's parameters are checked with authorizeHop.
-func (c *call) authorizeGrants() error {
+// authenticate: before the hooks and the model's lookup, and with no call id to tell. A fallback's parameters are
+// checked with authorizeHop.
+func (c *call) authorizeGrants(w Sink) error {
 	err := c.s.vectorStores.Authorize(c.req.Body, c.req.Auth, c.dropsParams())
 	if err != nil {
 		c.refused = true
+		w.Header().Del("x-litellm-call-id")
 	}
 	return err
 }

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -31,7 +30,7 @@ func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth,
 	n := storeIDs{lax: p.Open}
 	n.malformed = !n.read(fields[storesField]) && (!p.Open || !drops)
 	n.readKnown(fields)
-	n.walk(fields, true)
+	n.walk(fields, request)
 	switch {
 	case n.malformed:
 		return malformedStores()
@@ -123,31 +122,40 @@ func (n *storeIDs) readKnown(fields map[string]any) {
 	}
 }
 
-// walk notes the stores v names anywhere, but for a model's or a client's own data: a provider, or the gateway it is,
-// may read them where LiteLLM does not.
-func (n *storeIDs) walk(v any, request bool) {
+// walk notes the stores v names, which stands at the place, but for a model's or a client's own data: a provider, or
+// the gateway it is, may read them where LiteLLM does not.
+func (n *storeIDs) walk(v any, at place) {
 	if list, ok := v.([]any); ok {
 		for _, e := range list {
-			n.walk(e, false)
+			n.walk(e, inside)
 		}
 		return
 	}
 	object, _ := v.(map[string]any)
 	kind, _ := object["type"].(string)
+	own, hasOwn := ownField[kind]
 	for _, k := range slices.Sorted(maps.Keys(object)) {
 		e := object[k]
 		switch {
-		case ownData[k], k == "variables", k == "input" && strings.HasSuffix(kind, "tool_use"):
+		case at == variables:
+			n.walk(e, inside)
+		case ownData[k], hasOwn && k == own && at == inside:
 		case k == storesField:
-			if !request {
+			if at != request {
 				n.readNested(e)
 			}
 		case k == storeField:
 			if id, _ := e.(string); id != "" {
 				n.ids = append(n.ids, id)
 			}
+		case k == "extra_body" && at == request:
+			n.walk(e, extraBody)
+		case k == "prompt" && (at == request || at == extraBody):
+			n.walk(e, prompt)
+		case k == "variables" && at == prompt:
+			n.walk(e, variables)
 		default:
-			n.walk(e, false)
+			n.walk(e, inside)
 		}
 	}
 }
