@@ -15,6 +15,10 @@ import (
 // saltKeyVariable is the environment variable with the key LiteLLM encrypts what it stores with.
 const saltKeyVariable = "LITELLM_SALT_KEY"
 
+// IDSecret is the secret of the ids that logs have in place of those clients choose, for the instances of a proxy to
+// give a session the same: that of LITELLM_SALT_KEY, empty without it.
+func (*Config) IDSecret() string { return os.Getenv(saltKeyVariable) }
+
 // SealingKey is the secret that the texts of calls are encrypted with where they are kept or written: those that
 // guardrails refuse in the database, and those of the process's own output. It is that of LITELLM_SALT_KEY, else
 // the first master key, and empty with neither; warning says when the variable is set to nothing.

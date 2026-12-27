@@ -326,7 +326,7 @@ func waited(wg *sync.WaitGroup) <-chan struct{} {
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
 // callback sees the key or another credential the caller sent. When a guardrail refused the call it has
 // nothing of what was written in it (see withoutBlocked), and it is without what a guardrail masked of the
-// call (see withoutMasked). Of either call no id is logged but a uuid (see CallID).
+// call (see withoutMasked). Of either call no id a client chose is logged but a uuid (see renamed).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
 	if ev.Request == nil {
@@ -335,8 +335,8 @@ func redactedEvent(ev *LogEvent) *LogEvent {
 	req := *ev.Request
 	req.Headers = redactedHeader(ev.Request.Headers)
 	out.Request = &req
-	if guarded(&req) {
-		out = *renamed(&out, CallID(ev.Request))
+	if Guarded(&req) {
+		out = *renamed(&out)
 	}
 	if req.Block != nil {
 		out = *withoutBlocked(&out)
