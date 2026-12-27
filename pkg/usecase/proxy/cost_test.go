@@ -128,8 +128,8 @@ func TestCallCostIsLoggedAndCounted(t *testing.T) {
 				t.Fatalf("successes %d", len(e.rec.successes))
 			}
 			p := e.rec.successes[0].Payload
-			if !near(p.ResponseCost, tc.want) || p.HiddenParams.ResponseCost != p.ResponseCost {
-				t.Errorf("logged cost %v (hidden %v), want %v", p.ResponseCost, p.HiddenParams.ResponseCost, tc.want)
+			if !near(p.ResponseCost, tc.want) || *p.HiddenParams.ResponseCost != p.ResponseCost {
+				t.Errorf("logged cost %v (hidden %v), want %v", p.ResponseCost, *p.HiddenParams.ResponseCost, tc.want)
 			}
 			for _, s := range []spend.Scope{projectA, sessionS} {
 				if got := e.spent(t, s); !near(got, tc.want) {

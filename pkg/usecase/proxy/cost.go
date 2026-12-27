@@ -220,9 +220,9 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 		return
 	}
 	c.costed = true
-	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Unguarded()
+	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, new(priced.Unguarded())
 	if !c.req.Stream && !c.cache.hit && (failed || c.in.CallType == hook.CallTypeAnthropicMessages) {
-		p.HiddenParams.ResponseCost = priced.Cost
+		p.HiddenParams.ResponseCost = new(priced.Cost)
 	}
 	p.CostBreakdown = priced.Breakdown()
 	c.charge()

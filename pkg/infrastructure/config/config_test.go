@@ -99,7 +99,7 @@ func TestLoad(t *testing.T) {
 	}
 	g := cfg.Guardrails[0]
 	if g.GuardrailName != "bedrock-pre" || g.LiteLLMParams.Guardrail != "bedrock" || !bool(g.LiteLLMParams.DefaultOn) ||
-		!reflect.DeepEqual(g.Base().Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
+		!g.Base().ModeList || !reflect.DeepEqual(g.Base().Mode, guardrail.Mode{guardrail.PreCall, guardrail.PostCall}) {
 		t.Errorf("guardrail: %+v", g)
 	}
 	params := g.LiteLLMParams.Params
@@ -218,7 +218,7 @@ func TestGuardrailMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(cfg.Guardrails[0].Base().Mode, guardrail.Mode{guardrail.DuringCall}) {
+	if !reflect.DeepEqual(cfg.Guardrails[0].Base().Mode, guardrail.Mode{guardrail.DuringCall}) || cfg.Guardrails[0].Base().ModeList {
 		t.Errorf("mode %v", cfg.Guardrails[0].Base().Mode)
 	}
 	// a guardrail without a mode would never run: LiteLLM requires it

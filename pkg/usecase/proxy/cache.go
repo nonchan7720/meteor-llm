@@ -496,7 +496,7 @@ func (c *call) refusedHitLog(p *callback.StandardLoggingPayload) {
 	if c.whole && c.req.Stream && c.in.CallType == hook.CallTypeCompletion {
 		// logged at the price the provider would have asked, though no scope is charged with it
 		if priced, ok := c.uncached(); ok {
-			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Unguarded()
+			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, new(priced.Unguarded())
 			p.CostBreakdown = priced.Breakdown()
 			return
 		}

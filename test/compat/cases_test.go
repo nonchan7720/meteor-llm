@@ -51,6 +51,9 @@ var (
 	sigV4SignedHeaders = regexp.MustCompile(`SignedHeaders=[^,]+`)
 )
 
+// checkedCallID is the id of a call in the JSON of it that a logging_only guardrail is asked about.
+var checkedCallID = regexp.MustCompile(`(\\"litellm_call_id\\": \\")[0-9a-f-]+`)
+
 // ignoredResponseHeaders differ by server, not by behaviour.
 var ignoredResponseHeaders = map[string]bool{
 	"date": true, "content-length": true, "server": true, "connection": true, "transfer-encoding": true,
@@ -157,6 +160,7 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	b = bytes.ReplaceAll(b, []byte(p.logs.srv.URL), []byte("<logs>"))
 	// the Host header a client sent the proxy, which LiteLLM logs with a Chat Completions call
 	b = bytes.ReplaceAll(b, []byte(strings.TrimPrefix(p.url, "http://")), []byte("<proxy>"))
+	b = checkedCallID.ReplaceAll(b, []byte(`$1<id>`))
 	for value, placeholder := range c.placeholders {
 		b = bytes.ReplaceAll(b, []byte(value), []byte(placeholder))
 	}

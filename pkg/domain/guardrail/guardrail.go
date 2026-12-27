@@ -58,9 +58,10 @@ func (m Mode) String() string {
 	return strings.Join(parts, ",")
 }
 
-// value is the mode as the config gives it: the event, or the list of them.
-func (m Mode) value() any {
-	if len(m) == 1 {
+// modeValue is the mode as the config gives it: the event, or the list of them.
+func (b *Base) modeValue() any {
+	m := b.Mode
+	if len(m) == 1 && !b.ModeList {
 		return string(m[0])
 	}
 	out := make([]any, len(m))
@@ -140,6 +141,8 @@ type Base struct {
 	Provider string
 	// Mode is the events the guardrail runs on.
 	Mode Mode
+	// ModeList is whether the config writes Mode as a list, though it have one event.
+	ModeList bool
 	// DefaultOn runs the guardrail on every request; otherwise only on requests that name it.
 	DefaultOn bool
 	// MaskRequestContent and MaskResponseContent ask the guardrail to mask instead of block where it
