@@ -118,7 +118,7 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 | `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
 | リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]`。名前も、呼び出しの文章にある語を含むときは同じです |
 | `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]`（大文字と小文字、空白、エスケープの違いは無視します）。ほかのガードレールが伏せ字にした文章も、ここから取り除きます |
-| 呼び出しの ID（`id`・`litellm_call_id`。OTel では `litellm.call_id`） | UUID ならそのまま残します。それ以外の ID と、呼び出しの文章を含む ID は、プロキシが作った別の ID に置き換えます。クライアントに返す `x-litellm-call-id` は変わりません。ほかのガードレールが伏せ字にした文章を含む ID も、同じように置き換えます |
+| 呼び出しの ID（`id`・`litellm_call_id`、`x-litellm-call-id` ヘッダー。OTel では `litellm.call_id`） | UUID ならそのまま残します。それ以外の ID と、呼び出しの文章と同じ ID は、プロキシが作った別の ID に置き換えます（文章を符号化して書けるため）。ガードレールが伏せ字にした呼び出しと、コスト集計のキューに送る ID も同じです。クライアントに返す `x-litellm-call-id` は変わりません |
 | `cache_key` | `null`（リクエストのハッシュのため） |
 | `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
 | `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
