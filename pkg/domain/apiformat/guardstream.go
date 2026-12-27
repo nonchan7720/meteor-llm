@@ -360,13 +360,8 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	outside = append(outside, rs.earlierSlots(s.Earlier, to != nil)...)
 
 	var masked []rewritten
+	noting(&masked, answer, reasoning, outside)
 	for _, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
-		for i, slot := range slots {
-			slots[i].Set = func(v string) {
-				masked = append(masked, rewritten{slot.Text, v})
-				slot.Set(v)
-			}
-		}
 		if err := guardStreamed(ctx, g, req, slots); err != nil {
 			return err
 		}
@@ -385,6 +380,18 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 
 // rewritten is a text a guardrail masked, and what it made of it.
 type rewritten struct{ from, to string }
+
+// noting adds what becomes of the texts of slots to masked.
+func noting(masked *[]rewritten, slots ...[]Slot) {
+	for _, list := range slots {
+		for i, slot := range list {
+			list[i].Set = func(v string) {
+				*masked = append(*masked, rewritten{slot.Text, v})
+				slot.Set(v)
+			}
+		}
+	}
+}
 
 // dropRemains takes the parts of masked texts out of the provider_specific_fields of the final event, and with all of
 // the others: a stream gathers there what the last chunk with each field had, such as the last piece of what a Converse
@@ -685,11 +692,15 @@ func (p place) write(ev map[string]any, v string, next *string) bool {
 	switch {
 	case p.kind == placeAnswer && typ == "response.content_part.added" && partIndex(ev["content_index"]) == p.part:
 		// a part that is announced with text says the start of it
-		if !writePart(ev["part"], *next) {
-			return false
+		part, _ := asMap(ev["part"])
+		if part[partTextField(part)] == "" {
+			return hideTokens(part)
 		}
-		*next = ""
-		return true
+		said := writePart(part, *next)
+		if said {
+			*next = ""
+		}
+		return said
 	case p.kind == placeAnswer && partIndex(ev["content_index"]) == p.part:
 		field = map[string]string{
 			"response.output_text.delta": "delta", "response.refusal.delta": "delta",
@@ -722,7 +733,8 @@ func (p place) write(ev map[string]any, v string, next *string) bool {
 	return true
 }
 
-// writePart writes v as the text of a part that has one: a part that was only announced stays empty.
+// writePart writes v as the text of a part that has one: a part that was only announced stays empty, without the
+// tokens of what follows.
 func writePart(p any, v string) bool {
 	part, ok := asMap(p)
 	if !ok {
@@ -730,7 +742,7 @@ func writePart(p any, v string) bool {
 	}
 	field := partTextField(part)
 	if text, ok := part[field].(string); !ok || text == "" {
-		return false
+		return hideTokens(part)
 	}
 	part[field] = v
 	hideTokens(part)
@@ -738,10 +750,13 @@ func writePart(p any, v string) bool {
 }
 
 // hideTokens empties the logprobs beside a masked text, which name the tokens of the original.
-func hideTokens(m map[string]any) {
-	if len(asList(m["logprobs"])) > 0 {
-		m["logprobs"] = []any{}
+// It reports whether there were any.
+func hideTokens(m map[string]any) bool {
+	if len(asList(m["logprobs"])) == 0 {
+		return false
 	}
+	m["logprobs"] = []any{}
+	return true
 }
 
 func (p place) writeItem(item map[string]any, v string) bool {

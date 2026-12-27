@@ -88,6 +88,7 @@ func dropUnsignedThinking(req map[string]any, model string) {
 	}
 	delete(req, "reasoning")
 	delete(req, "thinking")
+	delete(req, "reasoning_effort")
 	for _, it := range items {
 		if item, ok := jsonvalue.Object(it); ok && item["type"] == "reasoning" {
 			delete(item, "encrypted_content")

@@ -547,6 +547,12 @@ func TestGuardResponsesStreamRemains(t *testing.T) {
 			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"KME b"}`,
 			fmt.Sprintf(final, answer, ""),
 		}, `"text":"a {NAME} b"`, "a {NAME} b"},
+		"a part announced with the tokens of its text": {[]string{
+			created, `{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","logprobs":[{"token":"MASKME"}]}}`,
+			`{"type":"response.content_part.added","output_index":0,"content_index":1,"part":{"type":"output_text","text":"","logprobs":[{"token":"kept"}]}}`,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"a MASKME b"}`,
+			fmt.Sprintf(final, answer, ""),
+		}, `"logprobs":[{"token":"kept"}]`, "a {NAME} b"},
 		"the last piece of a thought": {[]string{
 			created, fmt.Sprintf(final, thought, `,"provider_specific_fields":{"reasoningContent":{"text":"KME b"},"thinking_blocks":[{"type":"thinking","thinking":"KME b"}],"n":" b"}`),
 		}, `"n":" b"`, ""},

@@ -233,9 +233,13 @@ func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
 		}
 	}
 	for model, thinks := range map[string]bool{"us.anthropic." + legacy + "-20251001-v1:0": false, "openai.gpt-oss-120b-1:0": true} {
-		_, chat, err := ToChatRequest(map[string]any{"input": turn("a", true), "reasoning": map[string]any{"effort": "low"}}, "bedrock", model)
-		if err != nil || (chat["reasoning_effort"] != nil) != thinks {
-			t.Errorf("%s: reasoning_effort %v, %v", model, chat["reasoning_effort"], err)
+		for field, effort := range map[string]any{"reasoning": map[string]any{"effort": "low"}, "reasoning_effort": "low"} {
+			for _, masked := range []bool{true, false} {
+				_, chat, err := ToChatRequest(map[string]any{"input": turn("a", masked), field: effort}, "bedrock", model)
+				if want := thinks || !masked; err != nil || (chat["reasoning_effort"] != nil) != want {
+					t.Errorf("%s with %s, masked %v: reasoning_effort %v, %v", model, field, masked, chat["reasoning_effort"], err)
+				}
+			}
 		}
 	}
 }

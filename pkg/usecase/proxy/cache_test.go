@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
@@ -27,6 +28,8 @@ type memStore struct {
 	mu   sync.Mutex
 	m    map[string][]byte
 	ttls map[string]time.Duration
+	// sets are the writes
+	sets int
 }
 
 func (s *memStore) Get(_ context.Context, key string) ([]byte, bool, error) {
@@ -40,6 +43,7 @@ func (s *memStore) Set(_ context.Context, key string, value []byte, ttl time.Dur
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[key], s.ttls[key] = value, ttl
+	s.sets++
 	return nil
 }
 
@@ -272,6 +276,10 @@ func TestResponseCacheStream(t *testing.T) {
 // An answer that a guardrail refused in the events of its stream is not stored.
 func TestResponseCacheRefusedStream(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, refusedStreamIsNotStored)
+}
+
+func refusedStreamIsNotStored(t *testing.T) {
 	refuse := true
 	g := &guard{base: guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PostCall}, DefaultOn: true, MaskResponseContent: true},
 		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
@@ -286,14 +294,21 @@ func TestResponseCacheRefusedStream(t *testing.T) {
 	call := func() string {
 		return e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", body, nil).Body.String()
 	}
-	if got := call(); !strings.Contains(got, "guardrail_error") {
-		t.Fatalf("not refused: %s", got)
+	// stored waits for the writes under way, which do not hold the call up
+	stored := func() int {
+		synctest.Wait()
+		return e.store.sets
+	}
+	if got := call(); !strings.Contains(got, "guardrail_error") || stored() != 0 {
+		t.Fatalf("stored %d times, answer %s", stored(), got)
 	}
 	refuse = false
 	if got := call(); strings.Contains(got, "guardrail_error") || e.upstreamCalls() != 2 {
 		t.Errorf("%d calls of the provider, answer %s", e.upstreamCalls(), got)
 	}
-	e.store.wait(t, 1)
+	if n := stored(); n != 1 {
+		t.Errorf("the allowed answer was stored %d times", n)
+	}
 }
 
 // A stored answer an Anthropic tier gave an auto router's Responses stream is replayed naming what the
