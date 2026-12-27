@@ -1,12 +1,14 @@
 package messagesbridge
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"strconv"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -40,6 +42,9 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 		return nil, translate.BadRequest("messages must be an array, got " + jsonvalue.JSONType(rawMessages))
 	}
 	if err := malformedMessage(messages); err != nil {
+		return nil, err
+	}
+	if err := threads.Refuse(cmp.Or(opts.Provider, "openai"), body["thread"], opts.DropParams); err != nil {
 		return nil, err
 	}
 	if body["previous_response_id"] != nil {

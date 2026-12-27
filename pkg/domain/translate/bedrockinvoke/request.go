@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -192,10 +193,8 @@ func loggedRequest(body, params map[string]any) map[string]any {
 // refuseUnsupported is the proxy's refusal of a message thread and of diagnostics, which Bedrock does not
 // serve. With drop only a thread to continue is refused; the rest is served without them.
 func refuseUnsupported(body map[string]any, drop bool) error {
-	if thread := body["thread"]; thread != nil {
-		if err := translate.RefuseThread("Bedrock", jsonvalue.Map(thread)["type"] == "continue", drop); err != nil {
-			return err
-		}
+	if err := threads.Refuse("bedrock", body["thread"], drop); err != nil {
+		return err
 	}
 	if body["diagnostics"] != nil && !drop {
 		return translate.UnsupportedParams("diagnostics is not supported for provider bedrock. " + translate.DropParamsHint)

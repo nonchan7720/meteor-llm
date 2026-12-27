@@ -719,7 +719,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	body["model"] = model
 	if c.bridge != nil {
-		opts := translate.RequestOptions{DropParams: c.dropsParams()}
+		opts := translate.RequestOptions{DropParams: c.dropsParams(), Provider: string(c.deployment.Provider)}
 		if c.deployment.API(c.in.CallType) == llm.ProviderBedrockConverse {
 			opts.Betas = anthropicbeta.Supported(anthropicbeta.BedrockConverse, c.namedBetas())
 			c.beta = anthropicbeta.Join(opts.Betas)
