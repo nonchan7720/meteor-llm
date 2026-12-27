@@ -8,8 +8,10 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
@@ -114,5 +116,31 @@ func TestChatParams(t *testing.T) {
 				t.Errorf("model_parameters %v, want %v", got, c.ModelParameters)
 			}
 		})
+	}
+}
+
+// The log of a chat call with rounded parameters has its messages as a during_call guardrail masked them.
+func TestLogsRoundedChatCallsMasked(t *testing.T) {
+	t.Parallel()
+	g := &guard{base: guardrail.Base{Name: "mask", Mode: guardrail.Mode{guardrail.DuringCall}, DefaultOn: true}, apply: upper}
+	e := newEnvOf(t, chatParamsDeployments(), g)
+	e.gw.reply = translatedReply
+	if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"azure-5-levels","reasoning_effort":"medium","system":"secret",`+
+		`"messages":[{"role":"user","content":"secret"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("%d successes", len(e.rec.successes))
+	}
+	p := e.rec.successes[0].Payload
+	if got, _ := json.Marshal(p.Messages); string(got) != `[{"content":"SECRET","role":"user"}]` {
+		t.Errorf("messages %s", got)
+	}
+	if all, _ := json.Marshal(p); strings.Contains(string(all), "secret") {
+		t.Errorf("logged %s", all)
+	}
+	if p.ModelParameters["reasoning_effort"] != "high" {
+		t.Errorf("model_parameters %v", p.ModelParameters)
 	}
 }
