@@ -153,6 +153,9 @@ type LocalJev struct {
 type ModelInfo struct {
 	Mode                                                         *string
 	SupportsBoxQuestions, SupportsAudioInput, SupportsVideoInput *bool
+	// CacheBreakpoints is whether the model reads OpenAI's prompt_cache_breakpoint
+	// (supports_openai_prompt_cache_breakpoint, else supports_prompt_cache_breakpoint).
+	CacheBreakpoints *bool
 }
 
 // Routing are a deployment's router settings (LiteLLM's litellm_params and model_info).

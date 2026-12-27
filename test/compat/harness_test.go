@@ -453,6 +453,22 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-azure
       api_version: 2025-04-01-preview
+  - model_name: gpt-azure-marks
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+    model_info:
+      supports_openai_prompt_cache_breakpoint: true
+  - model_name: gpt-azure-no-marks
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+    model_info:
+      supports_openai_prompt_cache_breakpoint: false
   - model_name: gpt-azure-chat-v1
     litellm_params:
       model: azure/gpt-azure-dep

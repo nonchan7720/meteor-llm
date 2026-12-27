@@ -54,8 +54,9 @@ func azureChatCompletionBridge(d llm.Deployment) *bridge {
 	deployment := d.UpstreamModel
 	opts := azurechat.Options{
 		// map_openai_params reads api_version, else AZURE_API_VERSION, else its default
-		APIVersion: cmp.Or(d.Azure.APIVersion, d.Azure.EnvAPIVersion),
-		BaseModel:  strings.TrimPrefix(d.BaseModel, string(llm.ProviderAzure)+"/"),
+		APIVersion:       cmp.Or(d.Azure.APIVersion, d.Azure.EnvAPIVersion),
+		BaseModel:        strings.TrimPrefix(d.BaseModel, string(llm.ProviderAzure)+"/"),
+		CacheBreakpoints: d.ModelInfo.CacheBreakpoints,
 	}
 	return chatCompletions{
 		path: llm.AzureChatPath,

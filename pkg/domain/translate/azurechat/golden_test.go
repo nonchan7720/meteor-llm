@@ -29,6 +29,8 @@ type requestCase struct {
 	APIVersion string         `json:"api_version"`
 	APIBase    string         `json:"api_base"`
 	DropParams bool           `json:"drop_params"`
+	BaseModel  string         `json:"base_model"`
+	ModelInfo  map[string]any `json:"model_info"`
 	Auth       map[string]any `json:"auth"`
 	Want       struct {
 		Path    string            `json:"path"`
@@ -70,7 +72,13 @@ func TestGoldenRequests(t *testing.T) {
 			if reason, ok := requestPending[c.Name]; ok {
 				t.Skip(reason)
 			}
-			call, err := Request(c.Deployment, c.Messages, c.Params, Options{APIVersion: c.APIVersion, DropParams: c.DropParams})
+			opts := Options{APIVersion: c.APIVersion, DropParams: c.DropParams, BaseModel: strings.TrimPrefix(c.BaseModel, "azure/")}
+			for _, k := range []string{"supports_prompt_cache_breakpoint", "supports_openai_prompt_cache_breakpoint"} {
+				if v, ok := c.ModelInfo[k].(bool); ok {
+					opts.CacheBreakpoints = &v
+				}
+			}
+			call, err := Request(c.Deployment, c.Messages, c.Params, opts)
 			if c.Want.Error != nil {
 				if err == nil {
 					t.Fatalf("want error %s, got %s", c.Want.Error.Message, jsonText(t, call.Body))
