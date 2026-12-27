@@ -88,6 +88,7 @@ guardrails:
 		"new credentials": {build("1", "", "s2"), 0},
 		"another version": {build("2", "", "s"), 1},
 		"another scope":   {build("1", ", skip_system_message_in_guardrail: true", "s"), 1},
+		"a new option":    {build("1", ", keywords: [a], detect_secrets: true", "s"), 1},
 		"another output":  {build("1", ", outputScope: FULL", "s"), 1},
 	} {
 		if left, known := c.base.Scanned.New(t.Context(), req, guardrail.PreCall, []string{"one"}); !known || len(left) != c.left {
