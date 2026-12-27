@@ -2,8 +2,10 @@ package redisconn_test
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -127,4 +129,56 @@ func TestHidePasswordKeepsErrors(t *testing.T) {
 	if err := c.Get(t.Context(), "k").Err(); !errors.Is(err, redis.Nil) {
 		t.Error(err)
 	}
+}
+
+// Also when the password is a word of theirs.
+func TestHidePasswordInErrorsOfTheClient(t *testing.T) {
+	t.Parallel()
+	for _, password := range []string{"redis", "context", "transaction", "WRONGTYPE"} {
+		srv := miniredis.RunT(t)
+		srv.RequireAuth(password)
+		c := redis.NewClient(&redis.Options{Addr: srv.Addr(), Password: password})
+		defer func() { _ = c.Close() }()
+		redisconn.HidePassword(c)
+		if err := c.Get(t.Context(), "k").Err(); err != redis.Nil { //nolint:errorlint // go-redis compares it so
+			t.Errorf("%s: %v", password, err)
+		}
+		failed := c.Watch(t.Context(), func(tx *redis.Tx) error {
+			if err := c.Set(t.Context(), "k", "v", 0).Err(); err != nil {
+				return err
+			}
+			_, err := tx.TxPipelined(t.Context(), func(p redis.Pipeliner) error { return p.Set(t.Context(), "k", "w", 0).Err() })
+			return err
+		}, "k")
+		if !errors.Is(failed, redis.TxFailedErr) {
+			t.Errorf("%s: %v", password, failed)
+		}
+		over, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := c.Get(over, "k").Err(); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: %v", password, err)
+		}
+		// of an error that quotes the password, only what it is stays
+		cause := fmt.Errorf("%s: %w", password, io.ErrUnexpectedEOF)
+		c.AddHook(failing{cause})
+		redisconn.HidePassword(c)
+		err := c.Get(t.Context(), "k").Err()
+		if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, cause) || errors.Unwrap(err) != nil {
+			t.Errorf("%s: %v", password, err)
+		}
+		if text := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(text, password+": ") {
+			t.Error(text)
+		}
+	}
+}
+
+// failing has every command fail.
+type failing struct{ err error }
+
+func (failing) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (f failing) ProcessHook(redis.ProcessHook) redis.ProcessHook {
+	return func(_ context.Context, cmd redis.Cmder) error { cmd.SetErr(f.err); return f.err }
+}
+func (failing) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
 }

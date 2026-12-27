@@ -128,7 +128,7 @@ func sqliteTarget(dsn string) target {
 // pgx would send them to the server, which refuses them.
 func postgresTarget(databaseURL string) (target, error) {
 	u, err := url.Parse(databaseURL)
-	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || passwordInPath(u) {
+	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || misread(databaseURL, u) {
 		return target{}, errors.New("database_url: a PostgreSQL URL needs a host and a database (postgresql://user:pass@host:5432/db); " + encoded)
 	}
 	t := target{driver: "pgx"}
@@ -169,11 +169,19 @@ func postgresTarget(databaseURL string) (target, error) {
 }
 
 // encoded is what a URL that cannot be read often lacks.
-const encoded = "a / or @ of the password or the database's name is percent-encoded (%2F, %40)"
+const encoded = "a /, @, ? or # of the password or the database's name is percent-encoded (%2F, %40, %3F, %23)"
 
-// passwordInPath is whether the path of u may hold a part of the password: that of postgres://user:12/3@host/db
-// is /3@host/db, and the errors of a connection name the database.
-func passwordInPath(u *url.URL) bool { return strings.Contains(u.EscapedPath(), "@") }
+// misread is whether u, the URL s, may hold a part of the password in its path, whose end is the @ of the user info: that
+// of postgres://user:12/3@host/db is /3@host/db, and the errors of a connection name the database. A # or a ? after the /
+// ends the path before the @.
+func misread(s string, u *url.URL) bool {
+	name, _, _ := strings.Cut(u.RawQuery, "=")
+	if strings.Contains(u.EscapedPath(), "@") || strings.Contains(s, "#") || strings.Contains(name, "@") {
+		return true
+	}
+	q := u.Query()
+	return u.User == nil && strings.Contains(u.RawQuery, "@") && !q.Has("user") && !q.Has("password")
+}
 
 func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
@@ -190,7 +198,7 @@ func withQuery(dsn string, params ...string) string {
 // mysqlDSN turns mysql://user:pass@host:port/db?params into the driver's user:pass@tcp(host:port)/db?params.
 func mysqlDSN(databaseURL string) (string, error) {
 	u, err := url.Parse(databaseURL)
-	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || passwordInPath(u) {
+	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || misread(databaseURL, u) {
 		return "", errors.New("database_url: a MySQL URL needs a host and a database (mysql://user:pass@host:3306/db); " + encoded)
 	}
 	host := u.Host

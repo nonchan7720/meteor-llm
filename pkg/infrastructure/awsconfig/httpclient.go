@@ -23,8 +23,7 @@ import (
 // body for bytes past its length then, through WriteTo when the body has one, and it closes the
 // connection on that failure, breaking the response being read ("use of closed network
 // connection"). Through c the body has no WriteTo, so the check reads it, and a closed body ends it
-// cleanly. An answer that is an error quotes no credential of its request (see maskAnswer). A nil c is
-// the SDK's default client.
+// cleanly. A nil c is the SDK's default client.
 func HTTPClient(c aws.HTTPClient) aws.HTTPClient {
 	if c == nil {
 		c = awshttp.NewBuildableClient()
@@ -39,7 +38,7 @@ func (c sdkClient) Do(r *http.Request) (*http.Response, error) {
 		r.Body = readCloser{r.Body}
 	}
 	resp, err := c.HTTPClient.Do(r)
-	maskAnswer(r, resp, err)
+	maskSending(err)
 	return resp, err
 }
 
@@ -71,12 +70,16 @@ func sentWith(r *http.Request) redact.Endpoint {
 	return redact.New(u.String(), sent...)
 }
 
-// maskAnswer masks the credentials r was sent with in resp, unless it is a success, or in err.
-func maskAnswer(r *http.Request, resp *http.Response, err error) {
+// maskSending masks the credentials in the URL that err, of sending a request, names.
+func maskSending(err error) {
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		ue.URL = redact.New(ue.URL).URL()
 		ue.Err = maskError(ue.Err)
 	}
+}
+
+// maskAnswer masks the credentials r was sent with in resp, unless it is a success. It reads the whole body.
+func maskAnswer(r *http.Request, resp *http.Response) {
 	if resp == nil || resp.StatusCode < http.StatusMultipleChoices {
 		return
 	}
@@ -101,16 +104,17 @@ type failingReader struct{ err error }
 
 func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
-// maskAPICalls sets a client up to mask the errors of its calls. The clients the SDK makes to get
-// credentials (STS, SSO) do not use HTTPClient, so the answers are masked here too.
+// maskAPICalls sets a client up to mask the errors of its calls, also those the SDK makes to get credentials (STS, SSO).
+// An answer is masked here, not in HTTPClient, as whoever wraps that one may time each read of the body.
 func maskAPICalls(stack *middleware.Stack) error {
 	err := stack.Deserialize.Add(middleware.DeserializeMiddlewareFunc("meteorMaskAnswer",
 		func(ctx context.Context, in middleware.DeserializeInput, next middleware.DeserializeHandler) (middleware.DeserializeOutput, middleware.Metadata, error) {
 			out, md, err := next.HandleDeserialize(ctx, in)
 			req, isRequest := in.Request.(*smithyhttp.Request)
 			resp, isResponse := out.RawResponse.(*smithyhttp.Response)
+			maskSending(err)
 			if isRequest && isResponse {
-				maskAnswer(req.Request, resp.Response, err)
+				maskAnswer(req.Request, resp.Response)
 			}
 			return out, md, err
 		}), middleware.After)

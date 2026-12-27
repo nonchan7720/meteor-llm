@@ -4,6 +4,7 @@ package redisconn
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/redis/go-redis/v9"
 
@@ -57,14 +58,27 @@ func (h hook) mask(cmd redis.Cmder) {
 	}
 }
 
-// masked is err itself when it quotes no password: its callers look for some (redis.Nil).
+// plain are errors with a text of their own, of which a password may be a word; go-redis compares some with ==.
+var plain = []error{nil, redis.Nil, redis.TxFailedErr, context.Canceled, context.DeadlineExceeded}
+
+// masked is err itself when it quotes no password.
 func (h hook) masked(err error) error {
-	if err == nil {
-		return nil
+	if slices.Contains(plain, err) {
+		return err
 	}
 	text := err.Error()
 	if masked := h.shown.Mask(text, false); masked != text {
-		return errors.New(masked)
+		return &maskedError{masked, func(target error) bool { return errors.Is(err, target) }}
 	}
 	return err
 }
+
+// maskedError is an error that quoted the password. It is still the error it was (errors.Is), but does not give it
+// away: whoever unwraps an error may log it.
+type maskedError struct {
+	text string
+	is   func(error) bool
+}
+
+func (e *maskedError) Error() string        { return e.text }
+func (e *maskedError) Is(target error) bool { return e.is(target) }

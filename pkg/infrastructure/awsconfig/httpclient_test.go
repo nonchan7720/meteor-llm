@@ -2,6 +2,7 @@ package awsconfig_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -239,6 +241,52 @@ func TestErrorsHideBearerToken(t *testing.T) {
 		o.BaseEndpoint, o.HTTPClient = aws.String(srv.URL), awsconfig.HTTPClient(srv.Client())
 	}).InvokeModel(t.Context(), &bedrockruntime.InvokeModelInput{ModelId: aws.String("m")})
 	if err == nil || !strings.HasSuffix(err.Error(), "wrong key REDACTED") {
+		t.Error(err)
+	}
+}
+
+// The headers of an error are passed on before its body arrives: the time to wait for each is counted by itself.
+func TestErrorIsNotAwaited(t *testing.T) {
+	setenv(t, "")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	answered := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.(http.Flusher).Flush()
+		select {
+		case <-answered:
+		case <-ctx.Done():
+		}
+		_, _ = fmt.Fprintf(w, `{"message":"refused with %s"}`, r.Header.Get("X-Amz-Security-Token"))
+	}))
+	defer srv.Close()
+	cfg, err := awsconfig.FromCredentials(ctx, awsconfig.Credentials{Region: "us-east-1", AccessKeyID: "AK", SecretAccessKey: "SK", SessionToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := cfg.HTTPClient
+	_, err = bedrockruntime.NewFromConfig(cfg, func(o *bedrockruntime.Options) {
+		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = clientFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := inner.Do(r)
+			if ctx.Err() != nil {
+				t.Error("the answer came only with its body")
+			}
+			close(answered)
+			return resp, err
+		})
+	}).InvokeModel(ctx, &bedrockruntime.InvokeModelInput{ModelId: aws.String("m")})
+	if err == nil || !strings.HasSuffix(err.Error(), "refused with REDACTED") {
+		t.Error(err)
+	}
+}
+
+// The error of a configuration that cannot be loaded, which the start prints, quotes no part of a URL in it.
+func TestLoadErrorHidesCredentials(t *testing.T) {
+	setenv(t, "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://u:hunter2%zz@h/")
+	if _, err := awsconfig.FromCredentials(t.Context(), awsconfig.Credentials{Region: "us-east-1"}); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Error(err)
 	}
 }
