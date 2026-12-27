@@ -270,6 +270,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		}
 		p.HiddenParams.LiteLLMOverheadTimeMs = nil
 		status, class, message := errorCode(in.Err)
+		if se, ok := errors.AsType[*hook.ServiceError](in.Err); ok {
+			status = cmp.Or(se.LoggedStatus, status)
+		}
 		errStr := in.Err.Error()
 		p.ErrorStr = &errStr
 		errClass := cmp.Or(class, errorClass(status, message))

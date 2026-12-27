@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -38,7 +37,7 @@ func misconfigured(d llm.Deployment, ct hook.CallType, stream bool) (prepared bo
 	invalid := func(typ, attribute string) *hook.ServiceError {
 		err := serviceError(http.StatusBadRequest, "APIConnectionError",
 			"Invalid request format: litellm.APIConnectionError: '"+typ+"' object has no attribute '"+attribute+"'")
-		err.Code = strconv.Itoa(http.StatusInternalServerError)
+		err.LoggedStatus = http.StatusInternalServerError
 		return err
 	}
 	messages := ct == hook.CallTypeAnthropicMessages

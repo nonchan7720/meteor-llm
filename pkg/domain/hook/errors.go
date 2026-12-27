@@ -144,6 +144,9 @@ type ServiceError struct {
 	Fields map[string]any
 	// Refused is how far LiteLLM gets with a call that fails so before it is sent, as on HTTPError.
 	Refused Refusal
+	// LoggedStatus, if set, is the status of the failure in the logs: LiteLLM's proxy answers some failures
+	// with another status than their exception's.
+	LoggedStatus int
 	// Type, when set, is the type of the client's OpenAI error: the type of LiteLLM's exception
 	// (throttling_error, ...) instead of the status's.
 	Type string

@@ -223,14 +223,14 @@ func TestMisconfiguredLogs(t *testing.T) {
 		base                       string
 		stream                     bool
 		provider, sent, parameters string
-		code                       string
+		code, normalized           string
 	}{
 		"azure chat":            {d: azure, ct: chat, headers: value, provider: "azure", sent: azure.APIBase, parameters: `{"stream":false}`, code: "500"},
 		"azure messages":        {d: azure, ct: messages, headers: value, provider: "azure", sent: azure.APIBase, parameters: `{"max_tokens":5}`, code: "500"},
 		"azure messages stream": {d: azure, ct: messages, headers: value, stream: true, provider: "azure", sent: azure.APIBase, parameters: `{"max_tokens":5,"stream":true,"stream_options":{"include_usage":true}}`, code: "500"},
 		"openai messages stream": {d: openAI, ct: messages, headers: value, stream: true, provider: "openai", sent: "https://up.example/responses",
 			parameters: `{"include":["reasoning.encrypted_content"],"max_output_tokens":5,"stream":true}`, code: "500"},
-		"azure chat name":      {d: azure, ct: chat, headers: name, provider: "azure", sent: azure.APIBase, parameters: `{"stream":false}`, code: "500"},
+		"azure chat name":      {d: azure, ct: chat, headers: name, provider: "azure", sent: azure.APIBase, parameters: `{"stream":false}`, code: "500", normalized: "500_PROVIDER_INTERNAL_ERROR"},
 		"azure responses name": {d: azure, ct: responses, headers: name, provider: "azure", parameters: `{}`, code: "500"},
 		"claude name":          {d: claude, ct: responses, headers: name, provider: "anthropic", sent: claude.APIBase, parameters: `{}`, code: "500"},
 		"claude messages name": {d: claude, ct: messages, headers: name, parameters: `{}`, code: "500"},
@@ -258,7 +258,8 @@ func TestMisconfiguredLogs(t *testing.T) {
 		}
 		p := e.rec.failures[0].Payload
 		parameters, _ := json.Marshal(p.ModelParameters)
-		if string(p.CustomLLMProvider) != tt.provider || p.APIBase != tt.sent || string(parameters) != tt.parameters || p.ErrorInformation.ErrorCode != tt.code {
+		if string(p.CustomLLMProvider) != tt.provider || p.APIBase != tt.sent || string(parameters) != tt.parameters || p.ErrorInformation.ErrorCode != tt.code ||
+			tt.normalized != "" && string(p.ErrorInformation.NormalizedError) != tt.normalized {
 			t.Errorf("%s: provider %q, base %q, parameters %s, code %s", what, p.CustomLLMProvider, p.APIBase, parameters, p.ErrorInformation.ErrorCode)
 		}
 	}
