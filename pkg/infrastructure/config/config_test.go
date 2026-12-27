@@ -520,17 +520,26 @@ func TestDropParamsConfig(t *testing.T) {
 }
 
 // TestProviderKeyFromEnv: a deployment without api_key takes its provider's key from the
-// environment, as LiteLLM's (OPENAI_API_KEY, ANTHROPIC_API_KEY); a key in the configuration wins,
-// and a blank one counts as unset.
+// environment, as LiteLLM's (OPENAI_API_KEY, ANTHROPIC_API_KEY); a key in the configuration wins, even
+// one of blanks alone, except for Anthropic, whose key LiteLLM strips.
 func TestProviderKeyFromEnv(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "sk-env-openai")
+	t.Setenv("OPENAI_API_KEY", " sk-env-openai ")
 	t.Setenv("ANTHROPIC_API_KEY", " sk-env-anthropic ")
+	t.Setenv("AZURE_OPENAI_API_KEY", "")
+	t.Setenv("AZURE_API_KEY", " ")
+	t.Setenv("TYPESAFE_API_KEY", "ts-env")
 	cfg, err := config.Parse([]byte("model_list:\n" +
 		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +
 		"  - {model_name: b, litellm_params: {model: anthropic/x}}\n" +
 		"  - {model_name: c, litellm_params: {model: openai/x, api_key: sk-config}}\n" +
 		"  - {model_name: d, litellm_params: {model: anthropic/x, api_key: \"  \"}}\n" +
-		"  - {model_name: e, litellm_params: {model: bedrock/x}}\n"))
+		"  - {model_name: e, litellm_params: {model: bedrock/x}}\n" +
+		"  - {model_name: f, litellm_params: {model: openai/x, api_key: \"  \"}}\n" +
+		"  - {model_name: g, litellm_params: {model: anthropic/x, api_key: \" sk \"}}\n" +
+		"  - {model_name: h, litellm_params: {model: azure/x, api_base: \"http://h\"}}\n" +
+		"  - {model_name: i, litellm_params: {model: azure/x, api_base: \"http://h\", api_key: \" sk \"}}\n" +
+		"  - {model_name: j, litellm_params: {model: typesafe/x, api_key: \"  \"}}\n" +
+		"  - {model_name: k, litellm_params: {model: bedrock/x, api_key: \"  \"}}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +547,7 @@ func TestProviderKeyFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"sk-env-openai", "sk-env-anthropic", "sk-config", "sk-env-anthropic", ""}
+	want := []string{" sk-env-openai ", "sk-env-anthropic", "sk-config", "sk-env-anthropic", "", "  ", "sk", " ", " sk ", "  ", "  "}
 	for i, d := range ds {
 		if d.APIKey != want[i] {
 			t.Errorf("%s: api key %q, want %q", d.ModelName, d.APIKey, want[i])

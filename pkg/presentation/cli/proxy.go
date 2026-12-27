@@ -167,12 +167,13 @@ func responseCache(cfg *config.Config, logger *slog.Logger) (proxy.Option, func(
 	}
 	if rc.Redis == nil {
 		logger.Info("responses are cached in this process")
-		return proxy.WithResponseCache(rc.Settings, cachestore.NewMemory(rc.DefaultTTL), share), noClose, nil
+		return proxy.WithResponseCache(rc.Settings, cachestore.NewMemory(), share), noClose, nil
 	}
 	client, err := redisstore.New(*rc.Redis, redisstore.WithLogger(logger))
 	if err != nil {
 		return none, noClose, err
 	}
 	logger.Info("responses are cached in Redis")
-	return proxy.WithResponseCache(rc.Settings, cachestore.NewRedis(client, rc.DefaultTTL), share), client.Close, nil
+	store := cachestore.NewRedis(client, cachestore.Defaults{InProcess: rc.InProcessTTL, Redis: rc.RedisTTL})
+	return proxy.WithResponseCache(rc.Settings, store, share), client.Close, nil
 }

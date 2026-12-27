@@ -3,9 +3,16 @@
 package compat_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // cachedAs is a call authenticated with the key, through the response cache (cache.use-cache: the
@@ -222,6 +229,119 @@ func TestResponseCachePerKey(t *testing.T) {
 			cachedAs(keyBob, "/v1/responses", body, 0, jsonReply(openAIText)),
 		}},
 	})
+}
+
+// redisCacheCall is what a call through a response cache in Redis did.
+type redisCacheCall struct {
+	name string
+	// status is the answer's; upstream is how often the provider was called: 0 for a hit.
+	status, upstream int
+	// ttl is how long Redis keeps the call's entry after it, in seconds; 0 when it has none.
+	ttl int
+}
+
+// cacheEntry is a key of the response cache in Redis (no other key there is a bare SHA-256).
+var cacheEntry = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// TestResponseCacheRedis: the process's layer over a response cache in Redis keeps an entry for as
+// long as LiteLLM's does. Each flow calls the proxies, waits longer than its short ttls while the
+// entries of the default ttl live on, and calls again once Redis has lost every entry: what is
+// still served is the process's.
+func TestResponseCacheRedis(t *testing.T) {
+	inLane(t, &redisLane)
+	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+	t.Cleanup(func() { _ = rdb.Close() })
+	apis := []struct {
+		name, path, body string
+		reply            reply
+	}{
+		{"chat", "/v1/chat/completions", `"model":"gpt-mini-chat","messages":[{"role":"user","content":%q}]`, jsonReply(openAIChatText)},
+		{"chat-stream", "/v1/chat/completions", `"model":"gpt-mini-chat","messages":[{"role":"user","content":%q}],"stream":true`, streamReply(openAIChatStream)},
+		{"responses", "/v1/responses", `"model":"gpt-mini-chat","input":%q`, jsonReply(openAIText)},
+		{"responses-stream", "/v1/responses", `"model":"gpt-mini-chat","input":%q,"stream":true`, streamReply(openAIStream)},
+		{"messages", "/v1/messages", `"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":%q}]`, jsonReply(anthropicText)},
+		{"messages-stream", "/v1/messages", `"model":"claude-sonnet","max_tokens":64,"messages":[{"role":"user","content":%q}],"stream":true`, streamReply(anthropicStream)},
+	}
+	const plain = `"cache":{"use-cache":true}`
+	flows := []struct {
+		name string
+		// before and after are what each call adds to the body, before the entries leave Redis and after.
+		before, after []string
+	}{
+		{"written", []string{plain}, []string{plain, plain}},
+		{"copied", []string{plain, plain}, []string{plain}},
+		{"ttl", []string{`"cache":{"use-cache":true,"ttl":2}`, plain}, []string{plain}},
+		{"rewritten", []string{`"cache":{"use-cache":true,"ttl":2}`, `"cache":{"use-cache":true,"no-cache":true}`}, []string{plain}},
+		{"rewritten-ttl", []string{plain, `"cache":{"use-cache":true,"no-cache":true,"ttl":2}`}, []string{plain}},
+		{"null-ttl", []string{`"cache":{"use-cache":true,"ttl":null}`}, []string{plain}},
+		{"text-ttl", []string{`"cache":{"use-cache":true,"ttl":"1.9"}`}, []string{plain}},
+		{"no-ttl", []string{`"cache":{"use-cache":true,"ttl":0}`, plain}, []string{plain}},
+		{"unread-ttl", []string{`"cache":{"use-cache":true,"ttl":"soon"}`}, []string{plain}},
+		{"body-ttl", []string{`"ttl":2,` + plain, plain}, []string{plain}},
+	}
+	run := func(p *proxy) []redisCacheCall {
+		var calls []redisCacheCall
+		ctx := context.Background()
+		entries := func() []string {
+			keys, err := rdb.Keys(ctx, "*").Result()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.DeleteFunc(keys, func(k string) bool { return !cacheEntry.MatchString(k) })
+		}
+		drop := func() {
+			if keys := entries(); len(keys) > 0 {
+				rdb.Del(ctx, keys...)
+			}
+		}
+		entry := map[string]string{} // each flow's
+		each := func(when string, extras func(i int) []string) {
+			for _, api := range apis {
+				for i, f := range flows {
+					flow := api.name + "/" + f.name
+					for n, extra := range extras(i) {
+						known := entries()
+						p.upstream.script(api.reply)
+						resp, err := p.do(ctx, clientRequest{Path: api.path, Body: "{" + fmt.Sprintf(api.body, flow) + "," + extra + "}"})
+						if err != nil {
+							t.Fatalf("%s: %v", p.name, err)
+						}
+						c := redisCacheCall{name: fmt.Sprintf("%s %s %d", flow, when, n), status: resp.Status, upstream: len(p.upstream.requests())}
+						// the entry is written after the answer
+						for deadline := time.Now().Add(400 * time.Millisecond); c.upstream > 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+							if made := slices.DeleteFunc(entries(), func(k string) bool { return slices.Contains(known, k) }); len(made) > 0 {
+								entry[flow] = made[0]
+								break
+							}
+						}
+						if ttl := rdb.PTTL(ctx, entry[flow]).Val(); ttl > 0 {
+							c.ttl = int((ttl + time.Second - 1) / time.Second)
+						}
+						calls = append(calls, c)
+					}
+				}
+			}
+		}
+		drop()
+		each("before", func(i int) []string { return flows[i].before })
+		time.Sleep(2500 * time.Millisecond)
+		drop()
+		each("after", func(i int) []string { return flows[i].after })
+		drop()
+		return calls
+	}
+	want, got := run(litellmRedis), run(meteorRedis)
+	for i := range want {
+		t.Logf("%+v", want[i])
+		if d := want[i].ttl - got[i].ttl; want[i].name == got[i].name && want[i].status == got[i].status && want[i].upstream == got[i].upstream &&
+			(want[i].ttl == 0) == (got[i].ttl == 0) && d >= -1 && d <= 1 {
+			continue
+		}
+		t.Errorf("litellm %+v, meteor-llm %+v", want[i], got[i])
+	}
+	if !slices.ContainsFunc(want, func(c redisCacheCall) bool { return c.upstream == 0 && strings.Contains(c.name, "after") }) {
+		t.Error("litellm served nothing from the process")
+	}
 }
 
 // routerStream is a cached Chat Completions stream of the complexity router model.

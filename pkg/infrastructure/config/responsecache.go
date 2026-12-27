@@ -19,9 +19,11 @@ type ResponseCache struct {
 	Settings responsecache.Settings
 	// Redis is where the entries are kept; nil keeps them in the process.
 	Redis *redisstore.Options
-	// DefaultTTL is how long an entry lives when neither the request nor ttl names how long: the
-	// in-process store's (default_in_memory_ttl) or Redis' (default_redis_ttl); 0 for the store's own.
-	DefaultTTL time.Duration
+	// InProcessTTL (default_in_memory_ttl) and RedisTTL (default_redis_ttl) are how long the process's
+	// layer over Redis and Redis keep an entry when neither the request nor ttl names how long; 0 for
+	// the store's own.
+	InProcessTTL time.Duration
+	RedisTTL     time.Duration
 	// Warnings are the settings left out.
 	Warnings []string
 }
@@ -134,14 +136,12 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 		fail(err)
 		s.TTL = d
 	}
-	defaultKey := "default_in_memory_ttl"
-	if typ == "redis" {
-		defaultKey = "default_redis_ttl"
-	}
-	if v, ok := params[defaultKey]; ok && v != nil {
-		d, err := cacheSeconds("litellm_settings.cache_params."+defaultKey, v)
-		fail(err)
-		rc.DefaultTTL = d
+	for k, ttl := range map[string]*time.Duration{"default_in_memory_ttl": &rc.InProcessTTL, "default_redis_ttl": &rc.RedisTTL} {
+		if v, ok := params[k]; ok && v != nil && typ == "redis" {
+			d, err := cacheSeconds("litellm_settings.cache_params."+k, v)
+			fail(err)
+			*ttl = d
+		}
 	}
 	if typ == "redis" {
 		o, err := cacheRedis(params, env)

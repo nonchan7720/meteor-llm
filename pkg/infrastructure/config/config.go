@@ -830,28 +830,23 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 var configuredProviders = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe, llm.ProviderLocalJev,
 	llm.ProviderAutoRouter}
 
-// providerKeyEnv is the environment variable a provider's key comes from when the deployment sets
-// none, as LiteLLM's.
-var providerKeyEnv = map[llm.Provider]string{
-	llm.ProviderOpenAI:    "OPENAI_API_KEY",
-	llm.ProviderAnthropic: "ANTHROPIC_API_KEY",
-	llm.ProviderTypeSafe:  "TYPESAFE_API_KEY",
-}
-
 // providerKey is the key a deployment of p authenticates with: the configured one, else the
 // provider's environment variable (an Azure deployment's AZURE_OPENAI_API_KEY, else AZURE_API_KEY,
-// as LiteLLM's base_validate_azure_environment). A blank key counts as unset.
+// as LiteLLM's base_validate_azure_environment). A key is used as it is written, blanks included,
+// except Anthropic's: LiteLLM strips it, and one of blanks alone counts as unset
+// (normalize_nonempty_secret_str).
 func providerKey(p llm.Provider, configured string) string {
-	if key := strings.TrimSpace(configured); key != "" {
-		return key
+	switch p {
+	case llm.ProviderAnthropic:
+		return cmp.Or(strings.TrimSpace(configured), env("ANTHROPIC_API_KEY"))
+	case llm.ProviderAzure:
+		return cmp.Or(configured, os.Getenv("AZURE_OPENAI_API_KEY"), os.Getenv("AZURE_API_KEY"))
+	case llm.ProviderOpenAI:
+		return cmp.Or(configured, os.Getenv("OPENAI_API_KEY"))
+	case llm.ProviderTypeSafe:
+		return cmp.Or(configured, os.Getenv("TYPESAFE_API_KEY"))
 	}
-	if p == llm.ProviderAzure {
-		return cmp.Or(env("AZURE_OPENAI_API_KEY"), env("AZURE_API_KEY"))
-	}
-	if name, ok := providerKeyEnv[p]; ok {
-		return env(name)
-	}
-	return ""
+	return configured
 }
 
 // env is the environment variable's value, "" when it is unset or blank.

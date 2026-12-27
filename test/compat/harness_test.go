@@ -114,8 +114,8 @@ type proxy struct {
 	urlEnv string
 	// redis is the host:port of the Redis the router shares its state through; empty for none.
 	redis string
-	// cache turns on the response cache (local, default_off: a request asks for it with
-	// cache.use-cache).
+	// cache turns on the response cache (in the Redis of the proxy, or local without one; default_off: a
+	// request asks for it with cache.use-cache).
 	cache bool
 }
 
@@ -223,6 +223,7 @@ func run(m *testing.M) (int, error) {
 		redisAddr = addr
 	}
 	litellmRedis.redis, meteorRedis.redis = redisAddr, redisAddr
+	litellmRedis.cache, meteorRedis.cache = true, true
 
 	bin, err := buildMeteor(dir)
 	if err != nil {
@@ -423,6 +424,15 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       azure_ad_token: ey-upstream-azure
       extra_headers:
         x-team: compat
+  # keys of blanks alone, and none: the environment's keys (see env) have blanks around them
+{{- range $name, $model := .KeyModels}}
+  - model_name: key-blank-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}", api_key: "   "}
+  - model_name: key-padded-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}", api_key: " sk-padded "}
+  - model_name: key-env-{{$name}}
+    litellm_params: {model: {{$model}}, api_base: "{{$.Upstream}}{{if eq $name "openai"}}/v1{{end}}"}
+{{- end}}
   # TypeSafe's System One (Jev): each group that fails a call has its own, as a cooldown outlives the case
   - model_name: jev
     litellm_params:
@@ -825,8 +835,14 @@ litellm_settings:
 {{- if .Cache}}
   cache: true
   cache_params:
-    type: local
     mode: default_off
+{{- if .Redis}}
+    type: redis
+    host: {{.Redis.Host}}
+    port: {{.Redis.Port}}
+{{- else}}
+    type: local
+{{- end}}
 {{- end}}
 # meteor-llm always keeps a previous_response_id on its deployment within the group asked for;
 # LiteLLM does with this check (without it, its router picks a deployment at random)
@@ -842,10 +858,15 @@ general_settings:
   master_key: {{.MasterKey}}
 `))
 
+// keyModels are the models whose deployments' keys TestAPIKeys compares, by provider.
+var keyModels = map[string]string{
+	"openai": "openai/gpt-upstream", "anthropic": "anthropic/claude-upstream", "azure": "azure/gpt-azure-dep", "typesafe": "typesafe/jev-latest",
+}
+
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "KeyModels": keyModels}
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -866,6 +887,10 @@ func env(p *proxy) []string {
 		"GENERIC_LOGGER_ENDPOINT=" + p.logs.srv.URL,
 		"DEFAULT_BATCH_SIZE=1",
 		"DEFAULT_FLUSH_INTERVAL_SECONDS=1",
+		"OPENAI_API_KEY= sk-env-openai ",
+		"ANTHROPIC_API_KEY= sk-env-anthropic ",
+		"AZURE_API_KEY= sk-env-azure ",
+		"TYPESAFE_API_KEY= ts-env ",
 	}
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
