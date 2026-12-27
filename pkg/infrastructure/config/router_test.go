@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -199,5 +200,35 @@ router_settings:
 		if (got == nil) != (want == nil) || got != nil && *got != *want {
 			t.Errorf("%s: %v, want %v", deps[i].UpstreamModel, got, want)
 		}
+	}
+}
+
+// responses_api_deployment_check is read from optional_pre_call_checks, and a group's from
+// model_group_affinity_config; the checks the proxy does not run are warned about.
+func TestRouterResponsesAffinity(t *testing.T) {
+	cfg, err := config.Parse([]byte("router_settings:\n" +
+		"  optional_pre_call_checks: [responses_api_deployment_check, prompt_caching]\n" +
+		"  model_group_affinity_config: {g: [deployment_affinity], h: [responses_api_deployment_check]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.ResponsesAffinity || s.GroupResponsesAffinity["g"] || !s.GroupResponsesAffinity["h"] {
+		t.Errorf("affinity %v %v", s.ResponsesAffinity, s.GroupResponsesAffinity)
+	}
+	want := []string{"router_settings.model_group_affinity_config.g.deployment_affinity",
+		"router_settings.optional_pre_call_checks.prompt_caching"}
+	if keys := cfg.UnsupportedKeys(); !slices.Equal(keys, want) {
+		t.Errorf("unsupported %v", keys)
+	}
+	cfg, err = config.Parse([]byte("router_settings: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := cfg.Router(); s.ResponsesAffinity || s.GroupResponsesAffinity != nil {
+		t.Errorf("affinity without the check %v %v", s.ResponsesAffinity, s.GroupResponsesAffinity)
 	}
 }
