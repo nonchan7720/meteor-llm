@@ -116,6 +116,8 @@ type call struct {
 	chatUsage map[string]any
 	// answeredModel is the model the upstream's translated response named, if the bridge tells it
 	answeredModel string
+	// builtInTools are the built-in tools the client's request asks for, whatever is sent of them
+	builtInTools callback.BuiltInToolsParams
 	// loggedModel, if set, is the model the logged response names in place of response's (see
 	// loggedResponseModel)
 	loggedModel string
@@ -546,6 +548,8 @@ func (c *call) parse() error {
 	}
 	c.req.Body = body
 	if !c.refused {
+		// not of a request refused for its key, of which LiteLLM logs none
+		c.builtInTools = callback.BuiltInTools(body)
 		c.req.Auth.EndUserID = cmp.Or(c.req.Auth.EndUserID, hook.EndUser(c.in.Header, body))
 	}
 	if c.sys == nil {
@@ -1427,6 +1431,7 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 // hold (loggedParam), and without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
+	p.BuiltInToolsParams = c.builtInTools.Logged()
 	if _, ok := p.ModelParameters["reasoning_effort"]; ok && c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
 		p.ModelParameters["reasoning"] = nativeparams.Reasoning(p.ModelParameters)
 	}
