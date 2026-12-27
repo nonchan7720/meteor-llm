@@ -120,6 +120,8 @@ type pickInput struct {
 	skip map[string]bool
 	// pinned is a deployment the call must stay on (the one holding a previous response).
 	pinned string
+	// named is the deployment the call names (see Call.Named); group is its id.
+	named *llm.Deployment
 	// refused are the call's picks full deployments refused, by deployment id: least-busy counts
 	// them in flight.
 	refused map[string]int
@@ -128,8 +130,12 @@ type pickInput struct {
 	inputTokens func() int
 }
 
-// candidates are the deployments of the group a call may go to, and the group's cooldowns.
+// candidates are the deployments of the group a call may go to, and the group's cooldowns: none for a
+// call that names a deployment, which is no group's.
 func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment, map[string]Cooldown) {
+	if in.named != nil {
+		return nil, nil
+	}
 	all := r.groups[in.group]
 	if in.pinned != "" {
 		for _, d := range all {
@@ -168,6 +174,10 @@ func (r *Router) candidates(ctx context.Context, in pickInput) ([]llm.Deployment
 // returns the function that ends the call there. It fails with the 429 of a group with no
 // deployment left, of a deployment with no slot left, or of the limits of the strategy.
 func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.Deployment, func(), error) {
+	if in.named != nil {
+		only := func([]int) (int, error) { return 0, nil }
+		return r.load.start(in.group, []llm.Deployment{*in.named}, only, r.parallelLimit)
+	}
 	healthy, cooling := r.candidates(ctx, in)
 	if len(healthy) == 0 {
 		return llm.Deployment{}, nil, r.noDeployments(in.group, cooling)

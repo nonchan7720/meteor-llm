@@ -101,7 +101,7 @@ func Final(err error) error {
 	return finalError{err}
 }
 
-// unsentError wraps an error raised before the call reached the deployment.
+// unsentError wraps an error that says nothing of the deployment's health.
 type unsentError struct{ error }
 
 func (e unsentError) Unwrap() error { return e.error }
@@ -116,6 +116,10 @@ func Unsent(err error) error {
 	}
 	return unsentError{err}
 }
+
+// Uncounted marks err as a deployment's answer that says nothing of its health, such as that it does
+// not have the response the call is on: the call counts neither as its failure nor as a call of its.
+func Uncounted(err error) error { return Unsent(err) }
 
 // beforeOutputError wraps the failure of a stream before its output.
 type beforeOutputError struct{ error }

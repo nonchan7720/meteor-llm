@@ -17,6 +17,9 @@ const anthropicError500 = `{"type":"error","error":{"type":"api_error","message"
 // openAIError429 is a provider's rate limit.
 const openAIError429 = `{"error":{"message":"Rate limit reached for requests","type":"requests","param":null,"code":"rate_limit_exceeded"}}`
 
+// openAIError404 is a response the provider does not have.
+const openAIError404 = `{"error":{"message":"Response with id 'resp_up_1' not found.","type":"invalid_request_error","param":"id","code":null}}`
+
 // openAIContextWindow is a request longer than the model's context window.
 const openAIContextWindow = `{"error":{"message":"This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens.","type":"invalid_request_error","param":"input","code":"context_length_exceeded"}}`
 
@@ -158,4 +161,62 @@ func TestRouter(t *testing.T) {
 			logs: 2,
 		},
 	})
+	pr.runCases(t, storedCases())
+}
+
+// storedCases are calls on stored responses, which count as their deployment's calls do. They run in order: the
+// deployment the group's calls go to is out from the rate limit on.
+func storedCases() []compatCase {
+	const a, b, c = "router-stored-a", "router-stored-b", "router-stored-c"
+	get := func(id, query string) clientRequest {
+		return clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + routedOn(id) + query}
+	}
+	remove := func(id string) clientRequest {
+		return clientRequest{Method: http.MethodDelete, Path: "/v1/responses/" + routedOn(id)}
+	}
+	cancel := func(id, body string) clientRequest {
+		return clientRequest{Path: "/v1/responses/" + routedOn(id) + "/cancel", Body: body}
+	}
+	items := func(id, query string) clientRequest {
+		return clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + routedOn(id) + "/input_items" + query}
+	}
+	notFound := errorReply(http.StatusNotFound, openAIError404, nil)
+	broken := errorReply(http.StatusInternalServerError, openAIError500, nil)
+	limited := errorReply(http.StatusTooManyRequests, openAIError429, nil)
+	group := func(name string) compatCase {
+		return compatCase{name: name, logs: 1, replies: []reply{jsonReply(openAIText)},
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-stored","input":"hi"}`}}
+	}
+	cases := []compatCase{
+		{name: "stored/not-found/get", req: get(b, ""), replies: []reply{notFound}, logs: 1},
+		{name: "stored/not-found/delete", req: remove(b), replies: []reply{notFound}, logs: 1},
+		{name: "stored/not-found/cancel", req: cancel(b, ""), replies: []reply{notFound}, logs: 1},
+		{name: "stored/not-found/input-items", req: items(b, ""), replies: []reply{notFound}, logs: 1},
+		{name: "stored/not-found/again", req: get(b, ""), replies: []reply{notFound}, logs: 1},
+		group("stored/after-not-found"),
+		{name: "stored/server-error/get", req: get(a, ""), replies: []reply{broken}, logs: 1},
+		{name: "stored/server-error/delete", req: remove(a), replies: []reply{broken}, logs: 1},
+		{name: "stored/server-error/cancel", req: cancel(a, `{"num_retries":2}`), replies: []reply{broken}, logs: 1},
+		{name: "stored/server-error/input-items", req: items(a, ""), replies: []reply{broken}, logs: 1},
+		{name: "stored/rate-limit", req: cancel(b, ""), replies: []reply{limited}, logs: 1},
+		group("stored/after-rate-limit"),
+		{name: "stored/cooling-down/get", req: get(b, ""), replies: []reply{jsonReply(openAIText)}, logs: 1, allow: storedCallGaps},
+		{name: "stored/query/get", req: get(a, "?include=a&include%5B%5D=b&foo=1&starting_after=2"), replies: []reply{jsonReply(openAIText)}, logs: 1, allow: storedCallGaps},
+		{name: "stored/query/input-items", req: items(a, "?limit=3&order=asc&after=x&include=a,b&foo=1"), replies: []reply{inputItemsReply}, logs: 1,
+			// LiteLLM logs a usage of zeros
+			allow: slices.Concat(storedCallGaps, []string{"$.log[0].metadata.usage_object"})},
+		{name: "stored/query/invalid-stream", req: get(a, "?stream=1"), logs: 1},
+		{name: "stored/query/invalid-limit", req: items(a, "?limit=x"), logs: 1},
+	}
+	// a fallback of the deployment's id takes over whatever the status
+	served := slices.Concat(storedCallGaps, []string{"$.log[1].hidden_params.litellm_overhead_time_ms"})
+	return append(cases,
+		compatCase{name: "stored/fallback/get", req: get(c, ""), replies: []reply{notFound, jsonReply(openAIText)}, logs: 2, allow: served},
+		compatCase{name: "stored/fallback/cancel", req: cancel(c, ""), replies: []reply{broken, jsonReply(openAIText)}, logs: 2, allow: served},
+		compatCase{name: "stored/fallback/from-request", req: cancel(a, `{"fallbacks":["router-backup"]}`), replies: []reply{broken, jsonReply(openAIText)}, logs: 2, allow: served},
+		// LiteLLM logs the deletion's failure twice, and not that a fallback served it
+		compatCase{name: "stored/fallback/delete", req: remove(c), replies: []reply{broken, deletedReply}, allow: storedCallGaps},
+		compatCase{name: "stored/fallback/all-fail", req: get(c, ""), replies: []reply{notFound, broken}, logs: 1},
+		compatCase{name: "stored/fallback/disabled", req: cancel(c, `{"disable_fallbacks":true}`), replies: []reply{broken}, logs: 1},
+	)
 }

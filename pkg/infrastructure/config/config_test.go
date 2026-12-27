@@ -253,7 +253,7 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	want := llm.Deployment{ModelName: "claude", ID: "claude", NamedByGroup: true, Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
 	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
 		t.Errorf("deployments: %+v", ds)
 	}

@@ -785,7 +785,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
 		}
 		id, _ := m.ModelInfo["id"].(string)
-		if id == "" {
+		explicit := id != ""
+		if !explicit {
 			id = m.ModelName
 		}
 		drop := dropParams
@@ -799,6 +800,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		out = append(out, llm.Deployment{
 			ModelName:     m.ModelName,
 			ID:            id,
+			NamedByGroup:  !explicit,
 			Provider:      p,
 			UpstreamModel: model,
 			APIBase:       apiBase,

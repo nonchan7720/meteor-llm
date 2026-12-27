@@ -41,6 +41,11 @@ type Call struct {
 	CooldownTime *time.Duration
 	// Pinned is a deployment of the group the call must stay on, if any.
 	Pinned string
+	// Named, when set, is the deployment the call names in place of a group, the one that holds the
+	// response it is on. Only that one serves the call, whether it cools down or not, and its id stands
+	// for the group: the retry policies and the fallbacks are looked up by it. A call that names a
+	// deployment is retried only as a policy says. Group is not read.
+	Named *llm.Deployment
 	// Strategy, when set, replaces the router's routing strategy (the request's routing_strategy,
 	// see RequestStrategy).
 	Strategy string
@@ -140,7 +145,21 @@ func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, e
 	if call.InputTokens != nil {
 		w.inputTokens = sync.OnceValue(call.InputTokens)
 	}
-	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
+	lv := level{group: call.Group, pinned: call.Pinned}
+	if d := call.Named; d != nil {
+		id := d.ID
+		if d.NamedByGroup {
+			// what is set for the group is not set for an id that nobody chose
+			id = "\x00" + id
+		}
+		w.call.Group = id
+		lv = level{group: id, named: d}
+		if group := r.groups[id]; len(group) == 1 && group[0].ID == id {
+			// a group of its own that has its name is called as any group is
+			lv.named = nil
+		}
+	}
+	res, err := r.withFallbacks(ctx, w, lv)
 	return res, unmarked(err)
 }
 
@@ -181,6 +200,16 @@ type level struct {
 	params map[string]any
 	depth  int
 	pinned string
+	// named is the deployment the call names, where group is its id and no group (see Call.Named)
+	named *llm.Deployment
+}
+
+// name is what the level's group is told as.
+func (lv level) name() string {
+	if lv.named != nil {
+		return lv.named.ID
+	}
+	return lv.group
 }
 
 // lists are the fallback lists the call reads: the request's own where it gave them.
@@ -289,7 +318,7 @@ func (r *Router) fallbackSteps(w *walk, lv level, f Failure) ([]step, bool) {
 		return steps(special), false
 	}
 	chain, _ := fallbacks.Lookup(lookup...)
-	if orders := r.orders(lv.group); len(orders) > 1 {
+	if orders := r.orders(lv); len(orders) > 1 {
 		current := orders[0]
 		if lv.order != nil {
 			current = *lv.order
@@ -316,10 +345,18 @@ func steps(chain []Target) []step {
 	return out
 }
 
-// orders are the order tiers of the group's deployments, lowest first.
-func (r *Router) orders(group string) []int {
+// deployments are the deployments of the level's group: none when it is a deployment's id.
+func (r *Router) deployments(lv level) []llm.Deployment {
+	if lv.named != nil {
+		return nil
+	}
+	return r.groups[lv.group]
+}
+
+// orders are the order tiers of the level's deployments, lowest first.
+func (r *Router) orders(lv level) []int {
 	var out []int
-	for _, d := range r.groups[group] {
+	for _, d := range r.deployments(lv) {
 		if o := d.Routing.Order; o != nil && !slices.Contains(out, *o) {
 			out = append(out, *o)
 		}
@@ -380,8 +417,8 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 
 // withRetries serves one level within its group (or order tier), retrying its failures.
 func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
-	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
-	res := Result{Group: lv.group, Fallbacks: lv.depth, router: r, walk: w, level: lv}
+	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, named: lv.named, skip: map[string]bool{}}
+	res := Result{Group: lv.name(), Fallbacks: lv.depth, router: r, walk: w, level: lv}
 	d, done, err := r.try(ctx, w, lv, in, res)
 	if err == nil {
 		res.Deployment, res.done = d, done
@@ -393,9 +430,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 	}
 	// the budget is the first failure's
 	budget, policy := r.budget(w.call, d, f, lv)
-	size := len(r.groups[lv.group])
+	size := len(r.deployments(lv))
 	for retry := 0; retry <= budget; retry++ {
-		healthy, _ := r.candidates(ctx, pickInput{group: lv.group, order: lv.order})
+		healthy, _ := r.candidates(ctx, pickInput{group: lv.group, order: lv.order, named: lv.named})
 		// a deployment whose failure no retry clears is not picked again, while others remain
 		if d.ID != "" && !f.retryStatus() {
 			in.skip[d.ID] = true
@@ -466,7 +503,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
 		if !f.unsent && !f.final && !w.failed {
 			w.failed = true
-			if f.is("Timeout") {
+			if f.is("Timeout") && w.call.Named == nil {
 				r.latencies.timedOut(ctx, in.group, d.ID, r.now(), r.settings.StrategyArgs)
 			}
 		}
@@ -483,7 +520,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 				return
 			}
 			if o.Answered {
-				r.learn(ctx, in.group, d, w.call.Stream, start, o)
+				r.learn(ctx, in.group, d, w.call, start, o)
 			}
 		})
 	}, nil
@@ -491,25 +528,28 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 
 // learn records a call the deployment answered for latency- and usage-based routing: its seconds
 // per output token (seconds when it reported none), its time to first token if it was streamed, and
-// its tokens.
-func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stream bool, start time.Time, o Outcome) {
-	end := r.now()
+// its tokens. How long a call on a stored response takes says nothing of how fast the deployment
+// generates one: only its tokens are recorded.
+func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, call Call, start time.Time, o Outcome) {
+	end, args := r.now(), r.settings.StrategyArgs
+	r.usage.served(ctx, d, o.TotalTokens, end, args)
+	if call.Named != nil {
+		return
+	}
 	seconds := end.Sub(start).Seconds()
 	latency := seconds
 	if o.OutputTokens > 0 {
 		latency = seconds / float64(o.OutputTokens)
 	}
 	var ttft *float64
-	if stream {
+	if call.Stream {
 		first := o.FirstByte
 		if first.IsZero() {
 			first = end
 		}
 		ttft = new(first.Sub(start).Seconds())
 	}
-	args := r.settings.StrategyArgs
 	r.latencies.served(ctx, group, d.ID, latency, ttft, o.TotalTokens, end, args)
-	r.usage.served(ctx, d, o.TotalTokens, end, args)
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:

@@ -50,6 +50,23 @@ router_settings:
 
 失敗したデプロイメントは LiteLLM の規則で `cooldown_time`（デプロイメントの `model_info`、リクエスト、デプロイメントの `litellm_params`、プロバイダの `retry-after`、`router_settings`（既定 5 秒）の順）の間外れます。`router_settings.allowed_fails`、`allowed_fails_policy`（`RateLimitErrorAllowedFails` など）、デプロイメントの `model_info.allowed_fails` / `allowed_fails_policy` があれば失敗回数で、なければ 1 分間の失敗率などで決めます（`litellm_settings.allowed_fails` は回数の値にだけ使い、LiteLLM と同じく失敗率の規則から切り替えません）。グループに 1 つしかなくフォールバック先もないデプロイメントは、失敗率の規則か、そのエラーを名指しするポリシーでしか外しません。クールダウンするのは 5xx と 429・401・402・404・408 で、接続エラーや、送る前に meteor-llm が断ったリクエスト（Bedrock が対応しないパラメータなど）では外しません。`disable_cooldowns: true` で無効にできます。グループのデプロイメントがすべて外れている間は、LiteLLM と同じく 429（`all_deployments_in_cooldown`）と `retry-after` を返します。
 
+## 保存したレスポンスの呼び出し
+
+保存したレスポンスの取得・削除・キャンセル・`input_items` は、レスポンス ID が示すデプロイメントに送ります。グループからは選び直しません。規則は LiteLLM と同じで、グループ名の代わりにデプロイメント ID を使います。
+
+- **失敗の数え方**: ほかの呼び出しと同じ規則でデプロイメントの失敗に数え、クールダウンさせます（401 はすぐ、429 は同じグループにほかのデプロイメントがあればすぐ、408 と 5xx は失敗率で）。例外は 404 です。そのデプロイメントにレスポンスがないだけなので、失敗にも呼び出しにも数えません。
+- **クールダウン中**: レスポンスを持っているのはそのデプロイメントだけなので、外れていても送ります。
+- **リトライ**: `num_retries` ではリトライしません。`retry_policy`（または、デプロイメント ID をキーにした `model_group_retry_policy`）が失敗に当てはまるときだけ、同じデプロイメントに送り直します。
+- **フォールバック**: `fallbacks` は、デプロイメント ID（`model_info.id`）か `"*"` のものを使います。グループ名のものは使いません。400 や 404 でもフォールバックします。先へは同じレスポンスの ID を先の API の形式で送り、レスポンスを保存しないプロバイダ（Anthropic と Bedrock）の先は飛ばします。
+- **リクエストの指定**: ボディに `num_retries`・`fallbacks`・`max_fallbacks`・`disable_fallbacks`・`cooldown_time` を書けます（`GET` と `DELETE` でも）。ほかのフィールドは使いません。
+- **ログ**: モデルグループはデプロイメント ID です。フォールバック先が応答したときは、先のグループ名になります。
+
+`model_info.id` にグループ名と同じ ID を書き、そのグループにデプロイメントが 1 つだけなら、普通のグループとして扱います（リトライし、クールダウン中は 429 を返します）。`model_info.id` を書かないデプロイメントには、グループ名の設定も `"*"` 以外のフォールバックも使いません。持ち主の確認はこのすべてより先です。断った呼び出しはプロバイダに送らず、失敗にも数えません。
+
+取得には `include`・`include_obfuscation`・`stream`・`starting_after`、`input_items` には `after`・`before`・`include`・`limit`（既定 20）・`order`（既定 `desc`）のクエリだけを送ります。値が正しくなければ 400 です。`drop_params` が有効なら、その値を送りません。
+
+`stream=true` の取得では、ストリームが始まった後の失敗をログに失敗として残します。デプロイメントの失敗には数えず、フォールバックもしません。最後のイベントが届く前に切れたストリームは、`response.failed` で終わらせます。
+
 ## 応答ヘッダとデプロイメント ID
 
 - 応答ヘッダ: `x-litellm-model-id`（応答したデプロイメント）、`x-litellm-attempted-retries`、`x-litellm-attempted-fallbacks`、リトライしたときは `x-litellm-max-retries`。プロバイダのエラーの `Retry-After` は LiteLLM と同じくクライアントには返しません。

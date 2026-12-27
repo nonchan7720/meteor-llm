@@ -70,6 +70,11 @@ type call struct {
 	// response it is answered with, which the id c.response has is encrypted from (see advertise)
 	addressed responseid.Addressed
 	encodedID string
+	// opGroup is the model group an attempt of a call on a stored response is on: the id of the deployment
+	// that holds the response, or the group of a fallback
+	opGroup string
+	// opUnsent is whether that attempt was refused before it was sent
+	opUnsent bool
 	// holder is the deployment holding the call's previous response, in whatever model group: an auto
 	// router's call stays on it when it is routed to that group
 	holder *llm.Deployment
@@ -249,14 +254,7 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		if _, ok := errors.AsType[*streamStartFailure](err); ok {
 			cs.attempted(cs.fallbacks)
 		}
-		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
-			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
-		}
-		// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
-		// as a provider header
-		if le, ok := errors.AsType[*router.LimitError](err); ok && le.RetryAfterHeader() != "" {
-			w.Header().Set("llm_provider-retry-after", le.RetryAfterHeader())
-		}
+		tellRetryAfter(w, err)
 		// a during_call passthrough guardrail is answered as a pre_call one is
 		return c.blockOr(ctx, w, err)
 	}
@@ -275,6 +273,18 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	defer func() { _ = resp.Body.Close() }()
 	c.endpoint = resp.URL
 	return c.complete(ctx, w, resp)
+}
+
+// tellRetryAfter sends when the client may call again, if err is a call the router took no deployment for.
+func tellRetryAfter(w Sink, err error) {
+	if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+		w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
+	}
+	// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
+	// as a provider header
+	if le, ok := errors.AsType[*router.LimitError](err); ok && le.RetryAfterHeader() != "" {
+		w.Header().Set("llm_provider-retry-after", le.RetryAfterHeader())
+	}
 }
 
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
@@ -1317,7 +1327,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
 	p := c.payload(in)
-	p.ModelGroup = c.groupOf(c.deployment.ModelName)
+	p.ModelGroup = c.groupOf(cmp.Or(c.opGroup, c.deployment.ModelName))
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
@@ -1421,7 +1431,7 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 
 // apiBase is where the call was sent, for the log: none when it was refused.
 func (c *call) apiBase() string {
-	if c.refused {
+	if c.refused || c.opUnsent {
 		return ""
 	}
 	if c.bridge != nil && c.bridge.logsAPIBase {

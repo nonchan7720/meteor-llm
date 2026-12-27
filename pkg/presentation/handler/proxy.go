@@ -52,7 +52,7 @@ func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallTyp
 	who, authErr := h.auth.Authenticate(r.Context(), cred)
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
 	if err != nil && authErr == nil {
-		writeErr(w, &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()})
+		writeErr(w, unreadableBody(err))
 		return proxy.CallInput{}, false
 	}
 	in := proxy.CallInput{
@@ -63,6 +63,10 @@ func (h *LLMProxy) input(w http.ResponseWriter, r *http.Request, ct hook.CallTyp
 		return proxy.CallInput{}, false
 	}
 	return in, true
+}
+
+func unreadableBody(err error) error {
+	return &hook.HTTPError{StatusCode: http.StatusRequestEntityTooLarge, Detail: "request body too large or unreadable: " + err.Error()}
 }
 
 // refuse answers a call whose key did not authenticate, logging it as a failure of that key.
@@ -104,8 +108,13 @@ func (h *LLMProxy) op(ct hook.CallType, suffix string) http.HandlerFunc {
 			h.refuse(w, r, proxy.CallInput{CallType: ct, Route: r.URL.Path, Header: r.Header, Host: r.Host, RequesterIP: ClientIP(r)}, cred, err, apierror.WriteOpenAI)
 			return
 		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBody))
+		if err != nil {
+			apierror.WriteOpenAI(w, unreadableBody(err))
+			return
+		}
 		err = h.service.ResponsesOp(r.Context(), proxy.OpInput{
-			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery,
+			CallType: ct, Method: r.Method, ResponseID: r.PathValue("id"), Suffix: suffix, Query: r.URL.RawQuery, Body: body,
 			// logged with the id as a parameter (normalize_request_route)
 			Route: strings.TrimSuffix(r.URL.Path, r.PathValue("id")+suffix) + "{response_id}" + suffix, Header: r.Header, Auth: who, RequesterIP: ClientIP(r),
 		}, newSink(w))
