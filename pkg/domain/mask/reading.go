@@ -32,13 +32,21 @@ type char struct {
 	folded, cased, start, end int32
 }
 
-// reading is a text as the words are looked for in it.
-type reading struct{ chars []char }
+// reading is a text as the words are looked for in it. Several backslashes are one, which a JSON string has two for,
+// and a string in it four.
+type reading struct {
+	chars []char
+	// accents is whether a Latin letter with an accent is another than the letter without
+	accents bool
+}
 
-func readAsIs(s string) reading {
-	r := reading{make([]char, 0, len(s))}
+func readAsIs(s string, accents bool) reading {
+	r := reading{make([]char, 0, len(s)), accents}
 	for i := 0; i < len(s); {
 		c, size := utf8.DecodeRuneInString(s[i:])
+		if c == '\\' {
+			size = backslashes(s[i:])
+		}
 		r.add(c, int32(i), int32(i+size)) //nolint:gosec // no body is that long
 		i += size
 	}
@@ -47,8 +55,8 @@ func readAsIs(s string) reading {
 
 // readEscaped is the reading of s, of which a part may be a JSON string, in however many others, a URL or HTML: an
 // escape is the character it stands for.
-func readEscaped(s string) reading {
-	r := reading{make([]char, 0, len(s))}
+func readEscaped(s string, accents bool) reading {
+	r := reading{make([]char, 0, len(s)), accents}
 	for i := 0; i < len(s); {
 		c, size := jsonEscape(s[i:])
 		if size == 0 {
@@ -113,10 +121,13 @@ func (r *reading) add(c rune, start, end int32) {
 
 // append adds a character that is not made of others.
 func (r *reading) append(c rune, start, end int32) {
-	if n := len(r.chars); c == '\u0307' && n > 0 && r.chars[n-1].folded == 'i' {
-		// the dot of an i, which a capital one has of its own in Turkish
-		r.chars[n-1].end = end
-		return
+	if n := len(r.chars); n > 0 {
+		letter := r.chars[n-1].folded
+		if c == '\u0307' && letter == 'i' || !r.accents && unicode.Is(unicode.Mn, c) && unicode.Is(unicode.Latin, letter) {
+			// the dot of an i, which a capital one has of its own in Turkish, or an accent
+			r.chars[n-1].end = end
+			return
+		}
 	}
 	r.chars = append(r.chars, char{fold(c), c, start, end})
 }
@@ -156,25 +167,31 @@ func fold(r rune) rune {
 // jsonEscapes are the characters of the short escapes.
 var jsonEscapes = map[byte]rune{'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', '"': '"', '/': '/'}
 
-// jsonEscape is the character of the escape that s starts with, and its length: 0 when it starts with none. The
-// backslash of a string in a string is escaped itself.
+// backslashes is how many s starts with.
+func backslashes(s string) int { return len(s) - len(strings.TrimLeft(s, `\`)) }
+
+// jsonEscape is the character of the escape that s starts with, and its length: 0 when it starts with no backslash.
+// The backslash of a string in a string is escaped itself. Those that escape nothing are one.
 func jsonEscape(s string) (rune, int) {
-	rest := strings.TrimLeft(s, `\`)
-	slashes := len(s) - len(rest)
-	if slashes == 0 || rest == "" {
+	slashes := backslashes(s)
+	if slashes == 0 {
 		return 0, 0
+	}
+	rest := s[slashes:]
+	if rest == "" {
+		return '\\', slashes
 	}
 	if c, ok := jsonEscapes[rest[0]]; ok {
 		return c, slashes + 1
 	}
 	c, ok := codeUnit(rest)
 	if !ok {
-		return 0, 0
+		return '\\', slashes
 	}
 	if !utf16.IsSurrogate(c) {
 		return c, slashes + 5
 	}
-	second := strings.TrimLeft(rest[5:], `\`)
+	second := rest[5+backslashes(rest[5:]):]
 	if low, ok := codeUnit(second); ok {
 		if whole := utf16.DecodeRune(c, low); whole != utf8.RuneError {
 			return whole, len(s) - len(second) + 5
