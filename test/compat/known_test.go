@@ -43,6 +43,15 @@ var known = []knownDiff{
 		tests: []string{"TestResponseCachePerKey/per-key"},
 	},
 	{
+		// the owner's decision D38; a stream blocked so, and a request, LiteLLM does not log as a failure
+		reason: "a whole answer that a post_call guardrail replaces with its reply (disable_exception_on_block) is " +
+			"logged as the success the client gets; LiteLLM logs it as a failure (ModifyResponseException)",
+		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_str",
+			"$.log[0].error_information.error_class", "$.log[0].error_information.normalized_error",
+			"$.log[0].hidden_params.litellm_overhead_time_ms"},
+		tests: []string{"TestGuardrails/responses/soft-post/block", "TestGuardrails/chat/soft-post/block", "TestGuardrails/messages/soft-post/block"},
+	},
+	{
 		reason: "a Messages stream the provider ends with an error event, relayed as it came, is logged as the " +
 			"failure it is; LiteLLM logs it as a success (with the output tokens of its text alone)",
 		paths: []string{"$.log[0].status", "$.log[0].status_fields.llm_api_status", "$.log[0].error_information.*",

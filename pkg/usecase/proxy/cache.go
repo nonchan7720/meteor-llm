@@ -122,6 +122,8 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 func (c *call) moderateHit(ctx context.Context, w Sink) (refused bool, err error) {
 	for _, m := range c.moderations() {
 		if err := m(ctx); err != nil {
+			// LiteLLM looked the answer up meanwhile, and logs none of it
+			c.guardRefused, c.overtaken, c.response = true, true, nil
 			return true, c.blockOr(ctx, w, err)
 		}
 	}
@@ -274,12 +276,10 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	if !c.cache.bridged {
 		h.Set("x-litellm-response-cost", "0.0")
 	}
-	if priced, ok := c.cost(); ok && priced.Cost != 0 {
-		h.Set("x-litellm-response-cost", pytext.FloatRepr(priced.Cost))
+	if priced, ok := c.cost(); ok && priced.Unguarded() != 0 {
+		h.Set("x-litellm-response-cost", pytext.FloatRepr(priced.Unguarded()))
 	}
-	h.Set("x-litellm-cache-key", c.cache.key)
-	h.Set("x-litellm-attempted-retries", "0")
-	h.Set("x-litellm-attempted-fallbacks", "0")
+	c.hitHeaders(h)
 	c.writeHeader(ctx, w, nil, nil, http.StatusOK)
 	for _, ev := range c.keepalivesFirst(cs.guarded) {
 		if _, err := w.Write(ev.Raw); err != nil {
@@ -361,15 +361,20 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	}
 	h := w.Header()
 	c.costHeaders(h)
-	h.Set("x-litellm-cache-key", c.cache.key)
+	c.hitHeaders(h)
 	h.Set("content-type", "application/json")
-	// the router served the call at once (LiteLLM's lookup is within its first attempt)
-	h.Set("x-litellm-attempted-retries", "0")
-	h.Set("x-litellm-attempted-fallbacks", "0")
 	c.writeHeader(ctx, w, nil, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)
 	return nil
+}
+
+// hitHeaders sets the headers of a call the cache answers. The router served it at once: LiteLLM's lookup
+// is within its first attempt.
+func (c *call) hitHeaders(h http.Header) {
+	h.Set("x-litellm-cache-key", c.cache.key)
+	h.Set("x-litellm-attempted-retries", "0")
+	h.Set("x-litellm-attempted-fallbacks", "0")
 }
 
 // postCall runs the post-call guardrails and hooks on the response, and returns what the client
@@ -449,11 +454,15 @@ func hasOutput(ct hook.CallType, body map[string]any) bool {
 // cacheHitLog marks the log of a call served from the cache as LiteLLM's: a hit, its key (not for a
 // stream, nor on the Messages API), the price the call would have cost, and the id of the response
 // it served with the time of the hit.
-func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
+func (c *call) cacheHitLog(p *callback.StandardLoggingPayload, err error) {
 	if !c.cache.hit {
 		return
 	}
 	p.CacheHit = new(true)
+	if err != nil {
+		c.refusedHitLog(p)
+		return
+	}
 	if !c.req.Stream && c.in.CallType != hook.CallTypeAnthropicMessages {
 		p.CacheKey = new(c.cache.key)
 		p.HiddenParams.CacheKey = p.CacheKey
@@ -470,7 +479,7 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 		// Responses API a breakdown the discount and margin did not run on (but for a chat response
 		// replayed through the bridge, which logs as the bridge's stream, and for an auto router's call,
 		// which LiteLLM logs as it logs the router's)
-		if c.in.CallType == hook.CallTypeResponses && !c.cache.bridged && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" {
+		if c.in.CallType == hook.CallTypeResponses && !c.cache.bridged && p.CostBreakdown != nil && c.s.cache.hitShare == 0 && c.routedGroup == "" && c.guardrailCost() == 0 {
 			p.CostBreakdown.Unadjusted = true
 		}
 		return
@@ -483,15 +492,47 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	}
 }
 
+// refusedHitLog marks the log of a call a guardrail refused though the cache had its answer: LiteLLM logs
+// the failure without the cache's key and saving, and with the lines of the breakdown it had set by then.
+func (c *call) refusedHitLog(p *callback.StandardLoggingPayload) {
+	if !c.guardRefused {
+		clear(p.ModelParameters)
+	}
+	if c.whole && c.req.Stream && c.in.CallType == hook.CallTypeCompletion {
+		// logged at the price the provider would have asked, though no scope is charged with it
+		if priced, ok := c.uncached(); ok {
+			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Unguarded()
+			p.CostBreakdown = priced.Breakdown()
+			return
+		}
+	}
+	if p.CostBreakdown == nil {
+		return
+	}
+	switch messages := c.in.CallType == hook.CallTypeAnthropicMessages; {
+	case messages && (c.req.Stream || !c.whole), !c.whole && !c.req.Stream:
+		p.CostBreakdown = p.CostBreakdown.Only("input_cost", "output_cost", "tool_usage_cost")
+	case c.req.Stream && c.whole == (c.in.CallType == hook.CallTypeResponses):
+		// a Responses stream refused once read, a Chat Completions one refused before
+		p.CostBreakdown = p.CostBreakdown.Only()
+	}
+}
+
 // fullPrice is what the call's response would have cost had the provider answered it.
 func (c *call) fullPrice() (float64, bool) {
+	priced, ok := c.uncached()
+	// a hit saves none of what its guardrails cost
+	return priced.Unguarded(), ok
+}
+
+// uncached is the call's response priced as if the provider had answered it.
+func (c *call) uncached() (cost.Priced, bool) {
 	r, ok := c.recordOf(c.response, true)
 	if !ok {
-		return 0, false
+		return cost.Priced{}, false
 	}
 	r.Charge = nil
-	priced, ok := cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
-	return priced.Cost, ok
+	return cost.Pricer{Map: c.s.costs, Adjustments: c.s.adjustments}.Price(r)
 }
 
 // hitShare is the share of its price a call served from the cache is charged, nil for any other.

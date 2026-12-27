@@ -204,7 +204,7 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 	failed := err != nil && !errors.As(err, &gone)
 	if failed && !c.whole {
 		p.ResponseCost = c.guardrailCost()
-		if c.streamFailed {
+		if c.streamFailed || c.overtaken {
 			p.CostBreakdown = c.countedBreakdown(counted)
 		} else {
 			p.CostBreakdown = p.CostBreakdown.Guarded(p.ResponseCost)

@@ -35,6 +35,15 @@ func (cs *clientStream) refuse(ctx context.Context, h *hop, err error) error {
 		c.streamCostHeaders(cs.w.Header())
 		return c.blockOr(ctx, cs.w, err)
 	}
+	if h == nil {
+		c.hitHeaders(cs.w.Header())
+		cs.w.Header().Set("x-litellm-response-cost", "0.0")
+	}
+	if se, ok := errors.AsType[*hook.ServiceError](err); ok && se.Unreached {
+		return cs.uncheckedStream(ctx, err)
+	}
+	c.guardRefused = true
+	c.scanRefused(ctx)
 	if c.in.CallType != hook.CallTypeResponses {
 		return &StreamError{Err: err}
 	}
@@ -43,6 +52,22 @@ func (cs *clientStream) refuse(ctx context.Context, h *hop, err error) error {
 	cs.writeFailed(out, "")
 	c.log(ctx, err)
 	return nil
+}
+
+// uncheckedStream answers a stream whose guardrail could not be reached, and so gave no verdict, with
+// that failure err: as any failure of the proxy, not as a stream (but for a Responses stream). LiteLLM
+// logs the call as the success it was for the provider.
+func (cs *clientStream) uncheckedStream(ctx context.Context, err error) error {
+	c := cs.c
+	c.unchecked = true
+	if c.in.CallType == hook.CallTypeResponses {
+		cs.writeFailed(c.failureHooks(ctx, err), "")
+		c.log(ctx, nil)
+		return nil
+	}
+	c.log(ctx, nil)
+	c.ended = true
+	return err
 }
 
 // failsGuarded is whether a stream that failed is answered with its failure alone: LiteLLM's post_call

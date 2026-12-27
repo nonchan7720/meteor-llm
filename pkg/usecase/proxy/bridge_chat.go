@@ -241,6 +241,9 @@ func newChatOut(req map[string]any, model string) chatOut {
 	return chatOut{chunks: chatstream.New(model, chatstream.AskedUsage(req))}
 }
 
+func (s *chatRelay) chat() *chatOut          { return &s.out }
+func (s *converseChatStream) chat() *chatOut { return &s.out }
+
 func (o *chatOut) chunk(chunk map[string]any, emit translate.Emit) {
 	if o.ended {
 		return
