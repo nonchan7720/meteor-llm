@@ -39,7 +39,7 @@ type Call struct {
 	// CooldownTime, when set, is how long a deployment the call fails sits out, unless the
 	// deployment's model_info sets its own.
 	CooldownTime *time.Duration
-	// Pinned is a deployment of the group the call must stay on, if any.
+	// Pinned is a deployment of the group the call stays on while it is healthy, if any.
 	Pinned string
 	// Strategy, when set, replaces the router's routing strategy (the request's routing_strategy,
 	// see RequestStrategy).

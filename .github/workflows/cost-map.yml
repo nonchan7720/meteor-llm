@@ -1,7 +1,8 @@
 name: cost-map
 
-# package cost's model cost map (model_prices_gen.json) and golden cases (golden.json) are generated
-# from LiteLLM as pkg/domain/cost/testdata/gen/litellm.env pins it (scripts/cost-map.sh):
+# package cost's model cost map (model_prices_gen.json), what its model listing reads of it
+# (model_info_gen.json) and golden cases (golden.json, modelinfo_golden.json) are generated from LiteLLM
+# as pkg/domain/cost/testdata/gen/litellm.env pins it (scripts/cost-map.sh):
 #   - a pull request that changes them, or what makes them, is checked against what LiteLLM generates;
 #   - weekly (Mondays), the cost map of LiteLLM's main is pinned, through a pull request, when it changes what
 #     package cost generates.
@@ -12,6 +13,8 @@ on:
     paths:
       - pkg/domain/cost/model_prices_gen.json
       - pkg/domain/cost/testdata/golden.json
+      - pkg/domain/cost/model_info_gen.json
+      - pkg/domain/cost/testdata/modelinfo_golden.json
       - pkg/domain/cost/testdata/gen/**
       - scripts/cost-map.sh
       - .github/workflows/cost-map.yml
@@ -115,7 +118,7 @@ jobs:
           git push -f origin "$BRANCH"
           title="chore: update the model cost map to LiteLLM $short"
           body=$(printf '%s\n' \
-            "LiteLLM の main（[\`$short\`](https://github.com/BerriAI/litellm/blob/$REF/model_prices_and_context_window.json)）のモデルコストマップを取り込み、\`model_prices_gen.json\` と \`golden.json\` を作り直しました（\`mise run gen:cost:update\`）。" \
+            "LiteLLM の main（[\`$short\`](https://github.com/BerriAI/litellm/blob/$REF/model_prices_and_context_window.json)）のモデルコストマップを取り込み、\`model_prices_gen.json\`・\`model_info_gen.json\` と golden を作り直しました（\`mise run gen:cost:update\`）。" \
             "" \
             "- 価格の計算は \`pkg/domain/cost/testdata/gen/litellm.env\` の LiteLLM の版のままです。" \
             "- \`go test ./pkg/domain/cost/...\`: **$OUTCOME**（この workflow の実行で確認）" \
