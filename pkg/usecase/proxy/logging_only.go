@@ -35,6 +35,9 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned)
 	}
 	own := c.refusedAnswer == nil
 	return func(ctx context.Context, found *scanned) {
+		// a guardrail that masks them may quote them as they were
+		slots, _ := apiformat.RequestSlots(req.CallType, req.Body)
+		found.said = append(apiformat.Texts(slots), apiformat.Texts(apiformat.ResponseSlots(req.CallType, response))...)
 		var request, answer bool
 		check := func(g guardrail.Guardrail) {
 			logged := *req
@@ -80,7 +83,9 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned)
 // scanned is what the logging_only guardrails found of a call. The client got it as it was; the log has neither what
 // they masked nor what they refused.
 type scanned struct {
-	masked  []string
+	masked []string
+	// said are the texts of the call as they were before any was masked, to find them where the log quotes them
+	said    []string
 	refused []hook.Block
 	// failed is whether they did not get to the end of it, but for a failure of their own
 	failed bool
@@ -92,6 +97,11 @@ func (s scanned) apply(ev *callback.LogEvent) {
 	req.Masked = append(slices.Clip(req.Masked), s.masked...)
 	if req.Block == nil {
 		req.Block = hook.LoggedBlock(s.refused)
+	}
+	if req.Block != nil {
+		block := *req.Block
+		block.Texts = slices.Concat(block.Texts, s.said)
+		req.Block = &block
 	}
 	ev.Request = &req
 	if s.failed {

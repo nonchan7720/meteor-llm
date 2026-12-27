@@ -23,6 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -804,6 +805,131 @@ func TestSpendOfAGuardedCallHasNoTextOfTheClient(t *testing.T) {
 					})
 				}
 			}
+		}
+	}
+}
+
+// quoter is a guardrail that says what it reads in its findings, and answers with made of it.
+func quoter(mode guardrail.EventHook, made func([]string) []string) *finder {
+	return &finder{base: guardrail.Base{Name: "q", DefaultOn: true, Mode: guardrail.Mode{mode}}, made: made}
+}
+
+type finder struct {
+	base guardrail.Base
+	made func([]string) []string
+}
+
+func (f *finder) Base() *guardrail.Base { return &f.base }
+
+func (f *finder) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	guardrail.Record(ctx, guardrail.Finding{Response: map[string]any{"reason": "it says: " + strings.Join(in.Texts, " and ")}})
+	in.Texts = f.made(in.Texts)
+	return in, nil
+}
+
+// The findings of a guardrail that quote the call are logged without the quote when another refuses the call, also when
+// the first masked what it quotes.
+func TestQuoteInTheFindingsOfAnotherGuardrailIsNotLogged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, quoter(guardrail.LoggingOnly, func(texts []string) []string {
+		out := make([]string, len(texts))
+		for i := range out {
+			out[i] = "something that is wicked"
+		}
+		return out
+	}), &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.LoggingOnly}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+		return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+	}})
+	e.gw.reply = reply(http.StatusOK, "application/json", strings.ReplaceAll(markedAnswers[hook.CallTypeCompletion][0], "out MARKER-7f3a", "an answer of plain words"))
+	if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"a request of plain words"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	logged := everything(t, e.rec.successes...)
+	if strings.Contains(logged, "plain words") || !strings.Contains(logged, "it says: ") {
+		t.Errorf("logged %s", logged)
+	}
+}
+
+// A Messages stream that broke off, of which a guardrail masked the answer, is refused: its log holds neither the
+// request nor the answer.
+func TestMaskedStreamThatBrokeOffIsLoggedAsRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper})
+	e.gw.reply = reply(http.StatusOK, "text/event-stream", strings.Replace(anthropicStream, `{"type":"message_stop"}`, `{"type":"ping"}`, 1))
+	w, _ := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"a request of plain words"}]}`)
+	if !strings.Contains(w.Body.String(), "guardrail_error") {
+		t.Fatalf("the client got %s", w.Body)
+	}
+	e.flush(t)
+	events := append(e.rec.successes, e.rec.failures...)
+	if len(events) != 1 {
+		t.Fatalf("%d events", len(events))
+	}
+	if logged := everything(t, events...); strings.Contains(logged, "plain words") || strings.Contains(strings.ToLower(logged), "secret") {
+		t.Errorf("logged %s", logged)
+	}
+	if b := events[0].Request.Block; b == nil || b.GuardrailName != "g" || !b.Answer {
+		t.Errorf("the block is %+v", b)
+	}
+}
+
+// What a stream cost that a fallback goes on with is counted while a guardrail may still refuse the call: not in the
+// session that the client names, in which it may write a text.
+func TestSpendOfAContinuedStreamHasNoTextOfTheClient(t *testing.T) {
+	t.Parallel()
+	q := &spendQueue{}
+	tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	namer := &namer{base: guardrail.Base{Name: "namer", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}}
+	e := newCostEnvWith(t, []guardrail.Guardrail{namer, refuser(guardrail.PostCall, false)}, proxy.WithSpend(tracker, spend.DefaultHeaders()),
+		proxy.WithTokenCounter(tokens.NewCounter(func(s string) int { return len(s) })))
+	e.gw.reply = replies(
+		reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...)),
+		reply(200, "text/event-stream", markedAnswers[hook.CallTypeResponses][1]),
+	)
+	header := costHeader()
+	header.Set("X-Litellm-Session-Id", encoded)
+	_ = e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["custom"]}`, header, httptest.NewRecorder())
+	e.flush(t)
+	if err := tracker.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.calls) != 2 {
+		t.Fatalf("%d calls counted", len(q.calls))
+	}
+	for _, c := range q.calls {
+		if c.Session == encoded || c.Session != q.calls[0].Session || c.ID == chosenID || c.ID != q.calls[0].ID {
+			t.Errorf("counted as %q in the session %q", c.ID, c.Session)
+		}
+	}
+}
+
+// A request that a logging_only guardrail masked in a way that cannot be put back is not logged.
+func TestLoggingOnlyMaskThatCannotBePutBack(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, goesOn := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/continue=%v", ct, goesOn), func(t *testing.T) {
+				t.Parallel()
+				g := quoter(guardrail.LoggingOnly, func([]string) []string { return []string{} })
+				g.base.LoggingOnlyScope, g.base.LoggingOnlyContinue = "input", goesOn
+				e := newEnv(t, g)
+				body, answer := markedCall(ct, false)
+				e.gw.reply = answer
+				if w, err := e.create(t, ct, body); err != nil || !strings.Contains(w.Body.String(), marker) {
+					t.Fatalf("the client got %v: %s", err, w.Body)
+				}
+				e.flush(t)
+				if len(e.rec.successes) != 1 {
+					t.Fatalf("%d successes", len(e.rec.successes))
+				}
+				if logged := everything(t, e.rec.successes...); strings.Contains(strings.ToUpper(logged), strings.ToUpper(marker)) {
+					t.Errorf("logged %s", logged)
+				}
+				if b := e.rec.successes[0].Request.Block; b == nil || b.GuardrailName != "q" || b.Answer {
+					t.Errorf("the block is %+v", b)
+				}
+			})
 		}
 	}
 }
