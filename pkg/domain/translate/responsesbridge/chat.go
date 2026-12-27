@@ -21,18 +21,15 @@ import (
 // for the provider's map_openai_params. The fields litellm.responses() does not name go with the
 // parameters as they are (_bridge_kwargs), under the translated ones, and so does its extra_body, which
 // is one more field to completion(); a Responses field the bridge cannot translate is refused, naming
-// the provider and model as LiteLLM does.
-func ToChatRequest(body map[string]any, provider, model string) (messages []any, chat map[string]any, err error) {
-	req := jsonvalue.CloneObject(body)
-	kwargs, err := bridgedKwargs(req, provider, model, false)
+// the provider and model as LiteLLM does, or left out when the call drops parameters.
+func ToChatRequest(body map[string]any, provider, model string, opts translate.RequestOptions) (messages []any, chat map[string]any, err error) {
+	req := roundReasoning(jsonvalue.CloneObject(body), opts)
+	kwargs, err := bridgedKwargs(req, provider, model, opts.DropParams)
 	if err != nil {
 		return nil, nil, err
 	}
 	if jsonvalue.Truthy(req["previous_response_id"]) {
 		return nil, nil, excluded("previous_response_id", "previous_response_id")
-	}
-	if jsonvalue.Truthy(req["context_management"]) {
-		return nil, nil, excluded("context_management", "context_management")
 	}
 	items, _ := jsonvalue.Array(req["input"])
 	for _, v := range items {

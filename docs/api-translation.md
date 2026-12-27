@@ -26,7 +26,9 @@ LiteLLM の proxy と同じく次のように扱います。
 
 まだ対応していないもの: Anthropic（`anthropic/...`）のデプロイメントと Bedrock の `invoke/` 経路への Chat Completions は 400 です。OpenAI で LiteLLM が Responses API に回すモデル（コストマップで `mode: responses` の `o1-pro`・`gpt-5-pro`・codex 系、関数ツールと推論を併用する gpt-5.4 以降など）も、meteor-llm は Chat Completions に送ります。そのほかの違いは `pkg/domain/translate/openaichat` のパッケージ文書にあります。
 
-Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
+Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、`context_management`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
+
+Responses API と Chat Completions API の `context_management` は、OpenAI の書き方（`[{"type":"compaction"}]`）でも、Anthropic の `edits` に直して Claude に送ります。Bedrock の Claude には、受け付ける圧縮の edit（`compact_20260112`）だけを送ります。ほかのモデルでは 400 で、`drop_params` なら外します。`max_tool_calls` のように Chat Completions に対応するものがない Responses API の項目も、`drop_params` なら外して送ります。
 
 ## `anthropic-beta` ヘッダ
 

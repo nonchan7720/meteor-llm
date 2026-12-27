@@ -761,7 +761,6 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 		translated, chat, err := c.bridge.request(body, model, opts)
 		switch {
-		case chat == nil:
 		case c.in.CallType == hook.CallTypeCompletion:
 			logged := maps.Clone(c.req.Body)
 			for k := range logged {
@@ -769,8 +768,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 					logged[k] = v // a continuation lowers the output limits
 				}
 			}
-			effortlevels.Log(logged, chat)
-			c.logsParams(logged)
+			if chat != nil {
+				effortlevels.Log(logged, chat)
+			}
+			c.logsParams(chatparams.WithoutSensitiveKeys(logged))
+		case chat == nil:
 		default:
 			// the bridges ask the chat call for a stream with its usage; the Responses API's says so too when
 			// the client asks for none

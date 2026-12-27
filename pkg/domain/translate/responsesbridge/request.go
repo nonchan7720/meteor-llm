@@ -80,16 +80,13 @@ type mappedRequest struct {
 // mapRequest is what LiteLLM does with a request before its log knows the provider: the conversion into a
 // Chat Completions call and get_optional_params.
 func mapRequest(req map[string]any, model string, opts translate.RequestOptions) (*mappedRequest, error) {
-	req = RoundReasoning(req, opts)
+	req = roundReasoning(req, opts)
 	kwargs, err := bridgedKwargs(req, "anthropic", model, opts.DropParams)
 	if err != nil {
 		return nil, err
 	}
 	if jsonvalue.Truthy(req["previous_response_id"]) {
 		return nil, excluded("previous_response_id", "previous_response_id")
-	}
-	if jsonvalue.Truthy(req["context_management"]) {
-		return nil, excluded("context_management", "context_management")
 	}
 	if err := checkMessageRoles(req["input"]); err != nil {
 		return nil, unconverted(err)
@@ -127,9 +124,9 @@ func mapRequest(req map[string]any, model string, opts translate.RequestOptions)
 	return &mappedRequest{messages: messages, chat: asked, optional: optional}, nil
 }
 
-// RoundReasoning is req with its reasoning rounded to the levels its deployment declares: litellm.responses()
+// roundReasoning is req with its reasoning rounded to the levels its deployment declares: litellm.responses()
 // does that before the bridge, so that the provider's own effort asks for none there.
-func RoundReasoning(req map[string]any, opts translate.RequestOptions) map[string]any {
+func roundReasoning(req map[string]any, opts translate.RequestOptions) map[string]any {
 	if opts.Levels == nil || req["reasoning"] == nil {
 		return req
 	}

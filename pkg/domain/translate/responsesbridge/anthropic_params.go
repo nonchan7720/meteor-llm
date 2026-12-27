@@ -31,7 +31,7 @@ const (
 var chatParamOrder = []string{
 	"temperature", "top_p", "stop", "max_tokens", "max_completion_tokens", "user", "response_format", "tools", "tool_choice",
 	"parallel_tool_calls", "reasoning_effort", "verbosity", "thinking", "web_search_options", "safety_identifier",
-	"service_tier",
+	"service_tier", "context_management",
 }
 
 var thinkingBudgets = map[string]int{
@@ -272,6 +272,10 @@ func mapAnthropicParams(model string, chat map[string]any, opts translate.Reques
 			optional["thinking"] = value
 			if err := translateLegacyThinking(model, optional, opts.DropParams); err != nil {
 				return nil, err
+			}
+		case "context_management":
+			if cm := anthropicmsg.ContextManagement(value); cm != nil {
+				optional["context_management"] = cm
 			}
 		case "web_search_options":
 			if options, ok := jsonvalue.Object(value); ok {

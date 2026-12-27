@@ -152,13 +152,13 @@ func Logged(provider string, chat map[string]any) map[string]any {
 	for _, k := range NonDefault(chat) {
 		out[k] = chat[k]
 	}
-	return withoutSensitiveKeys(out)
+	return WithoutSensitiveKeys(out)
 }
 
-// withoutSensitiveKeys is remove_sensitive_keys_from_dict: the keys that name a credential are left out of
+// WithoutSensitiveKeys is remove_sensitive_keys_from_dict: the keys that name a credential are left out of
 // an object and the objects in it, not of those in an array. A schema's property of such a name goes with
 // them, as does prompt_cache_key.
-func withoutSensitiveKeys(m map[string]any) map[string]any {
+func WithoutSensitiveKeys(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
 		name := strings.ToLower(k)
@@ -167,7 +167,7 @@ func withoutSensitiveKeys(m map[string]any) map[string]any {
 			continue
 		}
 		if o, ok := v.(map[string]any); ok {
-			v = withoutSensitiveKeys(o)
+			v = WithoutSensitiveKeys(o)
 		}
 		out[k] = v
 	}

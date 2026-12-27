@@ -86,7 +86,7 @@ func (c converseCall) request(upstream string, opts translate.RequestOptions, er
 
 // newConverseCall is the call of a Responses request.
 func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
-	messages, chat, err := responsesbridge.ToChatRequest(responsesbridge.RoundReasoning(body, opts), "bedrock", converseModel(upstream))
+	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream), opts)
 	if err != nil {
 		if hook.RefusalOf(err) == hook.RefusedLate {
 			err = hook.RefusedAt(hook.RefusedBeforeProvider, err)

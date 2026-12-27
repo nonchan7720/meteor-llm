@@ -18,7 +18,7 @@
 //
 // Not ported:
 //   - previous_response_id and the session store behind it (rejected with a 400), cold storage;
-//   - compaction items and context_management (rejected with a 400);
+//   - compaction items (rejected with a 400);
 //   - tool_search / client tool search and MCP tools (rejected with a 400);
 //   - providers other than Anthropic and Bedrock Converse, and Anthropic beta headers (only the body
 //     is built);

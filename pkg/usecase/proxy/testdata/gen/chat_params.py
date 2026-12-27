@@ -1,6 +1,7 @@
 """Prints the golden cases of chat_params_test.go: what LiteLLM sends a provider, and logs as model_parameters, for a
 call with allowed_openai_params, and for one to a deployment that declares the reasoning efforts it takes (model_info's
-reasoning_effort_levels). Each case is a real Router call against a local server standing in for the provider.
+reasoning_effort_levels), and for other fields that need mapping. Each case is a real Router call against a local server
+standing in for the provider.
 
   LITELLM_LOCAL_MODEL_COST_MAP=True python -I chat_params.py > ../chat_params.json
 
@@ -79,7 +80,7 @@ ALLOWED = {
         "temperature": 0.3, "top_p": 0.4, "unknown": 1, "stop": ["x"], "n": 2, "seed": 3, "user": "u", "max_tokens": 5,
         "max_completion_tokens": 6, "verbosity": "low", "logprobs": True, "prediction": {"type": "content", "content": "hi"},
         "thinking": enabled(1024), "reasoning_effort": "low", "functions": [{"name": "f", "parameters": {"type": "object", "properties": {}}}],
-        "response_format": {"type": "json_object"}, "parallel_tool_calls": True, "web_search_options": {},
+        "response_format": {"type": "json_object"}, "parallel_tool_calls": True, "web_search_options": {}, "prompt_cache_key": "k",
         "tool_choice": "none", "store": True, "service_tier": "flex",
     }),
     "responses": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5", "claude", "claude-bedrock", "nova"], {
@@ -91,6 +92,29 @@ ALLOWED = {
     }),
     "messages": (["gpt", "gpt-o3", "gpt-5", "azure", "azure-o3", "azure-5", "claude-bedrock", "nova", "claude"], {
         "temperature": 0.3, "top_p": 0.4, "unknown": 1, "service_tier": "flex", "stream_options": {"a": 1}, "max_tokens": 100, "top_k": 5,
+    }),
+}
+OPENAI_CM = [{"type": "compaction", "compact_threshold": 9.5, "x": 1}, {"type": "y"}, 3]
+SCHEMA = {"additionalProperties": False, "properties": {"api_key": {"type": "string"}, "b": {"type": "string"}}, "type": "object"}
+OTHERS = {
+    "chat": (["gpt", "azure", "claude-bedrock"], {
+        "sensitive": {"prompt_cache_key": "k", "allowed_openai_params": ["prompt_cache_key"],
+                      "response_format": {"type": "json_schema", "json_schema": {"name": "a", "schema": SCHEMA}}},
+        "context": {"context_management": OPENAI_CM},
+    }),
+    "responses": (["claude", "claude-bedrock", "nova"], {
+        "context": {"context_management": [{"type": "compaction"}]},
+        "context-threshold": {"context_management": OPENAI_CM, "allowed_openai_params": ["context_management"]},
+        "context-other": {"context_management": [{"type": "y"}], "allowed_openai_params": ["context_management"]},
+        "context-text": {"context_management": "s"},
+        "context-edits": {"context_management": {"edits": [{"type": "clear_tool_uses_20250919"}, {"type": "compact_20260112"}], "a": 1}},
+        "context-object": {"context_management": {"a": 1}},
+        "untranslatable": {"max_tool_calls": 3, "prompt_cache_options": {"a": 1}},
+        "adaptive": {"thinking": {"type": "adaptive"}, "max_output_tokens": 1500},
+        "disabled": {"thinking": {"type": "disabled"}},
+    }),
+    "messages": (["claude-bedrock", "nova"], {
+        "context": {"context_management": {"edits": [{"type": "compact_20260112"}]}},
     }),
 }
 EFFORTS = ["none", "medium", "max", "default", "bogus"]
@@ -190,16 +214,15 @@ async def main():
     for api, (models, fields) in ALLOWED.items():
         for model in models:
             for field, value in fields.items():
-                if field == "context_management" and not model.startswith(("gpt", "azure")):
-                    continue
                 for drop in ({}, {"drop_params": True}):
                     body = {field: value, "allowed_openai_params": [field], **drop}
                     cases.append(await run(route, log, api, model, f"allowed/{field}{'-dropped' * bool(drop)}", body))
-    for api, (models, bodies) in LEVELS.items():
-        for model in models:
-            for name, body in bodies.items():
-                for drop in ({}, {"drop_params": True}):
-                    cases.append(await run(route, log, api, model + "-levels", f"{name}{'-dropped' * bool(drop)}", {**body, **drop}))
+    for kind, group in (("-levels", LEVELS), ("", OTHERS)):
+        for api, (models, bodies) in group.items():
+            for model in models:
+                for name, body in bodies.items():
+                    for drop in ({}, {"drop_params": True}):
+                        cases.append(await run(route, log, api, model + kind, f"{name}{'-dropped' * bool(drop)}", {**body, **drop}))
     server.shutdown()
     sys.stdout.write("[\n" + ",\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n]\n")
 
