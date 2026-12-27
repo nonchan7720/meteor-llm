@@ -3,6 +3,7 @@ package responseid_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -96,6 +97,39 @@ func TestVectorStores(t *testing.T) {
 	for open, want := range map[bool]string{true: "", false: malformed} {
 		if err := (responseid.VectorStores{Open: open}).Authorize(mixed, ok, true); refusal(err) != want {
 			t.Errorf("open %v, dropping parameters: %v", open, err)
+		}
+	}
+}
+
+// As TestObjectsBesideOwnData: nothing beside a store, or the store's place, hides it but the data of a model's or a
+// client's it is part of.
+func TestVectorStoresBesideOwnData(t *testing.T) {
+	t.Parallel()
+	key := hook.UserAPIKeyAuth{APIKeyHash: "k", VirtualKey: true}
+	for _, place := range []string{
+		`{%s}`,
+		`{"tools":[{%s}]}`,
+		`{"tools":[{"type":"function","function":{%s}}]}`,
+		`{"tools":[{"type":"namespace","tools":[{%s}]}]}`,
+		`{"input":[{"type":"additional_tools","tools":[{%s}]}]}`,
+		`{"input":[{"role":"user","content":[{%s}]}]}`,
+		`{"messages":[{"role":"user","content":[{%s}]}]}`,
+		`{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{%s}]}]}]}`,
+		`{"tool_choice":{%s}}`,
+		`{"tool_resources":{"file_search":{%s}}}`,
+		`{"retrieval_config":{%s}}`,
+		`{"prompt":{"id":"p","variables":{"doc":{%s}}}}`,
+		`{"extra_body":{%s}}`,
+		`{"extra_body":{"tools":[{%s}]}}`,
+		`{"extra_body":{"fallbacks":[{%s}]}}`,
+	} {
+		for _, b := range besideOwnData() {
+			for _, store := range []string{`"vector_store_ids":["vs_bad"]`, `"vector_store_id":"vs_bad"`} {
+				body := fmt.Sprintf(place, b+store)
+				if err := (responseid.VectorStores{}).Authorize(fields(t, body), key, false); !strings.Contains(refusal(err), "Tried to access vs_bad") {
+					t.Errorf("%s: %v", body, err)
+				}
+			}
 		}
 	}
 }
