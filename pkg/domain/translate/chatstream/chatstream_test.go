@@ -3,6 +3,8 @@ package chatstream
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -135,6 +137,56 @@ func TestNoUsageReported(t *testing.T) {
 	run(t, w, []string{`{"id":"c","choices":[{"index":0,"delta":{"content":"hi"}}]}`})
 	if _, _, ok := w.Usage(); ok {
 		t.Error("a stream that reported no usage ends with a usage chunk")
+	}
+}
+
+// A count that the provider did not report is estimated, the other is as reported.
+func TestEstimatedUsage(t *testing.T) {
+	const (
+		text   = `{"id":"c","choices":[{"index":0,"delta":{"content":"hi","reasoning_content":"ab"}}]}`
+		tool   = `{"id":"c","choices":[{"index":0,"delta":{"tool_calls":[{"index":0}]}}]}`
+		prompt = `{"id":"c","choices":[],"usage":{"prompt_tokens":1}}`
+	)
+	for name, c := range map[string]struct {
+		chunks []string
+		want   string
+	}{
+		"text":        {[]string{text}, `{"completion_tokens":7,"completion_tokens_details":{"reasoning_tokens":2,"text_tokens":5},"prompt_tokens":9,"total_tokens":16}`},
+		"tool":        {[]string{tool}, `{"completion_tokens":5,"prompt_tokens":9,"total_tokens":14}`},
+		"prompt told": {[]string{tool, prompt}, `{"completion_tokens":5,"prompt_tokens":1,"total_tokens":6}`},
+		"no chunk":    {nil, "null"},
+	} {
+		w := New("m", true)
+		w.Count = func(text string) int { return len(text) }
+		w.Estimate = func() (int, int) { return 9, 5 }
+		run(t, w, c.chunks)
+		usage, _, _ := w.Usage()
+		if g := encode(t, usage["usage"]); g != c.want {
+			t.Errorf("%s: usage %s", name, g)
+		}
+	}
+}
+
+// A choice that called a tool stopped to call it, and so did the first to finish after a call.
+func TestFinishOfToolCalls(t *testing.T) {
+	const call = `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0}]}}]}`
+	finish := func(index int, reason string) string {
+		return fmt.Sprintf(`{"choices":[{"index":%d,"delta":{},"finish_reason":%q}]}`, index, reason)
+	}
+	for name, c := range map[string]struct {
+		chunks []string
+		want   string
+	}{
+		"call":              {[]string{call, finish(0, "stop")}, "tool_calls"},
+		"cut":               {[]string{call, finish(0, "length")}, "length"},
+		"no call":           {[]string{`{"choices":[{"index":0,"delta":{"tool_calls":[]}}]}`, finish(0, "stop")}, "stop"},
+		"another's call":    {[]string{call, finish(1, "stop")}, "tool_calls"},
+		"after it finished": {[]string{call, finish(0, "stop"), finish(1, "stop")}, "stop"},
+	} {
+		got := run(t, New("m", false), c.chunks)
+		if last := got[len(got)-1]; !strings.Contains(last, `"finish_reason":"`+c.want+`"`) {
+			t.Errorf("%s: %s", name, last)
+		}
 	}
 }
 

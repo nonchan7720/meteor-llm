@@ -4,6 +4,8 @@ package compat_test
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +40,12 @@ var openAIChatStream = "" +
 	`data: {"id":"chatcmpl-oa-3","object":"chat.completion.chunk","created":1765000000,"model":"gpt-4o-mini-2024-07-18","service_tier":"default","system_fingerprint":"fp_oa","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":0,"audio_tokens":0},"completion_tokens_details":{"reasoning_tokens":0,"audio_tokens":0,"accepted_prediction_tokens":0,"rejected_prediction_tokens":0}}}` + "\n\n" +
 	"data: [DONE]\n\n"
 
+// uncounted is the Chat Completions stream r without the usage it ends with.
+func uncounted(r reply) reply {
+	events := strings.SplitAfter(r.Body, "\n\n")
+	return streamReply(strings.Join(slices.DeleteFunc(events, func(ev string) bool { return strings.Contains(ev, `"usage":{`) }), ""))
+}
+
 // TestChatCompletions sends the Chat Completions API (POST /v1/chat/completions) to deployments of
 // each provider meteor-llm serves it on, as litellm.completion sends it: OpenAI's and Azure OpenAI's
 // Chat Completions, and Bedrock's Converse. What reaches the upstream, the answer and its log are compared
@@ -68,6 +76,27 @@ func TestChatCompletions(t *testing.T) {
 			name:    "openai/stream-without-usage",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(openAIChatStream)},
+			logs:    1,
+		},
+		{
+			name:    "openai/stream-uncounted",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Say hello"}],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{uncounted(streamReply(openAIChatStream))},
+			logs:    1,
+		},
+		{
+			name: "openai/stream-uncounted-tools",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"system","content":"Be brief"},{"role":"user","content":"Weather?"}],` +
+				`"tools":[` + chatWeatherTool + `],"stream":true,"stream_options":{"include_usage":true}}`},
+			replies: []reply{uncounted(chatEvents(obj{"content": "Let me see.", "reasoning_content": "They ask for the weather.", "tool_calls": []any{
+				obj{"id": "c1", "type": "function", "function": obj{"name": "get_weather", "arguments": `{"city":"東京 <&>"}`}},
+				obj{"id": "c2", "type": "function", "function": obj{"name": "now", "arguments": ""}}}}))},
+			logs: 1,
+		},
+		{
+			name:    "openai/stream-uncounted-unasked",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-mini-chat","messages":[{"role":"user","content":"Weather?"}],"stream":true}`},
+			replies: []reply{uncounted(chatEvents(obj{"tool_calls": []any{obj{"id": "c1", "type": "function", "function": obj{"name": "f", "arguments": "{}"}}}}))},
 			logs:    1,
 		},
 		{

@@ -180,6 +180,29 @@ func TestStreamLogTranslatedDrop(t *testing.T) {
 	}
 }
 
+// A chat stream whose provider reports no usage is logged, and paid for, with the tokens the proxy counts; the
+// client that did not ask for the usage does not get it.
+func TestStreamLogUncountedChat(t *testing.T) {
+	t.Parallel()
+	e := countedEnv(t)
+	e.gw.reply = reply(200, "text/event-stream", `data: {"id":"c","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"}}]}`+"\n\n"+
+		`data: {"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	w, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("logged %d successes", len(e.rec.successes))
+	}
+	if p := e.rec.successes[0].Payload; p.PromptTokens == 0 || p.CompletionTokens != len("hello") || p.TotalTokens != p.PromptTokens+p.CompletionTokens {
+		t.Errorf("logged %v", p.Metadata.UsageObject)
+	}
+	if strings.Contains(w.Body.String(), "usage") {
+		t.Errorf("sent %s", w.Body)
+	}
+}
+
 // A Messages stream whose keepalive started the response, then dropped, logs its failure once,
 // though it ends the client's stream after the fallback was refused.
 func TestStreamLogMessagesDropAfterPing(t *testing.T) {

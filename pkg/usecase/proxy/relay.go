@@ -20,6 +20,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -183,6 +184,14 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		h.asked = c.translated
 	case c.bridge != nil && c.bridge.chat != nil:
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
+	}
+	if s, ok := h.tr.stream.(interface{ chat() *chatOut }); ok && c.s.tokens != nil {
+		chunks := s.chat().chunks
+		chunks.Count = c.countTokens
+		chunks.Estimate = func() (prompt, completion int) {
+			counter := h.counter()
+			return counter.ChatPrompt(h.chat), counter.Count(apiformat.ChatText(h.assembler.Response()))
+		}
 	}
 	cs.last = h
 	return h
@@ -482,18 +491,31 @@ func (h *hop) counted() *callback.CountedUsage {
 	if (h.asked == nil && h.chat == nil) || generated == "" {
 		return nil
 	}
-	u := &callback.CountedUsage{Completion: c.countTokens(generated)}
+	u := &callback.CountedUsage{}
 	if h.chat != nil {
 		u.Details = callback.ChatDetails
 	}
-	switch {
-	case c.s.tokens == nil:
-	case h.chat != nil:
-		u.Prompt = c.s.tokens.ChatPrompt(h.chat)
-	default:
-		u.Prompt = c.s.tokens.ResponsesPrompt(h.asked)
+	if counter := h.counter(); counter != nil {
+		u.Completion = counter.Count(generated)
+		if h.chat != nil {
+			u.Prompt = counter.ChatPrompt(h.chat)
+		} else {
+			u.Prompt = counter.ResponsesPrompt(h.asked)
+		}
 	}
 	return u
+}
+
+// counter counts the tokens of the stream's request and answer as its model does, nil when the proxy counts none.
+func (h *hop) counter() *tokens.Counter {
+	switch counter := h.cs.c.s.tokens; {
+	case counter == nil:
+		return nil
+	case h.chat != nil:
+		return counter.ForDeployment(h.deployment.UpstreamModel, h.deployment.BaseModel)
+	default:
+		return counter.For(h.deployment.UpstreamModel)
+	}
 }
 
 func intOf(v any) int {

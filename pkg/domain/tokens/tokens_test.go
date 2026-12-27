@@ -130,3 +130,20 @@ func TestChatPrompt(t *testing.T) {
 		}
 	}
 }
+
+// A model since gpt-4o has the newer encoding, whatever names its provider; a deployment says its base model.
+func TestCounterFor(t *testing.T) {
+	t.Parallel()
+	c := tokens.NewCounter(func(string) int { return 1 }).WithNewer(func(string) int { return 2 })
+	for model, want := range map[string]int{
+		"gpt-4o-mini": 2, "openai/gpt-4o": 2, "azure/eu/gpt-4.1": 2, "gpt-5.2": 2, "gpt-41": 2, "o3": 2, "o4-mini-x": 2, "gpt-10": 2, "gpt-chat-latest": 2, "ft:gpt-4o:x": 2,
+		"gpt-4": 1, "gpt-4-turbo": 1, "gpt-35-turbo": 1, "gpt-3.5-turbo": 1, "gpt-upstream": 1, "o1x": 1, "openai/gpt-oss-20b": 1, "anthropic.claude-3": 1, "": 1,
+	} {
+		if got := c.For(model).Count("a"); got != want {
+			t.Errorf("%s: %d", model, got)
+		}
+	}
+	if c.ForDeployment("mine", "azure/gpt-4o").Count("a") != 2 || c.ForDeployment("mine", "").Count("a") != 1 || c.ForDeployment("gpt-4o", "").Count("a") != 2 {
+		t.Error("the base model does not count")
+	}
+}

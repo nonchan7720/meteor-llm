@@ -3,6 +3,9 @@ package apiformat
 import (
 	"maps"
 	"sort"
+	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 )
 
 // The OpenAI Chat Completions API (POST /v1/chat/completions).
@@ -121,14 +124,41 @@ type chatChoice struct {
 	calls map[int]map[string]any
 }
 
-// calledTool is whether one of the choices called a tool so far.
-func (a *StreamAssembler) calledTool() bool {
-	for _, ch := range a.chat {
-		if len(ch.calls) > 0 {
-			return true
+// ChatText is the text of a Chat Completions answer whose tokens are its completion's when the provider counted none:
+// each choice's content and its calls as JSON (LiteLLM's get_content_from_model_response).
+func ChatText(response map[string]any) string {
+	var b strings.Builder
+	write := func(call map[string]any, keys ...string) {
+		sep := "{"
+		for _, k := range keys {
+			b.WriteString(sep + `"` + k + `":`)
+			sep = ","
+			v, _ := translate.Marshal(call[k])
+			b.Write(v)
+		}
+		b.WriteString("}")
+	}
+	for _, c := range asList(response["choices"]) {
+		choice, _ := asMap(c)
+		message, _ := asMap(choice["message"])
+		content, _ := message["content"].(string)
+		b.WriteString(content)
+		if call, ok := asMap(message["function_call"]); ok {
+			write(call, "arguments", "name")
+		}
+		for _, t := range asList(message["tool_calls"]) {
+			call, _ := asMap(t)
+			switch _, custom := asMap(call["custom"]); {
+			case call["id"] == nil:
+				// LiteLLM's answer has no call without an id
+			case custom:
+				write(call, "id", "type", "custom")
+			default:
+				write(call, "function", "id", "type")
+			}
 		}
 	}
-	return false
+	return b.String()
 }
 
 // addChat adds a chunk of a Chat Completions stream: the deltas of its choices are appended to the
@@ -194,7 +224,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 				}
 			}
 		}
-		if f := choice["finish_reason"]; f == "stop" && a.calledTool() {
+		if f := choice["finish_reason"]; f == "stop" && len(ch.calls) > 0 {
 			// some providers do not tell that the model stopped to call a tool
 			ch.finish = "tool_calls"
 		} else if f != nil {
