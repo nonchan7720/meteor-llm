@@ -233,6 +233,107 @@ func cooling(r *router.Router, id string) bool {
 	return err != nil || s.got[0] != id
 }
 
+// A group an auto router routed to has the fallbacks of its own chain, else of the group the client
+// asked for, else of the router's name; it is not retried, and is only known as tried once a fallback
+// left it.
+func TestFallbacksOfARoutedGroup(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, fallbacks string
+		call            router.Call
+		want            []string
+		fails           bool
+		group           string
+	}{
+		{"by its own chain", `[{"auto": ["c"]}, {"tier": ["b"]}]`, router.Call{Group: "tier", Router: "auto"}, []string{"tier", "b"}, false, "b"},
+		{"by the router's name", `[{"auto": ["b"]}]`, router.Call{Group: "tier", Router: "auto"}, []string{"tier", "b"}, false, "b"},
+		{"to a router", `[{"a": ["auto"]}]`, router.Call{Group: "a"}, []string{"a", "tier"}, false, "auto"},
+		{"to a router, whose tier's chain comes before its own", `[{"tier": ["auto"]}, {"auto": ["b"]}]`, router.Call{Group: "tier", Router: "first"}, []string{"tier", "tier"}, true, ""},
+		{"the client's chain before the router's", `[{"a": ["auto"]}, {"auto": ["b"]}]`, router.Call{Group: "a"}, []string{"a", "tier"}, true, ""},
+		{"to the tier itself after its router", `[{"a": ["auto", "tier"]}]`, router.Call{Group: "a"}, []string{"a", "tier"}, true, ""},
+		{"to the tier itself, when the router had none", `[{"b": ["auto", "tier"]}]`, router.Call{Group: "b", Router: "first"}, []string{"b", "tier", "tier"}, false, "tier"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := router.DefaultSettings()
+			s.NumRetries, s.DisableCooldowns = 0, true
+			s.Fallbacks = list(t, tt.fallbacks)
+			r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c"), dep("tier", "tier"), dep("auto", "auto")}, s)
+			tt.call.Route = func(_ context.Context, group string) (string, error) {
+				if group == "auto" {
+					return "tier", nil
+				}
+				return "", nil
+			}
+			sc := &script{}
+			for range len(tt.want) - 1 {
+				sc.errs = append(sc.errs, fail(500))
+			}
+			if tt.fails {
+				sc.errs = append(sc.errs, fail(500))
+			}
+			res, err := r.Run(context.Background(), tt.call, sc.attempt)
+			if (err != nil) != tt.fails || !slices.Equal(sc.got, tt.want) || res.Group != tt.group {
+				t.Errorf("%v in %q (%v), want %v in %q", sc.got, res.Group, err, tt.want, tt.group)
+			}
+		})
+	}
+}
+
+// A fallback whose stream was opened before it failed goes on along the chains it finds itself (its
+// own, the group's the client asked for, the router's), not along the rest of the chain that led to
+// it: of a tier an auto router routed to, no lookup finds that chain again.
+func TestFallbacksOfAnOpenedStream(t *testing.T) {
+	t.Parallel()
+	opened := router.BeforeOutput(fail(500))
+	for _, tt := range []struct {
+		name, fallbacks string
+		call            router.Call
+		errs            []error
+		want            []string
+		fails           bool
+	}{
+		{"not along the tier's", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500)}, []string{"tier", "a", "a"}, true},
+		{"nor after its own", `[{"tier": ["a", "b"]}, {"a": ["c"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500), fail(500), fail(500)}, []string{"tier", "a", "a", "c", "c"}, true},
+		{"along the router's", `[{"auto": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), opened, fail(500)}, []string{"tier", "a", "a", "b"}, false},
+		{"along the requested group's", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier"},
+			[]error{fail(500), fail(500), opened, fail(500)}, []string{"tier", "tier", "a", "a", "b"}, false},
+		{"along the tier's when none was opened", `[{"tier": ["a", "b"]}]`, router.Call{Group: "tier", Router: "auto"},
+			[]error{fail(500), fail(500), fail(500)}, []string{"tier", "a", "a", "b"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := router.DefaultSettings()
+			s.NumRetries, s.DisableCooldowns = 1, true
+			s.Fallbacks = list(t, tt.fallbacks)
+			r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("c", "c"), dep("tier", "tier")}, s)
+			sc := &script{errs: tt.errs}
+			if _, err := r.Run(context.Background(), tt.call, sc.attempt); (err != nil) != tt.fails || !slices.Equal(sc.got, tt.want) {
+				t.Errorf("%v (%v), want %v", sc.got, err, tt.want)
+			}
+		})
+	}
+}
+
+// A routed group's failure is not retried, however many retries the call has; a plain fallback's is.
+func TestRoutedGroupIsNotRetried(t *testing.T) {
+	t.Parallel()
+	s := router.DefaultSettings()
+	s.NumRetries, s.DisableCooldowns = 1, true
+	s.Fallbacks = list(t, `[{"a": ["auto", "b"]}]`)
+	r, _ := newRouter(t, []llm.Deployment{dep("a", "a"), dep("b", "b"), dep("tier", "tier"), dep("auto", "auto")}, s)
+	sc := &script{errs: []error{fail(500), fail(500), fail(500), fail(500)}}
+	call := router.Call{Group: "a", Route: func(_ context.Context, group string) (string, error) {
+		return map[string]string{"auto": "tier"}[group], nil
+	}}
+	if _, err := r.Run(context.Background(), call, sc.attempt); err != nil || !slices.Equal(sc.got, []string{"a", "a", "tier", "b", "b"}) {
+		t.Errorf("%v (%v)", sc.got, err)
+	}
+}
+
 // A request num_retries that is no count: a call answered at once never reads it; a failure ends
 // with the error reading it raises, unless a retry policy sets the count, and the fallbacks still
 // serve the call.

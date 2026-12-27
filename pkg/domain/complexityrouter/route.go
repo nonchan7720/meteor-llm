@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -491,25 +493,54 @@ func (r *Router) tierParams(tier, group string, body map[string]any) map[string]
 // outputLimitKeys are the request's output limits, by API.
 var outputLimitKeys = []string{"max_tokens", "max_completion_tokens", "max_output_tokens"}
 
-// callerOutputLimit is the smallest positive output limit the caller set (numbers or numeric
-// strings; booleans are no limit).
+// callerOutputLimit is the smallest positive output limit the caller set (_callers_output_cap).
 func callerOutputLimit(body map[string]any) (int, bool) {
-	least, found := 0, false
+	least, found := 0.0, false
 	for _, k := range outputLimitKeys {
-		v, ok := body[k]
-		if !ok {
-			continue
-		}
-		if _, isBool := v.(bool); isBool {
-			continue
-		}
-		n, ok := laxInt(v)
-		if !ok || n <= 0 {
-			continue
-		}
-		if !found || n < least {
+		if n, ok := OutputCap(body[k]); ok && n > 0 && (!found || n < least) {
 			least, found = n, true
 		}
 	}
-	return least, found
+	return int(min(least, 1<<53)), found
+}
+
+// OutputCap reads an output limit a client sent as LiteLLM does (as_output_cap): a number or a
+// numeric string, truncated to a whole number (as the float Python makes of it); false for a
+// boolean, a negative number, and anything else.
+func OutputCap(v any) (float64, bool) {
+	var f float64
+	switch v := v.(type) {
+	case string:
+		parsed, ok := pythonFloat(v)
+		if !ok {
+			return 0, false
+		}
+		f = parsed
+	default:
+		parsed, ok := laxFloat(v)
+		if !ok {
+			return 0, false
+		}
+		f = parsed
+	}
+	// adding 0 turns the -0 of a small negative number into 0
+	f = math.Trunc(f) + 0
+	return f, f >= 0
+}
+
+// pythonFloat is Python's float(s) for a finite number: unlike Go's, it takes underscores between
+// digits and no hexadecimal.
+func pythonFloat(s string) (float64, bool) {
+	s = strings.TrimSpace(s)
+	if strings.ContainsAny(s, "xX") {
+		return 0, false
+	}
+	digit := func(i int) bool { return i >= 0 && i < len(s) && s[i] >= '0' && s[i] <= '9' }
+	for i := range len(s) {
+		if s[i] == '_' && (!digit(i-1) || !digit(i+1)) {
+			return 0, false
+		}
+	}
+	f, err := strconv.ParseFloat(strings.ReplaceAll(s, "_", ""), 64)
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }

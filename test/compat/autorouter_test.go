@@ -25,7 +25,7 @@ const (
 // headers and the logs of both calls are compared with LiteLLM's.
 func TestComplexityRouter(t *testing.T) {
 	pr := mainPair(t)
-	pr.runCases(t, []compatCase{
+	pr.runCases(t, append([]compatCase{
 		{
 			// Jev classifies through the typesafe deployment; the routed call gets the tier model's
 			// output limit in place of the caller's
@@ -266,5 +266,5 @@ func TestComplexityRouter(t *testing.T) {
 			replies: []reply{jsonReply(openAIChatText)},
 			logs:    1,
 		},
-	})
+	}, routedFallbackCases...))
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
@@ -94,10 +95,6 @@ type call struct {
 	continued    map[string]any
 	// servedGroup is the group of the fallback that served the call (or continued its stream last).
 	servedGroup string
-	// fallbackStarted is set once a fallback's stream starts the client's, which it can before the
-	// router returns it (while a retry or a further fallback could still take over) and so before
-	// servedGroup is set
-	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
 	// stored: the call is one on a stored response (see ResponsesOp), which generates nothing
@@ -153,6 +150,17 @@ type call struct {
 	// whether that router answers with the routed model's own name (see rawModelName)
 	routedGroup string
 	returnsRaw  bool
+	// limits are the output limits the client sent with a call an auto router routed (nil for any
+	// other call), which its fallbacks get back; recovering is set once a stream of the call failed
+	// that LiteLLM's router goes on from without giving them back (see reroute)
+	limits     map[string]any
+	recovering bool
+	// group is the model group the last attempt is logged in (see router.Result); asked is the last
+	// deployment of the model group asked for that was tried, as opposed to its fallbacks'
+	group string
+	asked *llm.Deployment
+	// hopParams are the parameters the fallback of the last attempt sets over the request's
+	hopParams map[string]any
 }
 
 func (s *Proxy) newCall(in CallInput) *call {
@@ -228,11 +236,14 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err != nil {
 		return err
 	}
+	if c.routable() {
+		call.Route = func(ctx context.Context, group string) (string, error) { return c.reroute(ctx, w.Header(), group) }
+	}
 	cs := c.newClientStream(w)
 	c.stream = cs
 	res, err := c.router().Run(ctx, call, c.attemptStream)
 	if err != nil {
-		if ce, ok := errors.AsType[*cutError](err); ok {
+		if ce, ok := errors.AsType[*cutError](err); ok && !ce.hop.unread {
 			if handled, err := cs.failedBeforeOutput(ctx, ce); handled {
 				return err
 			}
@@ -289,6 +300,11 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
+	defer func() { c.recovering = c.recovering || c.recovers(err) }()
+	c.group, c.hopParams = at.Result.Group, params
+	if at.Result.Fallbacks == 0 {
+		c.asked = &d
+	}
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		return err
@@ -403,8 +419,10 @@ func (c *call) answered(resp map[string]any) router.Outcome {
 // routerCall is what the request asks of the router.
 func (c *call) routerCall() (router.Call, error) {
 	body := c.req.Body
-	// LiteLLM retries none of the attempts on the group an auto router routed to, only its fallbacks
-	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream, Unretried: c.routedGroup != ""}
+	call := router.Call{Group: cmp.Or(c.routedGroup, c.req.Model), Pinned: c.pinned, Stream: c.req.Stream}
+	if c.routedGroup != "" {
+		call.Router = c.req.Model
+	}
 	if counter := c.s.tokens; counter != nil {
 		call.InputTokens = func() int { return counter.Input(c.in.CallType, c.req.Body) }
 	}
@@ -1218,12 +1236,6 @@ func (c *call) blockOr(ctx context.Context, w Sink, err error) error {
 
 // writeHeader sends the status with the provider's headers and the hooks' headers.
 func (c *call) writeHeader(ctx context.Context, w Sink, upstream http.Header, resp map[string]any, status int) {
-	if c.routedGroup != "" && (c.servedGroup != "" || c.fallbackStarted) {
-		// a fallback's answer is not the tier's: LiteLLM tells none of the routing
-		for _, k := range routerHeaders {
-			w.Header().Del(k)
-		}
-	}
 	maps.Copy(w.Header(), clientHeaders(upstream))
 	c.hookHeaders(ctx, w, resp)
 	w.WriteHeader(status)
@@ -1247,9 +1259,9 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		c.hookHeaders(ctx, w, nil)
 		return out
 	}
-	if c.routedGroup != "" {
-		// a failure is not the tier's answer: LiteLLM tells none of the routing, only the
-		// classifier's cost
+	if !c.recovering {
+		// a failure is not the tier's answer: LiteLLM tells none of the routing, a fallback's either,
+		// only the classifier's cost; but it had the headers from a stream the provider opened
 		for _, k := range routerHeaders {
 			w.Header().Del(k)
 		}
@@ -1277,10 +1289,11 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 	return out
 }
 
-// isStreamFailure is whether err is the failure of a stream the provider opened, before its output.
+// isStreamFailure is whether err is the failure of a stream the provider opened, before its output;
+// not of a Chat Completions stream's first event (see hop.unopened).
 func isStreamFailure(err error) bool {
-	if _, ok := errors.AsType[*cutError](err); ok {
-		return true
+	if ce, ok := errors.AsType[*cutError](err); ok {
+		return !ce.hop.unread
 	}
 	_, ok := errors.AsType[*streamStartFailure](err)
 	return ok
@@ -1329,8 +1342,6 @@ func (c *call) log(ctx context.Context, err error) {
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
-		// the fallback's call is not the one the auto router routed, as LiteLLM logs it
-		p.Metadata.RoutingDecision = nil
 	}
 	c.priced(p, in.Counted, err)
 	c.cacheHitLog(p)
@@ -1453,7 +1464,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
 	p := c.payload(in)
-	p.ModelGroup = c.groupOf(c.deployment.ModelName)
+	p.ModelGroup = c.group
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
@@ -1497,10 +1508,29 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	in.Request = req
 	in.Counted = h.counted()
 	p := c.payload(in)
-	p.ModelGroup = c.groupOf(h.deployment.ModelName)
+	p.ModelGroup = h.result.Group
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
+}
+
+// attempted is the request as the last attempt sent it, for its log: with the model parameters a
+// fallback sets over it. What else a fallback may set (its api_key, its headers, any other
+// credential) is never logged, nor is a parameter LiteLLM does not know
+// (get_standard_logging_model_parameters); tools and MCP servers are left out too, as their entries
+// may carry credentials.
+func (c *call) attempted() *hook.Request {
+	if len(c.hopParams) == 0 || c.sys != nil {
+		return c.req
+	}
+	req := *c.req
+	req.Body = maps.Clone(c.req.Body)
+	for k, v := range c.hopParams {
+		if responsecache.ModelParam(k) && k != "tools" && k != "mcp_servers" {
+			req.Body[k] = v
+		}
+	}
+	return &req
 }
 
 // on makes h's stream what the call is logged with: its deployment, and what was sent to it.
@@ -1511,8 +1541,8 @@ func (c *call) on(h *hop) {
 // snapshot is a copy of the request that later attempts do not change (a during_call guardrail
 // rewrites the body), for a log emitted while the call goes on: callbacks read it concurrently.
 func (c *call) snapshot() *hook.Request {
-	req := *c.req
-	req.Body = deepCopy(c.req.Body)
+	req := *c.attempted()
+	req.Body = deepCopy(req.Body)
 	req.Metadata = deepCopy(c.req.Metadata)
 	req.GuardrailInformation = slices.Clone(c.req.GuardrailInformation)
 	return &req
@@ -1533,7 +1563,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		}
 	}
 	return callback.PayloadInput{
-		Request:             c.req,
+		Request:             c.attempted(),
 		Sent:                c.sentRequest(),
 		Translated:          c.bridge != nil && c.in.CallType != hook.CallTypeCompletion,
 		Err:                 err,

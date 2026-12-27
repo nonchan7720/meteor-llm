@@ -33,9 +33,14 @@ type Call struct {
 	Fallbacks, ContextWindowFallbacks, ContentPolicyFallbacks *FallbackList
 	// DisableFallbacks keeps the call within its group.
 	DisableFallbacks bool
-	// Unretried leaves the group the call asked for without retries, whatever allows them: only
-	// the groups it falls back to are retried, as LiteLLM retries an auto router's routed group.
-	Unretried bool
+	// Router is the auto router the client asked for, when it routed the call to Group. The
+	// fallbacks of a routed group are looked up by the group, then by the router's name; and it is
+	// not retried, whatever allows retries, as LiteLLM's is not.
+	Router string
+	// Route, when set, prepares the call for a group its fallbacks reach, before a deployment of the
+	// group is picked (LiteLLM's pre-routing hook): when the group is an auto router, it returns the
+	// group the router routes the call to, else "". An error fails the group.
+	Route func(ctx context.Context, group string) (string, error)
 	// CooldownTime, when set, is how long a deployment the call fails sits out, unless the
 	// deployment's model_info sets its own.
 	CooldownTime *time.Duration
@@ -60,12 +65,14 @@ type Attempt func(ctx context.Context, d llm.Deployment, params map[string]any) 
 type Result struct {
 	// Deployment served the call.
 	Deployment llm.Deployment
-	// Group is the model group that served it.
+	// Group is the model group that served it: the auto router's, when one routed the call to it.
 	Group string
 	// Retries are the retries of the group that served it; MaxRetries the retries it was allowed.
 	Retries, MaxRetries int
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
+	// opened is whether the call failed once a stream was opened, before its output
+	opened bool
 	// done ends the call on its deployment.
 	done func(Outcome)
 	// where the call was served, for a response that fails under way to fall back from
@@ -140,7 +147,7 @@ func (r *Router) Run(ctx context.Context, call Call, attempt Attempt) (Result, e
 	if call.InputTokens != nil {
 		w.inputTokens = sync.OnceValue(call.InputTokens)
 	}
-	res, err := r.withFallbacks(ctx, w, level{group: call.Group, pinned: call.Pinned})
+	res, err := r.withFallbacks(ctx, w, level{group: call.Group, router: call.Router, pinned: call.Pinned})
 	return res, unmarked(err)
 }
 
@@ -176,7 +183,9 @@ type walk struct {
 // level is one level of the walk: the group it serves (or an order tier of it), the request
 // parameters the targets merged so far, and how many fallbacks deep it is.
 type level struct {
-	group  string
+	group string
+	// router is the auto router that routed the level's call to group, if one did
+	router string
 	order  *int
 	params map[string]any
 	depth  int
@@ -195,13 +204,20 @@ func (w *walk) lists(s Settings) (fallbacks, contextWindow, contentPolicy Fallba
 		pick(w.call.ContentPolicyFallbacks, s.ContentPolicyFallbacks)
 }
 
-// lookup are the groups a level's fallbacks are looked up by: its own, then the one asked for.
+// lookup are the groups a level's fallbacks are looked up by (fallback_lookup_groups): its own, the
+// one the client asked for, then the auto router's that routed to it.
 func (w *walk) lookup(lv level) []string {
-	if lv.group == w.call.Group {
-		return []string{lv.group}
+	var groups []string
+	for _, g := range []string{lv.group, w.asked(), lv.router} {
+		if g != "" && !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
 	}
-	return []string{lv.group, w.call.Group}
+	return groups
 }
+
+// asked is the group the client asked for.
+func (w *walk) asked() string { return cmp.Or(w.call.Router, w.call.Group) }
 
 func (r *Router) maxFallbacks(w *walk) int {
 	if w.call.MaxFallbacks != nil {
@@ -212,11 +228,26 @@ func (r *Router) maxFallbacks(w *walk) int {
 
 // withFallbacks serves one level: its retries, then its fallbacks if every attempt failed.
 func (r *Router) withFallbacks(ctx context.Context, w *walk, lv level) (Result, error) {
+	if lv.depth > 0 && w.call.Route != nil {
+		routed, err := w.call.Route(ctx, lv.group)
+		if err != nil {
+			return r.fallBack(ctx, w, lv, err)
+		}
+		if routed != "" {
+			lv.group, lv.router = routed, lv.group
+		}
+	}
 	res, err := r.withRetries(ctx, w, lv)
 	if err == nil {
 		return res, nil
 	}
-	return r.fallBack(ctx, w, lv, err)
+	opened := res.opened
+	if res, err = r.fallBack(ctx, w, lv, err); err != nil && opened && lv.depth > 0 {
+		// the fallback had served the call: LiteLLM goes on from its stream alone, not along the rest of
+		// the chain that led to it (which the lookup finds again when it is the requested group's)
+		err = Final(err)
+	}
+	return res, err
 }
 
 // fallBack walks the level's fallbacks after its failure err.
@@ -335,7 +366,11 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 	if lv.depth >= r.maxFallbacks(w) {
 		return Result{}, nil, false
 	}
-	w.tried[Target{Group: lv.group}.id()] = true
+	if len(steps) > 0 {
+		// the group a fallback chain leaves is tried too, even when every target of the chain was; one
+		// that has no chain is not: a sibling chain may still reach a group an auto router routed to
+		w.tried[Target{Group: lv.group}.id()] = true
+	}
 	params := lv.params
 	hop := lv.depth
 	for _, s := range steps {
@@ -381,13 +416,14 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 // withRetries serves one level within its group (or order tier), retrying its failures.
 func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, error) {
 	in := pickInput{group: lv.group, order: lv.order, pinned: lv.pinned, skip: map[string]bool{}}
-	res := Result{Group: lv.group, Fallbacks: lv.depth, router: r, walk: w, level: lv}
+	res := Result{Group: cmp.Or(lv.router, lv.group), Fallbacks: lv.depth, router: r, walk: w, level: lv}
 	d, done, err := r.try(ctx, w, lv, in, res)
 	if err == nil {
 		res.Deployment, res.done = d, done
 		return res, nil
 	}
 	f := FailureOf(err)
+	res.opened = f.beforeOutput
 	if f.final || f.hopeless {
 		return res, err
 	}
@@ -422,7 +458,9 @@ func (r *Router) withRetries(ctx context.Context, w *walk, lv level) (Result, er
 			res.Deployment, res.done = d, done
 			return res, nil
 		}
-		if f = FailureOf(err); f.final || f.hopeless {
+		f = FailureOf(err)
+		res.opened = res.opened || f.beforeOutput
+		if f.final || f.hopeless {
 			return res, err
 		}
 	}
@@ -513,12 +551,12 @@ func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stre
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:
-// none for the group a call of Unretried asked for; else the group's retry policy (else the
+// none for a group an auto router routed to; else the group's retry policy (else the
 // router's) for the failure, unless the request turned retries off; else the request's num_retries,
 // the deployment's, the router's. A num_retries that is no count allows none, except to a stream that
 // failed before its output, which counts as none was given.
 func (r *Router) budget(call Call, d llm.Deployment, f Failure, lv level) (int, bool) {
-	if call.Unretried && lv.depth == 0 {
+	if lv.router != "" {
 		return 0, false
 	}
 	group := lv.group
