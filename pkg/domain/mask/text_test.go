@@ -2,7 +2,11 @@ package mask_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
@@ -53,18 +57,21 @@ func TestSpellings(t *testing.T) {
 	t.Parallel()
 	const out = mask.Redacted
 	for word, texts := range map[string][]string{
-		"José García":             {"Jose\u0301 Garci\u0301a", "JOSÉ\u00a0GARCÍA", "José_García"},
+		"José García":             {"Jose\u0301 Garci\u0301a", "JOSÉ\u00a0GARCÍA", "José_García", "Jose Garcia", "JOSE GARCIA"},
 		"Jose\u0301 Garci\u0301a": {"José García"},
 		"John Smith": {
 			"Ｊｏｈｎ　Ｓｍｉｔｈ", "John/Smith", "john:smith", "John'Smith", "John(Smith", "John=Smith", "JohnSmith", "John&nbsp;Smith",
 			"John&#32;Smith", "John, Smith", "John\u200bSmith", "Jo\u00adhn Smith", "John -- Smith",
 		},
+		"Jose Garcia":           {"José García", "Jose\u0301 Garci\u0301a"},
+		"Nguyen Van Thi":        {"Nguyễn Văn Thị"},
 		"ヤマダ タロウ":               {"ﾔﾏﾀﾞ ﾀﾛｳ", "ﾔﾏﾀﾞﾀﾛｳ", "ヤマタ\u3099 タロウ", "ヤマダ・タロウ"},
 		"42":                    {"４２", "42"},
 		"O'Brien-Jones":         {"O'Brien Jones", "O’Brien‐Jones", "OBrien Jones", `O\'Brien-Jones`, "O&#39;Brien-Jones"},
 		"Zoe-7f3a":              {"ZOE 7F3A", "zoe_7f3a", "Zoe7f3a"},
 		`DOMAIN\jsmith`:         {`DOMAIN\jsmith`, `DOMAIN\\jsmith`, `domain\\\\JSMITH`},
 		`a\jsmith@b.io`:         {`a\jsmith@b.io`, `a\\jsmith@b.io`, `a\\\\jsmith%40b.io`},
+		"0123456@789":           {"0123456@789"},
 		"+1 555 123 4567":       {"15551234567", "1-555-123-4567", "1 (555) 123 4567", "１５５５１２３４５６７", "1.555.123.4567"},
 		"4111111111111111":      {"4111 1111 1111 1111", "4111-1111-1111-1111"},
 		"Straße 7":              {"STRASSE 7", "strasse 7", "STRAẞE 7"},
@@ -83,13 +90,76 @@ func TestSpellings(t *testing.T) {
 	}
 	for word, text := range map[string]string{
 		"john.smith@example.com": "john.smith+tag@example.com johnsmith@example.com",
-		"Jose Garcia":            "José García",
 		"ヤマタ":                    "ヤマダ",
 		"가나":                     "가난",
 		"12345":                  "1 2 345",
 	} {
 		if got := mask.New([]string{word}).Text(text); got != text {
 			t.Errorf("%q: got %q for %q", word, got, text)
+		}
+	}
+	if got := mask.Client([]string{"Jose Garcia"}).Text("José García"); got != "José García" {
+		t.Errorf("a client got %q", got)
+	}
+}
+
+// A text twice as long takes twice as long, however its words and those that are masked repeat.
+func TestLongTexts(t *testing.T) {
+	t.Parallel()
+	var alike []string
+	for i := range 200 {
+		alike = append(alike, fmt.Sprintf("a%03d aaaaaaa", i))
+	}
+	for name, c := range map[string]struct {
+		words []string
+		text  string
+		most  int // steps of a character
+	}{
+		"a repeated word":            {[]string{strings.Repeat("a ", 500)}, "a ", 20},
+		"a repeated word, not whole": {[]string{strings.Repeat("a ", 500) + "b"}, "a ", 20},
+		"words that start alike":     {alike, "a", 100},
+		"backslashes":                {[]string{"John Smith", `a\b@c.d`}, `\`, 0},
+	} {
+		m := mask.New(c.words)
+		steps := func(n int) int { return m.Steps(strings.Repeat(c.text, n)) }
+		few, many := steps(4000), steps(8000)
+		if many > 2*few+few/10+100 || many > c.most*8000*len(c.text)+100 {
+			t.Errorf("%s: %d steps, and %d of a text twice as long", name, few, many)
+		}
+	}
+}
+
+// The words are found as they are one by one, whatever they have in common.
+func TestManyWords(t *testing.T) {
+	t.Parallel()
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same texts each time
+	text := func(n int) string {
+		var b strings.Builder
+		for range n {
+			b.WriteString([]string{"a", "b", "A", "é", "1", "2", "山", "田", " ", "-", "@", "x", `\`}[random.IntN(13)])
+		}
+		return b.String()
+	}
+	for range 3000 {
+		var words []string
+		for range 1 + random.IntN(30) {
+			words = append(words, text(1+random.IntN(12)))
+		}
+		in := text(60)
+		for _, of := range []func([]string) *mask.Mask{mask.New, mask.Client} {
+			got := of(words).Places(in)
+			var want [][2]int
+			for _, w := range words {
+				want = append(want, of([]string{w}).Places(in)...)
+			}
+			for i := range in {
+				covered := func(at [][2]int) bool {
+					return slices.ContainsFunc(at, func(p [2]int) bool { return p[0] <= i && i < p[1] })
+				}
+				if covered(got) != covered(want) {
+					t.Fatalf("%q in %q: %v, one by one %v", words, in, got, want)
+				}
+			}
 		}
 	}
 }
@@ -160,22 +230,23 @@ func TestEqualNames(t *testing.T) {
 	}
 }
 
-// What a tool is called with stays JSON, with the names of its fields and the rest as it is written.
+// What a tool is called with stays JSON, with the names that the tool declares and the rest as it is written.
 func TestArguments(t *testing.T) {
 	t.Parallel()
-	m := mask.Client([]string{"John Smith", "Jane Miller", "77"})
+	m, declared := mask.Client([]string{"John Smith", "Jane Miller", "77"}), map[string]bool{"John Smith": true}
 	for in, want := range map[string]string{
-		`{"John Smith": {"to":"John\u0020Smith", "n": [77, 1.50, null, true]}}`: `{"John Smith": {"to":"[REDACTED]", "n": ["[REDACTED]", 1.50, null, true]}}`,
-		`{"a":"\u00e9 <b>","q":"JOHN SMITH & \"Jane\\nMiller\""}`:               `{"a":"\u00e9 <b>","q":"[REDACTED] & \"[REDACTED]\""}`,
-		`{"body":"{\"John Smith\":\"to Jane Miller\"}"}`:                        `{"body":"{\"[REDACTED]\":\"to [REDACTED]\"}"}`,
-		`{"names":["x John", "Smith y"],"John":"Smith"}`:                        `{"names":["[REDACTED]", "[REDACTED]"],"John":"[REDACTED]"}`,
+		`{"Jane Miller":1, "77":{"John Smith":2}, "[REDACTED]":3, "a":4, "a":5}`: `{"[REDACTED]":1, "[REDACTED] 2":{"John Smith":2}, "[REDACTED] 3":3, "a":4, "a":5}`,
+		`{"John Smith": {"to":"John\u0020Smith", "n": [77, 1.50, null, true]}}`:  `{"John Smith": {"to":"[REDACTED]", "n": ["[REDACTED]", 1.50, null, true]}}`,
+		`{"a":"\u00e9 <b>","q":"JOHN SMITH & \"Jane\\nMiller\""}`:                `{"a":"\u00e9 <b>","q":"[REDACTED] & \"[REDACTED]\""}`,
+		`{"body":"{\"John Smith\":\"to Jane Miller\"}"}`:                         `{"body":"{\"[REDACTED]\":\"to [REDACTED]\"}"}`,
+		`{"names":["x John", "Smith y"],"John":"Smith"}`:                         `{"names":["[REDACTED]", "[REDACTED]"],"John":"[REDACTED]"}`,
 		` {"n":77}`:           ` {"n":"[REDACTED]"}`,
 		`77`:                  `"[REDACTED]"`,
 		` {"to":"John Smith`:  ` {"to":"[REDACTED]`,
 		`print("John Smith")`: `print("[REDACTED]")`,
 		`{"to":"John"}`:       `{"to":"John"}`,
 	} {
-		got, _ := m.Arguments(in).(string)
+		got, _ := m.Arguments(in, declared).(string)
 		if got != want {
 			t.Errorf("%s: got %s, want %s", in, got, want)
 		}
@@ -183,19 +254,22 @@ func TestArguments(t *testing.T) {
 			t.Errorf("no JSON: %s", got)
 		}
 	}
+	if got := m.Arguments(map[string]any{"John Smith": 1.0, "Jane Miller": 2.0}, nil); !reflect.DeepEqual(got, map[string]any{"[REDACTED]": json.Number("2"), "[REDACTED] 2": json.Number("1")}) {
+		t.Errorf("got %v", got)
+	}
 	in := map[string]any{"John Smith": []any{"to John Smith", 77.0, 2.0}}
 	want := map[string]any{"John Smith": []any{"to [REDACTED]", "[REDACTED]", json.Number("2")}}
-	if got := m.Arguments(in); !reflect.DeepEqual(got, want) {
+	if got := m.Arguments(in, declared); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
-	if got := m.Arguments(map[string]any{"a": 2.0}); !reflect.DeepEqual(got, map[string]any{"a": 2.0}) {
+	if got := m.Arguments(map[string]any{"a": 2.0}, nil); !reflect.DeepEqual(got, map[string]any{"a": 2.0}) {
 		t.Errorf("got %v", got)
 	}
-	if got := m.Arguments(77.0); got != mask.Redacted {
+	if got := m.Arguments(77.0, nil); got != mask.Redacted {
 		t.Errorf("got %v", got)
 	}
 	var none *mask.Mask
-	if got := none.Arguments("77"); got != "77" {
+	if got := none.Arguments("77", nil); got != "77" {
 		t.Errorf("got %v", got)
 	}
 }

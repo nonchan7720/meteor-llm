@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"time"
 
@@ -74,7 +76,14 @@ func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.
 func record(ctx context.Context, g Guardrail, req *hook.Request, inputType InputType, event EventHook, check func(context.Context) (string, error)) error {
 	start := time.Now()
 	native := &recorder{}
-	verdict, err := check(context.WithValue(ctx, recorderKey{}, native))
+	ctx = context.WithValue(ctx, recorderKey{}, native)
+	var verdict string
+	var err error
+	if event == LoggingOnly {
+		verdict, err = survive(ctx, check)
+	} else {
+		verdict, err = check(ctx)
+	}
 	end := time.Now()
 
 	base := g.Base()
@@ -114,6 +123,26 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 		req.AddAppliedGuardrail(base.Name)
 	}
 	return named(err, base)
+}
+
+// survive is check, whose panic is a failure of its guardrail alone: the call is over, and what the others say of
+// its log still counts.
+func survive(ctx context.Context, check func(context.Context) (string, error)) (verdict string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the guardrail failed: %w", Panicked(r))
+		}
+	}()
+	return check(ctx)
+}
+
+// Panicked is the error of a panic with r, of what reads the texts of a call: it says of r only what cannot quote
+// them.
+func Panicked(r any) error {
+	if err, ok := r.(runtime.Error); ok {
+		return fmt.Errorf("panic: %w", err)
+	}
+	return fmt.Errorf("panic with a %T", r)
 }
 
 // Price prices the runs of infos that report the units they are billed by, at m's prices, and returns

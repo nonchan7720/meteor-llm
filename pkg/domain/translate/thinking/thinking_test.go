@@ -18,6 +18,7 @@ func TestTexts(t *testing.T) {
 		"blocks":        {blob, map[int]string{1: "one", 2: "unsigned"}},
 		"wrapped":       {"litellm_enc:bW9kZWw=;" + blob, map[int]string{1: "one", 2: "unsigned"}},
 		"opaque":        {"gAAAAABabc", nil},
+		"masked":        {`[{"type":"thinking","thinking":"one","signature":""}]`, map[int]string{0: "one"}},
 		"none verified": {`[{"type":"thinking","thinking":"unsigned"}]`, nil},
 		"empty":         {"", nil},
 	} {
@@ -34,8 +35,14 @@ func TestWithText(t *testing.T) {
 	t.Parallel()
 	const wrapped = `litellm_enc:bW9kZWw=;[{"signature":"s","thinking":"one","type":"thinking"},{"data":"x","type":"redacted_thinking"}]`
 	got := thinking.WithText(wrapped, 0, "{NAME}")
-	if want := `litellm_enc:bW9kZWw=;[{"type":"thinking","thinking":"{NAME}","signature":"s"},{"type":"redacted_thinking","data":"x"}]`; got != want {
+	if want := `litellm_enc:bW9kZWw=;[{"type":"thinking","thinking":"{NAME}","signature":""},{"type":"redacted_thinking","data":"x"}]`; got != want {
 		t.Errorf("WithText = %s, want %s", got, want)
+	}
+	if again := thinking.WithText(got, 0, "{X}"); thinking.Texts(again)[0] != "{X}" || !thinking.Masked(again) || thinking.Masked(wrapped) {
+		t.Errorf("masked again: %s", again)
+	}
+	if kept := thinking.Decode(thinking.Unwrap(got)); len(kept) != 1 {
+		t.Errorf("a masked block is sent back: %v", kept)
 	}
 	for _, index := range []int{-1, 1, 2} {
 		if got := thinking.WithText(wrapped, index, "z"); got != wrapped {

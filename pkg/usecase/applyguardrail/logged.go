@@ -27,9 +27,38 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 	}
 	req := *ev.Request
 	messages, answer := req.Body["messages"], any(map[string]any{"response": body})
-	for _, g := range s.loggingOnly {
+	// what is found counts even if the rest fails
+	defer func() {
+		req.Body = maps.Clone(req.Body)
+		req.Body["messages"] = messages
+		if req.Block = hook.LoggedBlock(req.LogRefusals); req.Block != nil {
+			req.Block.Texts = append(texts(messages), texts(answer)...)
+		}
+		req.LogRefusals = nil
+		ev.Request, ev.Response = &req, answer
+		ev.Payload.Messages, ev.Payload.Response = callback.LoggedMessages(&req), answer
+	}()
+	scan := func(g guardrail.Guardrail) {
 		logged := req
 		logged.GuardrailInformation, logged.Masked = nil, nil
+		defer func() {
+			for i := len(req.LogRefusals); i < len(logged.LogRefusals); i++ {
+				// the guardrail was asked about JSON; the log is searched for the texts in it
+				b := &logged.LogRefusals[i]
+				if b.Answer {
+					b.Texts = texts(answer)
+				} else {
+					b.Texts = texts(messages)
+				}
+			}
+			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
+			req.Masked = append(slices.Clip(req.Masked), logged.Masked...)
+			refused := logged.LogRefusals[len(req.LogRefusals):]
+			req.LogRefusals = logged.LogRefusals
+			stored := req
+			stored.Body = map[string]any{"messages": messages}
+			blockedtext.Keep(s.blocked, &stored, ev.StartTime, refused...)
+		}()
 		check := func(text string, inputType guardrail.InputType, key string, v *any) bool {
 			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{text}}, &logged, inputType, guardrail.LoggingOnly)
 			if err != nil {
@@ -46,28 +75,10 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 			check(pyJSON(answer), guardrail.InputResponse, "", &answer)
 		}
 		guardrail.Price(logged.GuardrailInformation, s.prices)
-		ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
-		req.Masked = append(slices.Clip(req.Masked), logged.Masked...)
-		req.LogRefusals = logged.LogRefusals
 	}
-	req.Body = maps.Clone(req.Body)
-	req.Body["messages"] = messages
-	for i := range req.LogRefusals {
-		// the guardrails were asked about JSON; the log is searched for the texts in it
-		b := &req.LogRefusals[i]
-		if b.Answer {
-			b.Texts = texts(answer)
-		} else {
-			b.Texts = texts(messages)
-		}
+	for _, g := range s.loggingOnly {
+		scan(g)
 	}
-	blockedtext.Keep(s.blocked, &req, ev.StartTime, req.LogRefusals...)
-	if req.Block = hook.LoggedBlock(req.LogRefusals); req.Block != nil {
-		req.Block.Texts = append(texts(messages), texts(answer)...)
-	}
-	req.LogRefusals = nil
-	ev.Request, ev.Response = &req, answer
-	ev.Payload.Messages, ev.Payload.Response = callback.LoggedMessages(&req), answer
 }
 
 // texts are the texts in v, a decoded JSON value, but for the role, the types and the images of a message.

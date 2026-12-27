@@ -223,39 +223,42 @@ func DropLogprobs(v any) bool {
 }
 
 // jsonText is s without the words, still JSON when it is.
-func (m *Mask) jsonText(s string) string { return m.textOf(s, true) }
+func (m *Mask) jsonText(s string) string { return m.textOf(s, nil) }
 
-// textOf is jsonText. With rename the names of the fields of JSON are masked too.
-func (m *Mask) textOf(s string, rename bool) string {
+// textOf is jsonText, for what a tool is called with if declared is not nil: see Arguments.
+func (m *Mask) textOf(s string, declared map[string]bool) string {
 	found := m.spans(s, false)
 	if len(found) == 0 {
 		return s
 	}
 	holds := strings.IndexAny(strings.TrimSpace(s), "{[") == 0
-	if rename && !holds || !json.Valid([]byte(s)) {
+	if declared == nil && !holds || !json.Valid([]byte(s)) {
 		// a text of its own, as a number is
 		return without(s, found)
 	}
-	j := jsonMask{m: m, text: s, found: found, rename: rename, dec: json.NewDecoder(strings.NewReader(s))}
+	j := jsonMask{m: m, text: s, found: found, declared: declared, dec: json.NewDecoder(strings.NewReader(s))}
 	j.dec.UseNumber()
 	j.value()
 	return j.out.String() + s[j.copied:]
 }
 
 // Arguments is a copy of v, what a tool is called with, without the words: an object, its JSON or a text. The names
-// of its fields are the tool's, so they stay.
-func (m *Mask) Arguments(v any) any {
+// of its fields that are declared are the tool's, so they stay.
+func (m *Mask) Arguments(v any, declared map[string]bool) any {
 	if m == nil {
 		return v
 	}
+	if declared == nil {
+		declared = map[string]bool{}
+	}
 	if s, ok := v.(string); ok {
-		return m.textOf(s, false)
+		return m.textOf(s, declared)
 	}
 	var b strings.Builder
 	if write(&b, v) != nil {
 		return v
 	}
-	masked := m.textOf(b.String(), false)
+	masked := m.textOf(b.String(), declared)
 	if masked == b.String() {
 		return v
 	}
@@ -272,11 +275,12 @@ func (m *Mask) Arguments(v any) any {
 type jsonMask struct {
 	m *Mask
 	// text is the JSON, and found where the words are in the rest of it
-	text   string
-	found  []span
-	rename bool
-	dec    *json.Decoder
-	out    strings.Builder
+	text  string
+	found []span
+	// declared are the names that stay, nil when this is not what a tool is called with
+	declared map[string]bool
+	dec      *json.Decoder
+	out      strings.Builder
 	// copied is how much of text is in out
 	copied int
 }
@@ -296,6 +300,7 @@ func (j *jsonMask) value() {
 	t, start, end := j.next()
 	switch v := t.(type) {
 	case json.Delim:
+		// whether each name is one that was masked
 		names := map[string]bool{}
 		for j.dec.More() {
 			if v == '{' {
@@ -323,17 +328,20 @@ func (j *jsonMask) value() {
 func (j *jsonMask) name(names map[string]bool) {
 	t, start, end := j.next()
 	name, _ := t.(string)
-	if j.rename {
-		masked := j.m.Text(name)
-		if masked == name && j.touched(start, end) {
-			masked = Redacted
-		}
-		if masked != name {
-			name = Unused(masked, names)
-			j.put(name, start, end)
-		}
+	masked := name
+	if !j.declared[name] {
+		masked = j.m.Text(name)
 	}
-	names[name] = true
+	if masked == name && j.declared == nil && j.touched(start, end) {
+		masked = Redacted
+	}
+	if masked != name || names[name] {
+		name = Unused(masked, names)
+		j.put(name, start, end)
+		names[name] = true
+		return
+	}
+	names[name] = false
 }
 
 // touched is whether a word is in the token from start to end, whole or in part: it may run over several.
