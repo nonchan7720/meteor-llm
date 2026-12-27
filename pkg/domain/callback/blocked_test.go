@@ -33,13 +33,15 @@ func (s *sink) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
 	return nil
 }
 
+const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
 // refusedEvent is the log of a call whose request says text and that a guardrail refused with verdict; it failed
 // with err.
 func refusedEvent(text string, verdict, err error) *callback.LogEvent {
 	req := &hook.Request{CallType: hook.CallTypeCompletion, Model: "gpt", CallID: "call-1",
 		Body: map[string]any{"model": "gpt", "messages": []any{map[string]any{"role": "user", "content": text}},
 			"max_tokens": json.Number("7"), "temperature": text, "own": text, "stream_options": map[string]any{"include_usage": true, "x": text}},
-		Headers:         http.Header{"X-Own": {text}, "User-Agent": {"curl/8"}, "Traceparent": {"00-1-2-01"}, "Authorization": {"Bearer k"}},
+		Headers:         http.Header{"X-Own": {text}, "User-Agent": {"curl/8"}, "Traceparent": {traceparent}, "Authorization": {"Bearer k"}},
 		RoutingDecision: map[string]any{"tier": "SIMPLE", "matched_keyword": text},
 		GuardrailInformation: []hook.GuardrailInformation{
 			{GuardrailName: "mask", GuardrailStatus: hook.GuardrailSuccess, GuardrailResponse: map[string]any{"action": "GUARDRAIL_INTERVENED",
@@ -109,7 +111,7 @@ func TestBlockedCall(t *testing.T) {
 			if p.CacheKey != nil || p.HiddenParams.CacheKey != nil {
 				t.Error("the cache key is logged")
 			}
-			if h := got.Request.Headers; h.Get("Traceparent") != "00-1-2-01" || h.Get("User-Agent") != "curl/8" || h.Get("X-Own") != callback.Blocked {
+			if h := got.Request.Headers; h.Get("Traceparent") != traceparent || h.Get("User-Agent") != "curl/8" || h["X-Own"] != nil || !slices.Equal(h[callback.Blocked], []string{callback.Blocked}) {
 				t.Errorf("headers %v", h)
 			}
 			if p.Metadata.RoutingDecision["tier"] != "SIMPLE" || p.GuardrailInfo[1].GuardrailName != "block" {
@@ -282,10 +284,132 @@ func TestLoggedCallID(t *testing.T) {
 			if again := callback.CallID(ev.Request); again != id {
 				t.Errorf("another id of the same call: %q, %q", again, id)
 			}
-			if other := sent(t, event(2, "trace-1")); (other.Payload.ID == id) != c.kept || other.Payload.TraceID != "trace-1" || other.Request.TraceID != "trace-1" {
+			trace := callback.SessionID(ev.Request, "trace-1")
+			if other := sent(t, event(2, "trace-1")); (other.Payload.ID == id) != c.kept || other.Payload.TraceID != trace || other.Request.TraceID != trace {
 				t.Errorf("another call is %q of trace %q", other.Payload.ID, other.Payload.TraceID)
 			}
 		})
+	}
+}
+
+// A client names its session and its trace as it likes too, and may write a text in them, encoded or not: the log of a
+// refused or masked call has a uuid in their place wherever it says them, the same for all the calls of the session.
+func TestLoggedSession(t *testing.T) {
+	t.Parallel()
+	const text, own = "the secret plan", "0b6e7a1c-3f52-4d0e-9a51-2f7f0a3c9d11"
+	verdict := &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+	for _, id := range []string{base64.StdEncoding.EncodeToString([]byte(text)), "s1", own} {
+		for _, state := range []string{"blocked", "masked", "neither"} {
+			t.Run(id+"/"+state, func(t *testing.T) {
+				t.Parallel()
+				kept := state == "neither" || id == own
+				event := func(call string) *callback.LogEvent {
+					ev := refusedEvent(text, verdict, verdict)
+					req := ev.Request
+					req.CallID, req.TraceID, req.Auth.EndUserID = call, id, "bob in "+id
+					req.Headers = http.Header{"X-Litellm-Session-Id": {id}, "X-Litellm-Trace-Id": {id}, "X-Opencode-Session-Id": {id}, "Session_id": {id},
+						"X-Request-Id": {id}, "Traceparent": {traceparent}, "Tracestate": {id}, "X-Litellm-Tags": {"session:" + id}, "User-Agent": {"cli (" + id + ")"}}
+					req.Body["litellm_session_id"] = id
+					req.Body["metadata"] = map[string]any{"session_id": id, "nested": map[string]any{"traceId": []any{id}}}
+					req.Metadata = map[string]any{"trace_id": id, "tags": []any{"session:" + id}}
+					switch state {
+					case "masked":
+						req.Masked = []string{text}
+						fallthrough
+					case "neither":
+						req.Block = nil
+					}
+					ev.Response = map[string]any{"id": "r", "metadata": map[string]any{"session_id": id}}
+					ev.Payload = callback.NewPayload(callback.PayloadInput{Request: req, Response: ev.Response.(map[string]any), Err: verdict}) //nolint:errcheck,forcetypeassert // set above
+					ev.Payload.SessionID = id
+					return ev
+				}
+				ev := event("0b6e7a1c-3f52-4d0e-9a51-2f7f0a3c9d12")
+				got := sent(t, ev)
+				b, err := json.Marshal([]any{got.Payload, got.Request, got.Response})
+				if err != nil {
+					t.Fatal(err)
+				}
+				word := regexp.MustCompile(`(^|[^0-9A-Za-z])` + regexp.QuoteMeta(id) + `($|[^0-9A-Za-z])`)
+				if word.Match(b) != kept {
+					t.Errorf("logged %s", b)
+				}
+				logged := callback.SessionID(ev.Request, id)
+				p, h := got.Payload, got.Request.Headers
+				for where, v := range map[string]string{"trace": p.TraceID, "session": p.SessionID, "request": got.Request.TraceID, "header": h.Get("X-Litellm-Session-Id"),
+					"trace header": h.Get("X-Litellm-Trace-Id"), "custom header": p.Metadata.RequesterCustomHeaders["x-litellm-session-id"], "request id": h.Get("X-Request-Id")} {
+					if v != logged {
+						t.Errorf("%q in the %s, want %q", v, where, logged)
+					}
+				}
+				if !slices.Contains(p.RequestTags, "session:"+logged) || string(p.EndUser) != "bob in "+logged || string(p.UserAgent) != "cli ("+logged+")" {
+					t.Errorf("tags %q, end user %q, user agent %q", p.RequestTags, p.EndUser, p.UserAgent)
+				}
+				if h.Get("Traceparent") != traceparent {
+					t.Errorf("traceparent %q", h.Get("Traceparent"))
+				}
+				if other := sent(t, event("0b6e7a1c-3f52-4d0e-9a51-2f7f0a3c9d13")); other.Payload.SessionID != logged {
+					t.Errorf("another call of the session is of %q, want %q", other.Payload.SessionID, logged)
+				}
+				if after, _ := json.Marshal([]any{ev.Payload, ev.Request, ev.Response}); !word.Match(after) || !kept && bytes.Contains(after, []byte(logged)) {
+					t.Errorf("the call itself changed: %s", after)
+				}
+			})
+		}
+	}
+}
+
+// Instances that share a key give a session the same id, and the key is needed to tell it.
+func TestSetIDKey(t *testing.T) { //nolint:paralleltest // sets the key of the process
+	req := &hook.Request{}
+	of := func(key string) string {
+		callback.SetIDKey([]byte(key))
+		return callback.SafeSessionID(req, "s1")
+	}
+	if a, b, again := of("key a"), of("key b"), of("key a"); a == b || a != again || a == "s1" {
+		t.Errorf("%q, %q, %q", a, b, again)
+	}
+}
+
+// The log of a refused call says a header only in the form that clients and proxies send it in: a client may write a
+// text, encoded, in any.
+func TestLoggedHeaders(t *testing.T) {
+	t.Parallel()
+	encoded := base64.StdEncoding.EncodeToString([]byte("the secret plan"))
+	plain := http.Header{"Accept": {"application/json, text/event-stream"}, "Accept-Encoding": {"gzip, deflate, br"}, "Connection": {"keep-alive"},
+		"Content-Type": {"application/json; charset=utf-8"}, "Content-Length": {"1234"}, "X-Forwarded-For": {"203.0.113.7, 2001:db8::1"}, "X-Forwarded-Proto": {"https"},
+		"Anthropic-Version": {"2023-06-01"}, "X-Stainless-Retry-Count": {"0"}, "X-Litellm-Timeout": {"2.5"}, "User-Agent": {"curl/8"},
+		"X-Amzn-Trace-Id": {"Root=1-67891233-abcdef012345678912345678"}, "Traceparent": {traceparent}}
+	req := refusedEvent("the secret plan", nil, nil).Request
+	for _, own := range []bool{false, true} {
+		req.Headers = plain.Clone()
+		if own {
+			for name := range req.Headers {
+				if name != "User-Agent" {
+					req.Headers[name] = []string{encoded}
+				}
+			}
+			for _, name := range []string{"Accept-Language", "Anthropic-Beta", "Forwarded", "Openai-Organization", "Via", "X-App", "X-Real-Ip", "X-Stainless-Lang", "X-Stainless-" + encoded, "X-" + encoded} {
+				req.Headers[name] = []string{encoded}
+			}
+		}
+		ev := &callback.LogEvent{Request: req, Err: errors.New("no")}
+		ev.Payload = callback.NewPayload(callback.PayloadInput{Request: req, Err: ev.Err})
+		got := sent(t, ev)
+		b, err := json.Marshal([]any{got.Payload, got.Request})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), encoded) {
+			t.Errorf("logged %s", b)
+		}
+		if !own {
+			for name, want := range plain {
+				if h := got.Request.Headers[name]; !slices.Equal(h, want) {
+					t.Errorf("%s is %q, want %q", name, h, want)
+				}
+			}
+		}
 	}
 }
 

@@ -10,14 +10,16 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
@@ -36,8 +38,9 @@ const Blocked = "[blocked by guardrail]"
 //     reply in its place (ev.Reply) is kept, but for what it quotes of the call.
 //   - the parameters keep their numbers and flags; those that may be text are Blocked.
 //   - the client's own metadata is left out, and the headers no client or proxy sends by itself are Blocked, their
-//     names too when they are made of a word of the call.
-//     So is the host, a tag, a header, an end user, a session or a trace that repeats a text of the call.
+//     names too, and the values of the others that are not of their form.
+//   - what an operator tells a client by is Blocked if it repeats a text of the call: the host, a tag, an end user, a
+//     user agent. The ids the client gave are replaced already (see renamed).
 //   - which guardrail refused the call and why is kept. The error of an attempt before it is not, but
 //     for its class and code, as a provider's may quote the request.
 //   - of the guardrails that were applied, those that the config does not have are left out: a request can
@@ -76,6 +79,7 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	p.ModelParameters = blockedParameters(p.ModelParameters)
 	p.GuardrailInfo = w.guardrails(p.GuardrailInfo)
 	p.CacheKey, p.HiddenParams.CacheKey = nil, nil
+	p.CostBreakdown = withTier(p.CostBreakdown, func(string) string { return Blocked })
 	p.TraceID, p.SessionID = w.withheld(p.TraceID), w.withheld(p.SessionID)
 	p.EndUser = OptionalString(w.withheld(string(p.EndUser)))
 	p.UserAgent = OptionalString(w.withheld(string(p.UserAgent)))
@@ -122,15 +126,15 @@ func Withhold(ev *LogEvent) {
 // uuid is the form of the ids the proxy makes.
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
-// guarded is whether a guardrail refused or masked something of the call.
-func guarded(req *hook.Request) bool {
+// Guarded is whether a guardrail refused or masked something of the call.
+func Guarded(req *hook.Request) bool {
 	return req.Block != nil || len(req.Masked) > 0 || req.AnswerMasked || req.SentUnmasked
 }
 
 // CallID is the id of the call req for its log and for what else is kept of it: its own, or, once a guardrail refused
 // or masked something of the call, its SafeCallID.
 func CallID(req *hook.Request) string {
-	if !guarded(req) {
+	if !Guarded(req) {
 		return req.CallID
 	}
 	return SafeCallID(req)
@@ -139,91 +143,304 @@ func CallID(req *hook.Request) string {
 // SafeCallID is an id of the call req that holds nothing written in it, whatever a guardrail may still find: its own if
 // that is a uuid, as a client can choose another and write a text in it, encoded or in parts. In its place is one of
 // the proxy's, the same for all that is kept of the call, which says nothing of the one it is for.
-func SafeCallID(req *hook.Request) string {
-	id := req.CallID
-	if id == "" || uuid.MatchString(id) && !repeats(id, req) {
+func SafeCallID(req *hook.Request) string { return writtenOf(req).call(req) }
+
+// SessionID is the session or trace id that a client gave the call req, as its log and what else is kept of it say it:
+// id itself, or, once a guardrail refused or masked something of the call, its SafeSessionID.
+func SessionID(req *hook.Request, id string) string {
+	if !Guarded(req) {
 		return id
 	}
-	h := hmac.New(sha256.New, idKey())
-	_, _ = fmt.Fprintf(h, "%d %s", req.StartTime.UnixNano(), id)
+	return SafeSessionID(req, id)
+}
+
+// SafeSessionID is SafeCallID for a session or trace id that a client gave the call req: what is in its place is the
+// same for every call the client gave it, so that they can still be told to belong together.
+func SafeSessionID(req *hook.Request, id string) string { return writtenOf(req).session(id) }
+
+// written is what a call says, to tell the ids that say it too.
+type written struct {
+	texts  map[string]bool
+	masked *mask.Mask
+}
+
+func writtenOf(req *hook.Request) written {
+	w := written{texts: map[string]bool{}, masked: mask.New(req.Masked)}
+	for _, text := range textsOf(req) {
+		if text = strings.TrimSpace(text); long(text) {
+			w.texts[strings.ToLower(text)] = true
+		}
+	}
+	return w
+}
+
+// in is whether the id, a short one, is a text of the call, or has one in it.
+func (w written) in(id string) bool {
+	if w.masked != nil && w.masked.Text(id) != id {
+		return true
+	}
+	lower := strings.ToLower(id)
+	for start := range lower {
+		for end := start + minRepeated; end <= len(lower); end++ {
+			if w.texts[lower[start:end]] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (w written) call(req *hook.Request) string {
+	if w.safe(req.CallID) {
+		return req.CallID
+	}
+	return replacement(fmt.Sprintf("%d %s", req.StartTime.UnixNano(), req.CallID))
+}
+
+func (w written) session(id string) string {
+	if w.safe(id) {
+		return id
+	}
+	return replacement("session " + id)
+}
+
+// safe is whether id can be kept: there is none, or it is a uuid and no text of the call.
+func (w written) safe(id string) bool { return id == "" || uuid.MatchString(id) && !w.in(id) }
+
+// replacement is a uuid that stands for s: only who has the idKey can tell that it does.
+func replacement(s string) string {
+	h := hmac.New(sha256.New, *idKey.Load())
+	_, _ = h.Write([]byte(s))
 	b := h.Sum(nil)
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// repeats is whether the uuid id is a text of the call, or has one in it.
-func repeats(id string, req *hook.Request) bool {
-	if m := mask.New(req.Masked); m != nil && m.Text(id) != id {
-		return true
-	}
-	return slices.ContainsFunc(textsOf(req), func(text string) bool {
-		text = strings.TrimSpace(text)
-		return len(text) <= len(id) && long(text) && strings.Contains(id, strings.ToLower(text))
-	})
-}
-
-// idKey is a secret of this process: without it nobody can try which id one of CallID is for.
-var idKey = sync.OnceValue(func() []byte {
+// idKey is the secret of the ids that replace a client's: without it nobody can try which id one of them is for. It is
+// one of this process until SetIDKey is given another.
+var idKey = func() *atomic.Pointer[[]byte] {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	return key
-})
+	var p atomic.Pointer[[]byte]
+	p.Store(&key)
+	return &p
+}()
+
+// SetIDKey sets the secret of the ids that replace a client's, for the processes that share it to give a session the
+// same id. It is for the start of a program.
+func SetIDKey(key []byte) {
+	key = slices.Clone(key)
+	idKey.Store(&key)
+}
 
 // callIDHeader is the header a client names its call in.
 const callIDHeader = "x-litellm-call-id"
 
-// renamed is ev as the log of a call with the id id, also where the client's header says another that is no uuid. The
-// trace of a call that is part of no other is its id.
-func renamed(ev *LogEvent, id string) *LogEvent {
+// idName finds the names of the headers and the metadata that hold an id a client chose.
+var idName = regexp.MustCompile(`(?i)(session|trace|thread|conversation|request|correlation|call)[-_]?id$|^trace(parent|state)$`)
+
+// idForms are the forms of the ids of a header that has its own.
+var idForms = map[string]*regexp.Regexp{
+	"traceparent":     regexp.MustCompile(`^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`),
+	"x-amzn-trace-id": regexp.MustCompile(`^Root=1-[0-9a-f]{8}-[0-9a-f]{24}(;Parent=[0-9a-f]{16})?(;Sampled=[01])?$`),
+}
+
+// renaming is what the log of a guarded call says in place of the ids that the client gave it.
+type renaming struct {
+	written
+	// callID is the id the client gave the call, renamed what the log says
+	callID, renamed string
+	// given are the ids that are replaced, the longest first
+	given []string
+}
+
+// maxGiven is how many ids of a call are looked for in its tags and what else is made of them: a request can name any
+// number.
+const maxGiven = 100
+
+func newRenaming(req *hook.Request) renaming {
+	r := renaming{written: writtenOf(req), callID: req.CallID, renamed: req.CallID}
+	if Guarded(req) {
+		r.renamed = r.call(req)
+	}
+	given := map[string]bool{req.CallID: r.renamed != req.CallID, req.TraceID: true}
+	for name, values := range req.Headers {
+		for _, v := range values {
+			given[v] = given[v] || idName.MatchString(name) && r.header(name, v) != v
+		}
+	}
+	for _, m := range append(slices.Collect(maps.Values(clientFields(req.Body))), req.Metadata) {
+		for name, v := range m {
+			if id, ok := v.(string); ok && idName.MatchString(name) {
+				given[id] = true
+			}
+		}
+	}
+	for id, is := range given {
+		if is && r.id(id) != id {
+			r.given = append(r.given, id)
+		}
+	}
+	slices.SortFunc(r.given, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b)) })
+	r.given = r.given[:min(len(r.given), maxGiven)]
+	return r
+}
+
+// id is the id s of the call, or of its session or trace.
+func (r renaming) id(s string) string {
+	if s == r.callID {
+		return r.renamed
+	}
+	return r.session(s)
+}
+
+// text is s without the ids that are replaced, a tag that is made of one.
+func (r renaming) text(s string) string {
+	// each id is found before any is replaced, as one may be a word of another's replacement
+	mark := func(i int) string { return string(rune(0xF0000 + i)) }
+	for i, id := range r.given {
+		if long(id) {
+			s = strings.ReplaceAll(s, id, mark(i))
+		} else {
+			s = strings.ReplaceAll(replaceWord(strings.ReplaceAll(s, taken, ""), id), taken, mark(i))
+		}
+	}
+	for i, id := range r.given {
+		s = strings.ReplaceAll(s, mark(i), r.id(id))
+	}
+	return s
+}
+
+// header is the value v of the header name.
+func (r renaming) header(name, v string) string {
+	name = strings.ToLower(name)
+	switch form := idForms[name]; {
+	case v == redactedValue || form != nil && form.MatchString(v) && !r.in(v):
+		return v
+	case name == callIDHeader && !uuid.MatchString(v):
+		// what no call can be named: the client's log does not say it either
+		return r.renamed
+	case idName.MatchString(name):
+		return r.id(v)
+	}
+	return r.text(v)
+}
+
+// fields is the object m, whose fields are the client's or headers, with the ids in it replaced.
+func (r renaming) fields(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for name, v := range m {
+		out[name] = r.field(name, v)
+	}
+	return out
+}
+
+func (r renaming) field(name string, v any) any {
+	switch n := v.(type) {
+	case string:
+		return r.header(name, n)
+	case json.Number:
+		if idName.MatchString(name) {
+			return r.id(n.String())
+		}
+	case map[string]any:
+		return r.fields(n)
+	case []any:
+		out := make([]any, len(n))
+		for i, item := range n {
+			out[i] = r.field(name, item)
+		}
+		return out
+	}
+	return v
+}
+
+// clientFields is what the client says of the call in the body m: its metadata, and, under no name, the ids beside it.
+func clientFields(m map[string]any) map[string]map[string]any {
+	ids := map[string]any{}
+	out := map[string]map[string]any{"": ids}
+	for name, v := range m {
+		of, ok := v.(map[string]any)
+		switch {
+		case ok && (name == "metadata" || name == "litellm_metadata"):
+			out[name] = of
+		case idName.MatchString(name):
+			ids[name] = v
+		}
+	}
+	return out
+}
+
+// body is m, a body or its parameters, with the ids in its metadata and beside it replaced.
+func (r renaming) body(m map[string]any) map[string]any {
+	out := maps.Clone(m)
+	for name, of := range clientFields(m) {
+		if name == "" {
+			maps.Copy(out, r.fields(of))
+		} else {
+			out[name] = r.fields(of)
+		}
+	}
+	return out
+}
+
+// answer is the answer v, which may repeat the metadata of its request.
+func (r renaming) answer(v any) any {
+	resp, ok := v.(map[string]any)
+	if metadata, has := resp["metadata"].(map[string]any); ok && has {
+		resp = maps.Clone(resp)
+		resp["metadata"] = r.fields(metadata)
+		return resp
+	}
+	return v
+}
+
+// renamed is ev, the log of a guarded call, without the ids that a client chose for the call, its session or its trace
+// and that are no uuid: it could write a text in them, encoded or in parts.
+func renamed(ev *LogEvent) *LogEvent {
+	r := newRenaming(ev.Request)
 	out := *ev
 	req := *ev.Request
-	given := req.CallID
-	of := func(s string) string {
-		if s == given {
-			return id
-		}
-		return s
-	}
-	header := func(v string) string {
-		if v = of(v); v == redactedValue || uuid.MatchString(v) {
-			return v
-		}
-		return id
-	}
-	req.CallID, req.TraceID = id, of(req.TraceID)
+	req.CallID, req.TraceID = r.renamed, r.id(req.TraceID)
 	req.Headers = maps.Clone(req.Headers)
 	for name, values := range req.Headers {
-		if strings.EqualFold(name, callIDHeader) {
-			values = slices.Clone(values)
-			for i, v := range values {
-				values[i] = header(v)
-			}
-			req.Headers[name] = values
+		values = slices.Clone(values)
+		for i, v := range values {
+			values[i] = r.header(name, v)
 		}
+		req.Headers[name] = values
 	}
-	out.Request = &req
+	req.Body, req.Metadata, req.Auth.EndUserID = r.body(req.Body), r.fields(req.Metadata), r.text(req.Auth.EndUserID)
+	out.Request, out.Response = &req, r.answer(ev.Response)
 	if ev.Payload == nil {
 		return &out
 	}
 	p := *ev.Payload
-	p.ID, p.LiteLLMCallID, p.TraceID = of(p.ID), OptionalString(of(string(p.LiteLLMCallID))), of(p.TraceID)
+	p.ID, p.LiteLLMCallID, p.TraceID, p.SessionID = r.id(p.ID), OptionalString(r.id(string(p.LiteLLMCallID))), r.id(p.TraceID), r.id(p.SessionID)
+	p.EndUser, p.UserAgent = OptionalString(r.text(string(p.EndUser))), OptionalString(r.text(string(p.UserAgent)))
+	p.RequestTags = maskedAll(r.text, p.RequestTags)
+	p.ModelParameters, p.Response = r.body(p.ModelParameters), r.answer(p.Response)
+	p.Metadata.KeyEndUserID, p.Metadata.UserAgent = OptionalString(r.text(string(p.Metadata.KeyEndUserID))), p.UserAgent
+	p.Metadata.RequesterMetadata = r.fields(p.Metadata.RequesterMetadata)
 	p.Metadata.RequesterCustomHeaders = maps.Clone(p.Metadata.RequesterCustomHeaders)
 	for name, v := range p.Metadata.RequesterCustomHeaders {
-		if strings.EqualFold(name, callIDHeader) {
-			p.Metadata.RequesterCustomHeaders[name] = header(v)
-		}
+		p.Metadata.RequesterCustomHeaders[name] = r.header(name, v)
 	}
-	if headers, ok := p.Metadata.RequesterMetadata["headers"].(map[string]any); ok {
-		headers = maps.Clone(headers)
-		for name, v := range headers {
-			if s, ok := v.(string); ok && strings.EqualFold(name, callIDHeader) {
-				headers[name] = header(s)
-			}
-		}
-		p.Metadata.RequesterMetadata = maps.Clone(p.Metadata.RequesterMetadata)
-		p.Metadata.RequesterMetadata["headers"] = headers
-	}
+	p.CostBreakdown = withTier(p.CostBreakdown, r.masked.Text)
 	out.Payload = &p
+	return &out
+}
+
+// withTier is b with what logged makes of its service tier, when that is the client's own word.
+func withTier(b *cost.Breakdown, logged func(string) string) *cost.Breakdown {
+	if b == nil || b.ServiceTier == nil || cost.KnownTier(*b.ServiceTier) {
+		return b
+	}
+	out := *b
+	out.ServiceTier = new(logged(*b.ServiceTier))
 	return &out
 }
 
@@ -251,14 +468,14 @@ func blockedBody(body map[string]any) map[string]any {
 // settingParameters are the parameters whose numbers and flags say nothing of what the client wrote.
 var settingParameters = nameSet(`
 	background drop_params frequency_penalty logprobs max_completion_tokens max_output_tokens max_tokens
-	max_tool_calls n parallel_tool_calls presence_penalty seed store stream temperature top_k top_logprobs top_p`)
+	max_tool_calls n parallel_tool_calls presence_penalty store stream temperature top_k top_logprobs top_p`)
 
 // textParameters are the parameters that may hold what the client wrote, whose names a log may say. Any
 // other is the client's own word, and left out.
 var textParameters = nameSet(`
 	audio container context_management conversation function_call functions include instructions logit_bias
 	mcp_servers modalities output_config output_format prediction previous_response_id prompt prompt_cache_key
-	reasoning reasoning_effort response_format safety_identifier service_tier stop stop_sequences stream_options
+	reasoning reasoning_effort response_format safety_identifier seed service_tier stop stop_sequences stream_options
 	text thinking tool_choice tools truncation user verbosity web_search_options`)
 
 func nameSet(names string) map[string]bool {
@@ -286,14 +503,18 @@ func blockedParameters(params map[string]any) map[string]any {
 	return out
 }
 
-// isSetting is whether v is a number or a flag.
+// isSetting is whether v is a flag, or a number as short as settings are: a longer one can spell a text.
 func isSetting(v any) bool {
 	switch v.(type) {
-	case nil, bool, json.Number, float64, int, int64:
+	case nil, bool:
 		return true
+	case json.Number, float64, int, int64:
+		return len(fmt.Sprint(v)) <= maxSetting
 	}
 	return false
 }
+
+const maxSetting = 8
 
 // answerFields are the fields of an answer that say how it went, not what.
 var answerFields = []string{
@@ -532,22 +753,59 @@ func (w writing) withoutCodes(s string) string {
 	return out.String()
 }
 
-// plainHeaders are the headers that clients and proxies send by themselves, and those that say how the proxy
-// is to handle the call. Any other may hold what the client likes.
-var plainHeaders = nameSet(`
+// The headers that clients and proxies send by themselves, and those that say how the proxy is to handle the call: any
+// other, its name too, may be what the client likes. Of these a log says the values that hold no text.
+var (
+	// plainHeaders are all of them.
+	plainHeaders = nameSet(`
 	accept accept-encoding accept-language anthropic-beta anthropic-dangerous-direct-browser-access anthropic-version
-	connection content-encoding content-length content-type forwarded host openai-organization openai-project
-	sec-fetch-mode traceparent transfer-encoding user-agent via x-amzn-trace-id x-api-key x-app
-	x-claude-code-session-id x-forwarded-for x-forwarded-host x-forwarded-port x-forwarded-proto
-	x-litellm-api-key x-litellm-call-id x-litellm-num-retries x-litellm-session-id x-litellm-stream-timeout
-	x-litellm-tags x-litellm-timeout x-litellm-trace-id x-real-ip x-request-id`)
+	conversation_id connection content-encoding content-length content-type forwarded host openai-organization openai-project
+	sec-fetch-mode session-id session_id thread-id traceparent tracestate transfer-encoding user-agent via x-amzn-trace-id
+	x-api-key x-app x-claude-code-session-id x-correlation-id x-forwarded-for x-forwarded-host x-forwarded-port
+	x-forwarded-proto x-litellm-api-key x-litellm-call-id x-litellm-num-retries x-litellm-session-id
+	x-litellm-stream-timeout x-litellm-tags x-litellm-timeout x-litellm-trace-id x-real-ip x-request-id x-session-id
+	x-stainless-arch x-stainless-async x-stainless-custom-poll-interval x-stainless-helper x-stainless-helper-method
+	x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-poll-helper x-stainless-raw-response
+	x-stainless-read-timeout x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version
+	x-stainless-stream-helper x-stainless-timeout`)
+	// namingHeaders are those an operator tells the clients apart by, which only the client's own word can be in.
+	namingHeaders = nameSet(`host user-agent x-forwarded-host x-litellm-tags`)
+	// wordHeaders have values of headerWords.
+	wordHeaders = nameSet(`
+	accept accept-encoding anthropic-dangerous-direct-browser-access connection content-encoding content-type
+	transfer-encoding x-forwarded-proto`)
+	headerWords = nameSet(`
+	* */* application/json br charset=utf-8 chunked close deflate gzip http https identity keep-alive text/event-stream
+	text/plain true zstd`)
+	// numberHeaders have a number or a date, addressHeaders the addresses of the client and of the proxies before.
+	numberHeaders = nameSet(`
+	anthropic-version content-length x-forwarded-port x-litellm-num-retries x-litellm-stream-timeout x-litellm-timeout
+	x-stainless-read-timeout x-stainless-retry-count x-stainless-timeout`)
+	headerNumber   = regexp.MustCompile(`^(\d{1,8}(\.\d{1,3})?|\d{4}-\d{2}-\d{2})$`)
+	addressHeaders = nameSet(`x-forwarded-for x-real-ip`)
+)
 
-// headerValue is the value v of a header as a log holds it.
+// headerValue is the value v of a header as a log holds it. The ids are replaced already (see renamed).
 func (w writing) headerValue(name, v string) string {
-	if name = strings.ToLower(name); v != redactedValue && !plainHeaders[name] && !strings.HasPrefix(name, "x-stainless-") {
-		return Blocked
+	name = strings.ToLower(name)
+	each := func(says func(string) bool) bool {
+		for word := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
+			if !says(word) {
+				return false
+			}
+		}
+		return true
 	}
-	return w.withheld(v)
+	switch {
+	case v == redactedValue:
+		return v
+	case idName.MatchString(name), namingHeaders[name],
+		wordHeaders[name] && each(func(word string) bool { return headerWords[strings.ToLower(word)] }),
+		numberHeaders[name] && headerNumber.MatchString(v),
+		addressHeaders[name] && each(func(word string) bool { _, err := netip.ParseAddr(word); return err == nil }):
+		return w.withheld(v)
+	}
+	return Blocked
 }
 
 // host is the Host header h as a log holds it.
@@ -574,18 +832,12 @@ func (w writing) header(h http.Header) http.Header {
 	return out
 }
 
-// headerName is the name of a header as a log holds it: Blocked when the client made it of a word of its texts.
-func (w writing) headerName(name string) string {
-	lower := strings.ToLower(name)
-	if plainHeaders[lower] || strings.HasPrefix(lower, "x-stainless-") {
+// headerName is the name of a header as a log holds it: Blocked when it is not a known one.
+func (writing) headerName(name string) string {
+	if plainHeaders[strings.ToLower(name)] {
 		return name
 	}
-	for word := range strings.FieldsFuncSeq(lower, func(r rune) bool { return kindOf(r) == otherRune }) {
-		if utf8.RuneCountInString(word) >= minCode && strings.Contains(w.said, word) {
-			return Blocked
-		}
-	}
-	return name
+	return Blocked
 }
 
 // requesterMetadata is what the proxy wrote of the requester metadata: the request's headers and the

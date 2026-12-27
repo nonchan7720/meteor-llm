@@ -117,11 +117,13 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 |---|---|
 | `messages`（システムプロンプト・文書・ツールの結果を含む） | `[{"role": "user", "content": "[blocked by guardrail]"}]` |
 | `response` | 応答の文章は `[blocked by guardrail]`。`id`・`model`・終わり方・`usage` は残します。ガードレールがモデルの代わりに返した応答は残しますが、呼び出しの文章を引用した部分は `[blocked by guardrail]` にします |
-| `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）は `[blocked by guardrail]`、知らない名前のものは載せません |
+| `model_parameters` | 数値と真偽値（`max_tokens`・`temperature` など）は残します。文章を含みうるもの（`tools`・`stop`・`instructions` など）と、`seed`、8 文字を超える数は `[blocked by guardrail]`、知らない名前のものは載せません |
 | `metadata.requester_metadata` | プロキシが書くヘッダーと経路だけ |
-| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`User-Agent`・`traceparent`・`X-Litellm-Tags` など）以外の値は `[blocked by guardrail]`。名前も、呼び出しの文章にある語を含むときは同じです |
-| `Host` ヘッダー・タグ・`end_user`・`User-Agent`・セッション ID・トレース ID | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]`（大文字と小文字、空白、エスケープの違いは無視します）。ほかのガードレールが伏せ字にした文章も、ここから取り除きます |
-| 呼び出しの ID（`id`・`litellm_call_id`、`x-litellm-call-id` ヘッダー。OTel では `litellm.call_id`） | UUID ならそのまま残します。それ以外の ID と、呼び出しの文章と同じ ID は、プロキシが作った別の ID に置き換えます（文章を符号化して書けるため）。ガードレールが伏せ字にした呼び出しと、コスト集計のキューに送る ID も同じです。クライアントに返す `x-litellm-call-id` は変わりません |
+| リクエストヘッダー（`metadata.requester_custom_headers` など） | よく知られたヘッダー（`Content-Type`・`X-Forwarded-For` など）の値が、そのヘッダーの決まった形（決まった語・数・IP アドレスなど）のときだけ残します。それ以外の値と、知らない名前のヘッダーの名前は `[blocked by guardrail]` です |
+| `Host` ヘッダー・タグ・`end_user`・`User-Agent` | 呼び出しの文章と同じか、それを含むときだけ `[blocked by guardrail]`（大文字と小文字、空白、エスケープの違いは無視します）。ほかのガードレールが伏せ字にした文章も、ここから取り除きます |
+| 呼び出しの ID（`id`・`litellm_call_id`、`x-litellm-call-id` ヘッダー。OTel では `litellm.call_id`） | 下の「[クライアントが決めた ID](#クライアントが決めた-id)」のとおり、UUID でなければ置き換えます |
+| セッション ID・トレース ID（`trace_id`・`session_id`、`x-litellm-session-id`・`x-litellm-trace-id`・`x-<vendor>-session-id`・`x-request-id`・`tracestate` などのヘッダー） | 同じです。`traceparent` と `x-amzn-trace-id` は、決まった形なら残します |
+| `cost_breakdown.service_tier` | 知られた階層の名前だけ残します |
 | `cache_key` | `null`（リクエストのハッシュのため） |
 | `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
 | `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
@@ -132,6 +134,15 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 - `logging_only` のガードレールが内部の不具合（panic）で止まったときは、そのガードレールだけの失敗として記録し、ほかのガードレールの検査は続けます。ログの検査そのものが途中で終わったときは、何が書いてあるか確かめられないので、ブロックした呼び出しと同じログにします。
 - `logging_only` が検査するのは成功した呼び出しだけです。どの試行も失敗した呼び出しは検査しないので、ログには文章が残ります。
 - 伏せ字にした（マスクした）だけの呼び出しは対象外で、伏せ字にした後の文章を載せます。
+
+### クライアントが決めた ID
+
+呼び出し・セッション・トレースの ID はクライアントが自由に決められるので、文章を符号化したり分けたりして書くことができます。そのため、ガードレールがブロックした呼び出しと伏せ字にした呼び出しのログでは、UUID でない ID と、呼び出しの文章と同じ ID を、プロキシが作った UUID に置き換えます。クライアントに返す `x-litellm-call-id` は変わりません。
+
+- 置き換える場所は、上の表の項目のほか、伏せ字にした呼び出しのログに残るメタデータとパラメーター（`session_id`・`trace_id`・`litellm_session_id` のような名前の項目）と、その ID を含むタグ・`end_user`・`User-Agent` です。OTel などのコールバックにも同じものを渡します。
+- セッション ID とトレース ID は、同じ ID なら同じ UUID になります（秘密の鍵による HMAC-SHA256 です）。元の ID は分かりませんが、ブロックされた呼び出しをセッションごとにまとめることはできます。鍵はプロセスごとに作るので、再起動した後と、ほかのインスタンスでは別の UUID になります。
+- 呼び出しの ID は、同じ ID の別の呼び出しでも別の UUID になります。
+- [コスト集計のキュー](cost.md#集計のキュー)に送る ID とセッションも同じです。`logging_only` のガードレールが付く呼び出しは、検査が集計の後になるので、ブロックされなくても置き換えます。
 
 ## Bedrock Guardrails
 

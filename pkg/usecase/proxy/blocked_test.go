@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +29,9 @@ import (
 
 // marker is what the client or the model wrote in a refused call; no log may hold it.
 const marker = "MARKER-7f3a"
+
+// encoded is the marker as a client may write it where a log looks for it, to have it logged all the same.
+var encoded = strings.TrimRight(base64.StdEncoding.EncodeToString([]byte(marker)), "=")
 
 // markedBodies are requests of each API with the marker wherever the client writes.
 var markedBodies = map[hook.CallType]string{
@@ -124,6 +128,7 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 						t.Run(fmt.Sprintf("%s/%s/soft=%v/stream=%v/retried=%v", ct, mode, soft, stream, retried), func(t *testing.T) {
 							e := newEnv(t, refuser(mode, soft))
 							body, answer := markedCall(ct, stream)
+							body = strings.TrimSuffix(body, "}") + `,"service_tier":"` + encoded + `","session_id":"` + encoded + `","seed":19140571}`
 							e.gw.reply = answer
 							if retried {
 								first := true
@@ -138,7 +143,8 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 							}
 							w := httptest.NewRecorder()
 							err := e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Route: "/route", Body: []byte(body), Auth: hook.UserAPIKeyAuth{APIKeyHash: "h"},
-								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent Marker-7F3A"}, "X-Note": {"part of it: 7f3a"}, "X-Marker-7f3a": {"1"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker}}}, w)
+								Header: http.Header{"X-Litellm-Tags": {marker}, "User-Agent": {"agent Marker-7F3A"}, "X-Note": {"part of it: 7f3a"}, "X-Marker-7f3a": {"1"}, "X-Litellm-Trace-Id": {marker}, "X-Litellm-Session-Id": {marker},
+									"X-Vendor-Session-Id": {encoded}, "X-Request-Id": {encoded}, "Accept": {encoded}, "X-Stainless-Os": {encoded}, "X-" + encoded: {"1"}}}, w)
 							if mode == guardrail.LoggingOnly && (err != nil || !strings.Contains(w.Body.String(), marker)) {
 								t.Fatalf("the client got %v: %s", err, w.Body)
 							}
@@ -153,6 +159,9 @@ func TestBlockedTextIsNotLogged(t *testing.T) { //nolint:paralleltest // reads t
 							logged := everything(t, events...)
 							if i := strings.Index(strings.ToUpper(logged), strings.ToUpper(marker)); i >= 0 {
 								t.Errorf("logged: …%s…", logged[max(0, i-200):min(len(logged), i+100)])
+							}
+							if strings.Contains(strings.ToUpper(logged), strings.ToUpper(encoded)) || strings.Contains(logged, "19140571") {
+								t.Errorf("an encoded text is logged: %s", logged)
 							}
 							if strings.Contains(logged, "part of it") {
 								t.Errorf("the client's own header is logged: %s", logged)
@@ -370,6 +379,54 @@ func TestBlockedTextIsNotLoggedByTheClassifier(t *testing.T) {
 			}
 			if logged := everything(t, append(e.rec.successes, e.rec.failures...)...); strings.Contains(logged, marker) {
 				t.Errorf("logged %s", logged)
+			}
+		})
+	}
+}
+
+// The call that classifies another is logged in its trace, and counted in its session: neither says what the client
+// wrote in them when a guardrail refuses or masks something of the other, and the two logs still say the same trace.
+func TestIDsOfAClassifiedCallAreNotLogged(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly, "mask", ""} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			q := &spendQueue{}
+			tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+			gs := []guardrail.Guardrail{&namer{base: guardrail.Base{Name: "namer", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}}}
+			switch mode {
+			case "":
+			case "mask":
+				gs = append(gs, &masker{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}})
+			default:
+				gs = append(gs, refuser(mode, false))
+			}
+			e := classifiedEnv(t, gs, []proxy.Option{proxy.WithSpend(tracker, spend.DefaultHeaders())})
+			header := costHeader()
+			header.Set("X-Litellm-Session-Id", encoded)
+			_ = e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeCompletion, Route: "/route", Header: header,
+				Body: []byte(`{"model":"smart","messages":[{"role":"user","content":"design MARKER-7f3a for ` + private + `"}]}`)}, httptest.NewRecorder())
+			e.flush(t)
+			if err := tracker.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			events := append(e.rec.successes, e.rec.failures...)
+			if len(events) != 2 || len(q.calls) == 0 {
+				t.Fatalf("%d logs, %d calls counted", len(events), len(q.calls))
+			}
+			kept := mode == ""
+			if a, b := events[0].Payload.TraceID, events[1].Payload.TraceID; a != b || (a == chosenID) != kept {
+				t.Errorf("the traces are %q and %q", a, b)
+			}
+			for _, ev := range events {
+				if v := ev.Request.Headers.Get("X-Litellm-Session-Id"); (v == encoded) != kept {
+					t.Errorf("logged in the session %q", v)
+				}
+			}
+			for _, c := range q.calls {
+				if (c.Session == encoded) != kept || c.Session != events[0].Request.Headers.Get("X-Litellm-Session-Id") {
+					t.Errorf("counted in the session %q", c.Session)
+				}
 			}
 		})
 	}
@@ -648,9 +705,9 @@ func (q *spendQueue) Consume(ctx context.Context, _ func(context.Context, spend.
 
 func (q *spendQueue) Close() error { return nil }
 
-// What is counted of a refused or masked call goes to a queue, which must not have what a client wrote in the id of the
-// call either: also when a logging_only guardrail finds it, once the call is counted.
-func TestSpendOfAGuardedCallHasNoTextInItsID(t *testing.T) {
+// What is counted of a refused or masked call goes to a queue, which must not have what a client wrote in the ids of the
+// call and its session, or in place of a setting that has a price, either: also when a logging_only guardrail finds it, once the call is counted.
+func TestSpendOfAGuardedCallHasNoTextOfTheClient(t *testing.T) {
 	t.Parallel()
 	for ct := range map[hook.CallType]bool{hook.CallTypeResponses: true, hook.CallTypeCompletion: true} {
 		for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly, "mask", ""} {
@@ -679,7 +736,10 @@ func TestSpendOfAGuardedCallHasNoTextInItsID(t *testing.T) {
 							}
 							e.gw.reply = answer
 						}
-						_ = e.call(t.Context(), ct, body, costHeader(), httptest.NewRecorder())
+						body = strings.TrimSuffix(body, "}") + `,"service_tier":"` + encoded + `","web_search_options":{"search_context_size":"` + encoded + `"}}`
+						header := costHeader()
+						header.Set("X-Litellm-Session-Id", encoded)
+						_ = e.call(t.Context(), ct, body, header, httptest.NewRecorder())
 						e.flush(t)
 						if err := tracker.Close(t.Context()); err != nil {
 							t.Fatal(err)
@@ -693,9 +753,18 @@ func TestSpendOfAGuardedCallHasNoTextInItsID(t *testing.T) {
 						if id := q.calls[0].ID; (id == chosenID) != (mode == "") {
 							t.Errorf("counted as %q", id)
 						}
+						if session := q.calls[0].Session; (session == encoded) != (mode == "") || session == "" {
+							t.Errorf("counted in the session %q", session)
+						}
+						if record, _ := json.Marshal(q.calls[0].Record); strings.Contains(string(record), encoded) {
+							t.Errorf("counted %s", record)
+						}
 						for _, ev := range append(e.rec.successes, e.rec.failures...) {
 							if logged := string(ev.Payload.LiteLLMCallID); logged != q.calls[0].ID {
 								t.Errorf("logged as %q, counted as %q", logged, q.calls[0].ID)
+							}
+							if logged := ev.Request.Headers.Get("X-Litellm-Session-Id"); logged != q.calls[0].Session {
+								t.Errorf("logged in the session %q, counted in %q", logged, q.calls[0].Session)
 							}
 						}
 					})
