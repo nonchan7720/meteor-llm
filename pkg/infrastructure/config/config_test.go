@@ -479,6 +479,22 @@ func TestTimeouts(t *testing.T) {
 	}
 }
 
+func TestAllowedOpenAIParamsConfig(t *testing.T) {
+	cfg, err := config.Parse([]byte("model_list:\n" +
+		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +
+		"  - {model_name: b, litellm_params: {model: openai/x, allowed_openai_params: [seed]}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds[0].AllowedOpenAIParams != nil || !reflect.DeepEqual(ds[1].AllowedOpenAIParams, []any{"seed"}) {
+		t.Errorf("AllowedOpenAIParams = %v, %v", ds[0].AllowedOpenAIParams, ds[1].AllowedOpenAIParams)
+	}
+}
+
 func TestDropParamsConfig(t *testing.T) {
 	const models = "model_list:\n" +
 		"  - {model_name: a, litellm_params: {model: openai/x}}\n" +

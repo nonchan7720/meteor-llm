@@ -165,6 +165,11 @@ func TestLiteLLMParams(t *testing.T) {
 			`"drop_params":true,"seed":3,"top_p":0.5,"thinking":{"type":"enabled","budget_tokens":1024},"allowed_openai_params":"seed top_p thinking"`,
 			jsonReply(converseText)),
 		responses("responses-converse/allowed-stream", "nova-bedrock", `"stream":true,"seed":3,"allowed_openai_params":{"seed":1}`, converseStreamReply),
+		// what the deployment allows counts for the calls that say nothing of it
+		chat("chat/deployment-allowed", "gpt-5-allowed", `"temperature":0.5`, jsonReply(openAIChatText)),
+		chat("chat/deployment-allowed-null", "gpt-5-allowed", `"temperature":0.5,"allowed_openai_params":null`, jsonReply(openAIChatText)),
+		responses("responses/deployment-allowed", "gpt-5-allowed", `"temperature":0.5`, jsonReply(openAIText)),
+		messages("messages-to-openai/deployment-allowed", "gpt-5-allowed", `"temperature":0.5`, jsonReply(openAIText)),
 		// a system is passed on, and logged before the messages; not on OpenAI
 		responses("responses-to-anthropic/system", "claude-native", `"instructions":"i","system":"Be brief"`, jsonReply(anthropicText)),
 		responses("responses-converse/system", "nova-bedrock", `"system":[{"type":"text","text":"Be brief"}]`, jsonReply(converseText)),

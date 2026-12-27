@@ -16,7 +16,7 @@ import (
 func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream, model string) *streamTranslation {
 	t := &streamTranslation{pass: pass, native: native}
 	if c.bridge != nil {
-		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
+		t.stream = c.bridge.stream(c.withAllowed(c.req.Body), model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
 		t.sniff = c.in.CallType == hook.CallTypeAnthropicMessages
 		if m, ok := t.stream.(answeredModeler); ok {

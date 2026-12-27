@@ -95,6 +95,9 @@ type Deployment struct {
 	ExtraHeaders  map[string]string
 	// DropParams is how calls to the deployment treat parameters its provider has no equivalent for.
 	DropParams DropParams
+	// AllowedOpenAIParams is litellm_params' allowed_openai_params, for the calls that say nothing of it: the
+	// parameters sent though the model does not take them. Nil for none.
+	AllowedOpenAIParams any
 	// AWS are the AWS settings of a Bedrock deployment.
 	AWS AWS
 	// Azure are the Azure settings of an Azure OpenAI deployment.

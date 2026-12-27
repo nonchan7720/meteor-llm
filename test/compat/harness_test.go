@@ -461,6 +461,12 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       model: openai/o3
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
+  - model_name: gpt-5-allowed
+    litellm_params:
+      model: openai/gpt-5
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      allowed_openai_params: [temperature]
   - model_name: gpt-levels
     litellm_params:
       model: openai/gpt-levels-up

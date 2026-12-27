@@ -700,6 +700,17 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 	return c.deployment.DropParams.For(requested, llm.IsCodingAgent(c.in.Header.Get("User-Agent")))
 }
 
+// withAllowed is body, a request of the client's, with the allowed_openai_params of the deployment when it says
+// nothing of it.
+func (c *call) withAllowed(body map[string]any) map[string]any {
+	if _, ok := body["allowed_openai_params"]; ok || c.deployment.AllowedOpenAIParams == nil {
+		return body
+	}
+	body = maps.Clone(body)
+	body["allowed_openai_params"] = c.deployment.AllowedOpenAIParams
+	return body
+}
+
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
 func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
@@ -715,6 +726,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 	}
 	maps.Copy(body, params)
+	body = c.withAllowed(body)
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
@@ -1163,7 +1175,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		}
 		// the translation names the model the client asked for when the proxy restamps it anyway,
 		// else the one LiteLLM's translation names (see publicModel)
-		if body, err = c.bridge.response(body, c.req.Body, c.publicModel(), c.deployment.UpstreamModel); err != nil {
+		if body, err = c.bridge.response(body, c.withAllowed(c.req.Body), c.publicModel(), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true

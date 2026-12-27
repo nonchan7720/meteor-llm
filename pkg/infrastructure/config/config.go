@@ -130,6 +130,9 @@ type ModelParams struct {
 	// DropParams sends calls without the parameters the provider has no equivalent for, instead of
 	// refusing them, unless a call says otherwise.
 	DropParams any `yaml:"drop_params"`
+	// AllowedOpenAIParams names the parameters sent though the deployment's model does not take them, unless a
+	// call has its own: a list, a text of them or an object with them as its keys.
+	AllowedOpenAIParams any `yaml:"allowed_openai_params"`
 	// The deployment's routing (see llm.Routing): numbers, or strings holding them.
 	Weight       any `yaml:"weight"`
 	RPM          any `yaml:"rpm"`
@@ -798,8 +801,11 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			StreamTimeout: seconds(m.LiteLLMParams.StreamTimeout),
 			ExtraHeaders:  m.LiteLLMParams.ExtraHeaders,
 			DropParams:    drop,
-			AWS:           m.LiteLLMParams.aws(),
-			Azure:         az,
+
+			AllowedOpenAIParams: m.LiteLLMParams.AllowedOpenAIParams,
+
+			AWS:   m.LiteLLMParams.aws(),
+			Azure: az,
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
