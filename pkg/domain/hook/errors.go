@@ -39,6 +39,9 @@ const (
 	// RefusedBeforeProvider: before it named the provider either; its log names none. An
 	// UnsupportedParamsError is refused so.
 	RefusedBeforeProvider
+	// RefusedByHook: by a hook of the proxy, before it routed the call: its log has the stream of the
+	// request alone, as the client sent it, and no api_base.
+	RefusedByHook
 )
 
 // ProxyClass is whether class is one of LiteLLM's ProxyException family: a refusal of the proxy's
