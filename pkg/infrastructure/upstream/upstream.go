@@ -70,6 +70,10 @@ func (g *Gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.Upstr
 		}
 		logged, _ = AzureURL(req.Deployment, req.Path, "")
 	}
+	if req.Fail != nil {
+		idle.cancel()
+		return nil, &llm.RequestError{URL: logged, Err: req.Fail}
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, req.Method, target, body)
 	if err != nil {
 		idle.cancel()

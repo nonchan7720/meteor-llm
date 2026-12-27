@@ -260,3 +260,29 @@ func TestReadFailure(t *testing.T) {
 		t.Errorf("read %q", b)
 	}
 }
+
+// A request that fails once it is prepared is not sent: its error says where it would have been.
+func TestSendFail(t *testing.T) {
+	t.Parallel()
+	srv, s := server(t, 200, `{}`)
+	fail := errors.New("not sendable")
+	for want, d := range map[string]llm.Deployment{
+		"/v1/responses":        {Provider: llm.ProviderOpenAI, APIBase: srv.URL + "/v1"},
+		"/v1/messages":         {Provider: llm.ProviderAnthropic, APIBase: srv.URL},
+		"/openai/v1/responses": {Provider: llm.ProviderAzure, APIBase: srv.URL + "/openai/v1", APIKey: "k"},
+		"":                     {Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0"},
+	} {
+		path := "/responses"
+		if d.Provider == llm.ProviderAnthropic || d.Provider == llm.ProviderBedrock {
+			path = "/v1/messages"
+		}
+		_, err := upstream.New(srv.Client()).Send(context.Background(), llm.UpstreamRequest{Deployment: d, Method: http.MethodPost, Path: path, Body: []byte(`{}`), Fail: fail})
+		re, ok := errors.AsType[*llm.RequestError](err)
+		if !ok || !errors.Is(err, fail) || !strings.HasPrefix(strings.TrimPrefix(re.URL, srv.URL), want) || (want == "") != (re.URL == "") {
+			t.Errorf("%s: %#v", want, err)
+		}
+	}
+	if s.method != "" {
+		t.Errorf("sent: %+v", s)
+	}
+}

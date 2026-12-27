@@ -152,6 +152,8 @@ func unmarked(err error) error {
 			err = e.error
 		case unsentError:
 			err = e.error
+		case unservedError:
+			err = e.error
 		default:
 			return err
 		}
@@ -242,7 +244,7 @@ func (r *Router) fallBack(ctx context.Context, w *walk, lv level, err error) (Re
 // badRequestWithoutFallback is a bad request that stays one without fallback_on_unsupported_params:
 // a parameter the provider does not take, or the provider's own 400, 413 or 422.
 func (r *Router) badRequestWithoutFallback(f Failure) bool {
-	if r.settings.FallbackOnUnsupportedParams || !f.is("BadRequestError") {
+	if r.settings.FallbackOnUnsupportedParams || f.unserved || !f.is("BadRequestError") {
 		return false
 	}
 	if f.is("UnsupportedParamsError") {

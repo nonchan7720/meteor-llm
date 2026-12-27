@@ -32,6 +32,9 @@ type gateway struct {
 }
 
 func (g *gateway) Send(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	if req.Fail != nil {
+		return nil, &llm.RequestError{URL: "https://up.example" + req.Path, Err: req.Fail}
+	}
 	g.mu.Lock()
 	g.reqs = append(g.reqs, req)
 	g.mu.Unlock()

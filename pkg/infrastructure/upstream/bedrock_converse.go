@@ -106,6 +106,10 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 	}
 	u := converseBase(base) + "/model/" + escapeModelID(modelID) + "/" + op
 
+	if req.Fail != nil {
+		return nil, &llm.RequestError{URL: u, Err: req.Fail}
+	}
+
 	// The timeout bounds the answer's headers, then each read of the body, as LiteLLM's aiohttp
 	// transport (sock_read) does.
 	var idle *idleTimer
