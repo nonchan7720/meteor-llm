@@ -144,6 +144,18 @@ func TestLiteLLMParams(t *testing.T) {
 			`"max_output_tokens":10,"extra_body":{"max_tokens":9}`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/extra-body-no-object", "claude-native", `"extra_body":"x"`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/null", "claude-native", `"unknown_field":null,"top_k":null`, jsonReply(anthropicText)),
+		// a thinking is mapped to what the model takes
+		responses("responses-to-anthropic/thinking", "claude-native", `"thinking":{"type":"adaptive"},"max_output_tokens":1500`, jsonReply(anthropicText)),
+		responses("responses-to-anthropic/thinking-legacy", "claude-opus", `"thinking":{"type":"enabled","budget_tokens":3000}`, jsonReply(anthropicText)),
+		// what the call allows is sent beside what it is mapped to
+		responses("responses-to-anthropic/allowed", "claude-native",
+			`"seed":3,"stop":["x"],"max_tool_calls":3,"service_tier":"auto","allowed_openai_params":["seed","stop","max_tool_calls","service_tier"]`,
+			jsonReply(anthropicText)),
+		responses("responses-to-anthropic/allowed-tier", "claude-native", `"service_tier":"flex","allowed_openai_params":["service_tier"]`, jsonReply(anthropicText)),
+		responses("responses-converse/allowed", "nova-bedrock",
+			`"drop_params":true,"seed":3,"top_p":0.5,"thinking":{"type":"enabled","budget_tokens":1024},"allowed_openai_params":"seed top_p thinking"`,
+			jsonReply(converseText)),
+		responses("responses-converse/allowed-stream", "nova-bedrock", `"stream":true,"seed":3,"allowed_openai_params":{"seed":1}`, converseStreamReply),
 		// a system is passed on, and logged before the messages; not on OpenAI
 		responses("responses-to-anthropic/system", "claude-native", `"instructions":"i","system":"Be brief"`, jsonReply(anthropicText)),
 		responses("responses-converse/system", "nova-bedrock", `"system":[{"type":"text","text":"Be brief"}]`, jsonReply(converseText)),
@@ -163,6 +175,7 @@ func TestLiteLLMParams(t *testing.T) {
 		messages("messages-to-openai/owned", "gpt-native", ownedParams, jsonReply(openAIText)),
 		messages("messages-to-azure-chat/owned", "gpt-azure", ownedParams, jsonReply(azureChatText)),
 		messages("messages-converse/owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
+		messages("messages-converse/allowed", "nova-bedrock", `"top_p":0.5,"allowed_openai_params":["top_p"]`, jsonReply(converseText)),
 
 		// what is logged of a translated call: not its credentials, nor a schema's property named as one
 		responses("responses-to-anthropic/credentials", "claude-native", `"stream":false,"prompt_cache_key":"k","tools":[{"type":"mcp",`+
@@ -195,6 +208,8 @@ func TestLiteLLMParams(t *testing.T) {
 		chat("chat/openai-null", "gpt-mini-chat", `"temperature":null,"top_p":0.5,"unknown_field":null`, jsonReply(openAIChatText)),
 		chat("chat/openai-metadata", "gpt-mini-chat", clientMetadata, jsonReply(openAIChatText)),
 		chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
+		chat("chat/converse-allowed", "nova-bedrock", `"seed":3,"stop":["x"],"reasoning_effort":"low","allowed_openai_params":["seed","stop","reasoning_effort"]`,
+			jsonReply(converseText)),
 	})
 }
 
