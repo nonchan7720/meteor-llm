@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"os"
@@ -162,6 +163,16 @@ func TestMaxConnections(t *testing.T) {
 	}
 	if srv.conns != 2 {
 		t.Errorf("%d connections, want 2", srv.conns)
+	}
+}
+
+// LiteLLM takes a max_connections go-redis has no room for.
+func TestMaxConnectionsHuge(t *testing.T) {
+	t.Parallel()
+	srv := serve(t, func(string) bool { return true })
+	s := connect(t, redisstore.Options{Addr: srv.Addr().String(), MaxConnections: math.MaxInt32 + 1})
+	if err := s.Ping(t.Context()); err != nil {
+		t.Error(err)
 	}
 }
 

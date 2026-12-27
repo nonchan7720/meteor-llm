@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"crypto/tls"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -109,6 +110,7 @@ func TestRedisInferredUnusable(t *testing.T) {
 	}{
 		{"", map[string]string{"REDIS_CLUSTER_NODES": "[]"}},
 		{"", map[string]string{"REDIS_HOST": "h", "REDIS_MAX_CONNECTIONS": "-1"}},
+		{"", map[string]string{"REDIS_HOST": "h", "REDIS_URL": ""}},
 		{"general_settings: {coordination_redis: {host: c}}\n", map[string]string{"REDIS_HOST": "h"}},
 		{"general_settings: {coordination_redis: {host: c}}\n", nil},
 	} {
@@ -147,6 +149,8 @@ func TestRedisCacheKwargs(t *testing.T) {
 		{host, `max_connections: 3`, nil, o{MaxConnections: 3}},
 		{host, `max_connections: "3"`, nil, o{MaxConnections: 3}},
 		{host, `max_connections: x`, nil, o{}},
+		// a number of Python's has no largest
+		{host, `max_connections: "99999999999999999999999"`, nil, o{MaxConnections: math.MaxInt}},
 		{host, `max_connections: 0`, nil, o{MaxConnections: -1}},
 		{host, `max_connections: null`, nil, o{MaxConnections: -1}},
 		{url, `max_connections: null`, nil, o{}},
@@ -168,6 +172,7 @@ func TestRedisCacheKwargs(t *testing.T) {
 		{host, `health_check_interval: 5`, nil, o{HealthCheck: 5 * sec}},
 		{host, `health_check_interval: 0.5`, nil, o{HealthCheck: sec / 2}},
 		{host, `health_check_interval: "0.5"`, nil, o{}},
+		{host, `health_check_interval: 99999999999, socket_timeout: 1.0e+20`, nil, o{HealthCheck: 876000 * time.Hour, Timeout: 876000 * time.Hour}},
 		{host, `retry_on_timeout: true`, nil, o{Retry: true}},
 		{host, `retry_on_timeout: x`, nil, o{}},
 		{host, `retry_on_timeout: true, retry_on_error: []`, nil, o{Retry: true}},
@@ -249,6 +254,17 @@ func TestRedisURLOptions(t *testing.T) {
 		{url: "redis://r:1?lib_name=%2541&client_name=&health_check_interval=3&timeout=1.5", want: o{URL: "redis://r:1", LibName: &name, HealthCheck: 3 * time.Second, PoolTimeout: 1500 * time.Millisecond}},
 		{url: "redis://r:1?socket_keepalive=no&retry_on_timeout=on&socket_connect_timeout=2", want: o{URL: "redis://r:1", Retry: true, ConnectTimeout: 2 * time.Second}},
 		{url: "redis://r:1?host=h&port=2&password=p&username=u", want: o{URL: "redis://u:p@r:1"}},
+		{url: "redis://?host=h&port=7000", want: o{URL: "redis://h:7000"}},
+		{url: "redis://:p@/3?port=7000&host=h", want: o{URL: "redis://:p@h:7000/3"}},
+		{url: "redis://?host=::1&port=7000", want: o{URL: "redis://[::1]:7000"}},
+		{url: "redis://?host=h", want: o{URL: "redis://h:6379"}},
+		{url: "redis://h?port=7000", want: o{URL: "redis://h:7000"}},
+		{url: "redis://?port=7000", want: o{URL: "redis://:7000"}},
+		{url: "redis://:7000?host=h", want: o{URL: "redis://h:7000"}},
+		// a port of 0 is none to redis-py
+		{url: "redis://h:0?port=7000", want: o{URL: "redis://h:7000"}},
+		{url: "redis://h:0", want: o{URL: "redis://h:6379"}},
+		{url: "redis://?host=h&port=x", fails: true},
 		{url: "redis://u:p@r:1?password=q&username=v", want: o{URL: "redis://u:p@r:1"}},
 		{url: "rediss://r:1?ssl_cert_reqs=none", want: o{URL: "rediss://r:1", TLSOptions: &redisstore.TLSOptions{NoVerify: true}}},
 		{url: "rediss://r:1?ssl_check_hostname=true&ssl_ca_certs=/ca", want: o{URL: "rediss://r:1", TLSOptions: &redisstore.TLSOptions{CAFile: "/ca"}}},
@@ -315,6 +331,49 @@ func TestRedisCacheKwargsErrors(t *testing.T) {
 		if got, err := cfg.Redis(env(nil)); err == nil {
 			t.Errorf("%s: %+v, want an error", kwargs, got)
 		}
+	}
+}
+
+// An empty URL or host, as a variable that is set but empty gives, is not left out: LiteLLM refuses it, and
+// a host next to such a URL is not the Redis it would have connected to.
+func TestRedisEmptyTarget(t *testing.T) {
+	t.Parallel()
+	for _, settings := range []string{
+		`router_settings: {redis_url: ""}`,
+		`router_settings: {redis_url: "", redis_host: h, redis_port: 1, redis_password: hunter2}`,
+		`router_settings: {redis_host: h, redis_port: 1, cache_kwargs: {url: ""}}`,
+		`router_settings: {redis_url: "redis://r:1", cache_kwargs: {url: ""}}`,
+		`router_settings: {redis_url: " "}`,
+		`router_settings: {redis_url: "hunter2@h:1"}`,
+		`router_settings: {redis_url: "REDIS://:hunter2@h:1"}`,
+		`router_settings: {redis_host: "", redis_port: 1}`,
+		`litellm_settings: {cache: true, cache_params: {type: redis, url: "", host: h, password: hunter2}}`,
+		`router_settings: {redis_host: h, redis_port: 1, cache_kwargs: {host: ""}}`,
+	} {
+		cfg := load(t, "model_list: []\n"+settings+"\n")
+		var err error
+		if strings.HasPrefix(settings, "router") {
+			_, err = cfg.Redis(env(nil))
+		} else {
+			_, err = cfg.ResponseCache(env(nil))
+		}
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: err = %v", settings, err)
+		}
+	}
+	// but the cache starts with an empty host, and its calls fail
+	cfg := load(t, `{model_list: [], litellm_settings: {cache: true, cache_params: {type: redis, host: ""}}}`)
+	if got, err := cfg.ResponseCache(env(nil)); err != nil || got.Redis.Fail == nil {
+		t.Errorf("a cache with an empty host: %+v, %v", got, err)
+	}
+	// cache_kwargs win over an empty URL, and an empty password hides the variable's
+	cfg = load(t, `{model_list: [], router_settings: {redis_url: "", cache_kwargs: {url: "redis://r:1"}}}`)
+	if got, err := cfg.Redis(env(nil)); err != nil || got == nil || got.Options != (redisstore.Options{URL: "redis://r:1"}) {
+		t.Errorf("a URL of cache_kwargs: %+v, %v", got, err)
+	}
+	cfg = load(t, `{model_list: [], router_settings: {redis_host: r, redis_port: 1, redis_password: ""}}`)
+	if got, err := cfg.Redis(env(map[string]string{"REDIS_PASSWORD": "p"})); err != nil || got.Options != (redisstore.Options{Addr: "r:1"}) {
+		t.Errorf("an empty password: %+v, %v", got, err)
 	}
 }
 
