@@ -65,6 +65,10 @@ func (c *call) release(ctx context.Context) {
 	c.holding, c.held = false, nil
 	for _, l := range held {
 		c.tell(l)
+		if !c.returned && l.ev != nil {
+			// a panic ended the call, maybe that of a guardrail: what it would have refused is not known
+			callback.Withhold(l.ev)
+		}
 	}
 	c.sendLogs(ctx, held)
 	if c.req.Block != nil {
