@@ -96,3 +96,12 @@ func TestCl100kSpecialTokensArePlainText(t *testing.T) {
 		t.Errorf("%d tokens, want the text's", got)
 	}
 }
+
+// The counts of a call of a tool as LiteLLM's token_counter gives them for gpt-x and for gpt-4o-mini.
+func TestEncodings(t *testing.T) {
+	t.Parallel()
+	const call = `{"function":{"arguments":"{}","name":"f"},"id":"c1","type":"function"}`
+	if older, newer := tokenizer.Cl100k(call), tokenizer.O200k(call); older != 20 || newer != 21 {
+		t.Errorf("%d and %d tokens", older, newer)
+	}
+}

@@ -6,6 +6,8 @@ package tokens
 import (
 	"errors"
 	"math"
+	"regexp"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
@@ -30,11 +32,41 @@ const (
 // Counter counts tokens as LiteLLM does, with an encoder of cl100k_base.
 type Counter struct {
 	encode func(text string) int
+	// newer is the encoder of the models since gpt-4o, o200k_base
+	newer func(text string) int
 }
 
 // NewCounter is a counter over encode, the cl100k_base tokens of a text (special tokens counted as
 // plain text, as LiteLLM encodes them).
-func NewCounter(encode func(text string) int) *Counter { return &Counter{encode: encode} }
+func NewCounter(encode func(text string) int) *Counter {
+	return &Counter{encode: encode, newer: encode}
+}
+
+// WithNewer is c with the o200k_base tokens of a text, for the models since gpt-4o (see For).
+func (c *Counter) WithNewer(encode func(text string) int) *Counter {
+	return &Counter{encode: c.encode, newer: encode}
+}
+
+// newerModel is an OpenAI model since gpt-4o (openai_tokenizer_encoding_name).
+var newerModel = regexp.MustCompile(`^(ft:gpt-(4o|4\.1|5)|gpt-(4o|rosalind-|4\.1|4\.5-|audio|[a-z-]+-latest|[5-9]|[124-9]\d)|chatgpt-|codex-mini|computer-use-|([a-z-]+-)?chat-latest|o[1-9]\d*([.-]|$))`)
+
+// For counts with the encoding of the model, which a provider's prefix may precede. It is cl100k_base for a model
+// that is not OpenAI's.
+func (c *Counter) For(model string) *Counter {
+	if newerModel.MatchString(model[strings.LastIndex(model, "/")+1:]) {
+		return &Counter{encode: c.newer, newer: c.newer}
+	}
+	return c
+}
+
+// ForDeployment counts for a deployment of model: for its base model when that is one of OpenAI's newer, as a
+// deployment may have any name.
+func (c *Counter) ForDeployment(model, base string) *Counter {
+	if base != "" && c.For(base) != c {
+		return c.For(base)
+	}
+	return c.For(model)
+}
 
 // errUncountable is a block LiteLLM's counter raises on: its router then estimates 0.
 var errUncountable = errors.New("uncountable content")
