@@ -102,6 +102,20 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 // Has is whether a model group of this name exists.
 func (r *Router) Has(group string) bool { return len(r.groups[group]) > 0 }
 
+// FallbackGroups are the model groups the config's fallbacks of every kind send a call of group to.
+func (r *Router) FallbackGroups(group string) []string {
+	var out []string
+	for _, l := range []FallbackList{r.settings.Fallbacks, r.settings.ContextWindowFallbacks, r.settings.ContentPolicyFallbacks} {
+		chain, _ := l.Lookup(group)
+		for _, t := range chain {
+			if t.Group != "" {
+				out = append(out, t.Group)
+			}
+		}
+	}
+	return out
+}
+
 // ids are the ids of the deployments.
 func ids(deps []llm.Deployment) []string {
 	out := make([]string, len(deps))

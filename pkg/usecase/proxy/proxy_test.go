@@ -122,7 +122,7 @@ func (r *recorder) ResponseHeaders(context.Context, *hook.Request, map[string]an
 	return r.headers
 }
 
-var deployments = llm.NewDeployments([]llm.Deployment{
+var deployments = keyed([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
 	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
 	{ModelName: "gpt", ID: "gpt-dep-2", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-2"},
@@ -148,6 +148,7 @@ func newEnv(t *testing.T, gs ...guardrail.Guardrail) *env {
 // newEnvOf is newEnv with other deployments.
 func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardrail) *env {
 	t.Helper()
+	deployments = keyed(deployments.All())
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)
@@ -158,6 +159,18 @@ func newEnvOf(t *testing.T, deployments *llm.Deployments, gs ...guardrail.Guardr
 		t.Fatal(err)
 	}
 	return &env{svc: proxy.New(deployments, gw, gs, cbs, proxy.WithRouter(r)), gw: gw, rec: rec, cbs: cbs}
+}
+
+// keyed are the deployments list, each with a credential: those that set none get a key. A call to one
+// without fails.
+func keyed(list []llm.Deployment) *llm.Deployments {
+	list = slices.Clone(list)
+	for i, d := range list {
+		if d.Provider != llm.ProviderBedrock && d.APIKey == "" && d.Azure.ADToken == "" && d.Azure.TenantID == "" && !d.Azure.TokenRefresh {
+			list[i].APIKey = "key"
+		}
+	}
+	return llm.NewDeployments(list)
 }
 
 // noWait makes a router retry at once: a test waits for no backoff.

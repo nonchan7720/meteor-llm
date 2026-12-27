@@ -57,8 +57,14 @@ func OpenAIBody(err error) (int, map[string]any) {
 		"param":   nil,
 		"code":    strconv.Itoa(status),
 	}
-	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Param != "" {
-		e["param"] = he.Param
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if he.Param != "" {
+			e["param"] = he.Param
+		}
+		if he.Class != "" && !hook.ProxyClass(he.Class) {
+			// one of the exceptions a provider's failure raises too
+			e["type"] = cmp.Or(exceptionType(he.Class), providerType(status))
+		}
 	}
 	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
 		if se.Param != "" {
@@ -94,10 +100,12 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 // AnthropicBody is err as an Anthropic error body, and its status.
 func AnthropicBody(err error) (int, map[string]any) {
 	status, message, _ := Parts(err)
-	return status, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": anthropicType(status), "message": message},
+	e := map[string]any{"type": anthropicType(status), "message": message}
+	if pe, ok := errors.AsType[*hook.ProxyError](err); ok && pe.Logged != "" {
+		// the type LiteLLM's error has, where neither API has it (_with_litellm_error_type)
+		e["litellm_error_type"] = pe.Type
 	}
+	return status, map[string]any{"type": "error", "error": e}
 }
 
 // WriteAnthropic writes err as an Anthropic error response.

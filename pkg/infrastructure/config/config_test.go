@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/bodysafety"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 
@@ -253,7 +255,7 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", Timeout: 30 * time.Second}
+	want := llm.Deployment{ModelName: "claude", ID: "claude", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5", APIKey: "k", EnvAPIKey: "k", Timeout: 30 * time.Second}
 	if len(ds) != 2 || !reflect.DeepEqual(ds[1], want) {
 		t.Errorf("deployments: %+v", ds)
 	}
@@ -812,6 +814,37 @@ func TestCostMap(t *testing.T) {
 	} {
 		if _, err := config.Parse([]byte("general_settings:\n  cost_map:" + setting + "\n")); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("cost_map:%s: %v, want %q", setting, err, want)
+		}
+	}
+}
+
+// What clients may set: configurable_clientside_auth_params of a deployment, and the proxy's settings.
+func TestClientParams(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "env")
+	const deployment = "model_list:\n  - {model_name: a, litellm_params: {model: openai/x, api_key: k, organization: o, configurable_clientside_auth_params: %s}}\n"
+	cfg, err := config.Parse([]byte(fmt.Sprintf(deployment, `[base_url, {api_base: "https://ok[.]"}]`) +
+		"general_settings: {allow_client_side_credentials: true, allowed_client_side_s3_buckets: [b], allowed_client_side_s3_endpoint_urls: [u]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ds[0]; d.Organization != "o" || d.APIKey != "k" || d.EnvAPIKey != "env" || !d.AllowsClientParam("base_url", "x") ||
+		!d.AllowsClientParam("api_base", "https://ok.example") || d.AllowsClientParam("api_base", "https://no.example") {
+		t.Errorf("deployment %+v", d)
+	}
+	if got, want := cfg.ClientParams(), (bodysafety.Rules{AllowAll: true, S3Buckets: []string{"b"}, S3EndpointURLs: []string{"u"}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("rules %+v, want %+v", got, want)
+	}
+	for _, bad := range []string{`[{api_base: "("}]`, `[{base_url: x}]`, `[1]`} {
+		cfg, err := config.Parse([]byte(fmt.Sprintf(deployment, bad)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Deployments(); err == nil || !strings.Contains(err.Error(), "configurable_clientside_auth_params") {
+			t.Errorf("%s: %v, want an error naming the setting", bad, err)
 		}
 	}
 }

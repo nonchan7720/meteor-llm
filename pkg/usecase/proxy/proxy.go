@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/bodysafety"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -68,6 +69,8 @@ type Proxy struct {
 	cache *responseCache
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
+	// clientParams is what clients may set for the deployment their call goes to
+	clientParams bodysafety.Rules
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.

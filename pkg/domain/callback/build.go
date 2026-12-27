@@ -129,7 +129,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	in.APIBase = redactedURL(in.APIBase)
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
-	if in.Unreadable {
+	pe, proxyRefused := errors.AsType[*hook.ProxyError](in.Err)
+	// the body itself was refused: LiteLLM logs it before it reads who sent it
+	refusedBody := proxyRefused && pe.Logged != ""
+	if in.Unreadable || refusedBody {
 		userAgent, requesterIP = "", ""
 	}
 	model := in.UpstreamModel
@@ -149,7 +152,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	// the end user LiteLLM reads from the body (get_end_user_id_from_request_body): user, then
 	// metadata.user_id, then safety_identifier
 	endUser := cmp.Or(req.Auth.EndUserID, str(req.Body["user"]), str(requesterMetadata["user_id"]), str(req.Body["safety_identifier"]))
-	if req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne {
+	if refusedBody {
+		endUser = ""
+	}
+	if (req.CallType == hook.CallTypeCompletion || req.CallType == hook.CallTypeSystemOne) && !refusedBody {
 		requesterMetadata = chatRequesterMetadata(req, requesterMetadata)
 	}
 	p := &StandardLoggingPayload{
@@ -205,6 +211,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	if !in.CompletionStartTime.IsZero() {
 		p.CompletionStartTime = seconds(in.CompletionStartTime)
 	}
+	if refusedBody {
+		p.Metadata.RequesterMetadata, p.Metadata.RequesterCustomHeaders = nil, nil
+	}
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
@@ -212,6 +221,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
+	case refusedBody:
+		if stream, ok := req.Body["stream"]; ok {
+			p.ModelParameters["stream"] = stream
+		}
 	default:
 		for k, v := range req.Body {
 			if loggedParam(k, v) {
@@ -296,10 +309,16 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
 			p.ErrorInformation.LLMProvider = nil
 		}
-		if pe, ok := errors.AsType[*hook.ProxyError](in.Err); ok {
+		if proxyRefused {
 			// the proxy refused the call itself: no provider was involved
 			p.ErrorInformation.ErrorClass = cmp.Or(pe.Class, "ProxyException")
 			p.ErrorInformation.LLMProvider = new("")
+		}
+		if refusedBody {
+			// a Python exception, of no status
+			p.ErrorStr = &pe.Logged
+			p.ErrorInformation.ErrorCode, p.ErrorInformation.ErrorMessage = "", pe.Logged
+			p.ErrorInformation.NormalizedError = "UNCLASSIFIED"
 		}
 	}
 	return p
