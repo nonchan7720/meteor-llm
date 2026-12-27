@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,44 @@ var privateCalls = map[hook.CallType][3]string{
 		`{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[{"type":"text","text":"hi %s"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}`,
 		strings.ReplaceAll(anthropicStream, "secret", "hi %s"),
 	},
+}
+
+// The variables of a stored prompt are checked as the input is: masked where they are sent from and logged, and
+// refused.
+func TestPromptVariablesAreGuarded(t *testing.T) {
+	t.Parallel()
+	for ct, texts := range privateCalls {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.LoggingOnly} {
+			body := strings.Replace(texts[0], "I am %s", "hi", 1)
+			body = strings.TrimSuffix(body, "}") + `,"prompt":{"id":"pmpt_1","variables":{"who":"` + private + `","also":{"type":"input_text","text":"of ` + private + `"}}}}`
+			e := newEnv(t, &masker{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{mode}}})
+			e.gw.reply = reply(http.StatusOK, "application/json", fmt.Sprintf(texts[1], "you"))
+			if _, err := e.create(t, ct, body); err != nil {
+				t.Fatal(err)
+			}
+			if req, _ := e.gw.last(t); mode == guardrail.PreCall && strings.Contains(string(req.Body), private) {
+				t.Errorf("%s: sent %s", ct, req.Body)
+			}
+			e.flush(t)
+			ev := e.rec.successes[0]
+			if b, err := json.Marshal([]any{ev.Payload, ev.Request}); err != nil || strings.Contains(string(b), private) {
+				t.Errorf("%s, %s: logged %s %v", ct, mode, b, err)
+			}
+			if mode == guardrail.LoggingOnly {
+				continue
+			}
+			e = newEnv(t, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{mode}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+				if slices.Contains(in.Texts, private) {
+					return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+				}
+				return in, nil
+			}})
+			e.gw.reply = reply(http.StatusOK, "application/json", fmt.Sprintf(texts[1], "you"))
+			if w, err := e.create(t, ct, body); err == nil {
+				t.Errorf("%s, %s: answered %s", ct, mode, w.Body)
+			}
+		}
+	}
 }
 
 // What a guardrail masks is in no log, error or cache, whenever it runs and whatever the provider makes of it;

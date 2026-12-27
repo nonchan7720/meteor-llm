@@ -9,14 +9,14 @@ import (
 )
 
 // GuardLogged runs the logging_only guardrail g over what the log of the call req holds: the texts of its
-// messages (not its system prompt or attachments), then those of its answer resp. The runs are recorded on
+// messages and stored prompt (not its system prompt or attachments), then those of its answer resp. The runs are recorded on
 // req, and what g masks is written back to req.Body and resp, which are the log's own; it returns which of
 // them changed. LiteLLM logs the original. A refusal has no other effect than to skip the answer, as
 // LiteLLM's does.
 func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any) (request, answer bool) {
 	base := g.Base()
 	if base.LoggingOnlyScope != "output" {
-		body := map[string]any{"messages": req.Body["messages"], "input": req.Body["input"]}
+		body := map[string]any{"messages": req.Body["messages"], "input": req.Body["input"], "prompt": req.Body["prompt"]}
 		slots, _ := RequestSlots(req.CallType, body)
 		if len(slots) > 0 {
 			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, req, guardrail.InputRequest, guardrail.LoggingOnly)
@@ -30,8 +30,10 @@ func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, 
 						request = true
 					}
 				}
-				if req.Body["input"] != nil {
-					req.Body["input"] = body["input"]
+				for _, k := range []string{"input", "prompt"} {
+					if req.Body[k] != nil {
+						req.Body[k] = body[k]
+					}
 				}
 			}
 		}

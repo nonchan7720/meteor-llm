@@ -65,6 +65,19 @@ func RequestAttachments(callType hook.CallType, body map[string]any) []guardrail
 			}
 		}
 	}
+	out := classified(blocks, classify)
+	if callType == hook.CallTypeResponses || callType == hook.CallTypeCompletion || callType == hook.CallTypeAnthropicMessages {
+		blocks = nil
+		for part := range objects(slices.Collect(promptParts(body))) {
+			blocks = appendDocument(blocks, attachmentBlock{block: part})
+		}
+		out = append(out, classified(blocks, classifyOpenAIBlock)...)
+	}
+	return out
+}
+
+// classified are the attachments among blocks, as classify tells them.
+func classified(blocks []attachmentBlock, classify func(map[string]any) (guardrail.Attachment, bool)) []guardrail.Attachment {
 	var out []guardrail.Attachment
 	for _, b := range blocks {
 		if b.depth >= maxDocumentDepth && documentBlocks(b.block) != nil {
