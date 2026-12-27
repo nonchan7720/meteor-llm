@@ -64,7 +64,13 @@ type Manager struct {
 	lines   map[line][]func()
 	// released is whether a call's events no longer wait for each other: a shutdown runs out of time
 	released bool
+	// late are the events release sent
+	late sync.WaitGroup
 }
+
+// handOver is how long a shutdown that is out of time waits for the callbacks to take the events that
+// waited for one before them.
+const handOver = time.Second
 
 // line is the events of a call to a callback, which it gets one after the other: LiteLLM awaits the log
 // of a failed attempt before it goes on. The events of other calls do not wait for them.
@@ -226,7 +232,11 @@ func (m *Manager) release() {
 	m.released = true
 	for _, waiting := range m.lines {
 		for _, run := range waiting {
-			m.wg.Go(run)
+			m.late.Add(1)
+			m.wg.Go(func() {
+				defer m.late.Done()
+				run()
+			})
 		}
 	}
 	clear(m.lines)
@@ -234,14 +244,11 @@ func (m *Manager) release() {
 
 // Close waits for the events in flight, until ctx is done, then closes every callback that
 // implements hook.Closer. The events of a call keep their order for half of that time: after it, an
-// event that waits for a slow one is sent beside it, so that the callback has it before it is closed.
+// event that waits for a slow one is sent beside it. When ctx is done earlier they are sent then, and
+// have a moment, so that a callback has its events before it is closed.
 func (m *Manager) Close(ctx context.Context) error {
 	var errs []error
-	done := make(chan struct{})
-	go func() {
-		m.wg.Wait()
-		close(done)
-	}()
+	done := waited(&m.wg)
 	if deadline, ok := ctx.Deadline(); ok {
 		late := time.AfterFunc(time.Until(deadline)/2, m.release)
 		defer late.Stop()
@@ -250,6 +257,11 @@ func (m *Manager) Close(ctx context.Context) error {
 	case <-done:
 	case <-ctx.Done():
 		errs = append(errs, fmt.Errorf("callbacks still logging: %w", ctx.Err()))
+		m.release()
+		select {
+		case <-waited(&m.late):
+		case <-time.After(handOver):
+		}
 	}
 	for _, c := range HooksOf[hook.Closer](m) {
 		if err := c.Close(ctx); err != nil {
@@ -257,6 +269,16 @@ func (m *Manager) Close(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// waited is closed once wg is done.
+func waited(wg *sync.WaitGroup) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	return done
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no

@@ -204,28 +204,93 @@ func TestManagerKeepsTheOrderOfACall(t *testing.T) {
 	})
 }
 
-// A shutdown that runs out of time sends the events that wait for a slow one.
+// closing keeps what it had logged when it was closed.
+type closing struct {
+	slow
+	atClose []string
+}
+
+func (c *closing) Close(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.atClose = slices.Sorted(slices.Values(c.logged))
+	return nil
+}
+
+// A shutdown that ends before the events did sends those that wait for a slow one before it closes the
+// callback.
 func TestManagerCloseSendsWhatWaits(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		s := &slow{release: map[string]chan struct{}{"a1": make(chan struct{})}}
-		m := callback.NewManager(nil)
-		m.Add(s, callback.EventBoth)
-		for _, e := range []string{"a1", "a2", "a3"} {
-			m.LogFailure(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: "a"}, Err: errors.New(e)})
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-		defer cancel()
-		if err := m.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("closed with %v, want a timeout", err)
-		}
-		synctest.Wait()
-		slices.Sort(s.logged)
-		if want := []string{"a2", "a3"}; !slices.Equal(s.logged, want) {
-			t.Errorf("logged %v beside the slow event, want %v", s.logged, want)
-		}
-		close(s.release["a1"])
-	})
+	for name, tt := range map[string]struct {
+		ctx   func(context.Context) (context.Context, context.CancelFunc)
+		hangs []string
+		want  []string
+		err   error
+	}{
+		"out of time": {
+			ctx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, time.Minute)
+			},
+			hangs: []string{"a1"}, want: []string{"a2", "a3"}, err: context.DeadlineExceeded,
+		},
+		"out of time before it starts": {
+			ctx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, -time.Second)
+			},
+			hangs: []string{"a1"}, want: []string{"a2", "a3"}, err: context.DeadlineExceeded,
+		},
+		"canceled early": {
+			ctx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithTimeout(ctx, time.Minute)
+				time.AfterFunc(time.Second, cancel)
+				return ctx, cancel
+			},
+			hangs: []string{"a1"}, want: []string{"a2", "a3"}, err: context.Canceled,
+		},
+		"canceled without a deadline": {
+			ctx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(ctx)
+				time.AfterFunc(time.Second, cancel)
+				return ctx, cancel
+			},
+			hangs: []string{"a1"}, want: []string{"a2", "a3"}, err: context.Canceled,
+		},
+		"the next one hangs too": {
+			ctx: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, -time.Second)
+			},
+			hangs: []string{"a1", "a2"}, want: []string{"a3"}, err: context.DeadlineExceeded,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				c := &closing{release: map[string]chan struct{}{}}
+				for _, e := range tt.hangs {
+					c.release[e] = make(chan struct{})
+					defer close(c.release[e])
+				}
+				m := callback.NewManager(nil)
+				m.Add(c, callback.EventBoth)
+				for _, e := range []string{"a1", "a2", "a3"} {
+					m.LogFailure(t.Context(), &callback.LogEvent{Request: &hook.Request{CallID: "a"}, Err: errors.New(e)})
+				}
+				synctest.Wait()
+				ctx, cancel := tt.ctx(t.Context())
+				defer cancel()
+				start := time.Now()
+				if err := m.Close(ctx); !errors.Is(err, tt.err) {
+					t.Errorf("closed with %v, want %v", err, tt.err)
+				}
+				if !slices.Equal(c.atClose, tt.want) {
+					t.Errorf("closed after it logged %v, want %v", c.atClose, tt.want)
+				}
+				if took := time.Since(start); took > time.Minute+time.Second {
+					t.Errorf("the shutdown took %s", took)
+				}
+			})
+		})
+	}
 }
 
 type exiting struct{ slow }
