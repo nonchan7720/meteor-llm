@@ -401,12 +401,15 @@ type GuardrailParams struct {
 	LoggingOnlyContinue Flag   `yaml:"logging_only_continue_on_input_failure"`
 	// The settings that narrow what of a request is checked. The first two are those of litellm_settings when
 	// unset.
-	SkipSystem      *Flag          `yaml:"skip_system_message_in_guardrail"`
-	SkipTool        *Flag          `yaml:"skip_tool_message_in_guardrail"`
-	OnlyToolResults Flag           `yaml:"scan_only_tool_results"`
-	OnlyLatestUser  Flag           `yaml:"experimental_use_latest_role_message_only"`
-	OnlyNewMessages Flag           `yaml:"only_scan_new_messages"`
-	Params          map[string]any `yaml:",inline"`
+	SkipSystem      *Flag `yaml:"skip_system_message_in_guardrail"`
+	SkipTool        *Flag `yaml:"skip_tool_message_in_guardrail"`
+	OnlyToolResults Flag  `yaml:"scan_only_tool_results"`
+	OnlyLatestUser  Flag  `yaml:"experimental_use_latest_role_message_only"`
+	OnlyNewMessages Flag  `yaml:"only_scan_new_messages"`
+	// The settings that add the texts of tools to what is checked.
+	ToolCalls        Flag           `yaml:"scan_tool_calls_as_text"`
+	ToolDescriptions Flag           `yaml:"scan_tool_descriptions_as_text"`
+	Params           map[string]any `yaml:",inline"`
 }
 
 // envScannedTTL is the variable that says for how many seconds only_scan_new_messages remembers a text.
@@ -425,6 +428,19 @@ func ScannedTextsTTL(env func(string) (string, bool)) time.Duration {
 		return guardrail.ScannedTTL
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// toolScans are the texts of tools the guardrail checks. As in LiteLLM, descriptions are not where no event would
+// check them, which is reported.
+func (g GuardrailEntry) toolScans() guardrail.ToolScans {
+	p := g.LiteLLMParams
+	scans := guardrail.ToolScans{Calls: bool(p.ToolCalls), Descriptions: bool(p.ToolDescriptions)}
+	if scans.Descriptions && !p.Mode.Events.Has(guardrail.PreCall) && (!p.Mode.Events.Has(guardrail.LoggingOnly) || p.LoggingOnlyScope == "output") {
+		slog.Error("scan_tool_descriptions_as_text is ignored: mode has neither pre_call nor a logging_only that checks the request",
+			"guardrail", g.GuardrailName)
+		scans.Descriptions = false
+	}
+	return scans
 }
 
 // Base is the configuration every guardrail shares, with what it leaves unset from s.
@@ -451,6 +467,7 @@ func (g GuardrailEntry) Base(s LiteLLMSettings) guardrail.Base {
 			OnlyToolResults: bool(g.LiteLLMParams.OnlyToolResults),
 			LatestUser:      bool(g.LiteLLMParams.OnlyLatestUser),
 		},
+		Tools: g.toolScans(),
 	}
 }
 
