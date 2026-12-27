@@ -2,10 +2,13 @@ package proxy_test
 
 import (
 	"context"
+	"errors"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
@@ -111,6 +114,69 @@ func TestLifecycleOfTheFallenBackFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out := w.Body.String(); n != 2 || !strings.HasPrefix(out, "event: response.created") || !strings.Contains(out, `"sequence_number":1`) {
+		t.Errorf("%d calls, answered\n%s", n, out)
+	}
+}
+
+// leavingSink is a client that goes away once the event at comes.
+type leavingSink struct {
+	*httptest.ResponseRecorder
+	at   string
+	gone bool
+}
+
+func (s *leavingSink) Write(p []byte) (int, error) {
+	if s.gone = s.gone || strings.Contains(string(p), "event: "+s.at+"\n"); s.gone {
+		return 0, errors.New("broken pipe")
+	}
+	return s.ResponseRecorder.Write(p)
+}
+
+// TestClientGoneFromATranslatedStream: a client that leaves a translated stream, while it goes on or as its
+// last events go out, leaves a whole answer, which the provider billed.
+func TestClientGoneFromATranslatedStream(t *testing.T) {
+	t.Parallel()
+	for _, at := range []string{"response.output_text.delta", "response.output_text.done", "response.completed"} {
+		e := newCostEnv(t)
+		e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+		err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"claude","input":"hi","stream":true}`, costHeader(),
+			&leavingSink{ResponseRecorder: httptest.NewRecorder(), at: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 4 input tokens at 3e-6, 6 output at 1.5e-5
+		want := 4*3e-6 + 6*1.5e-5
+		if got := e.spent(t, projectA); !near(got, want) {
+			t.Errorf("gone at %s: spent %v, want %v", at, got, want)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+			t.Fatalf("gone at %s: %d failures, %d successes", at, len(e.rec.failures), len(e.rec.successes))
+		}
+		if p := e.rec.failures[0].Payload; !near(p.ResponseCost, want) || !strings.Contains(p.ErrorInformation.ErrorMessage, "client gone") {
+			t.Errorf("gone at %s: logged %v for %q, want %v", at, p.ResponseCost, p.ErrorInformation.ErrorMessage, want)
+		}
+	}
+}
+
+// TestGuardedStreamFailsWithItsEvents: a Responses stream a post_call guardrail checks is answered with its
+// failure when no retry served the call.
+func TestGuardedStreamFailsWithItsEvents(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: upper})
+	n := 0
+	e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		if n++; n == 1 {
+			created := sseBody(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_up","object":"response","created_at":123,"status":"in_progress","model":"gpt-4o","output":[]}}`)
+			return failingAfter(created, &llm.ReadError{Kind: llm.ReadIncomplete})(ctx, req)
+		}
+		return reply(500, "application/json", `{"error":{"message":"boom"}}`)(ctx, req)
+	}
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := w.Body.String(); n < 2 || !strings.HasPrefix(out, "event: response.created") || !strings.Contains(out, "event: response.failed") {
 		t.Errorf("%d calls, answered\n%s", n, out)
 	}
 }
