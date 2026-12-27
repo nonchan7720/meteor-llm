@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -228,19 +230,19 @@ func TestCrossFormatStreamPostCallBlock(t *testing.T) {
 	}
 }
 
-// A provider's stream that cannot be translated fails the call while nothing was sent.
+// A provider's stream that cannot be translated fails the call. LiteLLM starts the client's stream
+// before it reads the provider's, so the client gets the failure as an event.
 func TestCrossFormatStreamUntranslatable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", "event: response.created\ndata: {not json\n\n")
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	svc, ok := errors.AsType[*hook.ServiceError](err)
-	if !ok || svc.StatusCode != http.StatusInternalServerError || w.Body.Len() != 0 {
+	if got := regexp.MustCompile(`(?m)^event: .*`).FindAllString(w.Body.String(), -1); err != nil || !slices.Equal(got, []string{"event: message_start", "event: error"}) {
 		t.Fatalf("err = %#v body %q", err, w.Body.String())
 	}
-	// each attempt of a Messages call logs its failure
+	// the attempts of a call share the log of a Responses stream's failure
 	e.flush(t)
-	if len(e.rec.failures) != 3 || len(e.gw.reqs) != 3 {
+	if len(e.rec.failures) != 1 || len(e.gw.reqs) != 3 {
 		t.Errorf("logged %d failures of %d attempts", len(e.rec.failures), len(e.gw.reqs))
 	}
 }

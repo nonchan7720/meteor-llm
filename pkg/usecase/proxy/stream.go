@@ -49,6 +49,16 @@ func (t *streamTranslation) emit(name string, data []byte) {
 	t.passErr = t.pass(sse.Event{Name: name, Data: string(data), Raw: sse.Encode(name, data)})
 }
 
+// start sends what the translation does before it reads the provider's stream.
+func (t *streamTranslation) start() error {
+	if s, ok := t.stream.(translate.Starter); ok {
+		if err := s.Start(t.emit); err != nil {
+			return t.failed(err)
+		}
+	}
+	return t.passErr
+}
+
 // event handles one event of the provider's stream.
 func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {

@@ -359,7 +359,7 @@ func TestNative(t *testing.T) {
 
 func TestCrossFormat(t *testing.T) {
 	pr := mainPair(t)
-	pr.runCases(t, []compatCase{
+	cases := []compatCase{
 		{
 			name:    "messages-to-openai/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}],"temperature":0.2}`},
@@ -478,7 +478,10 @@ func TestCrossFormat(t *testing.T) {
 			replies: []reply{streamReply(brokenStream(anthropicStream, 4, "compat:stall 2500ms"))},
 			logs:    1,
 		},
-	})
+	}
+	cases = append(cases, responsesEndCases("messages-to-openai/end/", clientRequest{Path: "/v1/messages",
+		Body: `{"model":"gpt-native","max_tokens":64,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":1}`})...)
+	pr.runCases(t, cases)
 }
 
 // refusedLog are where the failure log of a call refused for its key differs: LiteLLM logs it

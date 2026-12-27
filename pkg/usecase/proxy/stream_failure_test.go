@@ -177,7 +177,7 @@ func TestStreamInBandFailure(t *testing.T) {
 		{"responses failed", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesFailedEv, "server_error"},
 		{"responses error", hook.CallTypeResponses, `{"model":"gpt","stream":true,"input":"x"}`, responsesError, "429"},
 		{"responses on anthropic", hook.CallTypeResponses, `{"model":"claude","stream":true,"input":"x"}`, anthropicOverloaded, "500"},
-		{"messages on openai", hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[]}`, responsesFailedEv, "500"},
+		{"messages on openai", hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[]}`, responsesFailedEv, "server_error"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)

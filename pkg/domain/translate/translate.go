@@ -38,6 +38,11 @@ type Failer interface {
 	Fail(emit Emit, status int, message string) error
 }
 
+// Starter is a Stream that emits events before it reads any of the provider's.
+type Starter interface {
+	Start(emit Emit) error
+}
+
 // IncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without
 // its terminal event ends with.
 const IncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +

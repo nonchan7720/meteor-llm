@@ -77,7 +77,7 @@ func TestFailureCodeOfTheClient(t *testing.T) {
 				Error json.RawMessage `json:"error"`
 			} `json:"response"`
 		}
-		if err := json.Unmarshal([]byte(n.failure(tt.status, "m", inBandError([]byte(tt.data))).Data), &got); err != nil {
+		if err := json.Unmarshal([]byte(n.failure(tt.status, "m", inBandError(llm.ProviderOpenAI, []byte(tt.data))).Data), &got); err != nil {
 			t.Fatal(err)
 		}
 		if string(got.Response.Error) != tt.want {
@@ -103,6 +103,43 @@ func TestMessagesErrorEvent(t *testing.T) {
 		var svc *hook.ServiceError
 		if errors.As(err, &svc) != (want != "") || (svc != nil && svc.Message != want) {
 			t.Errorf("%s: %v, want %q", data, err, want)
+		}
+	}
+}
+
+// TestAzureResponsesFailure: the failure an Azure OpenAI stream reports, as LiteLLM logs it and tells the
+// client: an error of the server loses its code, a context window's keeps it, and a content policy's comes
+// with the error it was.
+func TestAzureResponsesFailure(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		data, class, code string
+		status            int
+		midStream         bool
+		want              string
+	}{
+		{`{"type":"error","error":{"message":"boom"}}`, "APIError", "", 500, true, `{"code":"server_error","message":"m","provider_specific_fields":{"code":"unknown_error"}}`},
+		{`{"type":"response.failed","response":{"error":{"code":"odd","message":"boom"}}}`, "APIError", "", 500, false, `{"code":"server_error","message":"m","provider_specific_fields":{"code":"odd"}}`},
+		{`{"type":"error","error":{"code":"cyber_policy","message":"boom"}}`, "BadRequestError", "cyber_policy", 400, false, `{"code":"cyber_policy","message":"m","provider_specific_fields":{"code":"cyber_policy"}}`},
+		{`{"type":"error","error":{"code":"context_length_exceeded","message":"boom"}}`, "ContextWindowExceededError", "context_length_exceeded", 400, false, `{"code":"context_length_exceeded","message":"m","provider_specific_fields":{"code":"context_length_exceeded"}}`},
+		{`{"type":"error","error":{"code":"content_policy_violation","type":"t","message":"boom"}}`, "ContentPolicyViolationError", "content_policy_violation", 400, true, `{"code":"content_policy_violation","message":"m","provider_specific_fields":{"azure_error":{"code":"content_policy_violation","message":"boom","type":"t"},"code":"content_policy_violation","inner_error":null,"innererror":null}}`},
+		{`{"type":"error","error":{"type":"insufficient_quota","message":"boom"}}`, "RateLimitError", "unknown_error", 429, true, `{"code":"insufficient_quota","message":"m","provider_specific_fields":{"code":"unknown_error"}}`},
+	} {
+		f := readResponsesFailure(llm.ProviderAzure, []byte(tt.data))
+		if f == nil || f.class != tt.class || f.code != tt.code || f.err.StatusCode != tt.status || f.midStream != tt.midStream {
+			t.Errorf("%s: %+v", tt.data, f)
+		}
+		n := nativeStream{ct: hook.CallTypeResponses}
+		var got struct {
+			Response struct {
+				Error json.RawMessage `json:"error"`
+			} `json:"response"`
+		}
+		if err := json.Unmarshal([]byte(n.failure(tt.status, "m", inBandError(llm.ProviderAzure, []byte(tt.data))).Data), &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Response.Error) != tt.want {
+			t.Errorf("%s:\n got %s\nwant %s", tt.data, got.Response.Error, tt.want)
 		}
 	}
 }

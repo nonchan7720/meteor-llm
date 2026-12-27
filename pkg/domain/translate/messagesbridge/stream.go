@@ -59,8 +59,13 @@ type stream struct {
 	queue                 []map[string]any
 }
 
-// Event translates one upstream event. LiteLLM's iterator sends message_start before it reads the upstream, and
-// reads no further once the stream failed.
+// Start sends message_start, as LiteLLM's iterator does before it reads the upstream.
+func (s *stream) Start(emit translate.Emit) error {
+	s.startMessage()
+	return s.flush(emit)
+}
+
+// Event translates one upstream event. LiteLLM's iterator reads no further once the stream failed.
 func (s *stream) Event(_ string, data []byte, emit translate.Emit) error {
 	if s.failed {
 		return nil

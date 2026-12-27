@@ -91,14 +91,14 @@ type call struct {
 	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
-	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
-	// failure before its stream was, ended once the call's end was logged with its last stream's
+	// failureLogged is set once a failure of the call was logged, sharedLogged once one was that no
+	// other is logged after (see logFailure), ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
-	failureLogged, attemptLogged, ended, served bool
+	failureLogged, sharedLogged, ended, served bool
 	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
 	// proxy's: the call is refused before a deployment is asked
 	unreadable, unknownModel bool
-	// counted is the usage logged with the call's failure, when its stream counted it
+	// counted is the usage logged with the call, when LiteLLM counted it from its stream
 	counted *callback.CountedUsage
 	// reportedTotal is the total of tokens the upstream reported for a translated response (0: none)
 	reportedTotal int
@@ -1283,9 +1283,7 @@ func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	in.Response = c.response
 	in.ReportedTotal = c.reportedTotal
-	if err != nil {
-		in.Counted = c.counted
-	}
+	in.Counted = c.counted
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
@@ -1296,7 +1294,7 @@ func (c *call) log(ctx context.Context, err error) {
 	c.cacheHitLog(p)
 	if err != nil {
 		if !c.ended {
-			c.logFailure(ctx, in, p, failedCall)
+			c.logFailure(ctx, in, p, failedCall, true)
 		}
 		return
 	}
@@ -1321,27 +1319,21 @@ const (
 	failedStream
 )
 
-// logFailure emits the log of a failure of what as LiteLLM does. The attempts of a Responses call
-// share one logging object, which logs the call's first failure alone. Those of a Messages call
-// share one for their failures before a stream (the first is logged), while each stream logs its
-// own failure; the call's own failure is logged only if nothing was, or an attempt served it.
-func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *callback.StandardLoggingPayload, what failure) {
-	if c.in.CallType != hook.CallTypeAnthropicMessages {
-		if c.failureLogged {
+// logFailure emits the log of a failure of what as LiteLLM does. The attempts of a call share one
+// logging object, which logs one failure and none after it: an attempt's before its stream, or that of
+// a stream of the Responses API (sharing). A stream of another API logs its failure on a copy of that
+// object (dispatch_attempt_failure_handlers), so another may still be logged after it. The call's own
+// failure is logged only if nothing was, or an attempt of a Messages call served it.
+func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *callback.StandardLoggingPayload, what failure, sharing bool) {
+	if what == failedCall {
+		if c.failureLogged && (!c.served || c.in.CallType != hook.CallTypeAnthropicMessages) {
 			return
 		}
 	} else {
-		switch what {
-		case failedAttempt:
-			if c.attemptLogged {
-				return
-			}
-			c.attemptLogged = true
-		case failedCall:
-			if c.failureLogged && !c.served {
-				return
-			}
+		if c.sharedLogged {
+			return
 		}
+		c.sharedLogged = sharing
 	}
 	c.failureLogged = true
 	c.emit(ctx, in, p)
@@ -1365,7 +1357,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	if ce, ok := errors.AsType[*cutError](err); ok {
 		ce.hop.reported = true
 		in, p := c.streamFailure(ce.hop, ce.err)
-		c.logFailure(ctx, in, p, failedStream)
+		c.logFailure(ctx, in, p, failedStream, ce.hop.readsResponses())
 		return
 	}
 	in := c.payloadInput(err)
@@ -1379,7 +1371,7 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	if c.streamFailed {
 		p.CostBreakdown = cost.UnpricedBreakdown()
 	}
-	c.logFailure(ctx, in, p, failedAttempt)
+	c.logFailure(ctx, in, p, failedAttempt, true)
 }
 
 // logStream logs the call once h, its last stream, ended with the failure err: a stream whose
@@ -1391,9 +1383,9 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 		// the attempt logged the stream's failure as it failed
 		return
 	}
-	if _, dropped := h.dropped(); dropped || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
+	if _, dropped := h.dropped(); dropped || h.failed != nil || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
 		in, p := c.streamFailure(h, err)
-		c.logFailure(ctx, in, p, failedStream)
+		c.logFailure(ctx, in, p, failedStream, h.readsResponses())
 		return
 	}
 	if err != nil && (h.chat != nil || h.exception() != nil) {
