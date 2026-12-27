@@ -63,6 +63,8 @@ type call struct {
 	response map[string]any
 	// endpoint is the URL the call was sent to, when the gateway said.
 	endpoint string
+	// sent is what the gateway made of the request last sent, where it translates it itself
+	sent *llm.Sent
 	// refused is set when the proxy refused the call before running it: it was sent nowhere.
 	refused bool
 	// pinned is the deployment the call must stay on (the one holding its previous response).
@@ -606,6 +608,7 @@ func (c *call) useWith(d llm.Deployment, params map[string]any) error {
 	}
 	c.bridge = b
 	c.deployment = d
+	c.endpoint, c.sent = "", nil
 	c.answeredModel, c.billStamped, c.upstreamCost, c.loggedModel = "", false, nil, ""
 	return nil
 }
@@ -736,6 +739,7 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 		Body:       body,
 		Stream:     c.req.Stream,
 		DropParams: c.dropsParams(),
+		Client:     c.in.Body,
 	}
 	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
 		return c.gatewaySend(ctx, upstreamReq)
@@ -816,7 +820,9 @@ func (c *call) moderations() []func(context.Context) error {
 }
 
 func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	req.Sent = &llm.Sent{}
 	resp, err := c.s.gateway.Send(ctx, req)
+	c.sent = req.Sent
 	if err == nil {
 		return resp, nil
 	}
@@ -1214,7 +1220,7 @@ func (c *call) log(ctx context.Context, err error) {
 		return
 	}
 	for k := range p.ModelParameters {
-		if v, ok := c.continued[k]; ok {
+		if v, ok := c.continued[k]; ok && in.Sent == nil {
 			// a continuation lowers the output limits
 			p.ModelParameters[k] = v
 		}
@@ -1349,7 +1355,7 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 // streamFailure is the log of h's stream, which failed with err: on h's deployment, with the failure
 // LiteLLM logs (see hop.logged) and the usage of the stream so far (see hop.counted).
 func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callback.StandardLoggingPayload) {
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	c.on(h)
 	in := c.payloadInput(h.logged(err))
 	// logged by the router, not by the stream; the call may go on, so the row keeps the request
 	// as it is now
@@ -1362,6 +1368,11 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	return in, p
+}
+
+// on makes h's stream what the call is logged with: its deployment, and what was sent to it.
+func (c *call) on(h *hop) {
+	c.deployment, c.endpoint, c.sent = h.deployment, h.resp.URL, h.sent
 }
 
 // snapshot is a copy of the request that later attempts do not change (a during_call guardrail
@@ -1390,6 +1401,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 	}
 	return callback.PayloadInput{
 		Request:             c.req,
+		Sent:                c.sentRequest(),
 		Err:                 err,
 		StartTime:           c.req.StartTime,
 		EndTime:             time.Now(),
@@ -1420,6 +1432,16 @@ func (c *call) emit(ctx context.Context, in callback.PayloadInput, p *callback.S
 		return
 	}
 	c.s.callbacks.LogSuccess(ctx, ev)
+}
+
+// sentRequest is the request to log in place of the client's, when the gateway translated it: LiteLLM logs
+// the messages and system prompt it sent a provider of the call's own API, and the parameters it did not
+// drop. A call translated into another API is logged as the client sent it.
+func (c *call) sentRequest() map[string]any {
+	if c.sent == nil || c.bridge != nil {
+		return nil
+	}
+	return c.sent.Request
 }
 
 // apiBase is where the call was sent, for the log: none when it was refused.

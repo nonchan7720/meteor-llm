@@ -160,14 +160,6 @@ var known = []knownDiff{
 		tests: []string{"TestKeys/"},
 	},
 	{
-		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +
-			"(Claude 4.5 and later), and drops it from the messages it logs too (it edits them in place); " +
-			"meteor-llm sends the ttl the client asked for, lets Bedrock answer, and logs it",
-		paths: []string{"$.upstream[*].body.messages[*].content[*].cache_control.ttl",
-			"$.log[*].messages[*].content[*].cache_control.ttl"},
-		tests: []string{"TestBedrockClaude/"},
-	},
-	{
 		reason: "Bedrock: a chunk with NaN or Infinity, which Python's json reads and JSON cannot hold, is relayed " +
 			"by LiteLLM (as Python writes it back) and the call logged as a success; meteor-llm ends the stream " +
 			"with an error and logs the failure",
@@ -201,18 +193,6 @@ var known = []knownDiff{
 			"proxy logs the HTTPException it raises the 404 again as (with no provider)",
 		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
 		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
-	},
-	{
-		reason: "Bedrock InvokeModel: LiteLLM logs the messages with the output schema it inlined into the last user " +
-			"turn (it edits them in place); meteor-llm logs the messages the client sent",
-		paths: []string{"$.log[*].messages[*].content"},
-		tests: []string{"TestBedrockClaude/messages/deep-output-schema"},
-	},
-	{
-		reason: "a parameter dropped for the client (Claude Code) on a call that is not translated stays in the " +
-			"logged model_parameters, which are the client's; LiteLLM logs the parameters it sent",
-		paths: []string{"$.log[*].model_parameters.speed"},
-		tests: []string{"TestDropParams/messages-bedrock-invoke/speed-claude-code"},
 	},
 	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
@@ -291,13 +271,6 @@ var known = []knownDiff{
 			"TestResponseCache/router-messages"},
 	},
 	{
-		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
-			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
-		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
-			"$.log[*].metadata.usage_object.completion_tokens_details"},
-		tests: []string{"TestAzure/messages/"},
-	},
-	{
 		reason: "Azure: a model routed to the Responses API (azure/responses/...) gets the Messages API through " +
 			"the Messages-to-Responses translation LiteLLM has for OpenAI; LiteLLM's completion bridges its chat " +
 			"translation to the Responses API instead, which asks for no encrypted reasoning and ends the " +
@@ -306,23 +279,25 @@ var known = []knownDiff{
 		tests: []string{"TestAzure/messages/stream"},
 	},
 	{
-		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
-		paths:  []string{"$.log[*].api_base"},
-		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
-			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
+		reason: "Azure Chat Completions: the usage is logged from the Messages usage the answer was translated to, " +
+			"with its token details; LiteLLM logs those of Azure's usage, none when Azure sends none",
+		paths: []string{"$.log[*].metadata.usage_object.prompt_tokens_details",
+			"$.log[*].metadata.usage_object.completion_tokens_details"},
+		tests: []string{"TestAzure/messages/"},
 	},
 	{
 		reason: "LiteLLM logs cache_hit false on some routes and null on others; meteor-llm has no cache",
 		paths:  []string{"$.log[*].cache_hit"},
 	},
 	{
-		reason: "the error's traceback is Python's; meteor-llm has none to log",
-		paths:  []string{"$.log[*].error_information.traceback"},
+		reason: "Bedrock: the logged api_base is the deployment's endpoint, LiteLLM's the URL of the model's operation",
+		paths:  []string{"$.log[*].api_base"},
+		tests: []string{"TestBedrockClaude/", "TestBedrockConverse/", "TestDropParams/responses-nova/",
+			"TestDropParams/messages-bedrock-invoke/", "TestChatCompletions/bedrock-", "TestResponseCache/responses-bedrock"},
 	},
 	{
-		reason: "Bedrock: LiteLLM drops cache_control's scope from the logged messages; meteor-llm logs the request as sent",
-		paths:  []string{"$.log[*].messages[*].content[*].cache_control.scope"},
-		tests:  []string{"TestBedrockClaude/"},
+		reason: "the error's traceback is Python's; meteor-llm has none to log",
+		paths:  []string{"$.log[*].error_information.traceback"},
 	},
 }
 

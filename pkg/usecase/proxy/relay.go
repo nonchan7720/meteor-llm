@@ -117,6 +117,7 @@ type hop struct {
 	cs         *clientStream
 	resp       *llm.UpstreamResponse
 	deployment llm.Deployment
+	sent       *llm.Sent
 	reader     *sse.Reader
 	tr         *streamTranslation
 	ids        *streamIDs
@@ -169,7 +170,7 @@ type hop struct {
 func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *hop {
 	c := cs.c
 	h := &hop{
-		cs: cs, resp: resp, deployment: c.deployment, reader: sse.NewReader(resp.Body),
+		cs: cs, resp: resp, deployment: c.deployment, sent: c.sent, reader: sse.NewReader(resp.Body),
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
 	}
@@ -624,7 +625,7 @@ func (cs *clientStream) routed(h *hop) {
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
 	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	c.on(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
 		h.held = nil
@@ -734,7 +735,7 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
 	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
-	c.deployment, c.endpoint = h.deployment, h.resp.URL
+	c.on(h)
 	c.log(ctx, h.gone)
 	return nil
 }

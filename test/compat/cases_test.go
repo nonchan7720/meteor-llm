@@ -529,6 +529,48 @@ func TestBedrockClaude(t *testing.T) {
 			replies: []reply{jsonReply(anthropicText)},
 		},
 		{
+			// a ttl the model takes stays, but not one Bedrock does not know, nor a scope
+			name:    "messages/cache-ttl-kept",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock-ttl")},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name:    "messages/cache-ttl-everywhere",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock")},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name:    "messages/cache-ttl-upstream-400",
+			logs:    1,
+			req:     clientRequest{Path: "/v1/messages", Body: cacheTTLRequest("claude-bedrock")},
+			replies: []reply{errorReply(http.StatusBadRequest, bedrockError400, bedrockErrorType("ValidationException"))},
+		},
+		{
+			// the schema is inlined with its keys as the client wrote them, in the log too
+			name: "messages/output-schema",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + inlinedSchema + `},"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/output-config-schema",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"output_config":{"format":{"type":"json_schema","schema":` + inlinedSchema + `}},"messages":[` +
+					`{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"assistant","content":"{"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
+			name: "messages/service-tier",
+			logs: 1,
+			req: clientRequest{Path: "/v1/messages",
+				Body: `{"model":"claude-bedrock","max_tokens":10,"service_tier":"auto","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(anthropicText)},
+		},
+		{
 			name: "messages/upstream-400",
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
@@ -751,9 +793,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":10,"output_format":{"type":"json_schema","schema":` + deepSchema(1100) + `},"messages":[{"role":"user","content":"hi"}]}`},
 			replies: []reply{jsonReply(anthropicText)},
-			// the inlined schema has sorted keys (bedrockinvoke's documented deviation); the same
-			// schema, all 1100 levels, as checked by decoding both
-			allow: []string{"$.upstream[0].body.messages[0].content[1].text"},
 		},
 		{
 			name: "messages/no-max-tokens",
@@ -1118,4 +1157,18 @@ func TestDropParams(t *testing.T) {
 func text(payload map[string]any, key string) string {
 	s, _ := payload[key].(string)
 	return s
+}
+
+// inlinedSchema is an output schema whose keys are not sorted.
+const inlinedSchema = `{"type":"object","required":["b"],"properties":{"b":{"type":"string","description":"é"},"a":{"minimum":1.5,"enum":[2,1]}}}`
+
+// cacheTTLRequest is a Messages request to model whose system, tools and messages are cached, with a ttl
+// and a scope.
+func cacheTTLRequest(model string) string {
+	control := func(ttl string) string {
+		return `"cache_control":{"type":"ephemeral","ttl":"` + ttl + `","scope":"global"}`
+	}
+	return `{"model":"` + model + `","max_tokens":256,"system":[{"type":"text","text":"Be brief",` + control("1h") + `}],` +
+		`"tools":[{"name":"get_weather","description":"Weather of a city","input_schema":{"type":"object","properties":{"city":{"type":"string"}}},` + control("1h") + `}],` +
+		`"messages":[{"role":"user","content":[{"type":"text","text":"Say hello",` + control("5m") + `},{"type":"text","text":"now",` + control("30m") + `}]}]}`
 }

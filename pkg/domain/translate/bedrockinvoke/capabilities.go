@@ -25,6 +25,7 @@ type capabilities struct {
 	nativeOutput       bool   // native structured output enabled
 	nativeOutputOptIn  bool   // supports_bedrock_native_structured_output
 	nativeOutputMapped bool   // supports_native_structured_output
+	cacheTTL           bool   // supports_bedrock_prompt_cache_ttl: a price for a cache write above an hour
 	efforts            uint8  // the supports_<level>_reasoning_effort flags, by effortLevels index
 	ceiling            string // bedrock_output_config_effort_ceiling
 }

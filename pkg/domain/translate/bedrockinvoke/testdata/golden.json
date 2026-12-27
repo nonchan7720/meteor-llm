@@ -3,6 +3,7 @@
   "anthropic.claude-3-haiku-20240307-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -21,6 +22,7 @@
   "anthropic.claude-fable-7": {
    "adaptive": true,
    "alwaysOn": true,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -39,6 +41,7 @@
   "anthropic.claude-haiku-4-5-v9:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -57,6 +60,7 @@
   "anthropic.claude-mythos-6-1": {
    "adaptive": true,
    "alwaysOn": true,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -75,6 +79,7 @@
   "anthropic.claude-newfamily-5": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -93,6 +98,7 @@
   "anthropic.claude-newfamily-5-12": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -111,6 +117,7 @@
   "anthropic.claude-opus-4-20990101-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -129,6 +136,7 @@
   "anthropic.claude-opus-4-6-20990101-v1:0": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -147,6 +155,7 @@
   "anthropic.claude-opus-41": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -165,6 +174,7 @@
   "anthropic.claude-sonnet-4-9-v1:0": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -183,6 +193,7 @@
   "anthropic.claude-sonnet-4.7": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -201,6 +212,7 @@
   "anthropic.claude-sonnet-4_6": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -219,6 +231,7 @@
   "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -237,6 +250,7 @@
   "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-4-7": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": true,
    "ceiling": "xhigh",
    "effortParam": true,
    "efforts": [
@@ -258,6 +272,7 @@
   "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": true,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -276,6 +291,7 @@
   "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-9-v1:0": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -294,6 +310,7 @@
   "eu.anthropic.claude-haiku-4-60-v1:0": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -312,6 +329,7 @@
   "eu.anthropic.claude-opus-4-7": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": true,
    "ceiling": "xhigh",
    "effortParam": true,
    "efforts": [
@@ -333,6 +351,7 @@
   "meta.llama3-70b-instruct-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -351,6 +370,7 @@
   "my-custom-model": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -369,6 +389,7 @@
   "us.anthropic.claude-3-9-sonnet-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -387,6 +408,7 @@
   "us.anthropic.claude-opus-9-1-v1:0": {
    "adaptive": true,
    "alwaysOn": false,
+   "cacheTTL": false,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],
@@ -405,6 +427,7 @@
   "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
    "adaptive": false,
    "alwaysOn": false,
+   "cacheTTL": true,
    "ceiling": "",
    "effortParam": false,
    "efforts": [],

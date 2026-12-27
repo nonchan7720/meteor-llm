@@ -23,6 +23,14 @@ func Dumps(v any) string {
 	return b.String()
 }
 
+// DumpsInOrder is Dumps(v) with the keys of its objects in the order the value at path in the JSON object raw
+// has them, as Python's dicts keep them; the keys raw does not have come after.
+func DumpsInOrder(v any, raw []byte, path ...string) string {
+	var b strings.Builder
+	encodeJSON(&b, v, orderAt(raw, path), ", ", ": ", true)
+	return b.String()
+}
+
 // DumpsCompact is json.dumps(v, separators=(",", ":")).
 func DumpsCompact(v any) string {
 	var b strings.Builder
@@ -59,6 +67,11 @@ func objectKeyOrder(m map[string]any) []string {
 // EncodeJSON writes v as json.dumps does, with the separators given; ascii escapes every
 // character outside ASCII (ensure_ascii).
 func EncodeJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool) {
+	encodeJSON(b, v, nil, itemSep, keySep, ascii)
+}
+
+// encodeJSON is EncodeJSON with the keys of objects in the order given.
+func encodeJSON(b *strings.Builder, v any, order *keyOrder, itemSep, keySep string, ascii bool) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -76,7 +89,7 @@ func EncodeJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool) {
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
-			EncodeJSON(b, e, itemSep, keySep, ascii)
+			encodeJSON(b, e, order.item(i), itemSep, keySep, ascii)
 		}
 		b.WriteByte(']')
 	case []map[string]any:
@@ -85,18 +98,18 @@ func EncodeJSON(b *strings.Builder, v any, itemSep, keySep string, ascii bool) {
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
-			EncodeJSON(b, e, itemSep, keySep, ascii)
+			encodeJSON(b, e, order.item(i), itemSep, keySep, ascii)
 		}
 		b.WriteByte(']')
 	case map[string]any:
 		b.WriteByte('{')
-		for i, k := range objectKeyOrder(x) {
+		for i, k := range order.of(x) {
 			if i > 0 {
 				b.WriteString(itemSep)
 			}
 			writeString(b, k, ascii)
 			b.WriteString(keySep)
-			EncodeJSON(b, x[k], itemSep, keySep, ascii)
+			encodeJSON(b, x[k], order.member(k), itemSep, keySep, ascii)
 		}
 		b.WriteByte('}')
 	case json.Number:
