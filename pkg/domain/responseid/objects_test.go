@@ -47,6 +47,13 @@ func TestObjects(t *testing.T) {
 		`{"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"f1"}},{"type":"container_upload","file_id":"f2"},` +
 			`{"type":"tool_result","content":[{"type":"image","source":{"type":"file","file_id":"f3"}}]}]}]}`: "file:f1 file:f2 file:f3",
 		`{"tools":[{"type":"image_generation","input_image_mask":{"file_id":"f1"}}]}`: "file:f1",
+		// a type hides nothing but the field of its own
+		`{"type":"code_execution_output","container":"c1","extra_body":{"type":"x_code_execution_output","container":"c2"}}`:                                                   "c1 c2",
+		`{"tools":[{"type":"code_execution_output","file_id":"x","function":{"type":"code_interpreter","container":"c1"}},{"type":"x_code_execution_output","file_id":"f1"}]}`: "c1 file:f1",
+		`{"type":"tool_use","input":[{"role":"user","content":[{"type":"input_file","file_id":"f1"}]}]}`:                                                                       "file:f1",
+		`{"input":[{"type":"tool_use","input":{"container_id":"c1"}},{"type":"x_tool_use","y":{"type":"x_tool_use","input":{"file_id":"f1"}}}]}`:                               "c1 file:f1",
+		`{"input":{"type":"x_call","container_id":"c1"}}`: "c1",
+		`{"tools":[{"type":"code_interpreter","variables":{"container":"c1"}}],"variables":{"file_id":"f1"},"x":{"prompt":{"variables":{"file_id":"f2"}}}}`: "c1 file:f1 file:f2",
 		// data of the model's or the client's, and what earlier answers cite and resulted in
 		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","input":{"container_id":"x","file_id":"x"}},{"type":"mcp_tool_use","input":{"file_ids":["x"]}},` +
 			`{"type":"text","text":"a","citations":[{"file_id":"x"}]},{"type":"bash_code_execution_tool_result","content":{"content":[{"type":"bash_code_execution_output","file_id":"x"}]}}]}]}`: "",
@@ -212,5 +219,24 @@ func TestMade(t *testing.T) {
 	o.AddMade(responseid.Made{Containers: []string{"c1", "c2"}, Files: []string{"f1", "f2"}}, map[string]bool{"c2": true, "f1": true})
 	if ids, files := o.Take(); !slices.Equal(ids, []string{"c1"}) || !slices.Equal(files, []string{"f2"}) {
 		t.Errorf("took %q, %q", ids, files)
+	}
+}
+
+func TestMadeByRead(t *testing.T) {
+	t.Parallel()
+	for response, want := range map[string]string{
+		`{"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}`:                                                                                   "c1 c2",
+		`{"tools":[{"type":"shell","environment":{"type":"container_auto"}}]}`:                                                                                  "c1 c2",
+		`{"tools":[{"type":"code_interpreter","container":{"type":"auto"}},{"type":"shell","environment":{"type":"container_reference","container_id":"c2"}}]}`: "c1",
+		`{"background":true,"tools":[{"type":"code_interpreter","container":"c1"}]}`:                                                                            "c2",
+		`{"background":true}`: "c1 c2",
+		`{"tools":[{"type":"code_interpreter","container":"c1"}]}`:                                      "",
+		`{"tools":[{"type":"function","parameters":{"container":{"type":"auto"}}}],"background":false}`: "",
+	} {
+		made := responseid.Made{Containers: []string{"c1", "c2"}, Files: []string{"f1"}}
+		got := made.MadeByRead(fields(t, response))
+		if s := strings.Join(got.Containers, " "); s != want || !slices.Equal(got.Files, []string{"f1"}) || len(made.Containers) != 2 || made.Containers[1] != "c2" {
+			t.Errorf("%s made %q and %q, want %q", response, s, got.Files, want)
+		}
 	}
 }

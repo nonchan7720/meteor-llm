@@ -131,13 +131,23 @@ func (c *call) seeAnswer(body map[string]any) {
 		c.seeItems(body)
 	}
 	if c.givesMade() {
-		c.items.AddMade(c.madeBy(body), c.unproven)
+		made := c.madeBy(body)
+		if c.reads() {
+			made = made.MadeByRead(body)
+		}
+		c.items.AddMade(made, c.unproven)
 	}
+}
+
+// reads is whether the call gives what another made.
+func (c *call) reads() bool {
+	return c.in.CallType == hook.CallTypeGetResponses || c.in.CallType == hook.CallTypeCancelResponses
 }
 
 // seeMade notes the containers and files of a part of the answer.
 func (c *call) seeMade(part any) {
-	if c.givesMade() {
+	// what a read gives is told by the whole response alone (see responseid.Made.MadeByRead)
+	if c.givesMade() && !c.reads() {
 		var m responseid.Made
 		m.MadeBy(part)
 		c.items.AddMade(m, c.unproven)
