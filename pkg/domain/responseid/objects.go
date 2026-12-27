@@ -47,45 +47,87 @@ const (
 	prompt
 	// variables are a prompt's, whose names are the client's
 	variables
+	messages
+	// blocks are the content of a message
+	blocks
+	// ranCode is the content of a block with the result of a code execution, and madeFiles that of the result
+	ranCode
+	madeFiles
 )
 
 // ownData are the fields of a request that hold data of a model's or a client's, schemas, or what an earlier answer
-// cites or resulted in. The parameters of a fallback are those of another request.
+// cites or resulted in.
 var ownData = map[string]bool{
 	"metadata": true, "litellm_metadata": true, "guardrails": true, "headers": true, "extra_headers": true, "extra_query": true,
 	"parameters": true, "input_schema": true, "output_schema": true, "schema": true, "json_schema": true, "input_examples": true,
 	"arguments": true, "annotations": true, "citations": true, "results": true, "outputs": true,
-	"fallbacks": true, "context_window_fallbacks": true, "content_policy_fallbacks": true,
 }
 
-// ownField is the field of a content block of the type that is a model's data, or a file an earlier call made.
-var ownField = map[string]string{
-	"tool_use": "input", "server_tool_use": "input", "mcp_tool_use": "input",
-	"code_execution_output": "file_id", "bash_code_execution_output": "file_id",
+// field is where the value of the field k of an object of the type (kind) at the place stands. hidden is whether it is
+// what no provider looks up. A client writes the types and may write any of them anywhere, where a provider reads the
+// object for its place alone: a type hides a field only at the one place where the object is of that type.
+func (at place) field(k, kind string) (below place, hidden bool) {
+	top := at == request || at == extraBody
+	switch {
+	case at == variables:
+		return inside, false
+	case ownData[k]:
+		return inside, true
+	case at == request && (k == "fallbacks" || k == "context_window_fallbacks" || k == "content_policy_fallbacks"):
+		// parameters of other requests, which the router makes
+		return inside, true
+	case at == request && k == "extra_body":
+		return extraBody, false
+	case top && k == "prompt":
+		return prompt, false
+	case at == prompt && k == "variables":
+		return variables, false
+	case top && k == "messages":
+		return messages, false
+	case at == messages && k == "content":
+		return blocks, false
+	case at == blocks && k == "input":
+		return inside, kind == "tool_use" || kind == "server_tool_use" || kind == "mcp_tool_use"
+	case at == blocks && k == "content" && (kind == "code_execution_tool_result" || kind == "bash_code_execution_tool_result"):
+		return ranCode, false
+	case at == ranCode && k == "content":
+		return madeFiles, false
+	case at == madeFiles && k == "file_id":
+		// a history is sent back with its files, on record or not: a caller's key may be another now
+		return inside, kind == "code_execution_output" || kind == "bash_code_execution_output"
+	}
+	return inside, false
 }
 
-// see notes what v names, which stands at the place. A type is what the client says, wherever it stands, so it takes
-// no more out of what is seen than the one field a provider does not look up in an object of that type.
+// element is where the elements of a list at the place stand.
+func (at place) element(e any) place {
+	switch at {
+	case inputItems, messages, blocks, madeFiles:
+		if _, nested := e.([]any); !nested {
+			return at
+		}
+	}
+	return inside
+}
+
+// see notes what v names, which stands at the place.
 func (n *Named) see(v any, at place) {
 	if list, ok := v.([]any); ok {
 		for _, e := range list {
-			if _, nested := e.([]any); nested || at == pastEnvironment {
-				at = inside
-			}
-			n.see(e, at)
+			n.see(e, at.element(e))
 		}
 		return
 	}
 	object, _ := v.(map[string]any)
 	kind, _ := object["type"].(string)
-	own, hasOwn := ownField[kind]
 	call := at == inputItems && isCall(kind)
 	for k, e := range object {
 		text, isText := e.(string)
+		below, hidden := at.field(k, kind)
 		switch {
 		case at == variables:
-			n.see(e, inside)
-		case ownData[k], hasOwn && k == own && at == inside:
+			n.see(e, below)
+		case hidden:
 		case k == "container_id", k == "container" && isText:
 			n.container(text, call || at == pastEnvironment)
 		case k == "container":
@@ -111,16 +153,10 @@ func (n *Named) see(v any, at place) {
 				// WithoutContainers takes nothing out of it
 				n.see(e, inside)
 			}
-		case k == "extra_body" && at == request:
-			n.see(e, extraBody)
 		case k == environment && call:
 			n.see(e, pastEnvironment)
-		case k == "prompt" && (at == request || at == extraBody):
-			n.see(e, prompt)
-		case k == "variables" && at == prompt:
-			n.see(e, variables)
 		default:
-			n.see(e, inside)
+			n.see(e, below)
 		}
 	}
 }

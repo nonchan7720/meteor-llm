@@ -127,19 +127,19 @@ func (n *storeIDs) readKnown(fields map[string]any) {
 func (n *storeIDs) walk(v any, at place) {
 	if list, ok := v.([]any); ok {
 		for _, e := range list {
-			n.walk(e, inside)
+			n.walk(e, at.element(e))
 		}
 		return
 	}
 	object, _ := v.(map[string]any)
 	kind, _ := object["type"].(string)
-	own, hasOwn := ownField[kind]
 	for _, k := range slices.Sorted(maps.Keys(object)) {
 		e := object[k]
+		below, hidden := at.field(k, kind)
 		switch {
 		case at == variables:
-			n.walk(e, inside)
-		case ownData[k], hasOwn && k == own && at == inside:
+			n.walk(e, below)
+		case hidden:
 		case k == storesField:
 			if at != request {
 				n.readNested(e)
@@ -148,14 +148,8 @@ func (n *storeIDs) walk(v any, at place) {
 			if id, _ := e.(string); id != "" {
 				n.ids = append(n.ids, id)
 			}
-		case k == "extra_body" && at == request:
-			n.walk(e, extraBody)
-		case k == "prompt" && (at == request || at == extraBody):
-			n.walk(e, prompt)
-		case k == "variables" && at == prompt:
-			n.walk(e, variables)
 		default:
-			n.walk(e, inside)
+			n.walk(e, below)
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestObjects(t *testing.T) {
 		`{"tools":[{"type":"image_generation","input_image_mask":{"file_id":"f1"}}]}`: "file:f1",
 		// a type hides nothing but the field of its own
 		`{"type":"code_execution_output","container":"c1","extra_body":{"type":"x_code_execution_output","container":"c2"}}`:                                                   "c1 c2",
-		`{"tools":[{"type":"code_execution_output","file_id":"x","function":{"type":"code_interpreter","container":"c1"}},{"type":"x_code_execution_output","file_id":"f1"}]}`: "c1 file:f1",
+		`{"tools":[{"type":"code_execution_output","file_id":"x","function":{"type":"code_interpreter","container":"c1"}},{"type":"x_code_execution_output","file_id":"f1"}]}`: "c1 file:f1 file:x",
 		`{"type":"tool_use","input":[{"role":"user","content":[{"type":"input_file","file_id":"f1"}]}]}`:                                                                       "file:f1",
 		`{"input":[{"type":"tool_use","input":{"container_id":"c1"}},{"type":"x_tool_use","y":{"type":"x_tool_use","input":{"file_id":"f1"}}}]}`:                               "c1 file:f1",
 		`{"input":{"type":"x_call","container_id":"c1"}}`: "c1",
@@ -74,6 +75,83 @@ func TestObjects(t *testing.T) {
 		slices.Sort(got)
 		if s := strings.Join(got, " "); s != want {
 			t.Errorf("%s names %q, want %q", body, s, want)
+		}
+	}
+}
+
+// What hides ids hides them where a provider has no use for them alone: beside it, below another name, or in an object
+// of another place that says the type, they are seen.
+func TestObjectsBesideOwnData(t *testing.T) {
+	t.Parallel()
+	const file, container = `"file_id":"f1"`, `"container":"c1"`
+	// where a provider, or a translation of the proxy's, reads a file or a container without a look at the type
+	places := []string{
+		`{"messages":[{"role":"user","content":[{"type":"file","file":{%s}}]}]}`,
+		`{"messages":[{"role":"user","content":[{"type":"document","source":{%s}}]}]}`,
+		`{"messages":[{"role":"user","content":[{%s}]}]}`,
+		`{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{"type":"document","source":{%s}}]}]}]}`,
+		`{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{%s}]}]}]}`,
+		`{"input":[{"role":"user","content":[{%s}]}]}`,
+		`{"input":[{"type":"function_call_output","output":[{%s}]}]}`,
+		`{"input":[{"type":"computer_call_output","output":{%s}}]}`,
+		`{"input":[{"type":"additional_tools","tools":[{%s}]}]}`,
+		`{"tools":[{%s}]}`,
+		`{"tools":[{"type":"function","function":{%s}}]}`,
+		`{"tools":[{"type":"image_generation","input_image_mask":{%s}}]}`,
+		`{"prompt":{"id":"p","variables":{"doc":{%s}}}}`,
+		`{"prompt":{"id":"p","variables":{"metadata":{%s}}}}`,
+		`{"extra_body":{"tools":[{%s}]}}`,
+		`{"extra_body":{"messages":[{"role":"user","content":[{"type":"file","file":{%s}}]}]}}`,
+		`{"extra_body":{"fallbacks":[{%s}]}}`,
+	}
+	beside := []string{""}
+	for _, kind := range []string{"tool_use", "server_tool_use", "mcp_tool_use", "code_execution_output", "bash_code_execution_output",
+		"code_execution_tool_result", "bash_code_execution_tool_result", "code_interpreter_call", "input_file"} {
+		beside = append(beside, `"type":"`+kind+`",`)
+	}
+	for _, name := range []string{"metadata", "litellm_metadata", "guardrails", "headers", "extra_headers", "extra_query", "parameters", "input_schema",
+		"output_schema", "schema", "json_schema", "input_examples", "arguments", "annotations", "citations", "results", "outputs", "fallbacks",
+		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content"} {
+		beside = append(beside, `"`+name+`":{"x":"y"},`)
+	}
+	for _, place := range places {
+		for _, b := range beside {
+			body := fmt.Sprintf(place, b+file+","+container)
+			n := responseid.Objects(fields(t, body))
+			if len(n.Files) != 1 || len(n.Containers) != 1 || n.Containers[0].Past {
+				t.Errorf("%s names %+v", body, n)
+			}
+		}
+	}
+	// what a call made is in the result of the call, at its place in the history alone
+	const output = `{"type":"bash_code_execution_output","file_id":"f1"}`
+	for body, seen := range map[string]bool{
+		`{"messages":[{"role":"assistant","content":[{"type":"bash_code_execution_tool_result","content":{"content":[` + output + `]}}]}]}`:                          false,
+		`{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]}`:                               false,
+		`{"extra_body":{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]}}`:                false,
+		`{"messages":[{"role":"assistant","content":[{"type":"x_code_execution_tool_result","content":{"content":[` + output + `]}}]}]}`:                             true,
+		`{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":[` + output + `]}]}]}`:                                           true,
+		`{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[{"content":[` + output + `]}]}}]}]}`:                 true,
+		`{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[{"type":"file","file_id":"f1"}]}}]}]}`:               true,
+		`{"messages":[{"role":"user","content":[{"type":"tool_result","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]}]}`: true,
+		`{"input":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]}`:                                  true,
+		`{"x":{"messages":[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]}}`:                         true,
+		`{"messages":[[{"role":"assistant","content":[{"type":"code_execution_tool_result","content":{"content":[` + output + `]}}]}]]}`:                             true,
+	} {
+		if n := responseid.Objects(fields(t, body)); len(n.Files) == 1 != seen {
+			t.Errorf("%s names %+v", body, n)
+		}
+	}
+	// an item of another's is refused, or goes without its id, whatever is beside it
+	security := security(responseid.Settings{Items: &memItems{}})
+	if err := security.RecordItems(t.Context(), []string{"msg_1"}, nil, alice); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range append(beside, `"type":"compaction_trigger",`, `"type":"item_reference","content":"x",`, `"type":"reasoning","encrypted_content":"x",`) {
+		body := `{"input":[{` + b + `"id":"msg_1"}]}`
+		n := responseid.Named{Items: responseid.InputItems(fields(t, body)["input"])}
+		if v, err := security.AuthorizeNamed(t.Context(), n, bob); err != nil || v.Items == nil && !v.Others["msg_1"] {
+			t.Errorf("%s: %+v, %v", body, v, err)
 		}
 	}
 }
