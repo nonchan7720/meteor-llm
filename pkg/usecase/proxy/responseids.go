@@ -82,6 +82,7 @@ func (c *call) authorizeFields(fields map[string]any) (addressed responseid.Addr
 		if _, err := c.s.responseIDs.Authorize("", c.req.Auth); err != nil {
 			return addressed, err
 		}
+		c.unprovenHistory = true
 	}
 	if _, overrides := extra["prompt_cache_options"]; overrides {
 		// not authorized, as it is not sent: a fallback's extra_body must not bring it back
@@ -101,6 +102,7 @@ func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, e
 	addressed, err := c.s.responseIDs.Authorize(prev, c.req.Auth)
 	if err == nil {
 		fields["previous_response_id"] = llm.OriginalResponseID(addressed.ID)
+		c.unprovenHistory = c.unprovenHistory || !c.s.responseIDs.Proven(addressed, c.req.Auth)
 	}
 	return addressed, err
 }
@@ -171,7 +173,9 @@ func (c *call) comparesUpstream(body map[string]any) {
 // with.
 func (c *call) advertise(id string) (sent, logged string) {
 	c.encodedID = id
-	return c.s.responseIDs.Advertise(id, c.addressed, c.req.Auth)
+	addressed := c.addressed
+	addressed.Unproven = c.unprovenHistory || c.namesUnproven || c.reads() && addressed.Unproven
+	return c.s.responseIDs.Advertise(id, addressed, c.req.Auth)
 }
 
 // advertiseAnswer gives body, a whole answer of the Responses API, the id the client gets, and returns
