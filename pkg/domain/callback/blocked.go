@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/mask"
 )
@@ -99,6 +100,16 @@ func withoutBlocked(ev *LogEvent) *LogEvent {
 	}
 	out.Payload = &p
 	return &out
+}
+
+// Withhold has ev logged as a call that a guardrail refused, though none is known to: its log could not be checked.
+func Withhold(ev *LogEvent) {
+	if ev.Request == nil {
+		ev.Request = &hook.Request{}
+	}
+	req := *ev.Request
+	req.Refuse(hook.Block{Mode: string(guardrail.LoggingOnly)})
+	ev.Request = &req
 }
 
 func blockedMessages() []any {
