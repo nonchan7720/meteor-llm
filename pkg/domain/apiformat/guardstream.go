@@ -375,7 +375,7 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 
 	calls := []map[string]any{envelope, nil, nil}
 	if g.Base().Tools.Calls {
-		calls[2] = callsOutside(rs.streamed(0, len(rs.events)), envelope)
+		calls[2] = callsOutside(append(rs.earlierOutputs(), asList(streamed["output"])...), envelope)
 	}
 	for i, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
 		if err := guardStreamed(ctx, g, req, slots, calls[i], i == 0 && callsTools(req.CallType, envelope)); err != nil {
@@ -394,16 +394,33 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	return nil
 }
 
+// earlierStreams are where the streams that a fallback continued start, and where the one that answered does.
+func (rs *responsesStream) earlierStreams() []int {
+	starts := []int{0}
+	for i := 1; i <= rs.last; i++ {
+		if i == rs.last || rs.parsed[i]["type"] == "response.created" {
+			starts = append(starts, i)
+		}
+	}
+	return starts
+}
+
+// earlierOutputs are the items of the streams that a fallback continued.
+func (rs *responsesStream) earlierOutputs() []any {
+	var out []any
+	starts := rs.earlierStreams()
+	for i, end := range starts[1:] {
+		out = append(out, asList(rs.streamed(starts[i], end)["output"])...)
+	}
+	return out
+}
+
 // earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers.
 func (rs *responsesStream) earlierSlots(checked string) []Slot {
 	var out []Slot
-	from := 0
-	for i := 1; i <= rs.last; i++ {
-		if i < rs.last && rs.parsed[i]["type"] != "response.created" {
-			continue
-		}
-		start, end := from, i
-		from = i
+	starts := rs.earlierStreams()
+	for i, end := range starts[1:] {
+		start := starts[i]
 		to := func(at place, v string) { rs.write(start, end, at, v) }
 		resp := rs.streamed(start, end)
 		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to)) {

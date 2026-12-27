@@ -59,11 +59,24 @@ var known = []knownDiff{
 	},
 	{
 		// the owner's decision: what a guardrail masked is masked in every log
-		reason: "a word that a guardrail masks in the name of a tool or of an argument of a request's call, for which the " +
-			"request is refused, is masked in the log; LiteLLM logs the original",
-		paths: []string{"$.log[0].messages[1].tool_calls[0].function.name", "$.log[0].messages[1].tool_calls[0].function.arguments",
-			"$.log[0].messages[1].arguments", "$.log[0].messages[1].content[0].input.*"},
-		tests: []string{"TestGuardrailTools/chat/key", "TestGuardrailTools/chat/name", "TestGuardrailTools/responses/key", "TestGuardrailTools/messages/key"},
+		reason: "a word that a guardrail masks in the name of a tool of a request's call, for which the request is refused, is " +
+			"masked in the log; LiteLLM logs the original",
+		paths:  []string{"$.log[0].messages[1].tool_calls[0].function.name"},
+		tests:  []string{"TestGuardrailTools/chat/name"},
+		meteor: `"[REDACTED]"`,
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the same for a word in the name of an argument",
+		paths:  []string{"$.log[0].messages[1].tool_calls[0].function.arguments", "$.log[0].messages[1].arguments"},
+		tests:  []string{"TestGuardrailTools/chat/key", "TestGuardrailTools/responses/key"},
+		meteor: `"{\"[REDACTED]\":\"v\"}"`,
+	},
+	{
+		// the owner's decision: what a guardrail masked is masked in every log
+		reason: "the same for a word in the name of an argument",
+		paths:  []string{"$.log[0].messages[1].content[0].input.MASKME", "$.log[0].messages[1].content[0].input.[REDACTED]"},
+		tests:  []string{"TestGuardrailTools/messages/key"},
 	},
 	{
 		// the owner's decision: the text of a refused call is in no log and in no answer
@@ -83,6 +96,7 @@ var known = []knownDiff{
 			"TestGuardrailTools/messages/answer-values", "TestGuardrailTools/messages/answer-key", "TestGuardrailTools/messages/stream-values", "TestGuardrailTools/messages/stream-key",
 			"TestGuardrailTools/chat/key", "TestGuardrailTools/chat/name", "TestGuardrailTools/responses/key", "TestGuardrailTools/messages/key",
 		},
+		meteor: `"[blocked by guardrail]"`,
 	},
 	{
 		// the owner's decision: what a guardrail masked is masked in every log

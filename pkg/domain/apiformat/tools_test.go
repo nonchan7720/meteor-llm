@@ -129,9 +129,12 @@ func TestGuardAnswerToolCalls(t *testing.T) {
 		}
 	}
 
-	// a call that streamed is checked though the last event has it no more
+	// a call that streamed is checked though the last event has it no more, or was of a stream that a fallback continued
 	g := toolGuard(guardrail.Scope{})
 	stream := streamOf(hook.CallTypeResponses,
+		`{"type":"response.created","response":{"output":[]}}`,
+		`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"c","name":"early","arguments":"0"}}`,
+		`{"type":"response.created","response":{"output":[]}}`,
 		`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"a","name":"lost","arguments":"1"}}`,
 		`{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","id":"b","name":"kept","arguments":"2"}}`,
 		`{"type":"response.completed","response":{"output":[{"type":"function_call","id":"b","name":"kept","arguments":"2"}]}}`)
@@ -140,7 +143,7 @@ func TestGuardAnswerToolCalls(t *testing.T) {
 	}
 	g.apply = func(in guardrail.Inputs) (guardrail.Inputs, error) { return in, nil }
 	g.seen = nil
-	if err := stream.Guard(t.Context(), g, &hook.Request{CallType: hook.CallTypeResponses}); err != nil || called(g) != "kept 2|lost 1" {
+	if err := stream.Guard(t.Context(), g, &hook.Request{CallType: hook.CallTypeResponses}); err != nil || called(g) != "kept 2|early 0|lost 1" {
 		t.Errorf("streamed: checked %s, %v", called(g), err)
 	}
 }

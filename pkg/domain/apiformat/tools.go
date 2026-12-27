@@ -281,11 +281,11 @@ func answerCalls(callType hook.CallType, resp map[string]any) []callSlot {
 	return out
 }
 
-// callsOutside are the calls of the Responses answer streamed that final has not.
-func callsOutside(streamed, final map[string]any) map[string]any {
+// callsOutside are the calls of the Responses items streamed that the answer final has not.
+func callsOutside(streamed []any, final map[string]any) map[string]any {
 	held := callsOf(answerCalls(hook.CallTypeResponses, final))
 	var items []any
-	for _, it := range asList(streamed["output"]) {
+	for _, it := range streamed {
 		item, _ := asMap(it)
 		for _, call := range responsesCallSlots(item) {
 			if !slices.ContainsFunc(held, func(h guardrail.ToolCall) bool { return reflect.DeepEqual(h, call.ToolCall) }) {
