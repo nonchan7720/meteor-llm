@@ -805,7 +805,8 @@ func TestPanicWithholdsTheEarlierAttempts(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%v", ct, stream), func(t *testing.T) {
 				t.Parallel()
-				e := newEnv(t, &crasher{base: guardrail.Base{Name: "crasher", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
+				stored := &blockedTexts{}
+				e := newStoringEnv(t, stored, &crasher{base: guardrail.Base{Name: "crasher", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
 				body, answer := markedCall(ct, stream)
 				var calls int
 				e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -826,7 +827,7 @@ func TestPanicWithholdsTheEarlierAttempts(t *testing.T) {
 				if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
 					t.Fatalf("%d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
 				}
-				checkCrashed(t, false, e.rec.failures...)
+				checkCrashed(t, false, stored, e.rec.failures...)
 			})
 		}
 	}
