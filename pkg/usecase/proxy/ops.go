@@ -15,7 +15,6 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
-	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // OpInput is a call on a stored response: GET or DELETE /v1/responses/{id},
@@ -37,8 +36,8 @@ type OpInput struct {
 // ResponsesOp forwards a call on a stored response to the deployment that made it.
 func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 	c := &call{s: s, in: CallInput{CallType: in.CallType, Route: in.Route, Header: in.Header, Auth: in.Auth, RequesterIP: in.RequesterIP},
-		req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, CallID: ids.UUID(), Auth: in.Auth, StartTime: time.Now()}}
-	w.Header().Set("x-litellm-call-id", c.req.CallID)
+		req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, StartTime: time.Now()}}
+	c.takeCallID(w.Header())
 	if c.s.spend != nil {
 		// a background response read is charged to the scopes the read names: a read whose headers
 		// name none it may is refused, as a call is, rather than charged to none
@@ -190,9 +189,9 @@ func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 // CountTokens forwards POST /v1/messages/count_tokens to the model's deployment. No guardrail runs
 // and nothing is logged: no model answers.
 func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
-	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, CallID: ids.UUID()}}
+	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth}}
 	// the call has an id as any other, but a body that is no JSON object (see fail)
-	w.Header().Set("x-litellm-call-id", c.req.CallID)
+	c.takeCallID(w.Header())
 	if err := c.parse(); err != nil {
 		if c.unreadable {
 			w.Header().Del("x-litellm-call-id")

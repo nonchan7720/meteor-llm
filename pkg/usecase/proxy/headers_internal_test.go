@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -47,6 +48,43 @@ func TestReportedAPIBase(t *testing.T) {
 		if got := reportedAPIBase(answer{deployment: tt.d, url: tt.url}); got != tt.want {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
+	}
+}
+
+// TestTakeCallID: the client's id is the call's when LiteLLM takes it, in a trace that is not named
+// by it.
+func TestTakeCallID(t *testing.T) {
+	for _, tt := range []struct{ name, given, want, header string }{
+		{"given", "my-call", "my-call", "my-call"},
+		{"longest", strings.Repeat("a", 256), strings.Repeat("a", 256), strings.Repeat("a", 256)},
+		{"latin-1", "caf\xe9", "café", "caf\xe9"},
+		// a UTF-8 é is two Latin-1 characters
+		{"utf-8", "é", "Ã©", "é"},
+		{"empty", "", "", ""},
+		{"too long", strings.Repeat("a", 257), "", ""},
+	} {
+		in := http.Header{"X-Litellm-Call-Id": {tt.given}}
+		c := (&Proxy{}).newCall(CallInput{Header: in})
+		out := http.Header{}
+		c.takeCallID(out)
+		got := out.Get("x-litellm-call-id")
+		if tt.want == "" {
+			if len(c.req.CallID) != 36 || got != c.req.CallID || c.traceID() != c.req.CallID {
+				t.Errorf("%s: id %q, header %q, trace %q", tt.name, c.req.CallID, got, c.traceID())
+			}
+			continue
+		}
+		if c.req.CallID != tt.want || got != tt.header || len(c.traceID()) != 36 {
+			t.Errorf("%s: id %q, header %q, trace %q", tt.name, c.req.CallID, got, c.traceID())
+		}
+	}
+	// a credential is answered, but names neither the call nor its trace
+	const key = "sk-proj-0123456789abcdef"
+	c := (&Proxy{}).newCall(CallInput{Header: http.Header{"X-Litellm-Call-Id": {key}}})
+	out := http.Header{}
+	c.takeCallID(out)
+	if len(c.req.CallID) != 36 || len(c.traceID()) != 36 || out.Get("x-litellm-call-id") != key {
+		t.Errorf("credential: id %q, header %q, trace %q", c.req.CallID, out.Get("x-litellm-call-id"), c.traceID())
 	}
 }
 
