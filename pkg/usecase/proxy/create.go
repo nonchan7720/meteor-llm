@@ -199,6 +199,11 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	if err != nil {
 		return err
 	}
+	if c.deployments().Unserved(call.Group) {
+		// LiteLLM's router logs that no deployment serves the group, whether a fallback does or not
+		c.deployment = llm.Deployment{ModelName: call.Group}
+		c.logAttempt(ctx, router.NotServed(call.Group))
+	}
 	cs := c.newClientStream(w)
 	c.stream = cs
 	res, err := c.router().Run(ctx, call, c.attemptStream)
@@ -524,19 +529,29 @@ func (c *call) parse() error {
 	}
 	if ok && c.in.CallType == hook.CallTypeCompletion && body["messages"] == nil {
 		// the proxy's route checks it before it sends the call (_find_missing_required_body_param)
-		c.deployment = dep
+		if c.deployment = dep; dep.ID == "" {
+			// its log names no model group
+			c.unknownModel = true
+		}
 		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyMissingRequiredParamError",
 			Param: "messages", Refused: hook.RefusedBeforeParams,
 			Detail: llm.OpenAIChatPath + ": Missing required parameter: 'messages'."}
 	}
 	if !ok {
-		c.unknownModel = true
+		refused := hook.RefusedLate
+		if u, ok := c.deployments().Listed(model); ok {
+			// its log names the deployment, and no parameters
+			refused = hook.RefusedBeforeParams
+			c.deployment = llm.Deployment{ModelName: model, Provider: u.Provider, UpstreamModel: u.UpstreamModel}
+		} else {
+			c.unknownModel = true
+		}
 		detail := any(fmt.Sprintf("Invalid model name passed in model=%s. Call `/v1/models` to view available models for your key.", cmp.Or(model, "None")))
 		if endpoint := routeEndpoint(c.in.CallType); endpoint != "" {
 			// the proxy's route refuses it (ProxyModelNotFoundError), naming its endpoint
 			detail = map[string]any{"error": endpoint + ": " + detail.(string)}
 		}
-		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError", Detail: detail}
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyModelNotFoundError", Refused: refused, Detail: detail}
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
 		// the response id names the deployment that holds the conversation: the call stays on it
@@ -716,11 +731,21 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 	}
 	return c.moderated(ctx, func(ctx context.Context) (*llm.UpstreamResponse, error) {
 		if c.sys == nil {
-			if err := misconfigured(c.deployment, c.in.CallType, c.req.Stream); err != nil {
+			prepared, err := misconfigured(c.deployment, c.in.CallType, c.req.Stream)
+			if err != nil && !prepared {
 				return nil, router.Unsent(err)
 			}
+			upstreamReq.Fail = err
 		}
-		return c.gatewaySend(ctx, upstreamReq)
+		resp, err := c.gatewaySend(ctx, upstreamReq)
+		if re, ok := errors.AsType[*llm.RequestError](err); ok {
+			if c.deployment.Provider == llm.ProviderAzure && c.in.CallType != hook.CallTypeResponses {
+				// LiteLLM's log has the resource alone
+				re.URL = c.deployment.APIBase
+			}
+			err = router.Unsent(err)
+		}
+		return resp, err
 	})
 }
 
@@ -1262,6 +1287,19 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	if in.Err != nil {
 		p.Stream = false
 	}
+	if _, ok := errors.AsType[*llm.RequestError](in.Err); ok && c.in.CallType == hook.CallTypeAnthropicMessages {
+		if c.deployment.Provider == llm.ProviderOpenAI {
+			// LiteLLM logs the Responses call it made of the request
+			p.ModelParameters = callback.ModelParameters(c.translated)
+		}
+		delete(p.ModelParameters, "stream")
+		if c.req.Stream {
+			p.ModelParameters["stream"] = true
+			if c.deployment.Provider != llm.ProviderOpenAI {
+				p.ModelParameters["stream_options"] = callback.ChatStreamOptions(nil)
+			}
+		}
+	}
 	return p
 }
 
@@ -1345,6 +1383,10 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
 		}
 	}
+	apiBase := c.apiBase()
+	if re, ok := errors.AsType[*llm.RequestError](err); ok {
+		apiBase = re.URL
+	}
 	return callback.PayloadInput{
 		Request:             c.req,
 		Err:                 err,
@@ -1352,7 +1394,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		EndTime:             time.Now(),
 		CompletionStartTime: c.completionStart,
 		Provider:            string(c.deployment.Provider),
-		APIBase:             c.apiBase(),
+		APIBase:             apiBase,
 		UpstreamModel:       c.deployment.UpstreamModel,
 		ModelID:             c.deployment.ID,
 		RequesterIP:         c.in.RequesterIP,

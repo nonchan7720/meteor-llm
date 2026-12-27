@@ -299,7 +299,7 @@ func valueOr[T any](p *T, def T) T {
 
 // NotServed is the failure of a call to a model group the model_list names and no deployment serves.
 func NotServed(group string) error {
-	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError",
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "BadRequestError", Refused: hook.RefusedBeforeProvider,
 		Detail: "litellm.BadRequestError: You passed in model=" + group + ". There are no healthy deployments for this model"}
 }
 

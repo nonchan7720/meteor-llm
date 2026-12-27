@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -62,7 +63,9 @@ func TestMisconfigured(t *testing.T) {
 		{provider: "openai", ct: chat, headers: name, status: 500, class: "APIConnectionError"},
 		{provider: "openai", ct: messages, headers: name, status: 500, class: "APIConnectionError"},
 		{provider: "openai", ct: responses, headers: name, status: 400, class: "APIConnectionError", message: invalid + "'lower'"},
-		{provider: "azure", ct: chat, headers: name, status: 400, class: "APIConnectionError", message: invalid + "'lower'"},
+		{provider: "azure", ct: chat, headers: name, status: 400, class: "APIError", message: invalid + "'lower'"},
+		{provider: "azure", ct: messages, headers: name, status: 500, class: "APIError"},
+		{provider: "azure", ct: responses, headers: name, status: 400, class: "APIConnectionError", message: invalid + "'lower'"},
 		{provider: "anthropic", ct: messages, headers: name, status: 500, class: "APIConnectionError"},
 		{provider: "converse", ct: responses, headers: name, status: 400, class: "APIConnectionError", message: invalid + "'lower'"},
 
@@ -157,5 +160,103 @@ func TestUnservedGroup(t *testing.T) {
 	}
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"True","input":"hi"}`); err == nil || !strings.Contains(err.Error(), "Invalid model name") {
 		t.Errorf("%v", err)
+	}
+}
+
+// The logs of these calls: a group no deployment serves is a failure of its own, which a fallback does not
+// replace, and a request that was prepared names where it would have been sent.
+func TestUnservedLogs(t *testing.T) {
+	t.Parallel()
+	all := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "ok", ID: "ok", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+		{ModelName: "bad", ID: "bad", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", BadExtraHeaders: &llm.BadExtraHeaders{Header: "x-a", Type: "int"}},
+	}, llm.Unserved{Group: "left"}, llm.Unserved{Group: "true", Listed: "True", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-x"})
+	for _, tt := range []struct {
+		ct                                       hook.CallType
+		body                                     string
+		successes                                int
+		group, model, base, parameters, provider string
+	}{
+		{ct: hook.CallTypeAnthropicMessages, body: `{"model":"left","max_tokens":5,"messages":[]}`, group: "left", model: "left", parameters: `{}`},
+		{ct: hook.CallTypeResponses, body: `{"model":"left","input":"hi","temperature":1,"fallbacks":["ok"]}`, successes: 1, group: "left", model: "left", parameters: `{}`},
+		{ct: hook.CallTypeCompletion, body: `{"model":"left"}`, model: "left", parameters: `{}`},
+		{ct: hook.CallTypeResponses, body: `{"model":"True","input":"hi","temperature":1}`, group: "True", model: "openai/gpt-x", provider: "openai", parameters: `{}`},
+		{ct: hook.CallTypeResponses, body: `{"model":"bad","input":"hi","temperature":1}`, group: "bad", model: "openai/gpt-4o", provider: "openai",
+			base: "https://up.example/responses", parameters: `{"temperature":1}`},
+		{ct: hook.CallTypeAnthropicMessages, body: `{"model":"bad","max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`, group: "bad", model: "openai/gpt-4o", provider: "openai",
+			base: "https://up.example/responses", parameters: `{"include":["reasoning.encrypted_content"],"max_output_tokens":20}`},
+	} {
+		e := newEnvOf(t, all)
+		routes, err := router.New(all.All(), router.DefaultSettings(), router.WithUnserved(all.AllUnserved()), noWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.svc = proxy.New(all, e.gw, nil, e.cbs, proxy.WithRouter(routes))
+		if _, err := e.create(t, tt.ct, tt.body); (err == nil) != (tt.successes == 1) {
+			t.Errorf("%s: %v", tt.body, err)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 || len(e.rec.successes) != tt.successes {
+			t.Fatalf("%s: %d failures and %d successes logged", tt.body, len(e.rec.failures), len(e.rec.successes))
+		}
+		p := e.rec.failures[0].Payload
+		parameters, _ := json.Marshal(p.ModelParameters)
+		if p.ModelGroup != tt.group || p.Model != tt.model || p.APIBase != tt.base || string(parameters) != tt.parameters || string(p.CustomLLMProvider) != tt.provider {
+			t.Errorf("%s: group %q, model %q, base %q, provider %q, parameters %s", tt.body, p.ModelGroup, p.Model, p.APIBase, p.CustomLLMProvider, parameters)
+		}
+	}
+}
+
+// How far a call came that a setting of its deployment fails is what its log shows.
+func TestMisconfiguredLogs(t *testing.T) {
+	t.Parallel()
+	const chat, messages, responses = hook.CallTypeCompletion, hook.CallTypeAnthropicMessages, hook.CallTypeResponses
+	azure := llm.Deployment{Provider: llm.ProviderAzure, UpstreamModel: "dep", APIBase: "https://azure.example"}
+	claude := llm.Deployment{Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x", APIBase: "https://claude.example"}
+	openAI := llm.Deployment{Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIBase: "https://openai.example"}
+	value, name, list := &llm.BadExtraHeaders{Header: "x-a", Type: "int"}, &llm.BadExtraHeaders{BadName: true, Type: "int"}, &llm.BadExtraHeaders{Type: "list"}
+	for what, tt := range map[string]struct {
+		d                          llm.Deployment
+		ct                         hook.CallType
+		headers                    *llm.BadExtraHeaders
+		base                       string
+		stream                     bool
+		provider, sent, parameters string
+		code                       string
+	}{
+		"azure chat":            {d: azure, ct: chat, headers: value, provider: "azure", sent: azure.APIBase, parameters: `{"stream":false}`, code: "500"},
+		"azure messages":        {d: azure, ct: messages, headers: value, provider: "azure", sent: azure.APIBase, parameters: `{"max_tokens":5}`, code: "500"},
+		"azure messages stream": {d: azure, ct: messages, headers: value, stream: true, provider: "azure", sent: azure.APIBase, parameters: `{"max_tokens":5,"stream":true,"stream_options":{"include_usage":true}}`, code: "500"},
+		"openai messages stream": {d: openAI, ct: messages, headers: value, stream: true, provider: "openai", sent: "https://up.example/responses",
+			parameters: `{"include":["reasoning.encrypted_content"],"max_output_tokens":5,"stream":true}`, code: "500"},
+		"azure chat name":      {d: azure, ct: chat, headers: name, provider: "azure", sent: azure.APIBase, parameters: `{"stream":false}`, code: "500"},
+		"azure responses name": {d: azure, ct: responses, headers: name, provider: "azure", parameters: `{}`, code: "500"},
+		"claude name":          {d: claude, ct: responses, headers: name, provider: "anthropic", sent: claude.APIBase, parameters: `{}`, code: "500"},
+		"claude messages name": {d: claude, ct: messages, headers: name, parameters: `{}`, code: "500"},
+		"claude messages":      {d: claude, ct: messages, headers: value, parameters: `{}`, code: "400"},
+		"openai messages name": {d: openAI, ct: messages, headers: name, provider: "openai", parameters: `{"include":["reasoning.encrypted_content"],"max_output_tokens":5}`, code: "500"},
+		"openai list":          {d: openAI, ct: responses, headers: list, parameters: `{}`, code: "500"},
+		"openai base model":    {d: openAI, ct: chat, base: "int", parameters: `{}`, code: "500"},
+		"claude base model":    {d: claude, ct: responses, base: "int", parameters: `{}`, code: "500"},
+	} {
+		d := tt.d
+		d.ModelName, d.ID, d.BadExtraHeaders, d.BadBaseModel = "m", "a", tt.headers, tt.base
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{d}))
+		body := map[hook.CallType]string{chat: `"messages":[{"role":"user","content":"hi"}]`, messages: `"max_tokens":5,"messages":[{"role":"user","content":"hi"}]`, responses: `"input":"hi"`}[tt.ct]
+		if tt.stream {
+			body += `,"stream":true`
+		}
+		if _, err := e.create(t, tt.ct, `{"model":"m","num_retries":0,`+body+`}`); err == nil {
+			t.Errorf("%s: served", what)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 1 {
+			t.Fatalf("%s: %d failures logged", what, len(e.rec.failures))
+		}
+		p := e.rec.failures[0].Payload
+		parameters, _ := json.Marshal(p.ModelParameters)
+		if string(p.CustomLLMProvider) != tt.provider || p.APIBase != tt.sent || string(parameters) != tt.parameters || p.ErrorInformation.ErrorCode != tt.code {
+			t.Errorf("%s: provider %q, base %q, parameters %s, code %s", what, p.CustomLLMProvider, p.APIBase, parameters, p.ErrorInformation.ErrorCode)
+		}
 	}
 }

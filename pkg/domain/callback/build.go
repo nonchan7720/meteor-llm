@@ -111,6 +111,17 @@ var contentKeys = map[string]bool{
 	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
 }
 
+// ModelParameters are the model parameters of a request's body.
+func ModelParameters(body map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range body {
+		if !contentKeys[k] {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
 const masterKeyHash = "litellm_proxy_master_key"
@@ -211,11 +222,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil
 	default:
-		for k, v := range req.Body {
-			if !contentKeys[k] {
-				p.ModelParameters[k] = v
-			}
-		}
+		p.ModelParameters = ModelParameters(req.Body)
 		if _, ok := p.ModelParameters["stream"]; !ok && refused == hook.RefusedLate &&
 			(req.CallType == hook.CallTypeAnthropicMessages || req.CallType == hook.CallTypeCompletion) {
 			p.ModelParameters["stream"] = false

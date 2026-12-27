@@ -403,6 +403,9 @@ type Unserved struct {
 	Group string
 	// Listed is its model group as the models list names it; empty for an entry that is left out.
 	Listed string
+	// Provider and UpstreamModel are those of a listed entry, which the log of a refused call to its name names.
+	Provider      Provider
+	UpstreamModel string
 	// Before is how many deployments come before it.
 	Before int
 }
@@ -461,6 +464,15 @@ func (d *Deployments) AllUnserved() []Unserved { return slices.Clone(d.unserved)
 func (d *Deployments) Unserved(modelName string) bool {
 	_, ok := d.Find(modelName)
 	return !ok && slices.ContainsFunc(d.unserved, func(u Unserved) bool { return u.Group == modelName })
+}
+
+// Listed is the entry no call reaches that the models list names modelName.
+func (d *Deployments) Listed(modelName string) (Unserved, bool) {
+	i := slices.IndexFunc(d.unserved, func(u Unserved) bool { return u.Listed != "" && u.Listed == modelName })
+	if i < 0 {
+		return Unserved{}, false
+	}
+	return d.unserved[i], true
 }
 
 // Names lists the model groups, in config order.
@@ -559,7 +571,20 @@ type UpstreamRequest struct {
 	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
 	// where the gateway translates the request itself.
 	DropParams bool
+	// Fail, if set, is why the request cannot be sent, found once it is prepared: the gateway sends nothing and
+	// answers with a RequestError of it.
+	Fail error
 }
+
+// RequestError is the failure of a request that was prepared and not sent.
+type RequestError struct {
+	// URL is where it would have been sent, as the logs name it; empty when they do not.
+	URL string
+	Err error
+}
+
+func (e *RequestError) Error() string { return e.Err.Error() }
+func (e *RequestError) Unwrap() error { return e.Err }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.
 type UpstreamResponse struct {
