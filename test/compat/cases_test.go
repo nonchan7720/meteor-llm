@@ -165,6 +165,9 @@ func snapshot(t *testing.T, p *proxy, c compatCase) map[string]any {
 	if c.owners {
 		out["owners"] = sealedIDs(c.req, resp.Body, out["log"])
 	}
+	if c.logs > 0 {
+		p.logs.done(t.Name(), c.drain[p.kind()])
+	}
 	// round-trip so numbers compare the same way on both sides; each proxy's own servers are named
 	// the same
 	b, _ := json.Marshal(out)
