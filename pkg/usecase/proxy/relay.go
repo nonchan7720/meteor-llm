@@ -941,7 +941,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		cs.send(h, cs.ending.failure(status, message, of))
 	}
 	err = h.tr.classify(err)
-	cs.res.Done(router.Outcome{Err: err})
+	cs.res.Done(router.Outcome{Err: h.routed(err)})
 	if blocked := cs.guard(ctx); blocked != nil {
 		return c.blockOr(ctx, cs.w, blocked)
 	}
@@ -1191,9 +1191,17 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 		}
 		return nil
 	}
-	cs.res.Done(router.Outcome{Err: failed})
+	cs.res.Done(router.Outcome{Err: h.routed(failed)})
 	c.logStream(ctx, h, failed)
 	return nil
+}
+
+// routed is the failure err of h's stream as the router counts it against the deployment.
+func (h *hop) routed(err error) error {
+	if raised := h.raised(); raised != nil {
+		return raised
+	}
+	return err
 }
 
 // sends is whether h holds back an event for the client.
