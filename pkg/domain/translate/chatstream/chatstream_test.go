@@ -41,7 +41,7 @@ func run(t *testing.T, w *Wrapper, chunks []string) []string {
 	t.Helper()
 	var out []string
 	for _, c := range chunks {
-		if chunk, ok := w.Chunk(decode(t, c)); ok {
+		if chunk, to := w.Chunk(decode(t, c)); to == Sent {
 			out = append(out, encode(t, chunk))
 		}
 	}
@@ -58,9 +58,10 @@ func TestAzureStreamAskingUsage(t *testing.T) {
 		`{"choices":[{"content_filter_results":{},"delta":{},"finish_reason":"stop","index":0}],"created":1,"id":"c1","model":"gpt-azure","object":"chat.completion.chunk"}`,
 	}
 	assertChunks(t, got, want)
-	usage, sent, ok := w.Usage()
-	if !ok || !sent {
-		t.Fatalf("usage chunk: ok %v, sent %v", ok, sent)
+	w.Count(12, 5, split(0, 5))
+	usage, sent := w.Usage()
+	if !sent {
+		t.Fatal("the client does not get the usage it asked for")
 	}
 	wantUsage := `{"choices":[],"created":1,"id":"c1","model":"gpt-azure","object":"chat.completion.chunk",` +
 		`"usage":{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":0,"text_tokens":5},"prompt_tokens":12,"total_tokens":17}}`
@@ -78,9 +79,13 @@ func TestAzureStreamWithoutUsage(t *testing.T) {
 		`{"choices":[{"content_filter_results":{},"delta":{},"finish_reason":"stop","index":0}],"created":1,"id":"c1","model":"gpt-azure","object":"chat.completion.chunk"}`,
 	}
 	assertChunks(t, got, want)
-	if _, sent, ok := w.Usage(); !ok || sent {
-		t.Errorf("usage chunk: ok %v, sent %v; want one the client does not get", ok, sent)
+	if usage, sent := w.Usage(); usage["usage"] == nil || sent {
+		t.Errorf("usage chunk %v, sent %v; want one with the usage that the client does not get", usage, sent)
 	}
+}
+
+func split(reasoning, text int) map[string]any {
+	return map[string]any{"reasoning_tokens": reasoning, "text_tokens": text}
 }
 
 // Bedrock's chunks give the role on each, end with an empty content and send the usage in a
@@ -100,20 +105,98 @@ func TestConverseStream(t *testing.T) {
 		`{"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":2,"id":"c2","model":"nova-bedrock","object":"chat.completion.chunk","provider_specific_fields":{}}`,
 	}
 	assertChunks(t, got, want)
-	usage, sent, ok := w.Usage()
-	if !ok || !sent {
-		t.Fatalf("usage chunk: ok %v, sent %v", ok, sent)
+	usage, sent := w.Usage()
+	if !sent {
+		t.Fatal("the client does not get the usage it asked for")
 	}
 	if g := encode(t, usage["usage"]); g != `{"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":0,"text_tokens":5},"prompt_tokens":12,"total_tokens":17}` {
 		t.Errorf("usage %s", g)
 	}
 }
 
-func TestNoUsageReported(t *testing.T) {
+// The chunk that finishes the stream carries nothing else (the choices as LiteLLM 1.113.0 gives them).
+func TestFinish(t *testing.T) {
+	text := `{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"}}]}`
+	stop := `{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`
+	said := `[{"delta":{"content":"hi","role":"assistant"},"finish_reason":null,"index":0}]`
+	finished := func(reason string) string { return `[{"delta":{},"finish_reason":"` + reason + `","index":0}]` }
+	call := `[{"delta":{"role":"assistant","tool_calls":[{"function":{"arguments":"{}","name":"f"},"id":"c1","index":0,"type":"function"}]},"finish_reason":null,"index":0}]`
+	for name, tc := range map[string]struct {
+		chunks []string
+		// want are the choices of the chunks of the provider's, then of the one that finishes the stream if
+		// none did
+		want []string
+	}{
+		"with text": {
+			[]string{`{"choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`},
+			[]string{said, finished("stop")},
+		},
+		"with text, then nothing": {
+			[]string{`{"choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"length"}]}`, `{"choices":[{"index":0,"delta":{}}]}`},
+			[]string{said, finished("length")},
+		},
+		"with a role": {
+			[]string{`{"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"stop"}]}`},
+			[]string{`[{"delta":{"role":"assistant"},"finish_reason":null,"index":0}]`, finished("stop")},
+		},
+		"empty chunks":     {[]string{text, `{"choices":[{"index":0,"delta":{"content":""}}]}`, stop}, []string{said, finished("stop")}},
+		"twice":            {[]string{text, stop, stop}, []string{said, finished("stop")}},
+		"text after it":    {[]string{text, stop, `{"choices":[{"index":0,"delta":{"content":"!"}}]}`}, []string{said, finished("stop"), `[{"delta":{"content":"!"},"finish_reason":null,"index":0}]`}},
+		"none":             {[]string{text}, []string{said, finished("stop")}},
+		"no chunk":         {nil, []string{finished("stop")}},
+		"an unknown one":   {[]string{text, `{"choices":[{"index":0,"delta":{},"finish_reason":"eos"}]}`}, []string{said, finished("stop")}},
+		"another choice's": {[]string{text, `{"choices":[{"index":1,"delta":{},"finish_reason":"length"}]}`}, []string{said, finished("length")}},
+		"a tool call": {
+			[]string{`{"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{}"}}]}}]}`, stop},
+			[]string{call, finished("tool_calls")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New("m", false)
+			var got []string
+			for _, c := range run(t, w, tc.chunks) {
+				got = append(got, encode(t, decode(t, c)["choices"]))
+			}
+			if last, ok := w.Finish(); ok {
+				if last["id"] == nil || last["created"] == nil {
+					t.Errorf("the last chunk is not named: %v", last)
+				}
+				got = append(got, encode(t, last["choices"]))
+			}
+			assertChunks(t, got, tc.want)
+		})
+	}
+}
+
+// LiteLLM counts what the provider did not report, and a stream without a chunk has no usage.
+func TestUsageCounted(t *testing.T) {
 	w := New("m", true)
 	run(t, w, []string{`{"id":"c","choices":[{"index":0,"delta":{"content":"hi"}}]}`})
-	if _, _, ok := w.Usage(); ok {
-		t.Error("a stream that reported no usage ends with a usage chunk")
+	w.Count(9, 1, nil)
+	usage, _ := w.Usage()
+	if g := encode(t, usage["usage"]); g != `{"completion_tokens":1,"prompt_tokens":9,"total_tokens":10}` {
+		t.Errorf("usage %s", g)
+	}
+	if usage, sent := New("m", true).Usage(); usage["usage"] != nil || !sent {
+		t.Errorf("usage chunk of no chunk %v, sent %v", usage, sent)
+	}
+}
+
+// What the wrapper keeps from the client counts as a chunk of the stream, unlike what it drops.
+func TestHeld(t *testing.T) {
+	w := New("m", false)
+	for i, tc := range []struct {
+		chunk string
+		want  Delivery
+	}{
+		{`{"choices":[{"index":0,"delta":{}}]}`, Dropped},
+		{`{"choices":[],"prompt_filter_results":[{"prompt_index":0}]}`, Held},
+		{`{"choices":[{"index":0,"delta":{"content":"hi"}}]}`, Sent},
+		{`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}`, Dropped},
+	} {
+		if _, to := w.Chunk(decode(t, tc.chunk)); to != tc.want {
+			t.Errorf("chunk %d: %v, want %v", i, to, tc.want)
+		}
 	}
 }
 

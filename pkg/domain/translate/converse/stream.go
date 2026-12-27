@@ -77,7 +77,7 @@ func (s *Stream) chunk(payload map[string]any) (map[string]any, error) {
 	} else if _, ok := payload["contentBlockIndex"]; ok {
 		toolUse = s.stop(index)
 	} else if reason, ok := payload["stopReason"]; ok {
-		finish = mapFinishReason(reason)
+		finish = MapFinishReason(reason)
 		s.providerReasoningToks = thinkingTokens(payload["additionalModelResponseFields"])
 	} else if u, ok := payload["usage"]; ok {
 		uo, _ := jsonvalue.Object(u)

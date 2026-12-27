@@ -126,6 +126,9 @@ type call struct {
 	// streamFailed: a stream of the call failed. LiteLLM logs the failures from then on with the
 	// breakdown of what the stream used, which its logging object has from the stream
 	streamFailed bool
+	// unpriced: a fallback took over a Chat Completions stream after its first chunk. LiteLLM logs what it
+	// answers without a cost
+	unpriced bool
 	// sys is what a System One call carries; nil for any other call
 	sys *systemOne
 	// internal: the call is part of another, a LocalJev call's chat call, which logs and bills it
@@ -346,6 +349,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if resp.StatusCode >= http.StatusBadRequest {
 		defer func() { _ = resp.Body.Close() }()
 		c.endpoint = resp.URL
+		if resp.StreamFailed && c.in.CallType == hook.CallTypeCompletion {
+			return nil, &openFailure{err: c.providerError(resp)}
+		}
 		if resp.StreamFailed {
 			at, _ := router.AttemptingOf(ctx)
 			return nil, &streamStartFailure{c.providerError(resp), answerOf(d, at.Result.Group, resp)}
@@ -1363,15 +1369,22 @@ func (c *call) logAttempt(ctx context.Context, err error) {
 	in := c.payloadInput(err)
 	// the call goes on: the row keeps the request as it is now
 	in.Request = c.snapshot()
+	of, opened := errors.AsType[*openFailure](err)
+	if opened {
+		in.Counted = of.counted
+	}
 	p := c.payload(in)
 	p.ModelGroup = c.groupOf(c.deployment.ModelName)
+	if in.Counted != nil {
+		c.pricePartial(p, in.Counted)
+	}
 	if isStreamFailure(err) {
 		c.streamFailed = true
 	}
 	if c.streamFailed {
 		p.CostBreakdown = cost.UnpricedBreakdown()
 	}
-	c.logFailure(ctx, in, p, failedAttempt, true)
+	c.logFailure(ctx, in, p, failedAttempt, !opened)
 }
 
 // logStream logs the call once h, its last stream, ended with the failure err: a stream whose
@@ -1411,14 +1424,21 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	p := c.payload(in)
 	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
-	p.CostBreakdown = c.countedBreakdown(in.Counted)
 	if _, ok := h.tr.stream.(chatWrapped); ok {
-		// what was read of a chat stream is billed (_record_partial_usage_for_failure)
-		if priced, ok := c.priceCounted(in.Counted); ok {
-			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
-		}
+		c.pricePartial(p, in.Counted)
+	} else {
+		p.CostBreakdown = c.countedBreakdown(in.Counted)
 	}
 	return in, p
+}
+
+// pricePartial prices p, the log of a chat stream that failed, by u, the usage of what was read of it
+// (_record_partial_usage_for_failure).
+func (c *call) pricePartial(p *callback.StandardLoggingPayload, u *callback.CountedUsage) {
+	p.CostBreakdown = c.countedBreakdown(u)
+	if priced, ok := c.priceCounted(u); ok && !c.unpriced {
+		p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
+	}
 }
 
 // snapshot is a copy of the request that later attempts do not change (a during_call guardrail

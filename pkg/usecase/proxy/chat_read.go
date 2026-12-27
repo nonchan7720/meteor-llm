@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -52,11 +53,47 @@ var nonTextDeltas = []string{
 type chatGenerated struct {
 	content, reasoning strings.Builder
 	calls              map[int]*chatCall
+	// function is the call of a stream that calls functions, not tools
+	function *chatCall
 }
 
+// chatCall is a call of a function: its name and arguments, or of a custom tool: its custom name and
+// input.
 type chatCall struct {
-	id, name  string
-	arguments strings.Builder
+	id, name, customName string
+	arguments, input     strings.Builder
+}
+
+// add adds to the call what function and custom, a delta's, say of it.
+func (c *chatCall) add(function, custom map[string]any) {
+	if name := jsonvalue.TextOr(function["name"], ""); name != "" {
+		c.name = name
+	}
+	if name := jsonvalue.TextOr(custom["name"], ""); name != "" {
+		c.customName = name
+	}
+	c.arguments.WriteString(jsonvalue.TextOr(function["arguments"], ""))
+	c.input.WriteString(jsonvalue.TextOr(custom["input"], ""))
+}
+
+// json is the tool call as LiteLLM assembles and counts it (get_combined_tool_content): empty for one
+// without an id or a name.
+func (c *chatCall) json() string {
+	switch {
+	case c.id == "" || c.name == "" && c.customName == "":
+		return ""
+	case c.customName != "":
+		return `{"id":` + jsonText(c.id) + `,"type":"custom","custom":{"name":` + jsonText(c.customName) +
+			`,"input":` + jsonText(c.input.String()) + `}}`
+	}
+	return `{"function":{"arguments":` + jsonText(cmp.Or(c.arguments.String(), "{}")) + `,"name":` + jsonText(c.name) +
+		`},"id":` + jsonText(c.id) + `,"type":"function"}`
+}
+
+// jsonText is s as a JSON string.
+func jsonText(s string) string {
+	b, _ := translate.Marshal(s)
+	return string(b)
 }
 
 func (r *chatReading) Answered() bool        { return r.answered }
@@ -71,7 +108,9 @@ func (r *chatReading) see(chunk map[string]any, relayed bool) {
 		r.prompt = reportedTokens(r.prompt, usage["prompt_tokens"])
 		r.completion = reportedTokens(r.completion, usage["completion_tokens"])
 		if details, ok := jsonvalue.Object(usage["completion_tokens_details"]); ok {
-			r.reasoning = reportedTokens(r.reasoning, details["reasoning_tokens"])
+			if _, ok := jsonvalue.Integer(details["reasoning_tokens"]); ok {
+				r.reasoning = reportedTokens(r.reasoning, details["reasoning_tokens"])
+			}
 		}
 	}
 	choices, _ := jsonvalue.Array(chunk["choices"])
@@ -84,16 +123,17 @@ func (r *chatReading) see(chunk map[string]any, relayed bool) {
 			index, _ := jsonvalue.Trunc(choice["index"])
 			r.generated(int(index)).add(delta)
 			for _, k := range nonTextDeltas {
-				r.moreThanText = r.moreThanText || delta[k] != nil
+				r.moreThanText = r.moreThanText || relayed && delta[k] != nil
 			}
 		}
 	}
 }
 
-// reportedTokens is a count as reported so far and by the next chunk, whose 0 does not replace it.
+// reportedTokens is a count as reported so far and by the next chunk's usage, whose 0 does not replace it.
+// A usage without the count reports 0.
 func reportedTokens(so *int64, v any) *int64 {
-	n, ok := jsonvalue.Integer(v)
-	if !ok || n == 0 && so != nil {
+	n, _ := jsonvalue.Integer(v)
+	if n == 0 && so != nil {
 		return so
 	}
 	return &n
@@ -127,10 +167,14 @@ func (g *chatGenerated) add(delta map[string]any) {
 			call.id = id
 		}
 		function, _ := jsonvalue.Object(tc["function"])
-		if name := jsonvalue.TextOr(function["name"], ""); name != "" {
-			call.name = name
+		custom, _ := jsonvalue.Object(tc["custom"])
+		call.add(function, custom)
+	}
+	if function, ok := jsonvalue.Object(delta["function_call"]); ok {
+		if g.function == nil {
+			g.function = &chatCall{}
 		}
-		call.arguments.WriteString(jsonvalue.TextOr(function["arguments"], ""))
+		g.function.add(function, nil)
 	}
 }
 
@@ -144,21 +188,17 @@ func sortedKeys[V any](m map[int]V) []int {
 }
 
 // estimatedCompletion is LiteLLM's count of what the stream generated: the choices' contents and
-// their tool calls as JSON (get_content_from_model_response), and their reasoning apart.
+// their calls as JSON (get_content_from_model_response), and their reasoning apart.
 func (r *chatReading) estimatedCompletion() (total, reasoning int) {
 	var text strings.Builder
 	for _, i := range sortedKeys(r.choices) {
 		g := r.choices[i]
 		text.WriteString(g.content.String())
+		if f := g.function; f != nil {
+			text.WriteString(`{"arguments":` + jsonText(f.arguments.String()) + `,"name":` + jsonText(f.name) + `}`)
+		}
 		for _, k := range sortedKeys(g.calls) {
-			call := g.calls[k]
-			b, err := translate.Marshal(map[string]any{
-				"function": map[string]any{"arguments": call.arguments.String(), "name": call.name},
-				"id":       call.id, "type": "function",
-			})
-			if err == nil {
-				text.Write(b)
-			}
+			text.WriteString(g.calls[k].json())
 		}
 		if g.reasoning.Len() > 0 {
 			reasoning += r.count(g.reasoning.String())
@@ -212,12 +252,18 @@ func (r *chatReading) closing() map[string]any {
 		"prompt_tokens": number(u.Prompt), "completion_tokens": number(u.Completion),
 		"total_tokens": number(u.Prompt + u.Completion),
 	}
-	if !u.Unsplit {
-		usage["completion_tokens_details"] = map[string]any{
-			"reasoning_tokens": number(u.Reasoning), "text_tokens": number(u.Completion - u.Reasoning),
-		}
+	if details := completionDetails(u); details != nil {
+		usage["completion_tokens_details"] = details
 	}
 	return map[string]any{"choices": choices, "usage": usage}
+}
+
+// completionDetails are the completion_tokens_details of u, nil when LiteLLM does not split the tokens.
+func completionDetails(u *callback.CountedUsage) map[string]any {
+	if u.Unsplit {
+		return nil
+	}
+	return map[string]any{"reasoning_tokens": number(u.Reasoning), "text_tokens": number(u.Completion - u.Reasoning)}
 }
 
 // estimated is whether LiteLLM counts the usage of the stream, or a part of it, itself.

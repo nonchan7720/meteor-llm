@@ -217,6 +217,12 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 		c.chargeSettled()
 		return
 	}
+	if c.unpriced {
+		c.costed = true
+		p.CostBreakdown = cost.UnpricedBreakdown()
+		c.charge()
+		return
+	}
 	priced, ok := c.cost()
 	if !ok {
 		c.chargeSettled()
@@ -293,7 +299,7 @@ func backgroundID(resp map[string]any) (string, bool) {
 // counted so far (none: nothing) would cost, all zeros when no price is known.
 func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 	priced, ok := c.priceCounted(u)
-	if !ok {
+	if !ok || c.unpriced {
 		return cost.UnpricedBreakdown()
 	}
 	return priced.Breakdown()

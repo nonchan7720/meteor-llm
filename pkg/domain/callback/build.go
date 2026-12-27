@@ -568,10 +568,10 @@ var classTable = map[string]string{
 	"UnprocessableEntityError":    "400_INVALID_REQUEST",
 }
 
-// normalizedError is the stable code of err: one LiteLLM did not map has no status to go by.
+// normalizedError is the stable code of err: one LiteLLM did not map has no status to go by, but its code.
 func normalizedError(err error, status int, class, message string) string {
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.Unmapped {
-		status = 0
+		status, _ = strconv.Atoi(svc.Code)
 	}
 	return NormalizedError(status, class, message)
 }

@@ -241,15 +241,21 @@ func newChatOut(req map[string]any, model string) chatOut {
 	return chatOut{chunks: chatstream.New(model, chatstream.AskedUsage(req))}
 }
 
-func (o *chatOut) chunk(chunk map[string]any, emit translate.Emit) {
+// chunk writes chunk, which read notes if LiteLLM's wrapper gives it.
+func (o *chatOut) chunk(chunk map[string]any, read *chatReading, emit translate.Emit) {
 	if o.ended {
 		return
 	}
-	chunk, ok := o.chunks.Chunk(chunk)
-	if !ok {
+	chunk, to := o.chunks.Chunk(chunk)
+	switch to {
+	case chatstream.Dropped:
 		return
+	case chatstream.Sent:
+		o.emit(emit, "", chunk)
+	case chatstream.Held:
+		o.emit(emit, translate.Unsent, chunk)
 	}
-	o.emit(emit, "", chunk)
+	read.kept = true
 }
 
 func (o *chatOut) emit(emit translate.Emit, name string, chunk map[string]any) {
@@ -270,19 +276,26 @@ func (o *chatOut) fail(emit translate.Emit, status int, message string) {
 	emit("", chatDone)
 }
 
-// done ends the stream with its usage, which the proxy reads whether the client gets it or not.
-func (o *chatOut) done(emit translate.Emit) {
+// done ends the stream as LiteLLM's wrapper does once the provider's did: with the chunk that finishes
+// it, if none did, and its usage, which the proxy reads whether the client gets it or not. read is what
+// was read of the stream: LiteLLM counts the usage the provider did not report.
+func (o *chatOut) done(read *chatReading, emit translate.Emit) {
 	if o.ended {
 		return
 	}
-	o.ended = true
-	if chunk, sent, ok := o.chunks.Usage(); ok {
-		name := translate.Unsent
-		if sent {
-			name = ""
-		}
-		o.emit(emit, name, chunk)
+	if chunk, ok := o.chunks.Finish(); ok {
+		o.emit(emit, "", chunk)
 	}
+	o.ended = true
+	if u := read.counted(); u != nil {
+		o.chunks.Count(int64(u.Prompt), int64(u.Completion), completionDetails(u))
+	}
+	chunk, sent := o.chunks.Usage()
+	name := translate.Unsent
+	if sent {
+		name = ""
+	}
+	o.emit(emit, name, chunk)
 	emit("", chatDone)
 }
 
@@ -307,7 +320,7 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 		body, _ := jsonvalue.Object(raised)
 		return nil, false, &hook.ServiceError{
 			Service: "openai SDK", StatusCode: http.StatusInternalServerError, Class: "APIError", Unmapped: true,
-			Code: jsonvalue.TextOr(body["code"], ""), Message: cmp.Or(jsonvalue.TextOr(body["message"], ""), "An error occurred during streaming"),
+			Code: errorCodeText(body["code"]), Message: cmp.Or(jsonvalue.TextOr(body["message"], ""), "An error occurred during streaming"),
 		}
 	}
 	return chunk, true, nil
@@ -318,13 +331,15 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 type chatRelay struct {
 	out         chatOut
 	streamChunk func(map[string]any) map[string]any
-	// answered is the model the chunks name
-	answered string
+	// model is the model the chunks name
+	model string
+	roles
 	failures
+	chatReading
 }
 
 // AnsweredModel is the model the provider's chunks named.
-func (s *chatRelay) AnsweredModel() string { return s.answered }
+func (s *chatRelay) AnsweredModel() string { return s.model }
 
 func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 	chunk, ok, err := decodeChunk(data)
@@ -336,9 +351,12 @@ func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 		return nil
 	}
 	if m, _ := chunk["model"].(string); m != "" {
-		s.answered = m
+		s.model = m
 	}
-	s.out.chunk(s.streamChunk(chunk), emit)
+	chunk = s.streamChunk(chunk)
+	s.answered = true
+	s.see(chunk, s.relays(chunk))
+	s.out.chunk(chunk, &s.chatReading, emit)
 	return nil
 }
 
@@ -354,7 +372,7 @@ func (s *chatRelay) Fail(emit translate.Emit, status int, message string) error 
 }
 
 func (s *chatRelay) Close(emit translate.Emit) error {
-	s.out.done(emit)
+	s.out.done(&s.chatReading, emit)
 	return nil
 }
 
@@ -363,23 +381,28 @@ func (s *chatRelay) Close(emit translate.Emit) error {
 type converseChatStream struct {
 	chunks *converse.Stream
 	out    chatOut
+	// over is set once the stream is read no further
+	over bool
 	roles
 	failures
+	chatReading
 }
 
 func (s *converseChatStream) Event(name string, data []byte, emit translate.Emit) error {
-	payload, err := converseEvent(name, data)
-	if err == nil {
-		payload, err = s.chunks.Chunk(payload)
+	if s.over {
+		return nil
 	}
-	if err != nil {
+	chunk, over, err := s.readConverse(s.chunks, name, data)
+	switch {
+	case over:
+		s.over = true
+		return nil
+	case err != nil:
 		s.failWith(emit, err)
 		return nil
 	}
-	if !s.relays(payload) {
-		return nil
-	}
-	s.out.chunk(payload, emit)
+	s.see(chunk, s.relays(chunk))
+	s.out.chunk(chunk, &s.chatReading, emit)
 	return nil
 }
 
@@ -395,6 +418,6 @@ func (s *converseChatStream) Fail(emit translate.Emit, status int, message strin
 }
 
 func (s *converseChatStream) Close(emit translate.Emit) error {
-	s.out.done(emit)
+	s.out.done(&s.chatReading, emit)
 	return nil
 }
