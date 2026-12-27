@@ -36,7 +36,7 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 	content := make([]types.GuardrailContentBlock, 0, len(images))
 	var unscannable []string
 	for _, url := range images {
-		block, why := imageBlock("image", url)
+		block, why := imageBlock("image_url", url)
 		if why != "" {
 			unscannable = append(unscannable, why)
 			continue

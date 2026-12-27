@@ -10,17 +10,21 @@
 // The images and documents of a request are checked before its texts, in calls of their own; what
 // Bedrock cannot check (a file, audio, an image by URL) blocks it (see scanAttachments).
 //
-// Not ported yet: InvokeGuardrailChecks (`checks`), contextual grounding qualifiers, splitting inputs
-// that are too large, scan_tool_calls_as_text, experimental_use_latest_role_message_only and
-// per-request extra_body.
+// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`), contextual grounding,
+// scan_tool_calls_as_text and scan_tool_descriptions_as_text. Not ported yet, and ignored: splitting
+// inputs that are too large, experimental_use_latest_role_message_only and per-request extra_body.
 package bedrock
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +71,26 @@ type Params struct {
 	APIKey string `json:"api_key"`
 	// Checks selects LiteLLM's InvokeGuardrailChecks mode, which is not supported.
 	Checks any `json:"checks"`
+	// The options that have LiteLLM check more than the texts, which are not supported: a guardrail that
+	// ignored them would let through what it is meant to check.
+	ScanToolCallsAsText             bool `json:"scan_tool_calls_as_text"`
+	ScanToolDescriptionsAsText      bool `json:"scan_tool_descriptions_as_text"`
+	ContextualGroundingFromMessages bool `json:"contextual_grounding_from_messages"`
+}
+
+// unsupported is the first option p sets that the proxy would leave something unchecked without.
+func (p Params) unsupported() string {
+	switch {
+	case p.Checks != nil:
+		return "checks"
+	case p.ScanToolCallsAsText:
+		return "scan_tool_calls_as_text"
+	case p.ScanToolDescriptionsAsText:
+		return "scan_tool_descriptions_as_text"
+	case p.ContextualGroundingFromMessages:
+		return "contextual_grounding_from_messages"
+	}
+	return ""
 }
 
 // Guardrail is a Bedrock guardrail.
@@ -88,8 +112,8 @@ func New(base guardrail.Base, raw guardrail.Params) (guardrail.Guardrail, error)
 	if err := base.Validate(SupportedEventHooks); err != nil {
 		return nil, err
 	}
-	if p.Checks != nil {
-		return nil, fmt.Errorf("bedrock guardrail %s: `checks` (InvokeGuardrailChecks) is not supported yet", base.Name)
+	if option := p.unsupported(); option != "" {
+		return nil, fmt.Errorf("bedrock guardrail %s: `%s` is not supported yet, and would leave unchecked what it asks to check", base.Name, option)
 	}
 	if p.GuardrailIdentifier == "" || p.GuardrailVersion == "" {
 		return nil, fmt.Errorf("bedrock guardrail %s: guardrailIdentifier and guardrailVersion are required", base.Name)
@@ -143,18 +167,13 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 			return inputs, err
 		}
 	}
-	// Bedrock rejects empty content, so empty texts are not sent and keep their position.
-	var positions []int
-	var content []types.GuardrailContentBlock
-	for i, text := range inputs.Texts {
-		if text == "" {
-			continue
-		}
-		positions = append(positions, i)
-		content = append(content, textBlock(text))
-	}
-	if len(content) == 0 {
+	// LiteLLM has an empty text of a request checked, but none of an answer
+	if len(inputs.Texts) == 0 || inputType == guardrail.InputResponse && strings.Join(inputs.Texts, "") == "" {
 		return inputs, nil
+	}
+	content := make([]types.GuardrailContentBlock, len(inputs.Texts))
+	for i, text := range inputs.Texts {
+		content[i] = textBlock(text)
 	}
 
 	out, err := g.scan(ctx, inputType, content, req)
@@ -162,21 +181,11 @@ func (g *Guardrail) ApplyGuardrail(ctx context.Context, inputs guardrail.Inputs,
 		return inputs, err
 	}
 
-	masked := out.texts()
-	if len(masked) == 0 {
-		return inputs, nil
+	// LiteLLM takes an empty output for none. Masked texts that are not one for each text fail the call
+	// (see apiformat): they would corrupt it at the wrong positions, and the originals say what was masked.
+	if masked := slices.DeleteFunc(out.texts(), func(text string) bool { return text == "" }); len(masked) > 0 {
+		inputs.Texts = masked
 	}
-	if len(masked) != len(positions) {
-		// Writing the masked texts to the wrong positions would corrupt the request, and keeping the
-		// originals would pass on what Bedrock masked: fail closed.
-		return inputs, serviceError(http.StatusInternalServerError,
-			fmt.Sprintf("bedrock returned %d masked texts for %d texts; cannot apply the masking", len(masked), len(positions)))
-	}
-	texts := append([]string(nil), inputs.Texts...)
-	for i, pos := range positions {
-		texts[pos] = masked[i]
-	}
-	inputs.Texts = texts
 	return inputs, nil
 }
 
@@ -260,7 +269,9 @@ func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, con
 			return out, nil
 		}
 		if raw.status == 0 {
-			return nil, serviceError(http.StatusInternalServerError, "Bedrock guardrail request failed: "+err.Error())
+			unreached := serviceError(http.StatusInternalServerError, cause(err))
+			unreached.Unreached = true
+			return nil, unreached
 		}
 		message := raw.message()
 		if raw.status != http.StatusTooManyRequests || tooLarge(message) || attempt == throttleRetries {
@@ -272,6 +283,18 @@ func (g *Guardrail) call(ctx context.Context, inputType guardrail.InputType, con
 		case <-time.After(throttleBackoff << attempt):
 		}
 	}
+}
+
+// cause is why a call got no answer, without what the SDK was doing and the URL it called. A connection
+// closed without an answer is told in LiteLLM's words.
+func cause(err error) string {
+	if sent, ok := errors.AsType[*url.Error](err); ok {
+		err = sent.Err
+	}
+	if errors.Is(err, io.EOF) {
+		return "Server disconnected"
+	}
+	return err.Error()
 }
 
 func (g *Guardrail) blockError(out answer, req *hook.Request) error {

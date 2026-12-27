@@ -34,8 +34,8 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 			}
 			switch block["type"] {
 			case "tool_result", "mcp_tool_result":
-				if _, ok := block["content"].(string); ok {
-					slots = append(slots, ofPart(partToolResult, nonEmpty(block, "content"))...)
+				if s, ok := fieldSlot(block, "content"); ok {
+					slots = append(slots, ofPart(partToolResult, []Slot{s})...)
 				} else {
 					inner := asList(block["content"])
 					slots = append(slots, ofPart(partToolResult, textBlockSlots(inner))...)

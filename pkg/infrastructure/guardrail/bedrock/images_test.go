@@ -99,13 +99,13 @@ func TestScanImagesUnscannable(t *testing.T) {
 	jpegHeaderPNG := strings.Replace(must(pngDataURL(t, 2, 2)), "image/png", "image/jpeg", 1)
 	gif := "data:image/gif;base64," + base64.StdEncoding.EncodeToString([]byte("GIF89a"))
 	cases := map[string]string{
-		"https://example.com/cat.png":        "image (remote URL or file id)",
-		"data:image/png,rawbytes":            "image (not base64)",
-		gif:                                  "image (image/gif)",
-		"data:image/png;base64,!!!":          "image (invalid base64)",
-		"data:image/png;base64,QUJD":         "image (not PNG or JPEG data)",
-		big:                                  "image (over 8000 pixels)",
-		"data:image/png;base64," + over4MB(): "image (over 4 MB)",
+		"https://example.com/cat.png":        "image_url (remote URL or file id)",
+		"data:image/png,rawbytes":            "image_url (not base64)",
+		gif:                                  "image_url (image/gif)",
+		"data:image/png;base64,!!!":          "image_url (invalid base64)",
+		"data:image/png;base64,QUJD":         "image_url (not PNG or JPEG data)",
+		big:                                  "image_url (over 8000 pixels)",
+		"data:image/png;base64," + over4MB(): "image_url (over 4 MB)",
 	}
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[]}`)
 	g := newGuardrail(t, srv.URL, nil)

@@ -88,7 +88,7 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	}
 	a.spend = spend.NewTracker(spends, trackerOpts...)
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
-	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks)).Register(a.mux)
+	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks, p.Map, applyguardrail.WithSpend(a.spend, cfg.SpendHeaders()))).Register(a.mux)
 	handler.Health(a.mux)
 	return a, nil
 }
