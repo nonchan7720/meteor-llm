@@ -76,7 +76,7 @@ func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
 	return msg, true
 }
 
-// dropUnsignedThinking takes the reasoning out of req when it asks the model to go on with a tool call
+// dropUnsignedThinking takes the reasoning out of req, for a Claude model, when it asks the model to go on with a tool call
 // whose thinking a guardrail masked: the masked block is not sent back, as it is not what Anthropic
 // signed, and with a thinking budget Anthropic refuses such a turn without its block. The model then
 // answers without thinking, and is sent none of the thinking before either. Adaptive thinking needs no
@@ -95,7 +95,8 @@ func dropUnsignedThinking(req map[string]any, model string) {
 	}
 }
 
-// goesOnFromMasked is whether items end in a turn whose last thinking, before a tool call, is masked.
+// goesOnFromMasked is whether items end in a turn whose last thinking, before a tool call, is masked, or one of
+// its blocks.
 func goesOnFromMasked(items []any) bool {
 	calls := false
 	for _, it := range slices.Backward(items) {
@@ -103,7 +104,7 @@ func goesOnFromMasked(items []any) bool {
 		switch item["type"] {
 		case "reasoning":
 			encrypted, _ := jsonvalue.Text(item["encrypted_content"])
-			return calls && thinking.Masked(encrypted) && len(thinking.Decode(thinking.Unwrap(encrypted))) == 0
+			return calls && thinking.Masked(encrypted)
 		case "function_call", "custom_tool_call":
 			calls = true
 		case nil, "message":

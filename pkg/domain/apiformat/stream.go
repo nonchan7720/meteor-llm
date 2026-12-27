@@ -3,6 +3,7 @@ package apiformat
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
@@ -56,13 +57,7 @@ func (a *StreamAssembler) Response() map[string]any {
 	if r == nil {
 		r = map[string]any{"object": "response"}
 	}
-	output := make([]any, 0, len(a.output))
-	for _, item := range a.output {
-		if item != nil {
-			output = append(output, item)
-		}
-	}
-	r["output"] = output
+	r["output"] = slices.DeleteFunc(slices.Clone(a.output), func(item any) bool { return item == nil })
 	return r
 }
 
