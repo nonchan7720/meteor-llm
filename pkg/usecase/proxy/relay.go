@@ -184,6 +184,13 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	case c.bridge != nil && c.bridge.chat != nil:
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
 	}
+	if s, ok := h.tr.stream.(interface{ chat() *chatOut }); ok && c.s.tokens != nil {
+		chunks := s.chat().chunks
+		chunks.Count = c.countTokens
+		chunks.Estimate = func() (prompt, completion int) {
+			return c.s.tokens.ChatPrompt(h.chat), c.countTokens(apiformat.ChatText(h.assembler.Response()))
+		}
+	}
 	cs.last = h
 	return h
 }

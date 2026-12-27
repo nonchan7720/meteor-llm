@@ -70,6 +70,8 @@ func TestGuardrailTools(t *testing.T) {
 		add("responses/answer-"+name, guardedResponses("post-tools", "hi"), jsonReply(js(responsesAnswer(item(args)))))
 		add("responses/stream-"+name, streamed(guardedResponses("post-tools", "hi")), responsesEvents(item(args)))
 	}
+	add("chat/stream-uncounted", streamed(guardedChat("post-tools", hi)), uncounted(chatEvents(obj{"tool_calls": []any{called("f", `{"a":1}`)}})))
+	add("chat/stream-uncounted-text", streamed(guardedChat("post-tools", hi)), uncounted(chatEvents(obj{"content": "it is MASKME"}, obj{"content": "fine"})))
 	for name, input := range map[string]obj{
 		"values": {"a": []any{"x MASKME", 1, 2.5, true, nil, obj{"k": "v"}}}, "none": {}, "key": {"MASKME": "v"}, "blocked": {"a": "BLOCKME"},
 	} {

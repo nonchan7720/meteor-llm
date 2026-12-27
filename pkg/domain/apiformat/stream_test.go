@@ -140,4 +140,18 @@ func TestAssembleChatStreamCalls(t *testing.T) {
 	if choices := got["choices"].([]any); !reflect.DeepEqual(choices[0], any(want)) {
 		t.Errorf("got %v", choices[0])
 	}
+	if text := apiformat.ChatText(got); text != `{"arguments":"{\"a\":1}","name":"old"}{"function":{"arguments":"{}","name":"f"},"id":"a","type":"function"}`+
+		`{"id":"b","type":"custom","custom":{"input":"free","name":"cu"}}` {
+		t.Errorf("text %s", text)
+	}
+
+	// a choice without calls stopped, whatever another did
+	got = assemble(t, hook.CallTypeCompletion, chunk(`{"content":"é<"}`, `null`),
+		`{"choices":[{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"name":"f","arguments":"1"}}]}}]}`, chunk(`{}`, `"stop"`))
+	if choices := got["choices"].([]any); choices[0].(map[string]any)["finish_reason"] != "stop" {
+		t.Errorf("finish of %v", choices[0])
+	}
+	if text := apiformat.ChatText(got); text != "é<" {
+		t.Errorf("text with a call that has no id: %s", text)
+	}
 }

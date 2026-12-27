@@ -34,14 +34,20 @@ type Wrapper struct {
 	// called is whether a delta called a tool; reasoning is the reasoning content of each choice
 	called    bool
 	reasoning map[int]string
+	// callers are the choices that called a tool; finished is whether a choice finished
+	callers  map[int]bool
+	finished bool
 	// Count counts the tokens of a text; nil counts none.
 	Count func(text string) int
+	// Estimate counts the tokens of the prompt and of the stream's answer without its reasoning, for a provider
+	// that reports none; nil leaves such a stream without usage.
+	Estimate func() (prompt, completion int)
 }
 
 // New is a Wrapper of a stream of the model the client asked for; usage is whether it asked for the
 // stream's usage.
 func New(model string, usage bool) *Wrapper {
-	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}, reasoning: map[int]string{}}
+	return &Wrapper{model: model, usage: usage, roles: map[int]bool{}, reasoning: map[int]string{}, callers: map[int]bool{}}
 }
 
 // AskedUsage is whether a Chat Completions body asks its stream for its usage.
@@ -61,7 +67,9 @@ var openAIChunkKeys = map[string]bool{
 // chunk that ends the stream, and a chunk with nothing else is dropped; a chunk without choices
 // before the first with some goes to a client that asked for the usage (a provider's prompt
 // filtering results) and is held for the next otherwise. Each choice names its finish_reason (null
-// until it finishes); its role is given once; a finishing choice's empty content is left out.
+// until it finishes); its role is given once; a finishing choice's empty content is left out. A choice that
+// stopped to call a tool finishes with tool_calls, whatever the provider says, and so does the first to
+// finish once any choice called one.
 func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 	w.id, w.created = cmpOr(chunk["id"], w.id), cmpOr(chunk["created"], w.created)
 	w.fingerprint, w.tier = cmpOr(chunk["system_fingerprint"], w.fingerprint), cmpOr(chunk["service_tier"], w.tier)
@@ -112,11 +120,20 @@ func (w *Wrapper) Chunk(chunk map[string]any) (map[string]any, bool) {
 		if _, ok := choice["finish_reason"]; !ok {
 			choice["finish_reason"] = nil
 		}
+		index := indexOf(choice["index"])
 		delta, ok := jsonvalue.Object(choice["delta"])
+		if calls, _ := jsonvalue.Array(delta["tool_calls"]); len(calls) > 0 {
+			w.callers[index] = true
+		}
+		if choice["finish_reason"] != nil {
+			if choice["finish_reason"] == "stop" && (w.callers[index] || !w.finished && len(w.callers) > 0) {
+				choice["finish_reason"] = "tool_calls"
+			}
+			w.finished = true
+		}
 		if !ok {
 			continue
 		}
-		index := indexOf(choice["index"])
 		w.called = w.called || delta["tool_calls"] != nil || delta["function_call"] != nil
 		if s, _ := delta["reasoning_content"].(string); s != "" {
 			w.reasoning[index] += s
@@ -148,9 +165,9 @@ func carriesPayload(choices []any) bool {
 }
 
 // Usage is the chunk that ends the stream with its usage (_new_usage_chunk), and whether the client
-// gets it (it asked for the usage); false for a stream that reported none.
+// gets it (it asked for the usage); false for a stream that reported none and cannot be estimated.
 func (w *Wrapper) Usage() (chunk map[string]any, sent, ok bool) {
-	if w.reported == nil {
+	if w.reported == nil && (w.Estimate == nil || !w.choiceGiven) {
 		return nil, false, false
 	}
 	chunk = map[string]any{
@@ -189,12 +206,24 @@ func (w *Wrapper) report(u map[string]any) {
 	}
 }
 
-// final is the usage of the stream (calculate_usage): the counts reported, their total, and the
+// final is the usage of the stream (calculate_usage): the counts reported, or estimated, their total, and the
 // completion's details, which give its text tokens when the provider gave none and the stream was not
 // of tool calls without reasoning.
 func (w *Wrapper) final() map[string]any {
 	u := maps.Clone(w.reported)
+	if u == nil {
+		u = map[string]any{}
+	}
 	prompt, completion := number(u["prompt_tokens"]), number(u["completion_tokens"])
+	if (u["prompt_tokens"] == nil || u["completion_tokens"] == nil) && w.Estimate != nil {
+		p, c := w.Estimate()
+		if u["prompt_tokens"] == nil {
+			prompt = int64(p)
+		}
+		if u["completion_tokens"] == nil {
+			completion = int64(c) + w.reasoningTokens()
+		}
+	}
 	u["prompt_tokens"], u["completion_tokens"] = json.Number(itoa(prompt)), json.Number(itoa(completion))
 	u["total_tokens"] = json.Number(itoa(prompt + completion))
 	if _, ok := u["completion_tokens_details"]; !ok && (len(w.reasoning) > 0 || !w.called) {
