@@ -60,7 +60,8 @@ curl -s localhost:4000/key/update -H "Authorization: Bearer $MASTER_KEY" \
 | ID の一覧 | 一覧のものと、自分の呼び出しが作ったファイルだけ使える（ほかは 401） | 同じ |
 
 - 断るときのエラーはベクトルストアと同じ形で、種類は `key_file_access_denied` です。
-- 調べるのは `file_id` と `file_ids` で、場所は[コンテナと、呼び出しが作ったファイルの ID](api-translation.md#コンテナと呼び出しが作ったファイルの-id) と同じです。`file_id` に書いた `http://`・`https://` の URL は、ファイルの ID ではないので通します。
+- 調べるのは `file_id` と `file_ids` で、場所は[コンテナと、呼び出しが作ったファイルの ID](api-translation.md#コンテナと呼び出しが作ったファイルの-id) と同じです。`file_id` に書いた `http://`・`https://` の URL と、中身を直接書いた `data:` の URL（Bedrock Converse などが受け取ります）は、ファイルの ID ではないので通します。大文字で書いた URL も同じです。
+- OpenAI に保存したプロンプト（Responses API の `prompt.id`）の中に書いたファイルやツールは、プロキシからは見えないので調べません。`prompt.variables` に書いたファイルは調べます。
 - 「自分の呼び出しが作ったファイル」は、Anthropic のコード実行が作り、持ち主を記録したものです。`disable_responses_id_security: true` では記録しないので、一覧のものだけ使えます。
 - 他人の呼び出しが作ったファイルは、設定にかかわらず断ります（403 か 401）。一覧に書けば使えます。
 - 設定が `true` でも、ベクトルストアの中のファイルには影響しません。検索できるかどうかは `vector_stores` で決まります。

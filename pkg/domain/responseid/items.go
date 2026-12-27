@@ -178,18 +178,31 @@ func (s *Security) AuthorizeNamed(ctx context.Context, n Named, auth hook.UserAP
 }
 
 // unlisted are the files of a request its caller's key does not list, of a key that may name no others: any does while
-// it lists some. What a provider is to fetch from a URL is no file of its.
+// it lists some.
 func (s *Security) unlisted(files []string, auth hook.UserAPIKeyAuth) []string {
 	if s == nil || !auth.VirtualKey || !s.denyFiles && len(auth.Files) == 0 {
 		return nil
 	}
 	var ids []string
 	for _, id := range files {
-		if !slices.Contains(auth.Files, id) && !strings.HasPrefix(id, "https://") && !strings.HasPrefix(id, "http://") {
+		if !slices.Contains(auth.Files, id) && !isURL(id) {
 			ids = append(ids, id)
 		}
 	}
 	return ids
+}
+
+// isURL is whether what stands for the id of a file is where a provider is to fetch one, or the file itself. No id of a
+// provider's has a ":".
+func isURL(id string) bool {
+	scheme, rest, _ := strings.Cut(id, ":")
+	switch strings.ToLower(scheme) {
+	case "http", "https":
+		return strings.HasPrefix(rest, "//")
+	case "data":
+		return strings.Contains(rest, ",")
+	}
+	return false
 }
 
 // own is what owned says of the caller's.

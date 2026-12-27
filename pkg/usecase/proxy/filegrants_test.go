@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -52,9 +53,9 @@ func TestFilesOfAKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, r := range requests {
-			for _, id := range []string{"file_1", "file_2", "file_made", "https://example.com/a.pdf"} {
+			for _, id := range []string{"file_1", "file_2", "file_made", "https://example.com/a.pdf", "HTTPS://example.com/a.pdf", "data:application/pdf;base64,JVBERi0="} {
 				for _, who := range []hook.UserAPIKeyAuth{alice, bob, lists, adminKey} {
-					want := who.APIKeyHash == "admin" || id[:5] == "https" || c.may[who.APIKeyHash][id]
+					want := who.APIKeyHash == "admin" || strings.Contains(id, ":") || c.may[who.APIKeyHash][id]
 					before := e.sent()
 					_, err := e.asks(t, r.ct, who, strings.ReplaceAll(r.body, "ID", id))
 					refusal, _ := errors.AsType[*hook.ProxyError](err)
@@ -89,6 +90,12 @@ func TestFilesAsSent(t *testing.T) {
 	}
 	e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
 	e.gw.reply = reply(200, "application/json", `{"output":{"message":{"role":"assistant","content":[{"text":"a"}]}},"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`)
+	inline := `{"model":"bedrock-nova","messages":[{"role":"user","content":[{"type":"file","file":{"file_id":"data:application/pdf;base64,JVBERi0="}}]}]}`
+	if _, err := e.asks(t, hook.CallTypeCompletion, bob, inline); err != nil {
+		t.Error(err)
+	} else if _, sent := e.gw.last(t); !strings.Contains(fmt.Sprint(sent), "JVBERi0=") {
+		t.Errorf("sent %v", sent)
+	}
 	body := `{"model":"bedrock-nova","max_tokens":9,"tools":[{"name":"f","input_schema":{"type":"object","properties":{}}}],"messages":[{"role":"user","content":"x"},` +
 		`{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{"file_id":"x"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]}`
 	if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bob, body); err != nil {
