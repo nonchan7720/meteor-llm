@@ -101,13 +101,24 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 		StartTime: start,
 	}
 	var body any
+	var messages []any
 	scopes, err := s.budget(ctx, &in)
 	if err == nil {
-		body, err = apply(ctx, g, req, &in)
+		var checked string
+		body, checked, err = apply(ctx, g, req, &in)
+		if err == nil || !blocked(req) {
+			messages = loggedMessages(&in, checked)
+		}
 	}
 	end := time.Now()
 	// the call has no other guardrail, so LiteLLM's log lists none as applied
 	req.AppliedGuardrails = nil
+	// the guardrail is done with the messages of the request: from here they are what the log shows
+	req.Body = maps.Clone(req.Body)
+	delete(req.Body, "messages")
+	if messages != nil {
+		req.Body["messages"] = messages
+	}
 	var logged map[string]any
 	if err == nil {
 		logged = map[string]any{"response": body}
@@ -159,8 +170,40 @@ func requestData(in Input) map[string]any {
 	return data
 }
 
-// apply returns the response body.
-func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input) (any, error) {
+// blocked is whether the guardrail blocked what it checked, which no log shows.
+func blocked(req *hook.Request) bool {
+	return slices.ContainsFunc(req.GuardrailInformation, func(info hook.GuardrailInformation) bool {
+		return info.GuardrailStatus == hook.GuardrailIntervened
+	})
+}
+
+// loggedMessages are the messages the log shows (LiteLLM's _logged_user_message): those of the request,
+// else what it had checked, with its text as the guardrail left it. The messages of a request whose text
+// was masked may hold the original, which no log may show: its text stands in their place.
+func loggedMessages(in *Input, checked string) []any {
+	if len(in.Messages) > 0 && checked == in.Text {
+		messages := make([]any, len(in.Messages))
+		for i, m := range in.Messages {
+			messages[i] = m
+		}
+		return messages
+	}
+	if len(in.Images) == 0 {
+		return []any{map[string]any{"role": "user", "content": checked}}
+	}
+	var parts []any
+	if checked != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": checked})
+	}
+	for _, image := range in.Images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": image}})
+	}
+	return []any{map[string]any{"role": "user", "content": parts}}
+}
+
+// apply returns the response body, and the text as the guardrail left it, though the call fails.
+func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *Input) (body any, checked string, err error) {
+	checked = in.Text
 	inputType := resolveInputType(in, g.Base().Mode)
 	event := guardrail.PreCall
 	if inputType == guardrail.InputResponse {
@@ -168,29 +211,27 @@ func apply(ctx context.Context, g guardrail.Guardrail, req *hook.Request, in *In
 	}
 	if len(in.Images) > 0 {
 		if err := scanImages(ctx, g, req, in, inputType, event); err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
 	}
 	var out guardrail.Inputs
 	if in.Text != "" || len(in.Messages) > 0 || len(in.Images) == 0 {
 		var err error
 		if out, err = guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{in.Text}}, req, inputType, event); err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
+	}
+	if len(out.Texts) > 0 {
+		checked = out.Texts[0]
 	}
 	if in.ResponseFormat == FormatNative {
 		findings, err := nativeFindings(req, in.GuardrailName)
 		if err != nil {
-			return nil, anonymous(err)
+			return nil, checked, anonymous(err)
 		}
-		return findings, nil
+		return findings, checked, nil
 	}
-	// the checked text; none for images alone
-	text := in.Text
-	if len(out.Texts) > 0 {
-		text = out.Texts[0]
-	}
-	return map[string]any{"response_text": text}, nil
+	return map[string]any{"response_text": checked}, checked, nil
 }
 
 // anonymous is err without the guardrail's name and mode in its detail: LiteLLM says them only of the
