@@ -145,7 +145,7 @@ func TestRequestImagesAreScanned(t *testing.T) {
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[],"guardrailCoverage":{"images":{"guarded":1,"total":1}}}`)
 	g := newGuardrail(t, srv.URL, nil)
 	url, b64 := pngDataURL(t, 2, 2)
-	if _, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Images: []string{url}}); err != nil {
+	if _, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{{Label: "image", Image: url}}}); err != nil {
 		t.Fatal(err)
 	}
 	got := reqs()
@@ -167,7 +167,7 @@ func TestRequestImageIsBlocked(t *testing.T) {
 	  "assessments":[{"contentPolicy":{"filters":[{"type":"VIOLENCE","confidence":"HIGH","action":"BLOCKED"}]}}]}`)
 	g := newGuardrail(t, srv.URL, nil)
 	url, _ := pngDataURL(t, 2, 2)
-	_, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Images: []string{url}})
+	_, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{{Label: "image", Image: url}}})
 	var httpErr *hook.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.StatusCode != 400 {
 		t.Fatalf("err = %v", err)
@@ -183,14 +183,16 @@ func TestUnscannableAttachmentsBlock(t *testing.T) {
 	t.Parallel()
 	srv, reqs := fakeBedrock(t, 200, `{"action":"NONE","outputs":[],"assessments":[]}`)
 	g := newGuardrail(t, srv.URL, nil)
-	inputs := guardrail.Inputs{Texts: []string{"hi"}, Images: []string{"https://example.com/a.png"}, Attachments: []string{"input_file", "input_file"}}
+	inputs := guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{
+		{Label: "input_file"}, {Label: "input_image", Image: "data:image/gif;base64,R0lG"}, {Label: "input_file"},
+	}}
 	req, err := applyInputs(t, g, inputs)
 	var httpErr *hook.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.StatusCode != 400 {
 		t.Fatalf("err = %v", err)
 	}
 	detail, _ := httpErr.Detail.(map[string]any)
-	want := "Bedrock guardrail cannot scan 3 attachment(s) (image (remote URL or file id), input_file), so the request was blocked"
+	want := "Bedrock guardrail cannot scan 3 attachment(s) (input_file, input_image (image/gif)), so the request was blocked"
 	if detail["reason"] != want || detail["error"] != "Violated guardrail policy" || detail["guardrailIdentifier"] != "gid" {
 		t.Errorf("detail %v", detail)
 	}
@@ -219,5 +221,43 @@ func TestUnscannableAttachmentsBlock(t *testing.T) {
 	}
 	if n := len(reqs()); n != 1 {
 		t.Errorf("%d requests, want the texts only", n)
+	}
+}
+
+// The texts of documents are checked in a call of their own. A document cannot be rewritten, so what
+// the guardrail would mask blocks as what it blocks does.
+func TestRequestDocuments(t *testing.T) {
+	t.Parallel()
+	const masked = `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"{NAME}"}],
+	  "assessments":[{"sensitiveInformationPolicy":{"piiEntities":[{"type":"NAME","match":"Ann","action":"ANONYMIZED"}]}}]}`
+	for _, tc := range []struct {
+		name, answer string
+		requests     int
+		reason       any
+		statuses     string
+	}{
+		{"clean", `{"action":"NONE","outputs":[],"assessments":[]}`, 2, nil, "success,success"},
+		{"mask", masked, 1, "Bedrock guardrail cannot scan 1 attachment(s) (document (text the guardrail would mask)), so the request was blocked", "success,guardrail_intervened"},
+		{"block", blockedResponse, 1, nil, "guardrail_intervened"},
+	} {
+		srv, reqs := fakeBedrock(t, 200, tc.answer)
+		g := newGuardrail(t, srv.URL, nil)
+		req, err := applyInputs(t, g, guardrail.Inputs{Texts: []string{"hi"}, Attachments: []guardrail.Attachment{{Label: "document", Text: "by Ann"}}})
+		if (err != nil) != (tc.name != "clean") {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
+		if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Detail.(map[string]any)["reason"] != tc.reason {
+			t.Errorf("%s: detail %v", tc.name, he.Detail)
+		}
+		if got := reqs(); len(got) != tc.requests || got[0].Body["content"].([]any)[0].(map[string]any)["text"].(map[string]any)["text"] != "by Ann" {
+			t.Errorf("%s: requests %v", tc.name, got)
+		}
+		var statuses []string
+		for _, info := range req.GuardrailInformation {
+			statuses = append(statuses, string(info.GuardrailStatus))
+		}
+		if strings.Join(statuses, ",") != tc.statuses {
+			t.Errorf("%s: logged %v, want %s", tc.name, statuses, tc.statuses)
+		}
 	}
 }

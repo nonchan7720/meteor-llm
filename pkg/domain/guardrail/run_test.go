@@ -98,7 +98,7 @@ type nativeGuardrail struct{ base guardrail.Base }
 func (n *nativeGuardrail) Base() *guardrail.Base { return &n.base }
 
 func (n *nativeGuardrail) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
-	guardrail.RecordNativeResponse(ctx, map[string]any{"action": "NONE"})
+	guardrail.Record(ctx, guardrail.Finding{Response: map[string]any{"action": "NONE"}})
 	return in, nil
 }
 
@@ -142,6 +142,6 @@ type recordingGuardrail struct {
 func (r *recordingGuardrail) Base() *guardrail.Base { return &r.base }
 
 func (r *recordingGuardrail) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
-	guardrail.RecordNativeResponse(ctx, r.native)
+	guardrail.Record(ctx, guardrail.Finding{Response: r.native})
 	return in, nil
 }

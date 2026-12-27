@@ -189,7 +189,7 @@ func TestBlockedReturnsHTTPError(t *testing.T) {
 	got, _ := json.Marshal(httpErr.Detail)
 	want := `{"assessments":[{"matches":[{"action":"BLOCKED","category":"topics","name":"Finance","type":"DENY"}],"policy":"topicPolicy"},` +
 		`{"matches":[{"action":"BLOCKED","category":"piiEntities","match":"[REDACTED]","type":"EMAIL"}],"policy":"sensitiveInformationPolicy"}],` +
-		`"bedrock_guardrail_response":"Sorry, I cannot help with that.","error":"Violated guardrail policy","guardrailIdentifier":"gid","guardrailVersion":"1"}`
+		`"bedrock_guardrail_response":"Sorry, I cannot help with that.","error":"Violated guardrail policy","guardrailIdentifier":"gid","guardrailVersion":"1","guardrail_mode":["pre_call","post_call"],"guardrail_name":"bedrock-guard"}`
 	if string(got) != want {
 		t.Fatalf("detail =\n%s\nwant\n%s", got, want)
 	}
@@ -251,6 +251,58 @@ func TestMaskedOutputThatDoesNotAlignFails(t *testing.T) {
 	g := newGuardrail(t, srv.URL, nil)
 	if _, _, err := apply(t, g, []string{"a@example.com", "555-0100"}, guardrail.InputRequest); err == nil {
 		t.Fatal("expected an error: masked output cannot be written back, and passing the unmasked texts would leak them")
+	}
+}
+
+// A finding is logged as Bedrock gave it, with the units it bills and what blocked by name.
+func TestLoggedFinding(t *testing.T) {
+	t.Parallel()
+	srv, _ := fakeBedrock(t, 200, `{"action":"GUARDRAIL_INTERVENED","outputs":[{"text":"no"}],"newField":1,
+	  "assessments":[{"topicPolicy":{"topics":[{"name":"Finance","type":"DENY","action":"BLOCKED","detected":true}]},
+	    "wordPolicy":{"customWords":[{"match":"secret","action":"BLOCKED"}]}}],
+	  "usage":{"topicPolicyUnits":1,"wordPolicyUnits":2}}`)
+	_, req, err := apply(t, newGuardrail(t, srv.URL, nil), []string{"secret"}, guardrail.InputRequest)
+	if want := "400: {'error': 'Violated guardrail policy', 'bedrock_guardrail_response': 'no', 'guardrailIdentifier': 'gid', 'guardrailVersion': '1', " +
+		"'assessments': [{'policy': 'topicPolicy', 'matches': [{'category': 'topics', 'name': 'Finance', 'type': 'DENY', 'action': 'BLOCKED'}]}, " +
+		"{'policy': 'wordPolicy', 'matches': [{'category': 'customWords', 'match': '[REDACTED]', 'action': 'BLOCKED'}]}], " +
+		"'guardrail_name': 'bedrock-guard', 'guardrail_mode': ['pre_call', 'post_call']}"; err == nil || err.Error() != want {
+		t.Errorf("err = %v\nwant  %s", err, want)
+	}
+	b, _ := json.Marshal(req.GuardrailInformation[0])
+	for _, want := range []string{`"newField":1`, `"detected":true`, `"violation_categories":["Finance"]`,
+		`"guardrail_action":"GUARDRAIL_INTERVENED"`, `"guardrail_usage":{"topicPolicyUnits":1,"wordPolicyUnits":2}`, `"masked_entity_count":null`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("no %s in %s", want, b)
+		}
+	}
+}
+
+// Only a throttled call is retried, unless the input is too large for any retry.
+func TestRetries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status   int
+		body     string
+		requests int
+		kind     string
+	}{
+		{500, `{"message":"boom"}`, 1, "internal_server_error"},
+		{403, `{"error":{"message":"denied"}}`, 1, "permission_error"},
+		{429, `{"message":"Input text size exceeds the maximum allowed"}`, 1, "rate_limit_error"},
+		{429, `{"message":"slow down"}`, 4, "rate_limit_error"},
+	} {
+		srv, reqs := fakeBedrock(t, tc.status, tc.body)
+		_, req, err := apply(t, newGuardrail(t, srv.URL, nil), []string{"hi"}, guardrail.InputRequest)
+		svc, ok := errors.AsType[*hook.ServiceError](err)
+		if !ok || svc.StatusCode != tc.status || svc.Type != tc.kind || !strings.Contains(tc.body, svc.Message) {
+			t.Errorf("%s: err = %+v", tc.body, err)
+		}
+		if n := len(reqs()); n != tc.requests {
+			t.Errorf("%s: %d requests, want %d", tc.body, n, tc.requests)
+		}
+		if resp, _ := req.GuardrailInformation[0].GuardrailResponse.(map[string]any); resp["error"] != svc.Message {
+			t.Errorf("%s: logged %v", tc.body, resp)
+		}
 	}
 }
 

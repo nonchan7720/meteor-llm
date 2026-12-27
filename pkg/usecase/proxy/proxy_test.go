@@ -281,7 +281,7 @@ func TestPreCallBlock(t *testing.T) {
 	e := newEnv(t, g)
 	e.rec.headers = map[string]string{"x-hook": "1"}
 	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"bad"}`)
-	if !errors.Is(err, block) {
+	if !guardrail.IsBlock(err) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(e.gw.reqs) != 0 {
@@ -605,7 +605,7 @@ func TestDuringCallBlockCancelsUpstream(t *testing.T) {
 		}
 	}
 	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`)
-	if !errors.Is(err, block) {
+	if !guardrail.IsBlock(err) {
 		t.Fatalf("err = %v", err)
 	}
 	select {
@@ -899,7 +899,7 @@ func TestGuardrailSeesAttachments(t *testing.T) {
 	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"read"},{"type":"input_file","file_id":"file_1"}]}]}`); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(seen.Attachments, ",") != "input_file" || strings.Join(seen.Texts, ",") != "read" {
+	if len(seen.Attachments) != 1 || seen.Attachments[0].Label != "input_file" || strings.Join(seen.Texts, ",") != "read" {
 		t.Errorf("inputs %+v", seen)
 	}
 }

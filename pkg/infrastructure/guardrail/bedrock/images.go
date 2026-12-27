@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
@@ -35,7 +36,7 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 	content := make([]types.GuardrailContentBlock, 0, len(images))
 	var unscannable []string
 	for _, url := range images {
-		block, why := imageBlock(url)
+		block, why := imageBlock("image", url)
 		if why != "" {
 			unscannable = append(unscannable, why)
 			continue
@@ -49,22 +50,14 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 			g.base.Name, strings.Join(slices.Compact(unscannable), ", "))}
 	}
 
-	out, err := g.call(ctx, inputType, content)
+	out, err := g.scan(ctx, inputType, content, req)
 	if err != nil {
 		if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.StatusCode == http.StatusBadRequest {
 			return &guardrail.ImageNotScannedError{Detail: fmt.Sprintf("Guardrail '%s' could not evaluate the image: %s", g.base.Name, svc.Message)}
 		}
 		return err
 	}
-	guardrail.RecordNativeResponse(ctx, responseJSON(out))
-	if shouldBlock(out) {
-		return g.blockError(out, req)
-	}
-	var guarded int32
-	if c := out.GuardrailCoverage; c != nil && c.Images != nil && c.Images.Guarded != nil {
-		guarded = *c.Images.Guarded
-	}
-	if int(guarded) < len(images) {
+	if out.guardedImages() < len(images) {
 		return &guardrail.ImageNotScannedError{Detail: fmt.Sprintf(
 			"Guardrail '%s' did not report evaluating the image. "+
 				"Bedrock evaluates images only for content filters that have the Image modality enabled.", g.base.Name)}
@@ -72,52 +65,64 @@ func (g *Guardrail) ScanImages(ctx context.Context, images []string, req *hook.R
 	return nil
 }
 
-// scanAttachments checks the images of a proxied request, before its texts, and refuses content
-// Bedrock cannot check (LiteLLM's async_scan_request_attachments): letting it through would pass
-// what the guardrail never saw. skip_unscannable_attachments lets it through.
+// scanAttachments checks the documents and images of a proxied request, before its texts, and refuses
+// content Bedrock cannot check (LiteLLM's async_scan_request_attachments): letting it through would
+// pass what the guardrail never saw. skip_unscannable_attachments lets it through.
 func (g *Guardrail) scanAttachments(ctx context.Context, inputs guardrail.Inputs, req *hook.Request) error {
-	unscannable := slices.Clone(inputs.Attachments)
-	var images []types.GuardrailContentBlock
-	for _, url := range inputs.Images {
-		block, why := imageBlock(url)
-		if why != "" {
-			unscannable = append(unscannable, why)
-			continue
+	var unscannable []string
+	var documents, images []types.GuardrailContentBlock
+	for _, a := range inputs.Attachments {
+		switch {
+		case a.Text != "":
+			documents = append(documents, textBlock(a.Text))
+		case a.Image != "":
+			block, why := imageBlock(a.Label, a.Image)
+			if why != "" {
+				unscannable = append(unscannable, why)
+				continue
+			}
+			images = append(images, block)
+		default:
+			unscannable = append(unscannable, a.Label)
 		}
-		images = append(images, block)
 	}
 	if len(unscannable) > 0 && !g.params.SkipUnscannableAttachments {
-		logged := make([]any, len(unscannable))
-		for i, u := range unscannable {
-			logged[i] = u
-		}
-		guardrail.RecordNativeResponse(ctx, map[string]any{"unscannable_attachments": logged})
-		labels := slices.Compact(slices.Sorted(slices.Values(unscannable)))
-		return g.policyBlock(fmt.Sprintf("Bedrock guardrail cannot scan %d attachment(s) (%s), so the request was blocked",
-			len(unscannable), strings.Join(labels, ", ")), req)
+		return g.unscannable(ctx, unscannable, req)
 	}
-	for chunk := range slices.Chunk(images, maxImagesPerCall) {
-		out, err := g.call(ctx, guardrail.InputRequest, chunk)
+	if len(documents) > 0 {
+		out, err := g.scan(ctx, guardrail.InputRequest, documents, req)
 		if err != nil {
 			return err
 		}
-		guardrail.RecordNativeResponse(ctx, responseJSON(out))
-		if shouldBlock(out) {
-			return g.blockError(out, req)
+		if out.intervened() {
+			// a document cannot be rewritten: what the guardrail would mask must not pass
+			return g.unscannable(ctx, slices.Repeat([]string{"document (text the guardrail would mask)"}, len(documents)), req)
+		}
+	}
+	for chunk := range slices.Chunk(images, maxImagesPerCall) {
+		if _, err := g.scan(ctx, guardrail.InputRequest, chunk, req); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// unscannable is the block of a request for the attachments named by labels.
+func (g *Guardrail) unscannable(ctx context.Context, labels []string, req *hook.Request) error {
+	logged := make([]any, len(labels))
+	for i, l := range labels {
+		logged[i] = l
+	}
+	guardrail.Record(ctx, guardrail.Finding{Status: hook.GuardrailIntervened, Response: map[string]any{"unscannable_attachments": logged}, Start: time.Now()})
+	return g.policyBlock(fmt.Sprintf("Bedrock guardrail cannot scan %d attachment(s) (%s), so the request was blocked",
+		len(labels), strings.Join(slices.Compact(slices.Sorted(slices.Values(labels))), ", ")), req)
 }
 
 // policyBlock is the block of a request for reason (BedrockGuardrail._policy_block_exception): a
 // 400, or the reason as the reply with disable_exception_on_block.
 func (g *Guardrail) policyBlock(reason string, req *hook.Request) error {
 	if g.params.DisableExceptionOnBlock {
-		model := "bedrock-guardrail"
-		if req != nil && req.Model != "" {
-			model = req.Model
-		}
-		return &hook.ModifyResponseError{Message: reason, Model: model, GuardrailName: g.base.Name}
+		return g.reply(reason, req)
 	}
 	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{
 		"error":               "Violated guardrail policy",
@@ -127,10 +132,9 @@ func (g *Guardrail) policyBlock(reason string, req *hook.Request) error {
 	}}
 }
 
-// imageBlock is the ApplyGuardrail content of an image data URL, or why it cannot be one
-// (LiteLLM's _classify_data_uri). The format sent is the one the bytes have.
-func imageBlock(url string) (types.GuardrailContentBlock, string) {
-	const label = "image"
+// imageBlock is the ApplyGuardrail content of the image data URL of an attachment named label, or why
+// it cannot be one (LiteLLM's _classify_data_uri). The format sent is the one the bytes have.
+func imageBlock(label, url string) (types.GuardrailContentBlock, string) {
 	rest, ok := strings.CutPrefix(url, "data:")
 	if !ok {
 		return nil, label + " (remote URL or file id)"

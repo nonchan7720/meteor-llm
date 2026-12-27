@@ -282,7 +282,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", new("")
 		}
 		switch {
-		case errClass == "BedrockError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
+		case errClass == "BedrockError" || errClass == hook.ClassHTTPException || hook.ProxyClass(errClass):
 			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
 			p.ErrorInformation.LLMProvider = new("")
 		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
@@ -439,10 +439,16 @@ func intOf(v any) int {
 // errorCode is the status, the LiteLLM exception class (if the error names one) and the message of err.
 func errorCode(err error) (status int, class, message string) {
 	if e, ok := errors.AsType[*hook.HTTPError](err); ok {
+		if e.Class == hook.ClassHTTPException {
+			return e.StatusCode, e.Class, e.Error()
+		}
 		msg, _ := e.MessageAndFields()
 		return e.StatusCode, e.Class, msg
 	}
 	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
+		if e.Class == hook.ClassHTTPException {
+			return e.StatusCode, e.Class, e.Error()
+		}
 		return e.StatusCode, e.Class, e.Message
 	}
 	if e, ok := errors.AsType[*hook.ProxyError](err); ok {

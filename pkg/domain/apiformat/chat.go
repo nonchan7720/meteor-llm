@@ -28,11 +28,11 @@ func chatRequestSlots(body map[string]any) ([]Slot, []string) {
 			if !ok {
 				continue
 			}
+			// a text is read whatever the part's type, as LiteLLM reads it
+			if s, ok := fieldSlot(part, "text"); ok {
+				slots = append(slots, s)
+			}
 			switch part["type"] {
-			case "text":
-				if s, ok := fieldSlot(part, "text"); ok {
-					slots = append(slots, s)
-				}
 			case "refusal":
 				if s, ok := fieldSlot(part, "refusal"); ok {
 					slots = append(slots, s)
@@ -57,32 +57,6 @@ func chatImageURL(part map[string]any) string {
 		return url
 	}
 	return ""
-}
-
-// chatAttachments names the content parts of the messages that are neither text nor an image given
-// by URL: files, audio and video.
-func chatAttachments(body map[string]any) []string {
-	var out []string
-	for _, m := range asList(body["messages"]) {
-		msg, ok := asMap(m)
-		if !ok {
-			continue
-		}
-		for _, p := range asList(msg["content"]) {
-			part, ok := asMap(p)
-			if !ok {
-				continue
-			}
-			t, _ := part["type"].(string)
-			switch {
-			case unreadableParts[t]:
-				out = append(out, t)
-			case t == "image_url" && chatImageURL(part) == "":
-				out = append(out, t)
-			}
-		}
-	}
-	return out
 }
 
 // chatResponseSlots: each choice's message: its non-empty content (a string, or the texts of its
