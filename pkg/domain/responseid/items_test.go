@@ -297,15 +297,15 @@ func TestOutput(t *testing.T) {
 		}
 	}
 	add()
-	if got, _ := o.Take(); len(got) != 2 {
+	if got, _, _ := o.Take(); len(got) != 2 {
 		t.Errorf("took %q", got)
 	}
-	if ids, files := o.Take(); ids != nil || files != nil {
+	if ids, containers, files := o.Take(); ids != nil || containers != nil || files != nil {
 		t.Errorf("took %q, %q again", ids, files)
 	}
 	o.Unstored = true
 	add()
-	if got, _ := o.Take(); !slices.Equal(got, []string{"rs_1"}) {
+	if got, _, _ := o.Take(); !slices.Equal(got, []string{"rs_1"}) {
 		t.Errorf("took %q of an answer the provider does not store", got)
 	}
 }

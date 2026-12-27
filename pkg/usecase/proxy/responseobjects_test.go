@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestContainersOfResponses(t *testing.T) {
 		if _, err := e.asks(t, hook.CallTypeResponses, aliceKey, ask); err != nil {
 			t.Fatal(err)
 		}
-		if w, r := store.counts(); w != 1 || r != 0 {
+		if w, r := store.counts(); w != 1 || r != 1 {
 			t.Errorf("%d writes, %d reads", w, r)
 		}
 		e.gw.reply = reply(200, "application/json", storedReply)
@@ -173,11 +174,66 @@ func TestNamedObjectsAreNotRecorded(t *testing.T) {
 		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, who, body); err != nil {
 			t.Fatal(err)
 		}
-		if len(store.items) != 0 {
-			t.Errorf("%s: recorded %+v", who.APIKeyHash, store.items)
+		if owned := store.owned(); len(owned) != 0 {
+			t.Errorf("%s: recorded %+v", who.APIKeyHash, owned)
 		}
 		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bobKey, body); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// owned are the records that say whose something is.
+func (m *itemStore) owned() []responseid.Item {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(m.items), func(i responseid.Item) bool { return i.Owner == "" && i.Team == "" })
+}
+
+// A container a request named without proof is never recorded as its caller's, though a later answer that has it does
+// not say it was named: one of the same response, or of one that goes on from it. What was made is recorded.
+func TestNamedContainersAreNotClaimed(t *testing.T) {
+	t.Parallel()
+	const auto = `"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]`
+	past := `"input":[{"type":"code_interpreter_call","id":"ci_0","code":"1","container_id":"cntr_1","outputs":null},` +
+		`{"type":"code_interpreter_call","id":"ci_2","code":"1","container_id":"cntr_1","outputs":null},{"role":"user","content":"x"}]`
+	response := strings.Replace(interpreted, `[{"type":"code_interpreter","container":"cntr_echoed"}]`, `[{"type":"code_interpreter","container":{"type":"auto"}}]`, 1)
+	for name, c := range map[string]struct {
+		ask   string
+		claim bool
+	}{
+		"past call": {`{"model":"gpt",` + past + `,` + auto + `}`, false},
+		"extra":     {`{"model":"gpt","input":"x",` + auto + `,"extra_body":{` + past + `}}`, false},
+		"named":     {`{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`, false},
+		"not named": {`{"model":"gpt","input":"x","background":true,` + auto + `}`, true},
+	} {
+		for _, then := range []string{"read", "continue", "stream"} {
+			store := &itemStore{}
+			security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})
+			e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+			w, err := e.asks(t, hook.CallTypeResponses, aliceKey, c.ask)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			id, _ := decode(t, w.Body.Bytes())["id"].(string)
+			e.gw.reply = reply(200, "application/json", response)
+			switch then {
+			case "read":
+				_, err = e.op(aliceKey, hook.CallTypeGetResponses, id)
+			case "stream":
+				e.gw.reply = reply(200, "text/event-stream", sseBody(`{"type":"response.completed","response":`+response+`}`))
+				_, err = e.op(aliceKey, hook.CallTypeGetResponses, id)
+			case "continue":
+				_, err = e.asks(t, hook.CallTypeResponses, aliceKey, `{"model":"gpt","input":"x","previous_response_id":"`+id+`",`+auto+`}`)
+			}
+			if err != nil {
+				t.Fatal(name, then, err)
+			}
+			e.gw.reply = reply(200, "application/json", storedReply)
+			_, err = e.asks(t, hook.CallTypeResponses, bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`)
+			if isForbidden(err) != c.claim || !c.claim && err != nil {
+				t.Errorf("%s, %s: its owner names it: %v", name, then, err)
+			}
 		}
 	}
 }
