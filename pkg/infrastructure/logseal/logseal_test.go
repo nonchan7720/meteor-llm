@@ -199,6 +199,18 @@ func TestHandlerPlain(t *testing.T) {
 	if got := read(t); got["callback"] != "otel" {
 		t.Errorf("not in plain: %v", got)
 	}
+	const id, line = "0af76519-16cd-43dd-8448-eb211c80319c", "the text of a blocked call is not stored"
+	logger.Error(line, "call_id", id, "guardrail", "pii")
+	if got := read(t); got["call_id"] != id || got["guardrail"] != "pii" {
+		t.Errorf("not in plain: %v", got)
+	}
+	// a client can choose the id of its call
+	for _, given := range []string{said, "call-1", id + " " + said} {
+		logger.Error(line, "call_id", given)
+		if got := read(t); opened(t, opener(t, "k"), got["call_id"]) != given {
+			t.Errorf("the id is written as %v", got["call_id"])
+		}
+	}
 	logger.With("callback", said).Info("another line", "type", said, "status", said, "endpoint", said)
 	read(t)
 	logger.With("callback", said).WithGroup("g").Error("callback failed", "callback", said)

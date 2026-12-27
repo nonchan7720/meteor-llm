@@ -13,7 +13,7 @@ import (
 // Call is a call that a guardrail refused, as it is stored in the clear: who made it and what refused it,
 // but nothing of what was written in it.
 type Call struct {
-	// ID is the call's (x-litellm-call-id), which its log names too.
+	// ID is the one the call's log names (see callback.CallID): never one that a client wrote a text in.
 	ID string
 	At time.Time
 	// KeyHash is the virtual key's; never that of a master key.
