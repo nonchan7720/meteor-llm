@@ -61,6 +61,7 @@ x-meteor-cost-session: s-123
 `x-meteor-cost-keys` にキーをカンマ区切りで並べ、各キーの値を `x-meteor-cost-<キー>` で送ります。呼び出しのコストは `(project, proj-a)` と `(session, s-123)` のそれぞれに加算されます。
 
 - キーは英小文字・数字・`-`・`_`（大文字は小文字として扱います）、値は 255 文字までです。キーを並べたのに値のヘッダがなければ 400 にします（意図した上限をすり抜けないように）。
+- トークンやパスワードの形をしたキーと値も 400 です（ログ・集計のキュー・データベースに残るため）。エラーにはヘッダ名だけを書き、値は書きません。
 - ヘッダ名は `general_settings.cost_keys_header`（既定 `x-meteor-cost-keys`）と `general_settings.cost_header_prefix`（既定 `x-meteor-cost-`）で変えられます。
 
 ## 仮想キーへの紐付け
